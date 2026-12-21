@@ -10,6 +10,20 @@
     <string name="welcome_saved">Збережені проєкти</string>
     <string name="welcome_saved_empty">Відкрийте або клонуйте бінарний файл, щоб створити проєкт.</string>
     <string name="welcome_saved_entry">%1$s\n%2$s</string>
+    <string name="welcome_saved_unnamed">Проєкт %1$s</string>
+    <string name="welcome_saved_details">%1$s · %2$s\n%3$s</string>
+    <string name="welcome_saved_date">Останнє збереження %1$s</string>
+    <string name="welcome_saved_no_date">Стан проєкту ще не збережено</string>
+    <string name="welcome_saved_ready">Стан збережено</string>
+    <string name="welcome_saved_input_only">Лише вхідний файл</string>
+    <string name="welcome_saved_active">Відкрито в робочій області</string>
+    <string name="welcome_saved_unavailable">Не вдається відкрити</string>
+    <string name="welcome_project_open">Відкрити проєкт</string>
+    <string name="welcome_project_delete">Видалити проєкт</string>
+    <string name="welcome_project_delete_confirmation">Видалити проєкт «%1$s» і його локальні правки? Копії поза цим проєктом залишаться доступними.</string>
+    <string name="welcome_project_deleted">Проєкт видалено.</string>
+    <string name="welcome_project_delete_cleanup">Проєкт прибрано зі списку. Деякі його файли не вдалося видалити.</string>
+    <string name="welcome_project_delete_failed">Не вдалося видалити проєкт: %1$s</string>
     <string name="welcome_no_picker">На цьому пристрої немає засобу вибору файлів.</string>
 
     <string name="learn_title">Навчання</string>

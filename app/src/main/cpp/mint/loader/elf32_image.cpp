@@ -53,7 +53,11 @@ Status ElfImage::loadElf32(ByteView file) {
     type_ = header.type;
     elfFlags_ = header.flags;
     entry_ = canonicalAddress(header.entry);
-    if (arch_ == Arch::kArm32 && (header.entry & 1)) armModes_.emplace_back(entry_, true);
+    // A Thumb-tagged entry marks Thumb code from the entry on. A stripped image
+    // has neither mapping symbols nor function symbols to refine that, and a
+    // Thumb build is Thumb throughout, so seed the mode for the whole image
+    // instead of decoding everything below the entry as ARM.
+    if (arch_ == Arch::kArm32 && (header.entry & 1)) armModes_.emplace_back(0, true);
 
     std::vector<Segment32> segments;
     if (header.phnum) {

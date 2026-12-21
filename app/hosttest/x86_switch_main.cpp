@@ -20,7 +20,7 @@ void require(bool condition,const std::string& label){++checks;if(!condition){st
 void okay(const Status& status,const std::string& label){require(status.ok(),label+": "+status.toString());}
 template<class T>void put(std::vector<u8>& bytes,size_t offset,T value){require(offset+sizeof(value)<=bytes.size(),"fixture write is bounded");std::memcpy(bytes.data()+offset,&value,sizeof(value));}
 ByteView view(const std::vector<u8>& bytes){return ByteView(bytes.data(),bytes.size());}
-enum class Variant {kNormal,kNoGuard,kBypass,kChangedIndex,kShortTable,kWritable,kBadTarget,kMiddleTarget,kTooMany,kWideJbe,kLeaFirst,kReenter,
+enum class Variant {kNormal,kNoGuard,kBypass,kChangedIndex,kShortTable,kWritable,kBadTarget,kMiddleTarget,kTooMany,kWideJbe,kLeaFirst,kReenter,kUnknownCaseExit,
     kCopyElided,kCopyElidedChangedIndex,kCopyElidedUnknownHigh,kCopyElidedClobberedHigh,kCopyElidedBypassedDefinition};
 struct Fixture {std::vector<u8> bytes;Address branch=0,guard=0x1000;};
 Fixture fixture(Variant variant=Variant::kNormal){
@@ -65,6 +65,10 @@ Fixture fixture(Variant variant=Variant::kNormal){
         bytes[0x2a0]=0xbf;put<u32>(bytes,0x2a1,0xffffffffu);
         bytes[0x2a5]=0xe9;put<u32>(bytes,0x2a6,static_cast<u32>(dispatch-(0x2a5+5)));
     }
+    if (variant == Variant::kUnknownCaseExit) { // One case has an unresolved successor.
+        bytes[0x2a0] = 0xff;
+        bytes[0x2a1] = 0xe2; // jmp rdx
+    }
     for(size_t n=0;n<3;++n){Address target=n==1?0x10b0:0x10a0;if(n==2&&variant==Variant::kBadTarget)target=0x2000;if(n==2&&variant==Variant::kMiddleTarget)target=result.guard+1;put<u32>(bytes,0x500+4*n,static_cast<u32>(target-0x2000));}
     return result;
 }
@@ -80,6 +84,32 @@ void positiveAndBounds(){
     for(Address target:{Address{0x10a0},Address{0x10b0}})require(std::binary_search(function.instructions.begin(),function.instructions.end(),target),"recovered case body belongs to the dispatching function");
     const auto block=std::find_if(function.cfg.blocks().begin(),function.cfg.blocks().end(),[&](const auto& item){return item.contains(input.branch);});require(block!=function.cfg.blocks().end()&&block->successors.size()==2,"switch CFG has one recovered edge per unique destination");
     for(const auto& edge:block->successors)require(edge.kind==EdgeKind::kResolvedIndirect,"switch edges retain recovered provenance");
+    auto cached = analyzer.snapshot();
+    const auto cachedEntry = std::find_if(cached.functions.begin(), cached.functions.end(),
+        [](const auto& candidate) {return candidate.entry == 0x1000;});
+    require(cachedEntry != cached.functions.end(), "snapshot includes the proven switch owner");
+    require(!cachedEntry->resolvedIndirectJumps.empty(), "snapshot includes recovered switch targets");
+    auto& staleJump = cachedEntry->resolvedIndirectJumps.front();
+    staleJump.switchCases = jump->switchCases;
+    staleJump.switchCases.front().target = 0x10c0;
+    CodeAnalyzer restored;
+    okay(restored.restore(image, analysisOptions(), cached), "rebuild switch labels from current bytes");
+    const auto& restoredFunction = entryFunction(restored);
+    const auto* restoredJump = switchAt(restoredFunction, input.branch);
+    require(restoredJump && restoredJump->switchCases.front().target == 0x10a0,
+        "restore replaces stale case labels");
+    require(block->id < restoredFunction.cfg.size(), "restore preserves the switch block");
+    const auto& restoredBlock = restoredFunction.cfg.blocks()[block->id];
+    require(restoredBlock.successors.size() == block->successors.size(),
+        "keeping the verified CFG preserves the switch successor count");
+    for (size_t edge = 0; edge < block->successors.size(); ++edge) {
+        const auto& expected = block->successors[edge];
+        const auto& got = restoredBlock.successors[edge];
+        require(got.kind == expected.kind && got.target == expected.target && got.target < restoredFunction.cfg.size() &&
+                restoredFunction.cfg.blocks()[got.target].predecessors ==
+                    function.cfg.blocks()[expected.target].predecessors,
+                "restore preserves each recovered edge and its predecessor list");
+    }
     bool dependency=false;for(const auto& report:analyzer.indirectFlowReports())for(const auto& site:report.second.sites)if(site.address==input.branch)for(const auto& range:site.dependencies)if(range.start<=0x2000&&range.end>=0x200c)dependency=true;
     require(dependency,"immutable table bytes are recorded as an indirect-flow dependency");
     std::vector<X86SwitchTable> recovered;okay(recoverX86RelativeSwitches(image,analyzer.code(),function,&recovered),"re-prove fully discovered switch");require(recovered.size()==1&&recovered[0].fullyDiscovered,"machine recognizer distinguishes full proof from a discovery proposal");
@@ -98,6 +128,24 @@ void rejectedInputs(){
     }
     const auto input=fixture();ElfImage image;okay(image.load(view(input.bytes)),"load instruction-budget fixture");CodeAnalyzer analyzer;auto options=analysisOptions();options.maxInstructions=5;okay(analyzer.analyze(image,options),"analyze under discovery instruction budget");require(entryFunction(analyzer).incomplete,"truncated discovery cannot promote a provisional switch to a complete CFG");
     CodeAnalyzer partiallyDiscovered;options.maxInstructions=11;okay(partiallyDiscovered.analyze(image,options),"bound discovery after the full dispatcher");const auto& partial=entryFunction(partiallyDiscovered);require(partiallyDiscovered.code().find(input.branch)&&(!partiallyDiscovered.code().find(0x10a0)||!partiallyDiscovered.code().find(0x10b0)),"budget fixture reaches the indirect jump but omits at least one case body");require(partial.incomplete&&!switchAt(partial,input.branch),"fully decoded dispatcher cannot export metadata while case discovery is incomplete");
+}
+void provisionalReopen() {
+    const auto input = fixture(Variant::kUnknownCaseExit);
+    ElfImage image;
+    okay(image.load(view(input.bytes)), "load guarded switch with an unresolved case exit");
+    CodeAnalyzer analyzed;
+    okay(analyzed.analyze(image, analysisOptions()), "analyze guarded switch with an unresolved case exit");
+    const auto& function = entryFunction(analyzed);
+    require(function.incomplete && !switchAt(function, input.branch),
+        "a switch proposal with an unresolved case exit remains incomplete");
+    require(std::any_of(analyzed.warnings().begin(), analyzed.warnings().end(), [](const auto& warning) {
+        return warning.find("switch case discovery remained incomplete") != std::string::npos;
+    }), "fresh discovery records why it discarded the provisional switch");
+    CodeAnalyzer restored;
+    const auto status = restored.restore(image, analysisOptions(), analyzed.snapshot());
+    require(!status.ok() && status.toString().find("cached switch cases need further discovery") != std::string::npos &&
+            restored.functions().empty(),
+        "reopen does not publish a provisional switch as complete");
 }
 class TemporaryDirectory {
     std::string path_;
@@ -139,6 +187,25 @@ void checkReopen(const std::string& source, const std::string& project, const st
     require(snapshot(reopened) == expected, label + " keeps exact switch semantics and views");
     compareToFresh(reopened, source, project, label);
     require(readFile(project) == authoritative, label + " does not rewrite the authoritative Program");
+}
+
+void provisionalLifecycle() {
+    TemporaryDirectory temporary;
+    const auto source = temporary.file("switch.elf");
+    const auto project = temporary.file("program.mint");
+    writeFile(source, fixture(Variant::kUnknownCaseExit).bytes);
+    Session session;
+    open(session, source, project);
+    okay(session.editAnnotation(0x1000, "comment", "keep while rebuilding"), "save a confirmed user edit");
+    const auto expected = snapshot(session);
+    require(session.analyzer().discardedSwitchProposals() &&
+            session.analysisStatusText().find("derived cache not written: switch case discovery remained incomplete") != std::string::npos,
+        "the Program reports why it skipped the unusable derived state");
+    require(!std::filesystem::exists(project + ".analysis"),
+        "fresh analysis and later reference queries skip the unusable cache");
+    checkReopen(source, project, expected, "full", "provisional switch warm reopen");
+    require(!std::filesystem::exists(project + ".analysis"),
+        "warm reopen also skips the unusable cache");
 }
 
 void sessionLifecycle() {
@@ -281,7 +348,7 @@ void compilerFixture(const std::string& path,bool copyElided){
 int main(int argc,char** argv){
     if(argc==3&&std::string(argv[1])=="--copy-elided")compilerFixture(argv[2],true);
     else {
-        positiveAndBounds();rejectedInputs();sessionLifecycle();copyElidedLifecycle();
+        positiveAndBounds();rejectedInputs();provisionalReopen();provisionalLifecycle();sessionLifecycle();copyElidedLifecycle();
         for(int n=1;n<argc;++n)compilerFixture(argv[n],false);
     }
     std::cout<<checks<<" x86 PIC switch checks passed\n";

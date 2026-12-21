@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="17"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname=""
+	time="101"
+	timestamp="2026-12-21T18:46:09"
+	>
+	<testcase name="production_support_matrix" classname="production_support_matrix" time="0.0596718" status="run">
+		<properties/>
+		<system-out>Support matrix: 48 target tuples, 528 operation cells
+</system-out>
+	</testcase>
+	<testcase name="headless_batch" classname="headless_batch" time="21.131" status="run">
+		<properties/>
+		<system-out>.............................
+----------------------------------------------------------------------
+Ran 29 tests in 21.023s
+
+OK
+</system-out>
+	</testcase>
+	<testcase name="ssa_opaque_join" classname="ssa_opaque_join" time="0.268117" status="run">
+		<properties/>
+		<system-out>SSA checks passed: 12 values, 1 phis, 1 entry values, 1 parameters
+</system-out>
+	</testcase>
+	<testcase name="lua" classname="lua" time="0.259052" status="run">
+		<properties/>
+		<system-out>I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+Lua runtime: 29 checks, passed
+</system-out>
+	</testcase>
+	<testcase name="control_flow_ast" classname="control_flow_ast" time="0.462796" status="run">
+		<properties/>
+		<system-out>I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 1 instructions, 1 blocks, 0 edges, 0 incomplete
+Control-flow AST: 1567 checks; passed
+</system-out>
+	</testcase>
+	<testcase name="platform_extensions" classname="platform_extensions" time="0.295923" status="run">
+		<properties/>
+		<system-out>I/MintCore: loaded ELF: arm64, entry 0x1000, 5 sections, 5 symbols, 0 relocs
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: arm64, entry 0x1000, 5 sections, 5 symbols, 0 relocs
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instr...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="elf64_semantics_aarch64" classname="elf64_semantics_aarch64" time="1.96794" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>aarch64: score matched 9 inputs before and after patch; arithmetic right shift matched 72 value/count pairs
+</system-out>
+	</testcase>
+	<testcase name="elf64_production_semantics_aarch64" classname="elf64_production_semantics_aarch64" time="3.73571" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>aarch64: 225 width cases, 165 shift cases, 900 control-flow/memory cases and 3 fallback functions passed
+</system-out>
+	</testcase>
+	<testcase name="elf64_reproducibility_aarch64" classname="elf64_reproducibility_aarch64" time="3.46642" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>workspace-demo-aarch64-debug.elf: independent full analyses and validated cache restore agree
+workspace-demo-aarch64-stripped.elf: independent full analyses and validated cache restore agree
+record-reader-aarch64-debug.elf: independent full analyses and validated cache restore agree
+record-reader-aarch64-stripped.elf: independent full analyses and validated cache restore agree
+raw-score.bin: independent full analyses and validated cache restore agree
+</system-out>
+	</testcase>
+	<testcase name="elf64_semantics_x86_64" classname="elf64_semantics_x86_64" time="1.69939" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>x86_64: score matched 9 inputs before and after patch; arithmetic right shift matched 72 value/count pairs
+</system-out>
+	</testcase>
+	<testcase name="elf64_production_semantics_x86_64" classname="elf64_production_semantics_x86_64" time="5.94368" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>x86_64: 225 width cases, 165 shift cases, 900 control-flow/memory cases and 3 fallback functions passed
+x86_64: 165 shift branch cases and live carry fallback passed
+x86_64: 3420 narrow shift cases, 570 narrow shift branch cases and the audit immediate passed
+</system-out>
+	</testcase>
+	<testcase name="elf64_reproducibility_x86_64" classname="elf64_reproducibility_x86_64" time="3.0349" status="run">
+		<properties>
+			<property name="cmake_labels" value="prod004"/>
+		</properties>
+		<system-out>workspace-demo-x86_64-debug.elf: independent full analyses and validated cache restore agree
+workspace-demo-x86_64-stripped.elf: independent full analyses and validated cache restore agree
+record-reader-x86_64-debug.elf: independent full analyses and validated cache restore agree
+record-reader-x86_64-stripped.elf: independent full analyses and validated cache restore agree
+raw-score.bin: independent full analyses and validated cache restore agree
+</system-out>
+	</testcase>
+	<testcase name="production_elf64_corpus" classname="production_elf64_corpus" time="52.0084" status="run">
+		<properties/>
+		<system-out>Qualified workspace-demo-aarch64-debug.elf (23ce9292a771d34e1b0e79873fe26a4164779dfcf084eb35746e990d1b3da278)
+Qualified workspace-demo-aarch64-stripped.elf (aef1febcc872951d4cedd4ef2cf934fa97d82e92a9772ba119de4b27a9d41ab3)
+Qualified record-reader-aarch64-debug.elf (706a63e392b31b8f9d59e80ac5882353a50052a1e951194229efd255bf64c088)
+Qualified record-reader-aarch64-stripped.elf (2d70419cc6a5f230bc5e7f1b7a5f1565f575dc0cedba8277babf87a697f167de)
+Qualified workspace-demo-x86_64-debug.elf (5244684e48dbe23eddb72d7d9a7624968c85043073adcc9e9b238a18e036d293)
+Qualified workspace-demo-x86_64-stripped.elf (db1c437740d200042faf5453af0f579dd9604f0812b1a3d7d0c490d6fe0051bf)
+Qualified record-reader-x86_64-debug.elf (81f75bebd8dad0f059b2e01120f366a5d5c8cbf7ff6efa88b1ba9aeb7ff8dda7)
+Qualified record-reader-x86_64-stripped.elf (5a4ec6d6d417ecc41acefe8a17f3c87bc4076b946bcb7c8b88861163330d4cc6)
+Qualified workspace-demo-aarch64-linux-debug.elf (665b6f150c127ac3656a14e9bf7044e9844bbe68115320ff373dfbbeae9926f0)
+Qualified workspace-demo...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="feature_demo" classname="feature_demo" time="0.348681" status="run">
+		<properties/>
+		<system-out>I/MintCore: loaded ELF: arm64, entry 0x0, 23 sections, 49 symbols, 7 relocs
+I/MintCore: seeded 16 analysis roots, 16 function boundaries
+I/MintCore: analysis: 16 functions, 102 instructions, 29 blocks, 18 edges, 5 incomplete
+I/MintCore: seeded 16 analysis roots, 16 function boundaries
+I/MintCore: analysis: 16 functions, 102 instructions, 29 blocks, 18 edges, 5 incomplete
+I/MintCore: seeded 16 analysis roots, 16 function boundaries
+I/MintCore: analysis: 16 functions, 102 instructions, 29 blocks, 18 edges, 5 incomplete
+I/MintCore: seeded 16 analysis roots, 16 function boundaries
+I/MintCore: analysis: 16 functions, 102 instructions, 29 blocks, 18 edges, 5 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x0, 23 sections, 49 symbols, 7 relocs
+I/MintCore: seeded 16 analysis roots, 16 function boundaries
+I/MintCore: analysis: 16 functions, 102 instructions, 29 blocks, 18 edges, 5 incomplete
+feature tests passed
+</system-out>
+	</testcase>
+	<testcase name="headless_script" classname="headless_script" time="1.20267" status="run">
+		<properties/>
+		<system-out>-- Headless scripts, cold reopen, JSON, spaced export path and source/overwrite guards passed
+-- Headless derived-cache discard, rebuild and kept user state passed
+</system-out>
+	</testcase>
+	<testcase name="project_process_death" classname="project_process_death" time="4.99914" status="run">
+		<properties/>
+		<system-out>process death: partial temporary, complete temporary and published revision survive cold start with confirmed edits, reported ignored leftovers, a refused stale cache and a clean-analysis oracle
+</system-out>
+	</testcase>
+	<testcase name="invalidation_headless" classname="invalidation_headless" time="0.768143" status="run">
+		<properties/>
+		<system-out>invalidation headless: enabled rebuild differs, disabled run serves stale text, status names the row
+</system-out>
+	</testcase>
+</testsuite>

@@ -1,0 +1,18 @@
+{
+  "profile": "elf32-arm-base",
+  "operations": {
+    "load": 6,
+    "listing": 6,
+    "cfg": 6,
+    "lift": 6,
+    "decompile": 6,
+    "typed_abi_storage": 2,
+    "assembler": 2,
+    "patch_export": 2
+  },
+  "samples": 2,
+  "sha256": [
+    "09b0e9c319aab1ce1eeb41efd73a2c07230fcc24427ac7e26f1861f55573b66b",
+    "be29692f53aff1ad9a81c7c974711e9e21ce1fa45807bd651adfa9d6365f18dc"
+  ]
+}

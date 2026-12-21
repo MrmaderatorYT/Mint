@@ -1,0 +1,165 @@
+I/MintCore: loaded ELF: arm64, entry 0x0, 38 sections, 12085 symbols, 4267 relocs
+I/MintCore: seeded 2878 analysis roots, 2878 function boundaries
+I/MintCore: linear sweep found 7 additional function candidates
+I/MintCore: analysis: 2885 functions, 130845 instructions, 25351 blocks, 33458 edges, 1138 incomplete
+I/MintCore: seeded 2878 analysis roots, 2878 function boundaries
+I/MintCore: linear sweep found 7 additional function candidates
+I/MintCore: analysis: 2885 functions, 130845 instructions, 25351 blocks, 33458 edges, 1138 incomplete
+file          : /Users/dmytoparkhomenko/Library/Android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so (9236352 bytes)
+
+arch          : arm64
+type          : 3 (PIE/shared)
+entry         : 0x0
+soname        : libc++_shared.so
+stripped      : no
+sections      : 38
+symbols       : 12085
+relocations   : 4267
+plt stubs     : 479
+needed libs   : 3
+
+memory map (4 segments, span 0x0-0x145150)
+  0x00000000-0x000988a0  r--  file-backed 624800
+  0x0009c8a0-0x0012b898  r-x  file-backed 585720
+  0x0012f898-0x0013a000  rw-  file-backed 39832
+  0x0013d430-0x00145150  rw-  file-backed 568
+
+allocated sections
+  .note.android.ident    0x000002e0 size 152        
+  .note.gnu.build-id     0x00000378 size 36         
+  .note.gnu.property     0x000003a0 size 32         
+  .dynsym                0x000003c0 size 60048      
+  .gnu.version           0x0000ee50 size 5004       
+  .gnu.version_r         0x000101dc size 64         
+  .gnu.hash              0x00010220 size 15812      
+  .hash                  0x00013fe4 size 20024      
+  .dynstr                0x00018e1c size 119023     
+  .rela.dyn              0x00035f10 size 90912      
+  .rela.plt              0x0004c230 size 11496      
+  .rodata                0x0004ef20 size 149352     
+  .gcc_except_table      0x00073688 size 22808      
+  .eh_frame_hdr          0x00078fa0 size 19188      
+  .eh_frame              0x0007da98 size 110088     
+  .text                  0x0009c8a0 size 573924     X
+  __lcxx_override        0x00128a84 size 268        X
+  .plt                   0x00128b90 size 11528      X
+  .data.rel.ro           0x0012f898 size 33960      
+  .fini_array            0x00137d40 size 16         
+  .init_array            0x00137d50 size 24         
+  .dynamic               0x00137d68 size 464        
+  .got                   0x00137f38 size 1512       
+  .got.plt               0x00138520 size 3856       
+  .relro_padding         0x00139430 size 3024       
+  .data                  0x0013d430 size 568        
+  .bss                   0x0013d680 size 31440      
+
+DT_NEEDED
+  libc.so
+  libm.so
+  libdl.so
+
+initialisers (3) — where packers and anti-analysis code live
+  0x001245c4  init_have_lse_atomics
+  0x00124908  __init_cpu_features
+  0x000ebce4  _GLOBAL__I_000100
+
+defined function symbols: 4230 (first 15)
+  0x000e867c  size 140      _ZNSt6__ndk118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEOS5_
+  0x000f89e8  size 100      _ZNKSt6__ndk18time_getIcNS_19istreambuf_iteratorIcNS_11char_traitsIcEEEEE9__get_dayERiRS4_S4_RjRKNS_5ctypeIcEE
+  0x000fbc0c  size 16       _ZNKSt6__ndk110moneypunctIwLb0EE11do_groupingEv
+  0x000cd274  size 8        _ZNSt6__ndk13pmr15memory_resourceD1Ev
+  0x0011bef8  size 152      _ZNSt6__ndk112strstreambufC2EPclS1_
+  0x000b8088  size 92       __cxa_throw
+  0x000d6174  size 356      _ZNSt6__ndk14stoiERKNS_12basic_stringIwNS_11char_traitsIwEENS_9allocatorIwEEEEPmi
+  0x0011ce0c  size 836      _ZNSt6__ndk14__fs10filesystem15directory_entry12__do_refreshEv
+  0x0009d884  size 8        _ZNSt9exceptionD2Ev
+  0x000ed3f8  size 8        _ZNKSt6__ndk17num_getIcNS_19istreambuf_iteratorIcNS_11char_traitsIcEEEEE6do_getES4_S4_RNS_8ios_baseERjS8_
+  0x000f9b14  size 344      _ZNKSt6__ndk18time_getIwNS_19istreambuf_iteratorIwNS_11char_traitsIwEEEEE14do_get_weekdayES4_S4_RNS_8ios_baseERjP2tm
+  0x001197b8  size 192      _ZNSt6__ndk17codecvtIwc9mbstate_tED1Ev
+  0x0010f468  size 252      _ZNKSt6__ndk115__codecvt_utf16IwLb1EE5do_inER9mbstate_tPKcS5_RS5_PwS7_RS7_
+  0x000fbc2c  size 16       _ZNKSt6__ndk110moneypunctIwLb0EE16do_positive_signEv
+  0x0009dacc  size 44       _ZNSt12domain_errorD0Ev
+
+relocations by encoding
+  rela             4267
+  rel              0
+  android-packed   0
+  relr             0
+
+PLT stubs (stride 24, first 6 by address)
+  0x00128bb0  __cxa_finalize
+  0x00128bc8  __cxa_atexit
+  0x00128be0  __cxa_allocate_exception
+  0x00128bf8  _ZNSt8bad_castC1Ev
+  0x00128c10  _ZNSt8bad_castD1Ev
+  0x00128c28  __cxa_throw
+
+==================== code analysis ====================
+instructions        : 130845
+functions           : 2885 (7 from linear sweep)
+basic blocks        : 25351
+cfg edges           : 33458
+indirect jumps (raw): 599  <- before IR/dataflow recovery
+undecodable sites   : 0
+incomplete functions: 1138
+.text coverage      : 515448 / 573924 bytes (89.8%)
+
+functions by origin
+  symbol         2393
+  initializer    5
+  plt-stub       479
+  unwind         1
+  linear-sweep   7
+
+entry evidence
+  proven         2878  <- proved function starts
+  candidate      0
+  shared         0
+  tail-exit      4
+  data?          3
+
+largest functions by block count
+  0x00102098   303 blocks  1718 insns  ind=0 [partial] proven_ZNSt6__ndk16locale5__impC2Em
+  0x000fe2e8   299 blocks  1116 insns  ind=0 [partial] proven_ZNSt6__ndk19money_getIwNS_19istreambuf_iteratorIwNS_11char_
+  0x000fc450   296 blocks  1053 insns  ind=0 [partial] proven_ZNSt6__ndk19money_getIcNS_19istreambuf_iteratorIcNS_11char_
+  0x000a5d60   222 blocks   996 insns  ind=1 [partial] proven_ZN12_GLOBAL__N_116itanium_demangle22AbstractManglingParserI
+  0x000a0cb0   194 blocks  1055 insns  ind=2 [partial] proven_ZN12_GLOBAL__N_116itanium_demangle22AbstractManglingParserI
+  0x000ce058   162 blocks   807 insns  ind=0 [partial] proven_ZNSt6__ndk118__d2exp_buffered_nEPcS0_dj
+  0x000a015c   152 blocks   637 insns  ind=0 [partial] proven_ZN12_GLOBAL__N_116itanium_demangle22AbstractManglingParserI
+  0x000a7734   141 blocks   608 insns  ind=1 [partial] proven_ZN12_GLOBAL__N_116itanium_demangle22AbstractManglingParserI
+
+==================== symbol-extent validation ====================
+functions checked      : 4227
+boundary overruns      : 0 (0.00%)
+exact end match        : 3349 (79.2%)
+mean in-range coverage : 94.2%
+  ! 0 function root(s) are unproven candidates and 3 decoded run(s) have no control transfer and read like data; their entries are not proved function starts
+
+==================== ir lifting ====================
+functions lifted    : 2885
+machine insns       : 130845
+ir ops              : 332461  (2.54 ops per machine insn)
+temporaries         : 151878
+unmodelled insns    : 291  (0.22% of machine insns)
+fully modelled fns  : 2841 / 2885 (98.5%)
+verifier failures   : 0 functions  <- structurally clean
+jump tables         : 599 indirect, 6 recovered, 170 CFG edges present, 0 added late
+
+top unmodelled instructions (the work list, by payoff)
+  81      id=1246  tbl       | tbl v6.16b, { v4.16b }, v3.16b  | tbl v7.16b, { v4.16b }, v2.16b  | tbl v16.16b, { v4.16b }, v1.16b
+  42      id=155   cmhi      | cmhi v2.4s, v6.4s, v2.4s  | cmhi v4.4s, v6.4s, v5.4s  | cmhi v3.4s, v6.4s, v3.4s
+  29      id=1388  uzp1      | uzp1 v2.8h, v4.8h, v2.8h  | uzp1 v3.8h, v5.8h, v3.8h  | uzp1 v4.8h, v16.8h, v4.8h
+  14      id=1182  str       | str q0, [x22, #0x20]!  | str q0, [x21, #0x58]!  | str q0, [x21, #0x60]!
+  14      id=512   ld1       | ld1 { v0.b }[1], [x9]  | ld1 { v1.b }[1], [x9]  | ld1 { v0.b }[2], [x10]
+  9       id=1180  stp       | stp q5, q7, [x12], #0x80  | stp q5, q7, [x12], #0x80  | stp q5, q7, [x12], #0x80
+  9       id=1364  ushl      | ushl v0.2d, v2.2d, v0.2d  | ushl v1.2d, v2.2d, v1.2d  | ushl v3.2d, v2.2d, v3.2d
+  8       id=761   mvni      | mvni v3.4s, #0x39  | mvni v6.4s, #9  | mvni v2.4s, #0x39
+  6       id=1279  uaddw2    | uaddw2 v2.4s, v3.4s, v2.8h  | uaddw2 v3.4s, v3.4s, v4.8h  | uaddw2 v16.4s, v2.4s, v3.8h
+  6       id=1280  uaddw     | uaddw v5.4s, v3.4s, v2.4h  | uaddw v7.4s, v3.4s, v4.4h  | uaddw v17.4s, v2.4s, v4.4h
+  6       id=745   movi      | movi v1.2s, #1, lsl #24  | movi v6.8b, #0xa9  | movi v4.8b, #9
+  5       id=319   extr      | extr x11, x12, x10, #0x3c  | extr x9, x12, x10, #0x3c  | extr x9, x11, x9, #0x3c
+  5       id=1313  umov      | mov x9, v1.d[1]  | mov x12, v0.d[1]  | mov x9, v0.d[1]
+  5       id=109   brk       | brk #1  | brk #1  | brk #1
+  5       id=1415  xtn       | xtn v2.8b, v2.8h  | xtn v3.8b, v3.8h  | xtn v5.8b, v5.8h
+  (37 distinct unmodelled opcodes)
+exit=0

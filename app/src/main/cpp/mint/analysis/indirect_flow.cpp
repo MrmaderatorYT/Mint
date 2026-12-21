@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <map>
 
 namespace mint {
 namespace {
@@ -24,19 +23,19 @@ bool same(const Fact& a,const Fact& b){
 class Recovery {
 public:
     Recovery(const ElfImage& image,const SsaFunction& function,const IndirectFlowOptions& options)
-        :image_(image),f_(function),o_(options),facts_(function.values.size()){
-        for(const auto& relocation:image.relocations())relocations_.emplace(relocation.offset,&relocation);
-    }
+        :image_(image),f_(function),o_(options),facts_(function.values.size()){}
     Status run(IndirectFlowReport* output);
 private:
     const ElfImage& image_;const SsaFunction& f_;const IndirectFlowOptions& o_;
     std::vector<Fact> facts_;
-    std::map<Address,const ElfRelocation*> relocations_;
     size_t work_=0;bool workLimit_=false;
     bool work(){if(work_>=o_.maxWork){workLimit_=true;return false;}++work_;return true;}
     void bound(Fact* fact){
         std::sort(fact->values.begin(),fact->values.end());fact->values.erase(std::unique(fact->values.begin(),fact->values.end()),fact->values.end());
         if(fact->values.size()>o_.maxSetSize){fact->values.resize(o_.maxSetSize);fact->unknown=true;}
+        // These cases already satisfy the dependency bound. Keep the bounded
+        // compact vector for larger inputs so a wide phi cannot pin temporary storage.
+        if (fact->dependencies.size() <= 1) return;
         std::sort(fact->dependencies.begin(),fact->dependencies.end(),[](const auto& a,const auto& b){return a.start<b.start || (a.start==b.start && a.end<b.end);});
         std::vector<IndirectFlowDependency> merged;
         for(const auto& dep:fact->dependencies){if(!merged.empty() && merged.back().end>=dep.start)merged.back().end=std::max(merged.back().end,dep.end);else merged.push_back(dep);}
@@ -47,7 +46,10 @@ private:
         into->unknown|=from.unknown;into->provenance|=from.provenance;
         into->dependencies.insert(into->dependencies.end(),from.dependencies.begin(),from.dependencies.end());
     }
-    Fact value(SsaId id) const {return id<facts_.size()?facts_[id]:Fact{{},{},0,true};}
+    const Fact& value(SsaId id) const {
+        static const Fact unknown{{},{},0,true};
+        return id < facts_.size() ? facts_[id] : unknown;
+    }
     Fact evaluate(SsaId id);
     Fact operation(const SsaInsn& instruction,u8 width);
     bool readOnly(Address at,u8 width,u64* output,bool* relocated);
@@ -58,11 +60,10 @@ bool Recovery::readOnly(Address address,u8 width,u64* output,bool* relocated){
     const auto* segment=image_.memory().segmentAt(address);
     if(!segment || segment->writable() || image_.memory().hasOverlaps() || image_.memory().viewAt(address,width).size()!=width)return false;
     *relocated=false;
-    const auto relocation=relocations_.find(address);
-    if(width==image_.pointerSize() && relocation!=relocations_.end()){
-        const auto& record=*relocation->second;
-        if(!record.symbolName.empty()){
-            const auto* symbol=image_.findSymbol(record.symbolName);
+    const auto* relocation = width == image_.pointerSize() ? image_.relocationAt(address) : nullptr;
+    if(relocation){
+        if(!relocation->symbolName.empty()){
+            const auto* symbol = image_.findSymbol(relocation->symbolName);
             if(!symbol || symbol->undefined)return false;
         }
         Address target=0;
@@ -93,7 +94,10 @@ bool Recovery::binary(MintOp op,u64 a,u64 b,u8 width,u8 outputWidth,u64* result)
 }
 Fact Recovery::operation(const SsaInsn& instruction,u8 width){
     if(instruction.dead)return Fact{{},{},0,true};
-    Fact a=value(instruction.use[0]),b=value(instruction.use[1]),c=value(instruction.use[2]),out;
+    const Fact& a = value(instruction.use[0]);
+    const Fact& b = value(instruction.use[1]);
+    const Fact& c = value(instruction.use[2]);
+    Fact out;
     const auto sourceWidth=[&](SsaId id){return id<f_.values.size()?f_.values[id].storage.size:u8{0};};
     if(instruction.op==MintOp::kSelect){
         const bool yes=a.unknown || std::any_of(a.values.begin(),a.values.end(),[](u64 v){return v!=0;});
@@ -137,7 +141,7 @@ Fact Recovery::evaluate(SsaId id){
     if(value.def==SsaDef::kPhi){
         if(value.defIndex>=f_.phis.size() || f_.phis[value.defIndex].dest!=id || f_.phis[value.defIndex].dead)return Fact{{},{},0,true};
         Fact out;out.provenance=kPhi;
-        for(SsaId argument:f_.phis[value.defIndex].args){const auto fact=this->value(argument);evidence(&out,fact);out.values.insert(out.values.end(),fact.values.begin(),fact.values.end());}
+        for(SsaId argument:f_.phis[value.defIndex].args){const auto& fact=this->value(argument);evidence(&out,fact);out.values.insert(out.values.end(),fact.values.begin(),fact.values.end());}
         bound(&out);return out;
     }
     if(value.def!=SsaDef::kInsn || value.defIndex>=f_.insns.size() || f_.insns[value.defIndex].dest!=id)return Fact{{},{},0,true};
@@ -178,7 +182,8 @@ Status Recovery::run(IndirectFlowReport* output){
             if(definition.def==SsaDef::kInsn && definition.defIndex<f_.insns.size()){
                 const auto& operation=f_.insns[definition.defIndex];
                 if(operation.op==MintOp::kAnd){
-                    const Fact left=value(operation.use[0]),right=value(operation.use[1]);
+                    const Fact& left = value(operation.use[0]);
+                    const Fact& right = value(operation.use[1]);
                     if(right.values.size()==1 && right.values.front()==(mask(image_.pointerSize())&~u64{1}) && !right.unknown){tagged=left;fact.provenance|=kInterworking;}
                     else if(left.values.size()==1 && left.values.front()==(mask(image_.pointerSize())&~u64{1}) && !left.unknown){tagged=right;fact.provenance|=kInterworking;}
                 }
@@ -202,15 +207,14 @@ Status Recovery::run(IndirectFlowReport* output){
         site.reason=site.complete?"all paths have bounded proven executable targets":(!report.converged?"finite-set work limit reached":"unknown path, mutable memory, unsupported operation or invalid target");
         report.sites.push_back(std::move(site));
     }
-    // Register SSA deliberately does not invent clobbers for unmodeled machine
-    // instructions. A target definition surviving such an intrinsic is not a
-    // proof of the runtime register value. Likewise an unresolved branch can
-    // introduce predecessors omitted from this candidate CFG. Keep observations
-    // as partial evidence until both the semantics and CFG are closed.
+    // Clobber definitions block stale register values, but an opaque operation
+    // may also change control flow or memory. The evaluator already tracks
+    // named undefined values through their uses. An unresolved branch can add
+    // predecessors omitted from this CFG, so keep observations partial there.
     bool opaque=false,unclosed=false;
     for(const auto& instruction:f_.insns)if(!instruction.dead){
-        opaque|=instruction.op==MintOp::kIntrinsic || instruction.op==MintOp::kUndefined;
-        if(instruction.op==MintOp::kCondBranch){const auto target=value(instruction.use[1]);if(target.unknown || target.values.empty())unclosed=true;}
+        opaque|=instruction.op==MintOp::kIntrinsic;
+        if(instruction.op==MintOp::kCondBranch){const auto& target=value(instruction.use[1]);if(target.unknown || target.values.empty())unclosed=true;}
     }
     for(const auto& site:report.sites)if(!site.call && !site.complete)unclosed=true;
     if(opaque || unclosed)for(auto& site:report.sites)if(site.complete){

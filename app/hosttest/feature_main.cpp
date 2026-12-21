@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <vector>
 #include <unistd.h>
 #include <cstdio>
+#include <zlib.h>
 #include "mint/session.h"
 
 #include "mint/db/database.h"
@@ -144,15 +146,43 @@ bool check(bool condition, const char* message) {
 void append16(std::vector<u8>* bytes, u16 value) { bytes->push_back(static_cast<u8>(value)); bytes->push_back(static_cast<u8>(value >> 8)); }
 void append32(std::vector<u8>* bytes, u32 value) { for (int i = 0; i < 4; ++i) bytes->push_back(static_cast<u8>(value >> (i * 8))); }
 
-std::vector<u8> storedZip(const std::string& name, const std::string& content) {
+std::vector<u8> rawZip(const std::string& name, u16 method, const std::string& payload,
+                       u32 uncompressedSize, u32 crc) {
     std::vector<u8> zip;
-    append32(&zip, 0x04034b50); append16(&zip, 20); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append32(&zip, 0); append32(&zip, content.size()); append32(&zip, content.size()); append16(&zip, name.size()); append16(&zip, 0);
-    zip.insert(zip.end(), name.begin(), name.end()); zip.insert(zip.end(), content.begin(), content.end());
+    append32(&zip, 0x04034b50); append16(&zip, 20); append16(&zip, 0); append16(&zip, method); append16(&zip, 0); append16(&zip, 0); append32(&zip, crc); append32(&zip, payload.size()); append32(&zip, uncompressedSize); append16(&zip, name.size()); append16(&zip, 0);
+    zip.insert(zip.end(), name.begin(), name.end()); zip.insert(zip.end(), payload.begin(), payload.end());
     const u32 centralOffset = static_cast<u32>(zip.size());
-    append32(&zip, 0x02014b50); append16(&zip, 20); append16(&zip, 20); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append32(&zip, 0); append32(&zip, content.size()); append32(&zip, content.size()); append16(&zip, name.size()); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append32(&zip, 0); append32(&zip, 0);
+    append32(&zip, 0x02014b50); append16(&zip, 20); append16(&zip, 20); append16(&zip, 0); append16(&zip, method); append16(&zip, 0); append16(&zip, 0); append32(&zip, crc); append32(&zip, payload.size()); append32(&zip, uncompressedSize); append16(&zip, name.size()); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append16(&zip, 0); append32(&zip, 0); append32(&zip, 0);
     zip.insert(zip.end(), name.begin(), name.end());
-    append32(&zip, 0x06054b50); append16(&zip, 0); append16(&zip, 0); append16(&zip, 1); append16(&zip, 1); append32(&zip, static_cast<u32>(zip.size()) - centralOffset); append32(&zip, centralOffset); append16(&zip, 0);
+    const u32 centralSize = static_cast<u32>(zip.size()) - centralOffset;
+    append32(&zip, 0x06054b50); append16(&zip, 0); append16(&zip, 0); append16(&zip, 1); append16(&zip, 1); append32(&zip, centralSize); append32(&zip, centralOffset); append16(&zip, 0);
     return zip;
+}
+
+u32 crcOf(const std::string& content) {
+    return crc32(0, reinterpret_cast<const Bytef*>(content.data()), content.size());
+}
+
+std::vector<u8> storedZip(const std::string& name, const std::string& content) {
+    return rawZip(name, 0, content, static_cast<u32>(content.size()), crcOf(content));
+}
+
+/// Raw-deflate `content`, optionally cut short to make a truncated stream.
+std::vector<u8> deflatedPayload(const std::string& content, size_t keep = 0) {
+    std::vector<u8> out(compressBound(content.size()) + 16);
+    z_stream stream{};
+    if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+        return {};
+    stream.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(content.data()));
+    stream.avail_in = static_cast<uInt>(content.size());
+    stream.next_out = out.data();
+    stream.avail_out = static_cast<uInt>(out.size());
+    const int code = deflate(&stream, Z_FINISH);
+    const size_t produced = out.size() - stream.avail_out;
+    deflateEnd(&stream);
+    if (code != Z_STREAM_END) return {};
+    out.resize(keep ? std::min(keep, produced) : produced);
+    return out;
 }
 
 }  // namespace
@@ -264,6 +294,47 @@ int main(int argc, char** argv) {
     std::vector<u8> zipBytes = storedZip("classes.dex", "dex-test"); ZipReader zip; std::vector<u8> extracted;
     if (!check(zip.open(ByteView(zipBytes.data(), zipBytes.size())).ok(), "ZIP opens")) return 1;
     if (!check(zip.extract("classes.dex", &extracted).ok() && std::string(extracted.begin(), extracted.end()) == "dex-test", "ZIP extracts entry")) return 1;
+    auto commentedZip = storedZip("classes.dex", "PK\x05\x06");
+    commentedZip[commentedZip.size() - 2] = 22;
+    append32(&commentedZip, 0x06054b50);
+    commentedZip.insert(commentedZip.end(), 18, 0);
+    if (!check(zip.open(ByteView(commentedZip.data(), commentedZip.size())).ok() &&
+               zip.extract("classes.dex", &extracted).ok(), "ZIP ignores end signatures in comments and entry contents")) return 1;
+    const auto valid = extracted;
+    commentedZip[30 + std::string("classes.dex").size()] ^= 1;
+    if (!check(!zip.extract("classes.dex", &extracted).ok() && extracted == valid,
+               "ZIP CRC failure leaves previous extraction intact")) return 1;
+    commentedZip.pop_back();
+    if (!check(!zip.open(ByteView(commentedZip.data(), commentedZip.size())).ok() && zip.entries().empty(),
+               "ZIP rejects truncated end record comment and clears previous entries")) return 1;
+
+    // Decompression is the one place an APK entry can cost unbounded work. The
+    // declared size is the allocation, so it must agree with the stream and the
+    // stream must terminate inside the declared extent.
+    const std::string plain = "deflate me, then compare every byte of the result";
+    const auto deflated = deflatedPayload(plain);
+    const auto deflatedZip = rawZip("classes.dex", 8, std::string(deflated.begin(), deflated.end()), plain.size(), crcOf(plain));
+    ZipReader inflating;
+    if (!check(!deflated.empty() && inflating.open(ByteView(deflatedZip.data(), deflatedZip.size())).ok() &&
+               inflating.extract("classes.dex", &extracted).ok() &&
+               std::string(extracted.begin(), extracted.end()) == plain, "ZIP inflates a deflated entry exactly")) return 1;
+    const auto lying = rawZip("classes.dex", 8, std::string(deflated.begin(), deflated.end()), plain.size() + 4, crcOf(plain));
+    if (!check(!inflating.open(ByteView(lying.data(), lying.size())).ok() ||
+               !inflating.extract("classes.dex", &extracted).ok(), "ZIP rejects an entry that inflates short of the declared size")) return 1;
+    const auto roomy = rawZip("classes.dex", 8, std::string(deflated.begin(), deflated.end()), plain.size() - 1, crcOf(plain));
+    if (!check(!inflating.open(ByteView(roomy.data(), roomy.size())).ok() ||
+               !inflating.extract("classes.dex", &extracted).ok(), "ZIP rejects an entry whose declared size is too small")) return 1;
+    const auto cut = deflatedPayload(plain, deflated.size() - 3);
+    const auto truncatedEntry = rawZip("classes.dex", 8, std::string(cut.begin(), cut.end()), plain.size(), crcOf(plain));
+    if (!check(!inflating.open(ByteView(truncatedEntry.data(), truncatedEntry.size())).ok() ||
+               !inflating.extract("classes.dex", &extracted).ok(), "ZIP rejects a truncated deflate stream")) return 1;
+    const auto wrongCrc = rawZip("classes.dex", 8, std::string(deflated.begin(), deflated.end()), plain.size(), crcOf(plain) + 1);
+    if (!check(!inflating.open(ByteView(wrongCrc.data(), wrongCrc.size())).ok() ||
+               !inflating.extract("classes.dex", &extracted).ok(), "ZIP compares the checksum before publishing bytes")) return 1;
+    const auto oversized = rawZip("classes.dex", 8, std::string(deflated.begin(), deflated.end()), 256u * 1024 * 1024 + 1, crcOf(plain));
+    if (!check(!inflating.open(ByteView(oversized.data(), oversized.size())).ok() ||
+               inflating.extract("classes.dex", &extracted).code() == ErrorCode::kTooLarge,
+               "ZIP refuses an entry above the extraction budget")) return 1;
 
     Database database;
     if (!check(database.open(":memory:").ok(), "SQLite opens through runtime API")) return 1;

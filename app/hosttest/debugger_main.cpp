@@ -369,10 +369,36 @@ void svr4Modules() {
     require(modules.empty(),"empty inventory replaces stale modules");
 }
 
+void dapIdentity(){
+    auto input=wire(dapHandshake()+event(6,"process","{\"systemProcessId\":456,\"name\":\"restarted\"}")+response(7,4,"threads","{\"threads\":[{\"id\":7}]}"));
+    DebuggerClient client;dapAttach(client,input);
+    require(client.snapshot().identityEstablished&&client.snapshot().processId==123,"explicit DAP attach establishes the process identity");
+    const auto generation=client.snapshot().targetGeneration;
+    okay(client.setImageMappings({{0x1000,0x7000000ULL,0x100,"fixture"}},"image-digest"),"DAP explicit ASLR mapping");
+    Address runtime=0;okay(client.imageToRuntime(0x1010,&runtime),"DAP image address resolves");require(runtime==0x7000010ULL,"DAP mapping uses the recorded slide");
+    std::vector<DebuggerThread> threads;okay(client.threads(&threads),"adapter process event precedes the response");
+    require(client.snapshot().processId==456&&client.snapshot().targetGeneration>generation,"a different systemProcessId is a process change");
+    require(client.snapshot().activeMappings==0&&client.snapshot().imageId.empty()&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"process change drops the DAP mapping into the stale archive");
+    const auto stale=client.imageToRuntime(0x1010,&runtime);
+    require(!stale.ok()&&stale.code()==ErrorCode::kNotFound&&stale.message().find("process 0x7b")!=std::string::npos,"stale diagnostic names the old process");
+    okay(client.setImageMappings({{0x1000,0x9000000ULL,0x100,"fixture"}},"image-digest"),"re-map after the process change");
+    input->input+=response(8,5,"continue")+event(9,"exited","{\"exitCode\":0}");
+    okay(client.resume(),"resume toward target exit");okay(client.waitForStop(),"target exit event");
+    require(client.snapshot().state==DebuggerState::kExited&&!client.snapshot().identityEstablished,"exit drops the identity");
+    require(client.snapshot().activeMappings==0&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"exit stales the mapping");
+    require(debuggerSnapshotText(client.snapshot()).find("not established")!=std::string::npos&&debuggerSnapshotText(client.snapshot()).find("address mappings: 0 active")!=std::string::npos,"snapshot text states the dropped identity and mapping");
+    client.disconnect();
+    auto second=wire(dapHandshake());
+    okay(connect(client,second,DebuggerBackend::kLldbDap),"reconnect after exit");
+    okay(client.attachProcess(456,"/tmp/fixture"),"attach the restarted process");
+    require(client.snapshot().activeMappings==0&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"reattach does not resurrect the pre-exit mapping");
+    require(debuggerSnapshotText(client.snapshot()).find("address mappings: 0 active, 2 stale")!=std::string::npos,"stale archive survives the reconnect");
+}
 int main() {
     svr4Modules();
     inputValidation();
     expandedWorkspace();
+    dapIdentity();
     for (size_t fragment : {size_t(1), size_t(2), size_t(3), size_t(64), size_t(4096)}) { rspWorkflow(fragment); dapWorkflow(fragment); }
     hostileRsp(); hostileDap();
     tcpRspWorkflow(); tcpDapWorkflow(); tcpFaults(DebuggerBackend::kGdbRemote); tcpFaults(DebuggerBackend::kLldbDap);

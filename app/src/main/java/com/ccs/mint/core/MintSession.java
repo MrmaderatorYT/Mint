@@ -23,6 +23,12 @@ import java.util.List;
  * crossing per screenful is the difference between scrolling smoothly and not.
  */
 public final class MintSession implements Closeable {
+    // Keep this order aligned with Session::AnalysisPhase across JNI.
+    public enum AnalysisPhase {
+        IDLE, RESTORING_CACHE, DISCOVERING, FINALIZING, SAVING_CACHE, READY
+    }
+
+    private static final AnalysisPhase[] ANALYSIS_PHASES = AnalysisPhase.values();
 
     /** Bit flags in the {@code flags} column of {@link #functions}. */
     public static final int FLAG_INCOMPLETE = 1;
@@ -38,7 +44,13 @@ public final class MintSession implements Closeable {
     public static final int STAT_UNDECODABLE = 5;
     public static final int STAT_INCOMPLETE_FUNCTIONS = 6;
     public static final int STAT_SWEEP_FUNCTIONS = 7;
-    public static final int STAT_COUNT = 8;
+    // Entry evidence, so an unproved root is countable and not just a function.
+    public static final int STAT_PROVEN_ENTRIES = 8;
+    public static final int STAT_CANDIDATE_ENTRIES = 9;
+    public static final int STAT_SHARED_ENTRIES = 10;
+    public static final int STAT_TAIL_EXIT_ENTRIES = 11;
+    public static final int STAT_DATA_ENTRIES = 12;
+    public static final int STAT_COUNT = 13;
 
     private long handle;
 
@@ -121,6 +133,13 @@ public final class MintSession implements Closeable {
         return nativeProgress(handle);
     }
 
+    /** Native phase of initial analysis. Poll while the worker keeps the handle open. */
+    public AnalysisPhase analysisPhase() {
+        checkOpen();
+        int phase = nativeAnalysisPhase(handle);
+        return phase >= 0 && phase < ANALYSIS_PHASES.length ? ANALYSIS_PHASES[phase] : AnalysisPhase.IDLE;
+    }
+
     /** Newline-separated {@code key=value} description of the loaded image. */
     @NonNull
     public String imageSummary() {
@@ -195,7 +214,8 @@ public final class MintSession implements Closeable {
     public enum DecompilationStatus {
         COMPLETE, PARTIAL, UNSUPPORTED, BUDGET_EXHAUSTED, ERROR, CANCELLED;
 
-        static DecompilationStatus fromNative(String token) {
+        /** Token contract shared with the native report. Unknown tokens are ERROR. */
+        public static DecompilationStatus fromNative(String token) {
             return switch (token) {
                 case "complete" -> COMPLETE;
                 case "partial" -> PARTIAL;
@@ -206,23 +226,64 @@ public final class MintSession implements Closeable {
             };
         }
 
+        /** Token of the native report, for logs and exports. */
+        public String token() {
+            return switch (this) {
+                case COMPLETE -> "complete";
+                case PARTIAL -> "partial";
+                case UNSUPPORTED -> "unsupported";
+                case BUDGET_EXHAUSTED -> "budget-exhausted";
+                case CANCELLED -> "cancelled";
+                case ERROR -> "error";
+            };
+        }
+
+        /** complete and partial publish text; the rest do not. */
         public boolean isUsable() {
             return this == COMPLETE || this == PARTIAL;
+        }
+    }
+
+    /**
+     * What a completeness verdict is about: one analysis measured against one
+     * support-matrix cell. A status is never a verdict on the whole file.
+     */
+    public static final class CompletenessScope {
+        public final String analysis;
+        public final String profile;
+        public final String cell;
+        public final String contract;
+
+        public CompletenessScope(String analysis, String profile, String cell, String contract) {
+            this.analysis = analysis;
+            this.profile = profile;
+            this.cell = cell;
+            this.contract = contract;
+        }
+
+        public boolean isListed() {
+            return !"unlisted".equals(cell);
         }
     }
 
     public static final class DecompileDiagnostic {
         public final DecompilationStatus status;
         public final String reason;
+        public final String analysis;
+        public final String cell;
         @Nullable public final Long address;
         /** End of a verified instruction at this address, exclusive. */
         @Nullable public final Long instructionEnd;
+        public final String action;
 
         private DecompileDiagnostic(String[] view, int index) {
             status = DecompilationStatus.fromNative(view[index]);
-            reason = view[index + 1];
-            address = parseAddress(view[index + 2]);
-            instructionEnd = parseAddress(view[index + 3]);
+            analysis = view[index + 1];
+            cell = view[index + 2];
+            reason = view[index + 3];
+            address = parseAddress(view[index + 4]);
+            instructionEnd = parseAddress(view[index + 5]);
+            action = view[index + 6];
         }
 
         @Nullable private static Long parseAddress(String value) {
@@ -232,18 +293,23 @@ public final class MintSession implements Closeable {
 
     public static final class DecompileView {
         public final DecompilationStatus status;
+        public final CompletenessScope scope;
         public final String report;
         public final String anchors;
         public final String diagnostic;
         public final List<DecompileDiagnostic> diagnostics;
+
+        private static final int HEADER = 8;
+        private static final int DIAGNOSTIC_FIELDS = 7;
 
         private DecompileView(String[] view) {
             report = view[0];
             anchors = view[1];
             status = DecompilationStatus.fromNative(view[2]);
             diagnostic = view[3];
+            scope = new CompletenessScope(view[4], view[5], view[6], view[7]);
             List<DecompileDiagnostic> details = new ArrayList<>();
-            for (int index = 4; index + 3 < view.length; index += 4) {
+            for (int index = HEADER; index + DIAGNOSTIC_FIELDS <= view.length; index += DIAGNOSTIC_FIELDS) {
                 details.add(new DecompileDiagnostic(view, index));
             }
             diagnostics = Collections.unmodifiableList(details);
@@ -377,6 +443,17 @@ public final class MintSession implements Closeable {
         return nativeWarnings(handle);
     }
 
+    /**
+     * The recovery policy for this project, one line: what is kept from the last
+     * published revision, which unfinished save/cache files of a dead process are
+     * ignored, and that undo history does not survive a process.
+     */
+    @NonNull
+    public String recoveryText() {
+        checkOpen();
+        return nativeRecoveryText(handle);
+    }
+
     public boolean isOpen() {
         return handle != 0;
     }
@@ -400,6 +477,18 @@ public final class MintSession implements Closeable {
     public void edit(long address,String kind,String value) { checkOpen(); nativeEdit(handle,address,kind,value); }
     public String annotation(long address,String kind) { checkOpen(); return nativeAnnotation(handle,address,kind); }
     public void undoEdit(boolean redo) { checkOpen(); nativeUndo(handle,redo); }
+    /**
+     * Commits related records as one undo step and one commit point.
+     *
+     * Records are separated by `;` or a newline, each `<address> <kind> [value]`;
+     * `#` starts a comment. One undo reverses all of them, so an edit that only
+     * makes sense as a whole — a prototype and the type it needs, a patch and the
+     * function boundary that gives it a body — never leaves half applied.
+     */
+    public void editBatch(String spec) { checkOpen(); nativeEditBatch(handle,spec); }
+    /** Undo steps available here. History is session-only and empty after a reopen. */
+    public int undoDepth() { checkOpen(); return nativeHistoryDepth(handle,false); }
+    public int redoDepth() { checkOpen(); return nativeHistoryDepth(handle,true); }
     public long programRevision() { checkOpen(); return nativeProgramRevision(handle); }
     public long canonicalAddress(long address) { checkOpen(); return nativeCanonicalAddress(handle, address); }
     /** Entry and half-open extent of the analyzed function owning this address. */
@@ -429,12 +518,18 @@ public final class MintSession implements Closeable {
     }
     public String importLibrary(String text,boolean signatures) {checkOpen();return nativePower(handle,"library-import",text,"",0,0,signatures);}
     public String signatureLibrary() {checkOpen();return nativePower(handle,"library-signatures","","",0,0,false);}
-    public String runScript(String source,boolean allowEdits) { checkOpen(); return nativeScript(handle,source,allowEdits); }
+    public String runScript(String source,boolean allowEdits) { return runScript(source, allowEdits, null); }
+    public String runScript(String source, boolean allowEdits, java.util.concurrent.atomic.AtomicBoolean cancelToken) {
+        checkOpen();
+        return nativeScript(handle, source, allowEdits, cancelToken);
+    }
     public String assemble(long address,String source,boolean apply) { checkOpen(); return nativeAssemble(handle,address,source,apply); }
     public String loadPlugin(String path,boolean trustNativeCode) {checkOpen();return nativePower(handle,"plugin-load",path,"",0,0,trustNativeCode);}
     /** Descriptor is borrowed. Call only in a verified isolated worker, or with explicit native-code trust. */
     public String loadPluginDescriptor(int fd) {checkOpen();if(fd<0)throw new IllegalArgumentException("Invalid plugin descriptor");return nativePower(handle,"plugin-load-fd","","",fd,0,true);}
     public String pluginCommands() {checkOpen();return nativePower(handle,"plugin-list","","",0,0,false);}
+    /** Revokes one loaded plugin again, or forgets a preview of it. */
+    public String unloadPlugin(String id) {checkOpen();if(id==null||id.isEmpty())throw new IllegalArgumentException("Missing plugin ID");return nativePower(handle,"plugin-unload",id,"",0,0,false);}
     public String runPlugin(String command,String arguments,boolean allowEdits) {checkOpen();return nativePower(handle,"plugin-run",command,arguments,0,0,allowEdits);}
     public String connectDebugger(String host,int port,boolean dap,boolean allowRemote) {checkOpen();return nativePower(handle,"debug-connect",host,dap?"dap":"rsp",0,port,allowRemote);}
     public String debugger(String operation,long address,long value) {checkOpen();return nativePower(handle,"debug",operation,"",address,value,false);}
@@ -444,21 +539,26 @@ public final class MintSession implements Closeable {
     public void defineType(String declaration) { checkOpen(); nativeType(handle,declaration,false); }
     public void eraseType(String name) { checkOpen(); nativeType(handle,name,true); }
     public void reanalyze() { checkOpen(); nativeReanalyze(handle); }
+    /** Drops the rebuildable analysis cache; the next analysis is a full one. */
+    public void discardDerivedCache() { checkOpen(); nativeDiscardDerivedCache(handle); }
     public void exportPatchedCopy(String newPath) throws IOException { checkOpen(); nativeExportPatched(handle,newPath); }
     private static native long nativeOpenRaw(String path,String arch,long base,long entry);
     private static native long nativeOpenMachO(String path,String architecture);
     private static native String[] nativeRawArchitectures();
     private static native String nativeProgramInfo(long handle,int kind,long address);
-    private static native String nativeScript(long handle,String source,boolean allowEdits);
+    private static native String nativeScript(long handle,String source,boolean allowEdits,java.util.concurrent.atomic.AtomicBoolean cancelToken);
     private static native String nativeAssemble(long handle,long address,String source,boolean apply);
     private static native String nativePower(long handle,String operation,String text,String arguments,long address,long value,boolean flag);
     private static native void nativeType(long handle,String declaration,boolean erase);
     private static native void nativeReanalyze(long handle);
+    private static native void nativeDiscardDerivedCache(long handle);
     private static native void nativeExportPatched(long handle,String path);
     private static native void nativeProject(long handle,String path);
     private static native void nativeEdit(long handle,long address,String kind,String value);
+    private static native void nativeEditBatch(long handle,String spec);
     private static native String nativeAnnotation(long handle,long address,String kind);
     private static native void nativeUndo(long handle,boolean redo);
+    private static native int nativeHistoryDepth(long handle,boolean redo);
     private static native long nativeProgramRevision(long handle);
     private static native long nativeCanonicalAddress(long handle,long address);
     private static native long[] nativeFunctionRangeAt(long handle,long address);
@@ -476,6 +576,8 @@ public final class MintSession implements Closeable {
     private static native void nativeCancel(long handle);
 
     private static native int nativeProgress(long handle);
+
+    private static native int nativeAnalysisPhase(long handle);
 
     private static native String nativeImageSummary(long handle);
 
@@ -517,4 +619,4 @@ public final class MintSession implements Closeable {
     private static native String nativeCallGraph(long handle);
 
     private static native String nativeWarnings(long handle);
-}
+    private static native String nativeRecoveryText(long handle);}

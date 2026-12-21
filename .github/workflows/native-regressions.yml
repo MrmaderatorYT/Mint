@@ -4,14 +4,32 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Tier to run by hand
+        type: choice
+        default: nightly
+        options: [nightly, release]
+  schedule:
+    - cron: '17 2 * * *'
 
 permissions:
   contents: read
 
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Three tiers, three jobs, three budgets. A job timeout stays above the profile
+# budget in quality/levels.json so the entry point reports the exhaustion itself
+# instead of the runner killing the job without a report.
 jobs:
-  state-and-semantics:
+  quality-pr:
+    if: >-
+      (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+      || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       CC: clang
       CXX: clang++
@@ -37,36 +55,141 @@ jobs:
           fi
           test -x "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           printf 'MINT_CORPUS_NDK=%s\n' "$ndk_root" >> "$GITHUB_ENV"
+          printf 'MINT_QUALITY_NDK_LIB=%s\n' \
+            "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" >> "$GITHUB_ENV"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
 
-      - name: Compare patched, restored, and full analyses
+      - name: Validate the level manifest
         shell: bash
-        run: |
-          mkdir -p build/ci-logs
-          app/hosttest/run.sh state build/ci-native 2>&1 | tee build/ci-logs/state.log
+        run: python3 tools/mint_quality.py validate
 
-      - name: Check headless outcomes and ELF64 semantics
+      - name: Run the fast merge tier
         shell: bash
-        run: |
-          cmake --build build/ci-native --parallel "$MINT_STATE_JOBS" \
-            --target mint_elf64_semantics_fixtures mint_control_flow_ast_test \
-            2>&1 | tee build/ci-logs/headless-build.log
-          ctest --test-dir build/ci-native --output-on-failure --no-tests=error \
-            -R '^(control_flow_ast|headless_script|headless_batch|elf64_semantics_aarch64|elf64_semantics_x86_64)$' \
-            --output-junit "$GITHUB_WORKSPACE/build/ci-logs/headless.xml" \
-            2>&1 | tee build/ci-logs/headless.log
+        env:
+          PATH: ${{ env.JAVA_HOME_17_X64 }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: python3 tools/mint_quality.py run --profile pr
 
-      - name: Check release provenance guard
-        shell: bash
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          python3 -m unittest discover -v -s tools/tests -p test_mint_release.py \
-            2>&1 | tee build/ci-logs/release-guard.log
-
-      - name: Save test logs
+      - name: Upload the quality report and logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: mint-native-regression-logs
-          path: build/ci-logs
-          if-no-files-found: ignore
+          name: mint-quality-report-pr
+          path: quality/runs
+          if-no-files-found: error
+          retention-days: 14
+
+  quality-nightly:
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.profile == 'nightly')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    env:
+      CC: clang
+      CXX: clang++
+      CMAKE_GENERATOR: Ninja
+      MINT_STATE_JOBS: '4'
+      ASAN_OPTIONS: halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Prepare host tools and compiler fixtures
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang ninja-build zlib1g-dev
+          ndk_version=28.2.13676358
+          ndk_root="$ANDROID_HOME/ndk/$ndk_version"
+          if [[ ! -x "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk_version"
+          fi
+          test -x "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          printf 'MINT_CORPUS_NDK=%s\n' "$ndk_root" >> "$GITHUB_ENV"
+          printf 'MINT_QUALITY_NDK_LIB=%s\n' \
+            "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" >> "$GITHUB_ENV"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Validate the level manifest
+        shell: bash
+        run: python3 tools/mint_quality.py validate
+
+      - name: Run the nightly corpus, sanitizer and fuzz tier
+        shell: bash
+        env:
+          PATH: ${{ env.JAVA_HOME_17_X64 }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: python3 tools/mint_quality.py run --profile nightly
+
+      - name: Upload the quality report, logs and fuzz artefacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mint-quality-report-nightly
+          path: quality/runs
+          if-no-files-found: error
+          retention-days: 30
+
+  quality-release:
+    if: >-
+      startsWith(github.ref, 'refs/tags/v')
+      || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      CC: clang
+      CXX: clang++
+      CMAKE_GENERATOR: Ninja
+      MINT_STATE_JOBS: '4'
+      ASAN_OPTIONS: halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Prepare host tools and compiler fixtures
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang ninja-build zlib1g-dev
+          ndk_version=28.2.13676358
+          ndk_root="$ANDROID_HOME/ndk/$ndk_version"
+          if [[ ! -x "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk_version"
+          fi
+          test -x "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          printf 'MINT_CORPUS_NDK=%s\n' "$ndk_root" >> "$GITHUB_ENV"
+          printf 'MINT_QUALITY_NDK_LIB=%s\n' \
+            "$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" >> "$GITHUB_ENV"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Validate the level manifest
+        shell: bash
+        run: python3 tools/mint_quality.py validate
+
+      - name: Run every release level
+        shell: bash
+        env:
+          PATH: ${{ env.JAVA_HOME_17_X64 }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: python3 tools/mint_quality.py run --profile release --fail-on-gaps --pin
+
+      - name: Report the uncovered platforms
+        if: always()
+        shell: bash
+        run: |
+          report=$(find quality/runs -name report.md -newermt '-6 hours' | head -1)
+          test -n "$report"
+          sed -n '/## Uncovered platforms/,/## Path hygiene/p' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the quality report, logs, fuzz and device artefacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mint-quality-report-release
+          path: quality/runs
+          if-no-files-found: error
+          retention-days: 90

@@ -1,0 +1,35 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/abi-02
+      Start 10: program_recovery
+ 1/13 Test #10: program_recovery .................   Passed    1.92 sec
+      Start 14: big_endian
+ 2/13 Test #14: big_endian .......................   Passed    0.23 sec
+      Start 23: interprocedural_prototypes
+ 3/13 Test #23: interprocedural_prototypes .......   Passed    0.14 sec
+      Start 27: signature_libraries
+ 4/13 Test #27: signature_libraries ..............   Passed    1.87 sec
+      Start 32: analysis_depth
+ 5/13 Test #32: analysis_depth ...................   Passed    0.22 sec
+      Start 36: riscv_calling_conventions
+ 6/13 Test #36: riscv_calling_conventions ........   Passed    0.50 sec
+      Start 37: aapcs_aggregate_storage
+ 7/13 Test #37: aapcs_aggregate_storage ..........   Passed    0.15 sec
+      Start 38: memory_phi_semantics
+ 8/13 Test #38: memory_phi_semantics .............   Passed    0.40 sec
+      Start 44: interprocedural_session_memory
+ 9/13 Test #44: interprocedural_session_memory ...   Passed    1.91 sec
+      Start 45: interprocedural_memory_effects
+10/13 Test #45: interprocedural_memory_effects ...   Passed    2.18 sec
+      Start 46: interprocedural_type_evidence
+11/13 Test #46: interprocedural_type_evidence ....   Passed    0.26 sec
+      Start 50: tail_call_ir
+12/13 Test #50: tail_call_ir .....................   Passed    0.21 sec
+      Start 52: interprocedural_type_session
+13/13 Test #52: interprocedural_type_session .....   Passed    3.53 sec
+
+100% tests passed out of 13
+
+Label Time Summary:
+prod003    =   9.80 sec*proc (5 tests)
+
+Total Test time (real) =  13.55 sec
+exit=0

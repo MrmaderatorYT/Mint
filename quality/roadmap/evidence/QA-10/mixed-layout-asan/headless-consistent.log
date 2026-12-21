@@ -1,0 +1,17 @@
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 1; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint64_t _start(void) {
+    uintptr_t in_rsp;
+    uint64_t v3;
+    uint64_t *const mint_stack_p0_8 = (uint64_t*)((uintptr_t)in_rsp); /* entry SP + 0; memory-backed alias */
+
+block_0:;
+    v3 = *mint_stack_p0_8;
+    return 0x7;
+}

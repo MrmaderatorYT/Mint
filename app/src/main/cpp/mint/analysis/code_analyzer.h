@@ -84,6 +84,9 @@ public:
         bool reachedInstructionLimit = false;
     };
     Snapshot snapshot() const;
+    /// The fresh fixed point left cases provisional and fell back to static
+    /// discovery. This partial result is usable, but not offered for replay.
+    bool discardedSwitchProposals() const { return discardedSwitchProposals_; }
 
     /// Validates persisted instruction/function ownership against the current
     /// image and options, then rebuilds derived CFGs, indexes and statistics.
@@ -132,6 +135,13 @@ public:
         size_t incompleteFunctions = 0;
         size_t functionsFromSweep = 0;
         size_t reachedInstructionLimit = 0;
+        /// Entry-evidence spread, so an unproved root count is reportable rather
+        /// than invisible. Every function is in exactly one of these buckets.
+        size_t provenEntries = 0;
+        size_t candidateEntries = 0;
+        size_t sharedEntries = 0;
+        size_t tailExitEntries = 0;
+        size_t dataEntries = 0;
     };
     const Stats& stats() const { return stats_; }
 
@@ -159,8 +169,41 @@ private:
     void linearSweep(const ElfImage& image, const Options& options,
                      std::vector<Root>* pending);
 
+    /// Cuts every body at another function's entry it only walks into, so a
+    /// neighbour is not absorbed just to make one CFG look complete. Cuts are
+    /// entries that are not branch targets of the body: a jumped-to entry is
+    /// shared code and stays. Requires a finalized code map and every function
+    /// already discovered.
+    void detachAbsorbedEntries();
+
+    /// Captures LSDA evidence from the validated unwind frames and decodes each
+    /// landing pad into the body that protects it. Pads are entered by the
+    /// runtime, so without this pass their bytes would never be reached by
+    /// descent. Runs before the code map is finalized.
+    void decodeExceptionHandlers(const ElfImage& image, const Options& options);
+
+    /// Seeds a function root at every prologue-shaped instruction that a body only
+    /// reached by falling through into it. The sweep cannot do this by itself: an
+    /// absorbed neighbour is already decoded, so the sweep skips it, and without a
+    /// root `detachAbsorbedEntries` has nothing to cut at. Seeded roots are
+    /// unproved candidates by origin. AArch64 only, like the sweep it extends.
+    void seedInteriorEntries(const ElfImage& image, const Options& options,
+                             std::vector<Root>* pending);
+
+    /// True when the four bytes at `address` open a function on AArch64: a frame
+    /// push, a stack allocation, or `paciasp`. The single prologue vocabulary the
+    /// sweep and interior seeding share.
+    bool plausiblePrologue(const ElfImage& image, Address address) const;
+
+    /// Derives Function::entryEvidence for every function from origin, callers,
+    /// exits and sharing. Requires built indexes and detached bodies.
+    void classifyEntries();
+
     void buildIndexes();
     void addWarning(std::string message);
+    /// Canonical warning order, with the 256-entry cap applied *after* sorting so
+    /// the retained set does not depend on which pass emitted first.
+    void publishWarnings();
 
     bool excluded(Address address) const;
     size_t decodeLimit(Address address, size_t requested) const;
@@ -211,11 +254,17 @@ private:
     std::unordered_map<Address, Arch> branchModeHints_;
     std::unordered_map<Address, Arch> instructionArchitectures_;
     std::map<Address, IndirectFlowReport> indirectFlowReports_;
+    /// Per-entry LSDA evidence, keyed by function entry. Captured with the unwind
+    /// frames in `collectRoots`, so no path re-parses `.eh_frame` for it.
+    std::map<Address, ExceptionEvidence> exceptionEvidence_;
+    /// Validated frame extent per entry, the bound a landing-pad walk may use.
+    std::map<Address, UnwindFrame> exceptionFrames_;
     bool followedCalls_ = true;
     bool linearSweepEnabled_ = true;
     size_t instructionLimit_ = 4000000;
     size_t functionLimit_ = 200000;
     bool hasState_ = false;
+    bool discardedSwitchProposals_ = false;
     Stats stats_;
 };
 

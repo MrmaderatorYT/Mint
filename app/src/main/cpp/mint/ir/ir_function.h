@@ -1,8 +1,11 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
+#include "mint/analysis/cfg.h"
+#include "mint/analysis/exception_metadata.h"
 #include "mint/base/types.h"
 #include "mint/ir/ir_op.h"
 #include "mint/ir/varnode.h"
@@ -74,6 +77,9 @@ struct IrBlock {
     u32 insnCount = 0;
     std::vector<u32> successors;
     std::vector<u32> predecessors;
+    /// Exception edges from validated LSDA call sites, kept apart from
+    /// `successors` so structuring and phi placement keep their static meaning.
+    std::vector<ExceptionCfgEdge> exceptionSuccessors;
 };
 
 /// The lifted form of one function.
@@ -101,8 +107,15 @@ struct IrFunction {
     /// rather than inferred, because "how much of this function do we actually
     /// understand" is the first thing to check when a decompilation looks wrong.
     u32 intrinsicCount = 0;
+    /// Mnemonics for unmodeled opcodes, captured while the decoder is open.
+    std::map<u16, std::string> intrinsicNames;
     /// Machine instructions covered, for the same reason.
     u32 machineInsnCount = 0;
+
+    /// Exception support inherited from analysis: whether a landing-pad edge
+    /// exists here, and why one is missing when an LSDA could not be read.
+    ExceptionSupport exceptionSupport = ExceptionSupport::kAbsent;
+    std::string exceptionDiagnostic;
 
     const IrBlock* blockAt(Address address) const;
     /// Structural self-check: operand widths agree, arities match, terminators

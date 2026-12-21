@@ -3,6 +3,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "mint/ssa/ssa_function.h"
 
@@ -19,7 +20,7 @@ namespace mint {
 /// to afterwards by name, which keeps them in the order the machine had them.
 class ExprBuilder {
 public:
-    explicit ExprBuilder(const SsaFunction& function) : function_(function) {}
+    explicit ExprBuilder(const SsaFunction& function);
 
     /// Overrides the printed name of a value — used to call the entry value of the
     /// first argument register `a0` rather than `arg_0`, which reads as an offset.
@@ -47,6 +48,7 @@ public:
     std::string value(SsaId id);
     std::string instruction(const SsaInsn& insn);
     std::string name(SsaId id) const;
+    const std::vector<Address>& renderedUndefinedValues() const { return renderedUndefinedValues_; }
 
     /// True when `id` is emitted as its own statement rather than folded into its use.
     bool needsStatement(SsaId id) const;
@@ -61,6 +63,8 @@ private:
     std::unordered_map<SsaId, std::string> fields_;
     std::unordered_set<SsaId> numericPointers_;
     std::unordered_set<SsaId> materialized_;
+    std::vector<Address> renderedUndefinedValues_;
+    std::vector<bool> liveFlagInputs_;
 };
 
 }  // namespace mint

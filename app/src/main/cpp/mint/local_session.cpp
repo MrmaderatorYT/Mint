@@ -44,17 +44,22 @@ std::string Session::localVariablesText(Address address) {
 }
 Status Session::editLocalVariable(Address address,const std::string& identity,const std::string& name,const std::string& type) {
     SsaFunction function;auto status=prepareLocalSsa(address,&function);if(!status.ok())return status;
+    // The binding is committed as an ordinary overlay record, so it goes through
+    // the same transaction and the same invalidation table as every other edit:
+    // the pseudo-C artifact is invalidated for this function and republished. A
+    // direct Program::editLocal would leave the previous rendering current.
+    auto edits=program_.locals(function.entry);
+    auto saved=std::find_if(edits.begin(),edits.end(),[&](const auto& edit){return edit.identity==identity;});
     if(name.empty() && type.empty()) {
-        const auto saved=program_.locals(function.entry);
-        if(std::any_of(saved.begin(),saved.end(),[&](const auto& edit){return edit.identity==identity;})) {
-            status=program_.editLocal(function.entry,identity,"","");if(status.ok())programReport_={};return status;
-        }
+        if(saved==edits.end()) return Status::error(ErrorCode::kNotFound,"local binding is not saved");
+        edits.erase(saved);
+        return editAnnotation(function.entry,"locals",serializeLocalVariableEdits(edits));
     }
     const auto candidates=localVariables(function);
     const auto found=std::find_if(candidates.begin(),candidates.end(),[&](const auto& candidate){return candidate.identity==identity;});
     if(found==candidates.end())return Status::error(ErrorCode::kBadFormat,"local identity is stale or not in the current function");
     status=validateLocalVariableEdit(function,*found,program_.types(),name,type);if(!status.ok())return status;
-    status=program_.editLocal(function.entry,identity,name,type);
-    if(status.ok())programReport_={};return status;
+    if(saved==edits.end()) edits.push_back({identity,name,type}); else *saved={identity,name,type};
+    return editAnnotation(function.entry,"locals",serializeLocalVariableEdits(edits));
 }
 } // namespace mint

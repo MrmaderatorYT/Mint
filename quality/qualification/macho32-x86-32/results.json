@@ -1,0 +1,17 @@
+{
+  "profile": "macho32-x86-32",
+  "operations": {
+    "load": 3,
+    "listing": 3,
+    "cfg": 3,
+    "lift": 3,
+    "decompile": 3,
+    "typed_abi_storage": 1,
+    "assembler": 1,
+    "patch_export": 1
+  },
+  "samples": 1,
+  "sha256": [
+    "e90bfe21267262a3f3b3aa2ee181043acf976fe15f1aa53736a5fa4b29316ea5"
+  ]
+}

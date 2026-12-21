@@ -1,0 +1,466 @@
+{
+  "device_evidence": [],
+  "exit_code": 1,
+  "generated_at": "2026-12-14T01:35:12Z",
+  "identity": {
+    "branch": "master",
+    "built_engine_identity": "4a5a4a73e8bde16e26bb30ee0161b5d1164fb948681c4da4b0065367d8b4b952",
+    "dirty_files": 189,
+    "dirty_sample": [
+      " M .github/workflows/native-regressions.yml",
+      " M README.md",
+      " M app/CMakeLists.txt",
+      " M app/build.gradle",
+      " M app/hosttest/CMakeLists.txt",
+      " M app/hosttest/aapcs_aggregate_main.cpp",
+      " M app/hosttest/batch_test.py",
+      " M app/hosttest/big_endian_corpus.cmake",
+      " M app/hosttest/debugger_main.cpp",
+      " M app/hosttest/debugger_portability_main.cpp",
+      " M app/hosttest/elf64_semantics.cmake",
+      " M app/hosttest/elf64_semantics_test.py",
+      " M app/hosttest/external_debug_main.cpp",
+      " M app/hosttest/feature_main.cpp",
+      " M app/hosttest/fixtures/elf64_semantic_score.c",
+      " M app/hosttest/headless_main.cpp",
+      " M app/hosttest/indirect_flow_main.cpp",
+      " M app/hosttest/interprocedural_prototypes_main.cpp",
+      " M app/hosttest/jni/PlatformJniProbe.java",
+      " M app/hosttest/native_loader_main.cpp"
+    ],
+    "engine_identity": "71bb2929863cb4db52bbd725f993958caa96e81d5c4fc9f917732ec6ba0cc256",
+    "engine_identity_source": "sha256 over app/src/main/cpp/mint and third_party/capstone",
+    "notes": [
+      "engine identity differs from the built header in build/blk-07/generated/mint_analysis_engine_id.h; the build tree predates the current sources"
+    ],
+    "revision": "4dcfdf3e5cbe1fa3a12b7276c6ee3b80af80d3e0"
+  },
+  "levels": [
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "python3",
+          "tools/mint_roadmap.py",
+          "verify"
+        ],
+        [
+          "python3",
+          "tools/mint_roadmap.py",
+          "sync",
+          "--check"
+        ],
+        [
+          "python3",
+          "tools/mint_check_opencode.py"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_roadmap"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_check_opencode"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_verify_support_matrix"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_quality"
+        ]
+      ],
+      "covers": [
+        "ledger-integrity",
+        "opencode-wiring",
+        "quality-entry-point-contract"
+      ],
+      "duration_s": 7.91,
+      "exit_code": 0,
+      "id": "ledger",
+      "log": "quality/runs/local-release/logs/ledger.log",
+      "output_tail": "",
+      "reason": null,
+      "required": true,
+      "sanitizers": {},
+      "status": "pass",
+      "summary": "Roadmap ledger consistency, OpenCode wiring and the tooling that guards the other levels."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "ci",
+          "build/quality/host"
+        ]
+      ],
+      "covers": [
+        "state-edit-undo-redo",
+        "cache-corruption-recovery",
+        "resource-limit-faults",
+        "headless-outcome-contract",
+        "elf64-semantic-oracles",
+        "support-matrix-completeness",
+        "release-metadata-guard"
+      ],
+      "duration_s": 371.46,
+      "exit_code": 8,
+      "id": "host-acceptance",
+      "log": "quality/runs/local-release/logs/host-acceptance.log",
+      "output_tail": "..........   Passed    0.21 sec\n      Start 36: platform_extensions\n 5/14 Test #36: platform_extensions ..................   Passed    0.19 sec\n      Start 61: elf64_semantics_aarch64\n 6/14 Test #61: elf64_semantics_aarch64 ..............   Passed    2.06 sec\n      Start 62: elf64_production_semantics_aarch64\n 7/14 Test #62: elf64_production_semantics_aarch64 ...   Passed    3.21 sec\n      Start 63: elf64_reproducibility_aarch64\n 8/14 Test #63: elf64_reproducibility_aarch64 ........***Failed    2.80 sec\naarch64: workspace-demo-aarch64-debug.elf: expected restored analysis and JSON export\nFormat: ELF64 | arm64 | revision 1\nData byte order: little-endian\nmode=full functions=17 reason=full native discovery\nDerived references: lazy / not built; groups updated=0\ncache not used: bad-format: analysis snapshot: function reachability/callees/completeness mismatch\n0\tseg1 [0x0, 0x760) r-- | file-backed 1888 / 1888 bytes\n4760\tseg2 [0x4760, 0x4920) r-x | file-backed 448 / 448 bytes\n8920\tseg3 [0x8920, 0x9000) rw- | file-backed 448 / 1760 bytes\n\n      Start 64: elf64_semantics_x86_64\n 9/14 Test #64: elf64_semantics_x86_64 ...............   Passed    1.85 sec\n      Start 65: elf64_production_semantics_x86_64\n10/14 Test #65: elf64_production_semantics_x86_64 ....   Passed    5.21 sec\n      Start 66: elf64_reproducibility_x86_64\n11/14 Test #66: elf64_reproducibility_x86_64 .........   Passed    9.41 sec\n      Start 74: production_elf64_corpus\n12/14 Test #74: production_elf64_corpus ..............   Passed   96.49 sec\n      Start 88: feature_demo\n13/14 Test #88: feature_demo .........................   Passed    0.24 sec\n      Start 89: headless_script\n14/14 Test #89: headless_script ......................   Passed    1.12 sec\n\n93% tests passed, 1 tests failed out of 14\n\nLabel Time Summary:\nprod004    =  24.55 sec*proc (6 tests)\n\nTotal Test time (real) = 147.63 sec\n\nThe following tests FAILED:\n\t 63 - elf64_reproducibility_aarch64 (Failed)            prod004\nErrors while running CTest\n",
+      "reason": "exit 8",
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "fail",
+      "summary": "Required host gates: sanitized state suite with compiler fixtures, headless and semantic ELF64 CTest selection, release-metadata guard, support-matrix verifier."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "engine",
+          "${MINT_QUALITY_NDK_LIB}"
+        ]
+      ],
+      "covers": [
+        "sanitizer-real-binary-load",
+        "function-origin-tally"
+      ],
+      "duration_s": 0.0,
+      "exit_code": null,
+      "id": "engine-probe",
+      "log": "quality/runs/local-release/logs/engine-probe.log",
+      "output_tail": "",
+      "reason": "unset input: MINT_QUALITY_NDK_LIB",
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "skip",
+      "summary": "Sanitized probe over a real NDK library with the function-origin tally oracle."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "feature",
+          "${MINT_QUALITY_NDK_LIB}"
+        ]
+      ],
+      "covers": [
+        "feature-contracts"
+      ],
+      "duration_s": 0.0,
+      "exit_code": null,
+      "id": "feature",
+      "log": "quality/runs/local-release/logs/feature.log",
+      "output_tail": "",
+      "reason": "unset input: MINT_QUALITY_NDK_LIB",
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "skip",
+      "summary": "Feature contract suite and the real-library pass on the same binary."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "jni",
+          "${MINT_QUALITY_NDK_LIB}"
+        ]
+      ],
+      "covers": [
+        "jni-marshalling",
+        "platform-jni-loopback"
+      ],
+      "duration_s": 0.0,
+      "exit_code": null,
+      "id": "jni",
+      "log": "quality/runs/local-release/logs/jni.log",
+      "output_tail": "",
+      "reason": "unset input: MINT_QUALITY_NDK_LIB",
+      "required": true,
+      "sanitizers": {},
+      "status": "skip",
+      "summary": "JNI marshalling driven from a real JVM, including the platform loopback probe."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "archive"
+        ]
+      ],
+      "covers": [
+        "external-dwarf-pdb-import",
+        "project-archive-restore"
+      ],
+      "duration_s": 54.52,
+      "exit_code": 0,
+      "id": "archive",
+      "log": "quality/runs/local-release/logs/archive.log",
+      "output_tail": "",
+      "reason": null,
+      "required": true,
+      "sanitizers": {},
+      "status": "pass",
+      "summary": "Generated external DWARF/PDB import and archive restore through JNI."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "corpus"
+        ]
+      ],
+      "covers": [
+        "native-compiler-corpus"
+      ],
+      "duration_s": 19.06,
+      "exit_code": 0,
+      "id": "corpus",
+      "log": "quality/runs/local-release/logs/corpus.log",
+      "output_tail": "",
+      "reason": null,
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "pass",
+      "summary": "Native compiler corpus, including the big-endian and ISA corner fixtures."
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "fuzz",
+          "300"
+        ]
+      ],
+      "covers": [
+        "elf-header-mutation-robustness"
+      ],
+      "duration_s": 43.43,
+      "exit_code": 0,
+      "id": "fuzz",
+      "log": "quality/runs/local-release/logs/fuzz.log",
+      "output_tail": "",
+      "reason": null,
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "pass",
+      "summary": "Bounded ELF header and section-table mutation run against the sanitized probe."
+    },
+    {
+      "artefacts": [
+        {
+          "bytes": 161499,
+          "path": "build/quality/device/Testing/Temporary/LastTest.log",
+          "report_relative": "quality/runs/local-release/artefacts/device/LastTest.log"
+        }
+      ],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "state",
+          "build/quality/device"
+        ]
+      ],
+      "covers": [
+        "android-instrumentation",
+        "device-process-recovery"
+      ],
+      "duration_s": 98.42,
+      "exit_code": 1,
+      "id": "device",
+      "log": "quality/runs/local-release/logs/device.log",
+      "output_tail": "oparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device\n      Start 17: program_platform\n      Start 18: program_cache\n      Start 19: program_recovery\n      Start 31: indirect_flow\n 1/15 Test #31: indirect_flow .......................   Passed    0.27 sec\n      Start 53: interprocedural_session_memory\n 2/15 Test #17: program_platform ....................   Passed    0.34 sec\n      Start 54: interprocedural_memory_effects\n 3/15 Test #19: program_recovery ....................   Passed    1.74 sec\n      Start 55: interprocedural_type_evidence\n 4/15 Test #18: program_cache .......................   Passed    1.87 sec\n      Start 56: x86_pic_switch\n 5/15 Test #53: interprocedural_session_memory ......   Passed    1.64 sec\n      Start 57: x86_tail_calls\n 6/15 Test #55: interprocedural_type_evidence .......   Passed    0.26 sec\n      Start 58: tail_call_state\n 7/15 Test #54: interprocedural_memory_effects ......   Passed    1.71 sec\n      Start 61: interprocedural_type_session\n 8/15 Test #58: tail_call_state .....................   Passed    0.13 sec\n      Start 68: x86_pic_switch_compiler_corpus\n 9/15 Test #61: interprocedural_type_session ........   Passed    3.21 sec\n      Start 69: x86_pic_switch_copy_elided_corpus\n10/15 Test #56: x86_pic_switch ......................   Passed    3.39 sec\n      Start 70: x86_tail_call_compiler_corpus\n11/15 Test #69: x86_pic_switch_copy_elided_corpus ...   Passed    0.17 sec\n      Start 76: function_origin_probe\n12/15 Test #68: x86_pic_switch_compiler_corpus ......   Passed    3.36 sec\n13/15 Test #76: function_origin_probe ...............   Passed    0.15 sec\n14/15 Test #57: x86_tail_calls ......................   Passed    3.95 sec\n15/15 Test #70: x86_tail_call_compiler_corpus .......   Passed    3.11 sec\n\n100% tests passed out of 15\n\nLabel Time Summary:\nprod003    =  25.30 sec*proc (15 tests)\n\nTotal Test time (real) =   8.38 sec\nadb: no devices/emulators found\nExpected the first instrumentation process to die after saving.\n",
+      "reason": "exit 1",
+      "required": false,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "fail",
+      "summary": "Android instrumentation and process-recovery journeys on an attached device or emulator."
+    }
+  ],
+  "performance": null,
+  "platform": "darwin arm64, Python 3.15.2",
+  "profile": "release",
+  "report_id": "local-release",
+  "report_root": "quality/runs",
+  "schema_version": 1,
+  "toolchains": {
+    "adb": {
+      "path": "/Users/dmytoparkhomenko/Library/Android/sdk/platform-tools/adb",
+      "version": "Android Debug Bridge version 1.0.41"
+    },
+    "clang": {
+      "path": "/opt/homebrew/opt/llvm/bin/clang",
+      "version": "Homebrew clang version 23.1.7"
+    },
+    "cmake": {
+      "path": "/opt/homebrew/bin/cmake",
+      "version": "cmake version 4.4.4"
+    },
+    "git": {
+      "path": "/usr/bin/git",
+      "version": "git version 2.39.5 (Apple Git-154)"
+    },
+    "java": {
+      "path": "/opt/homebrew/opt/openjdk@17/bin/java",
+      "version": "openjdk 17.0.20.1 2026-08-18"
+    },
+    "python3": {
+      "path": "/opt/homebrew/bin/python3",
+      "version": "Python 3.15.2"
+    }
+  },
+  "uncovered": {
+    "android-instrumentation": {
+      "reason": "device: exit 1",
+      "summary": "Instrumentation journeys on a real device or emulator."
+    },
+    "big-endian-stock-ndk-recipe": {
+      "reason": "BLK-04: the generated GNU-compressed big-endian fixture still needs a workaround with the stock NDK.",
+      "summary": "not exercised by this entry point"
+    },
+    "cache-corruption-recovery": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Corrupt or stale derived caches fall back to full analysis without data loss."
+    },
+    "corpus-quota-programs": {
+      "reason": "The entry point proves coverage, not the 200-program quota of QA-04.",
+      "summary": "not exercised by this entry point"
+    },
+    "coverage-guided-campaigns": {
+      "reason": "The entry point runs a bounded mutation smoke (300); the 24 CPU-hour campaigns per parser group stay with SEC-02 and the nightly split.",
+      "summary": "not exercised by this entry point"
+    },
+    "device-process-recovery": {
+      "reason": "device: exit 1",
+      "summary": "Confirmed edits survive process death on a device."
+    },
+    "elf64-semantic-oracles": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Recovered Pseudo-C compiles and matches an independent oracle on both production ISAs."
+    },
+    "feature-contracts": {
+      "reason": "feature: unset input: MINT_QUALITY_NDK_LIB",
+      "summary": "Feature contract suite and real-library feature pass."
+    },
+    "function-origin-tally": {
+      "reason": "engine-probe: unset input: MINT_QUALITY_NDK_LIB",
+      "summary": "Every function origin category is counted without overflowing the tally."
+    },
+    "headless-outcome-contract": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Headless script and batch distinguish analysis outcome from process success."
+    },
+    "jni-marshalling": {
+      "reason": "jni: unset input: MINT_QUALITY_NDK_LIB",
+      "summary": "JNI status, ranges and export marshalling from a real JVM."
+    },
+    "memory-pressure-on-device": {
+      "reason": "Needs an injected memory-pressure profile on device, not a host suite.",
+      "summary": "not exercised by this entry point"
+    },
+    "minified-release-build": {
+      "reason": "REL-03 needs an actual minified, resource-shrunk build; this entry point builds Debug host binaries.",
+      "summary": "not exercised by this entry point"
+    },
+    "multi-device-matrix": {
+      "reason": "One attached device at most; the declared reference device matrix is not replayed here.",
+      "summary": "not exercised by this entry point"
+    },
+    "performance-comparison": {
+      "reason": "no performance evidence supplied (--performance)",
+      "summary": "Probe samples compared against a baseline with medians per fixture and mode."
+    },
+    "performance-regression-threshold": {
+      "reason": "no performance evidence supplied (--performance)",
+      "summary": "A 20 percent median regression is named per metric instead of hidden in raw samples."
+    },
+    "platform-jni-loopback": {
+      "reason": "jni: unset input: MINT_QUALITY_NDK_LIB",
+      "summary": "Platform JNI probe over a permitted localhost loopback."
+    },
+    "release-metadata-guard": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Release manifest, embedded revision and signer fingerprint are enforced."
+    },
+    "resource-limit-faults": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "ENOSPC, short writes and SIGKILL during save keep the previous Program."
+    },
+    "sanitizer-real-binary-load": {
+      "reason": "engine-probe: unset input: MINT_QUALITY_NDK_LIB",
+      "summary": "ASan/UBSan probe over a large real library with no report finding."
+    },
+    "signed-release-artifact": {
+      "reason": "tools/mint_release.py build/verify runs against a tag outside this entry point; the report only covers its metadata guard.",
+      "summary": "not exercised by this entry point"
+    },
+    "soak-endurance": {
+      "reason": "No multi-hour endurance run; the longest level is the corpus suite.",
+      "summary": "not exercised by this entry point"
+    },
+    "state-edit-undo-redo": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Program edits, prototype changes, undo and redo keep the saved state coherent."
+    },
+    "stateful-fuzz-sequences": {
+      "reason": "Stateful parser sequences exist as an opt-in driver target and need a longer run than a release gate.",
+      "summary": "not exercised by this entry point"
+    },
+    "support-matrix-completeness": {
+      "reason": "host-acceptance: exit 8",
+      "summary": "Every supported operation has a matrix cell with limits and test references."
+    },
+    "upgrade-from-supported-release": {
+      "reason": "Needs an installed previous supported app version and a matching signing identity; owned by REL-04.",
+      "summary": "not exercised by this entry point"
+    },
+    "windows-arm64-abi": {
+      "reason": "Modelled as experimental; no Windows ARM64 corpus in this run.",
+      "summary": "not exercised by this entry point"
+    },
+    "x86-64-android-runtime": {
+      "reason": "Host CI runs the x86_64 app ABI only when a device is attached; the emulator matrix is QA-08.",
+      "summary": "not exercised by this entry point"
+    }
+  },
+  "verdict": "fail"
+}

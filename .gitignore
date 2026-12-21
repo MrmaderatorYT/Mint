@@ -7,3 +7,6 @@ signing.properties
 *.keystore
 __pycache__/
 *.pyc
+
+.DS_Store
+/Testing/

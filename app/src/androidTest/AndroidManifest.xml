@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test APK only. A document provider with switchable faults runs in its own
+     process under the test package's UID, so Mint reaches it exactly like a
+     user-chosen provider: ContentResolver, Binder and URI grants. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <package android:name="com.ccs.mint" />
+    </queries>
+
+    <application>
+        <provider
+            android:name="com.ccs.mint.provider.FaultDocumentsProvider"
+            android:authorities="com.ccs.mint.test.faultdocuments"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:process=":faultdocuments">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+        <!-- Fixture control for the instrumentation running in com.ccs.mint:
+             create a document and grant it, switch a fault, read what the
+             provider stored. Calls from any other package are refused. -->
+        <provider
+            android:name="com.ccs.mint.provider.FaultDocumentsControl"
+            android:authorities="com.ccs.mint.test.faultcontrol"
+            android:exported="true"
+            android:process=":faultdocuments" />
+    </application>
+</manifest>

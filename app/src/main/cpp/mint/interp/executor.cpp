@@ -151,12 +151,15 @@ InterpValue binary(MintOp op, const InterpValue& a, const InterpValue& b, u8 wid
         case MintOp::kAnd: return InterpValue::concrete(av & bv, width);
         case MintOp::kOr: return InterpValue::concrete(av | bv, width);
         case MintOp::kXor: return InterpValue::concrete(av ^ bv, width);
-        case MintOp::kShl: return InterpValue::concrete((av << (bv & 63)) & m, width);
-        case MintOp::kShrU: return InterpValue::concrete(av >> (bv & 63), width);
+        // Shift counts are reduced modulo the destination bit width, the same
+        // rule the IR folder and the C emitter use. Reduce first: a count above
+        // the width also keeps the shift defined for the host.
+        case MintOp::kShl: return InterpValue::concrete((av << (bv & (width * 8 - 1))) & m, width);
+        case MintOp::kShrU: return InterpValue::concrete(av >> (bv & (width * 8 - 1)), width);
         case MintOp::kShrS: {
             const u64 sign = u64(1) << (width * 8 - 1);
             const i64 signedA = (av & sign) ? static_cast<i64>(av | ~m) : static_cast<i64>(av);
-            return InterpValue::concrete(static_cast<u64>(signedA >> (bv & 63)) & m, width);
+            return InterpValue::concrete(static_cast<u64>(signedA >> (bv & (width * 8 - 1))) & m, width);
         }
         case MintOp::kRotL: { const u32 shift = static_cast<u32>(bv & (width * 8 - 1)); return InterpValue::concrete(shift ? ((av << shift) | (av >> (width * 8 - shift))) & m : av, width); }
         case MintOp::kRotR: { const u32 shift = static_cast<u32>(bv & (width * 8 - 1)); return InterpValue::concrete(shift ? ((av >> shift) | (av << (width * 8 - shift))) & m : av, width); }
@@ -340,9 +343,10 @@ Status executeIr(const IrFunction& function, InterpState* state,
                                                       ? static_cast<i64>(divisor | ~m)
                                                       : static_cast<i64>(divisor);
                         // INT_MIN / -1 has no representable quotient and is undefined
-                        // in C++, which is exactly the #DE case on hardware.
+                        // in C++, which is exactly the #DE case on hardware. The
+                        // dividend here is signed, so the minimum is negative 2^127.
                         if (signedDivisor == -1 &&
-                            dividend == (static_cast<__int128>(1) << 127)) {
+                            dividend == std::numeric_limits<__int128>::min()) {
                             value = unknownLike(insn.dest);
                             break;
                         }
@@ -416,6 +420,11 @@ Status executeIr(const IrFunction& function, InterpState* state,
                         result->stopReason = "unmodeled intrinsic";
                         return Status::success();
                     }
+                    // An intrinsic "may read and write anything", so the concrete
+                    // bytes cannot survive it — the same reason an opaque call
+                    // clears memory. Registers stay: a modeled instruction that
+                    // writes one says so through its destination.
+                    state->memory().clear();
                     break;
                 case MintOp::kUndefined:
                     // An architecturally undefined result (typically a flag)

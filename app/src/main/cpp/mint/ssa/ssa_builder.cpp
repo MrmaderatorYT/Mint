@@ -64,6 +64,7 @@ Varnode resultRegister(Arch arch) {
 }
 
 bool isCall(MintOp op) { return op == MintOp::kCall || op == MintOp::kCallInd; }
+constexpr size_t kMaxIntrinsicClobbers = 1000000;
 
 class Builder {
 public:
@@ -89,6 +90,7 @@ private:
     std::unordered_map<ConstantKey, SsaId, ConstantKeyHash> constants_;
     /// Variable indices a call destroys — only those the function mentions at all.
     std::vector<u32> callerSaved_;
+    std::vector<u32> intrinsicClobbers_;
     /// Per block, whether each variable is live on entry. Phis go only where a
     /// variable is live, which is what keeps the form from filling up with phis for
     /// values nobody reads.
@@ -102,12 +104,14 @@ private:
     SsaId entryValue(u32 variable);
     SsaId currentValue(u32 variable, bool temporaryRead);
     SsaId read(const Varnode& node);
-    void collectCallClobbers();
+    Status collectClobbers();
+    const std::vector<u32>& clobbers(MintOp op) const;
     void computeVariableLiveness();
     void placePhis();
     void materializePhis();
     void renameBlock(u32 block, std::vector<u8>* visited);
     void fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal);
+    void fillExceptionPhiArguments(u32 block);
     void simplifyAliases();
     void recalculateUses();
 
@@ -194,7 +198,11 @@ SsaId Builder::read(const Varnode& node) {
     return currentValue(variable, node.isTemp());
 }
 
-void Builder::collectCallClobbers() {
+const std::vector<u32>& Builder::clobbers(MintOp op) const {
+    return op == MintOp::kIntrinsic ? intrinsicClobbers_ : callerSaved_;
+}
+
+Status Builder::collectClobbers() {
     // Only registers the function already mentions are worth clobbering: a register
     // never read or written anywhere has no variable, and inventing one would place
     // phis for a value nothing can observe.
@@ -203,18 +211,35 @@ void Builder::collectCallClobbers() {
         const auto found = variableIds_.find(key);
         if (found != variableIds_.end()) callerSaved_.push_back(found->second);
     }
-    if (callerSaved_.empty()) return;
-
-    // A call defines these, so phi placement has to see the definition. Missing this
-    // would leave a stale value reaching a join, which is the same wrong answer the
-    // clobbers exist to prevent.
-    for (const IrBlock& block : input_.blocks) {
-        for (u32 i = 0; i < block.insnCount; ++i) {
-            if (!isCall(input_.insns[block.firstInsn + i].op)) continue;
-            for (u32 variable : callerSaved_) defBlocks_[variable].insert(block.id);
-            break;
+    if (std::any_of(input_.insns.begin(), input_.insns.end(),
+            [](const auto& insn) { return insn.op == MintOp::kIntrinsic; })) {
+        for (u32 id = 0; id < variables_.size(); ++id) {
+            if (variables_[id].space == Space::kRegister) intrinsicClobbers_.push_back(id);
         }
     }
+    if (callerSaved_.empty() && intrinsicClobbers_.empty()) return Status::success();
+
+    // Include clobber definitions in phi placement so stale definitions on one
+    // path cannot become the reaching value for all paths through a join.
+    size_t remainingIntrinsicClobbers = kMaxIntrinsicClobbers;
+    for (const IrBlock& block : input_.blocks) {
+        bool hasCall = false, hasIntrinsic = false;
+        for (u32 i = 0; i < block.insnCount; ++i) {
+            const MintOp op = input_.insns[block.firstInsn + i].op;
+            hasCall |= isCall(op);
+            if (op != MintOp::kIntrinsic) continue;
+            hasIntrinsic = true;
+            if (remainingIntrinsicClobbers < intrinsicClobbers_.size())
+                return Status::error(ErrorCode::kTooLarge, "intrinsic register clobbers exceed the SSA limit");
+            remainingIntrinsicClobbers -= intrinsicClobbers_.size();
+        }
+        if (hasIntrinsic) {
+            for (u32 variable : intrinsicClobbers_) defBlocks_[variable].insert(block.id);
+        } else if (hasCall) {
+            for (u32 variable : callerSaved_) defBlocks_[variable].insert(block.id);
+        }
+    }
+    return Status::success();
 }
 
 void Builder::computeVariableLiveness() {
@@ -249,7 +274,15 @@ void Builder::computeVariableLiveness() {
                 }
             }
             if (isCall(insn.op)) {
-                for (u32 variable : callerSaved_) killed[b][variable] = 1;
+                // Later ABI rendering can ask for definitions not named by the
+                // IR. In the presence of an intrinsic, keep possible call inputs
+                // live at joins so the dominator's pre-clobber value cannot leak.
+                for (u32 variable : intrinsicClobbers_) {
+                    if (!killed[b][variable]) upwardExposed[b][variable] = 1;
+                }
+            }
+            if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) {
+                for (u32 variable : clobbers(insn.op)) killed[b][variable] = 1;
             }
             if (insn.dest.valid() && !insn.dest.isConstant()) {
                 const u32 variable = variableFor(insn.dest, false);
@@ -266,12 +299,18 @@ void Builder::computeVariableLiveness() {
         for (auto it = dominance_.rpo.rbegin(); it != dominance_.rpo.rend(); ++it) {
             const u32 b = *it;
             std::vector<u8> out(variableCount, 0);
-            for (u32 successor : input_.blocks[b].successors) {
-                if (successor >= blockCount) continue;
+            const auto markLiveIn = [&](u32 successor) {
+                if (successor >= blockCount || successor >= liveIn_.size()) return;
                 for (size_t v = 0; v < variableCount; ++v) {
                     if (liveIn_[successor][v]) out[v] = 1;
                 }
-            }
+            };
+            for (u32 successor : input_.blocks[b].successors) markLiveIn(successor);
+            // A landing pad is entered from its protected call, so it is live-out
+            // too. Without this the pruned placement drops the pad phi for exactly
+            // the values the handler reads, and the pad then shows the value from
+            // before the call as if the callee had not run.
+            for (const ExceptionCfgEdge& edge : input_.blocks[b].exceptionSuccessors) markLiveIn(edge.target);
             for (size_t v = 0; v < variableCount; ++v) {
                 const u8 live = upwardExposed[b][v] || (out[v] && !killed[b][v]);
                 if (live && !liveIn_[b][v]) {
@@ -364,6 +403,34 @@ void Builder::fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal) {
     }
 }
 
+/// Landing pads are real predecessors, not a decoration: an LSDA call-site edge is
+/// what lets the pad run, and it does so with the state of the protected call. The
+/// phi arguments on that edge were the missing half of the edge, so a pad that
+/// carries a phi looked unset to the verifier.
+///
+/// The values filled are the ones current at the throwing call, callee clobbers
+/// included, because the callee may have advanced machine state before it threw.
+/// Only the first call in the block is used: edge metadata is block-scoped, and a
+/// region starts where the LSDA says it starts, so the earliest throw point is the
+/// closest attribution available without instruction-level edge metadata.
+void Builder::fillExceptionPhiArguments(u32 block) {
+    const std::vector<ExceptionCfgEdge>& edges = input_.blocks[block].exceptionSuccessors;
+    for (size_t edge = 0; edge < edges.size(); ++edge) {
+        const u32 target = edges[edge].target;
+        if (target >= input_.blocks.size()) continue;
+        // `fillPhiArgument` counts occurrences of this block among the target's
+        // predecessors, so the ordinal is this edge's position among *this block's*
+        // edges to *this* target: static edges first, then earlier exception edges.
+        // Same-static-and-exception target is routine (the call falls through into
+        // its own handler), so the exception index alone would be off.
+        u32 ordinal = 0;
+        for (u32 successor : input_.blocks[block].successors) ordinal += successor == target ? 1 : 0;
+        for (size_t prior = 0; prior < edge; ++prior)
+            ordinal += edges[prior].target == target ? 1 : 0;
+        fillPhiArgument(block, target, ordinal);
+    }
+}
+
 void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
     if (block >= input_.blocks.size() || (*visited)[block] != 0) return;
     (*visited)[block] = 1;
@@ -391,6 +458,7 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
     const IrBlock& inputBlock = input_.blocks[block];
     SsaBlock& outputBlock = output_->blocks[block];
     outputBlock.firstInsn = static_cast<u32>(output_->insns.size());
+    bool exceptionFilled = inputBlock.exceptionSuccessors.empty();
     for (u32 i = 0; i < inputBlock.insnCount; ++i) {
         const IrInsn& inputInsn = input_.insns[inputBlock.firstInsn + i];
         SsaInsn insn;
@@ -430,8 +498,10 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
                 output_->abiReturnValues.push_back({instructionIndex,alternative,value});++output_->values[value].uses;
             }
         }
-        if (isCall(insn.op)) {
-            for (u32 variable : callerSaved_) {
+        if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) {
+            const auto& defined = clobbers(insn.op);
+            insn.clobbers.reserve(defined.size());
+            for (u32 variable : defined) {
                 const VarKey& key = variables_[variable];
                 const Varnode storage{key.space, key.size, key.offset};
                 const SsaId value = newValue(storage, SsaDef::kInsn, instructionIndex);
@@ -439,9 +509,19 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
                 stacks_[variable].push_back(value);
             }
         }
-        output_->insns.push_back(insn);
+        // The exception edge leaves the call: its argument is the state at this
+        // instruction, so it is filled here rather than at the end of the block.
+        if (!exceptionFilled && isCall(inputInsn.op)) {
+            fillExceptionPhiArguments(block);
+            exceptionFilled = true;
+        }
+        output_->insns.push_back(std::move(insn));
     }
     outputBlock.insnCount = static_cast<u32>(output_->insns.size()) - outputBlock.firstInsn;
+
+    // A region whose start fell outside the cut keeps its edge but not its call,
+    // so the block-end state is the closest remaining answer.
+    if (!exceptionFilled) fillExceptionPhiArguments(block);
 
     for (size_t edge = 0; edge < inputBlock.successors.size(); ++edge) {
         const u32 successor = inputBlock.successors[edge];
@@ -481,7 +561,9 @@ void Builder::simplifyAliases() {
             continue;
         }
         parent[insn.dest] = findAlias(insn.use[0], &parent);
-        insn.dead = true;
+        // An opaque instruction may still observe the physical write even
+        // after every explicit read has been rewritten to the source value.
+        insn.dead = intrinsicClobbers_.empty() || !output_->values[insn.dest].storage.isRegister();
     }
 
     bool changed = true;
@@ -565,6 +647,9 @@ Status Builder::run() {
     output_->byteOrder = input_.byteOrder;
     output_->machineInsnCount = input_.machineInsnCount;
     output_->intrinsicCount = input_.intrinsicCount;
+    output_->intrinsicNames = input_.intrinsicNames;
+    output_->exceptionSupport = input_.exceptionSupport;
+    output_->exceptionDiagnostic = input_.exceptionDiagnostic;
     output_->blocks.resize(input_.blocks.size());
 
     for (size_t i = 0; i < input_.blocks.size(); ++i) {
@@ -574,9 +659,17 @@ Status Builder::run() {
         outBlock.start = inBlock.start;
         outBlock.end = inBlock.end;
         outBlock.successors = inBlock.successors;
+        outBlock.exceptionSuccessors = inBlock.exceptionSuccessors;
     }
+    // Exception targets join the dominance graph so a landing pad is reachable:
+    // without them every pad instruction would read as unreachable and any value
+    // it uses would fail the dominance check. Static `successors` stays untouched.
     std::vector<std::vector<u32>> graph(input_.blocks.size());
-    for (size_t i = 0; i < input_.blocks.size(); ++i) graph[i] = input_.blocks[i].successors;
+    for (size_t i = 0; i < input_.blocks.size(); ++i) {
+        graph[i] = input_.blocks[i].successors;
+        for (const ExceptionCfgEdge& edge : input_.blocks[i].exceptionSuccessors)
+            graph[i].push_back(edge.target);
+    }
     dominance_ = computeDominance(graph);
     for (size_t i = 0; i < output_->blocks.size(); ++i) {
         output_->blocks[i].predecessors = dominance_.predecessors[i];
@@ -596,7 +689,8 @@ Status Builder::run() {
             }
         }
     }
-    collectCallClobbers();
+    const Status clobberStatus = collectClobbers();
+    if (!clobberStatus.ok()) return clobberStatus;
     computeVariableLiveness();
     statsOut()->variables = static_cast<u32>(variables_.size());
     placePhis();

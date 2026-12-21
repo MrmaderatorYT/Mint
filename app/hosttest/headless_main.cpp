@@ -3,13 +3,37 @@
 #include "mint/session.h"
 #include "mint/analysis/cxx_metadata.h"
 #include "mint/script/lua_runtime.h"
+#ifdef MINT_HOST_TEST_PROGRAM_SAVE
+#include "program_save_test_hook.h"
+#endif
+#include <algorithm>
+#include <csignal>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <unistd.h>
 
 using namespace mint;
 namespace {
+volatile std::sig_atomic_t luaInterrupted = 0;
+void cancelLua(int) { luaInterrupted = 1; }
+
+class LuaInterruptScope {
+public:
+    LuaInterruptScope() {
+        luaInterrupted = 0;
+        previous_ = std::signal(SIGINT, cancelLua);
+        if (previous_ == SIG_ERR) throw std::runtime_error("cannot install Lua interrupt handler");
+    }
+    ~LuaInterruptScope() { std::signal(SIGINT, previous_); }
+    LuaInterruptScope(const LuaInterruptScope&) = delete;
+    LuaInterruptScope& operator=(const LuaInterruptScope&) = delete;
+private:
+    void (*previous_)(int);
+};
+
 class CommandFailure : public std::runtime_error {
 public:
     CommandFailure(int exitCode, const std::string& message)
@@ -29,12 +53,22 @@ void checked(Status status) {
 }
 std::string remainder(std::istringstream& input) {std::string value;std::getline(input,value);if(!value.empty() && value[0]==' ')value.erase(0,1);return value;}
 std::string joined(const std::string& first,std::istringstream& input) {auto rest=remainder(input);return first+(rest.empty()?"":" "+rest);}
-void command(Session& session,const std::string& line,bool allowEdits=false) {
+void command(Session& session,const std::string& line,bool allowEdits=false,bool acceptCandidates=false) {
     if(line.size()>65536)throw std::runtime_error("command exceeds 64 KiB");
     std::istringstream input(line);std::string op;input>>op;if(op.empty() || op[0]=='#')return;
     std::string arg;input>>arg;
-    if(op=="summary")std::cout<<session.memoryBlocksText();
-    else if(op=="functions")for(const auto& fn:session.analyzer().functions())std::cout<<"0x"<<std::hex<<fn.entry<<std::dec<<"\t"<<session.displayNameAt(fn.entry)<<"\t"<<functionOriginName(fn.origin)<<"\n";
+    if (op == "summary") {
+        if (session.isDexLike()) {
+            const char* format = session.kind() == Session::InputKind::kApk ? "APK (classes.dex)" : "DEX";
+            std::cout << "Format: " << format << " | Dalvik\n"
+                      << "Classes: " << session.dex().classes().size() << '\n'
+                      << "Methods: " << session.dex().methods().size() << '\n';
+        } else {
+            std::cout << session.memoryBlocksText();
+        }
+        std::cout << session.recoveryText();
+    }
+    else if(op=="functions")for(const auto& fn:session.analyzer().functions())std::cout<<"0x"<<std::hex<<fn.entry<<std::dec<<"\t"<<session.displayNameAt(fn.entry)<<"\t"<<functionOriginName(fn.origin)<<"\t"<<entryEvidenceName(fn.entryEvidence)<<"\n";
     else if(op=="listing")for(const auto& row:session.programListing(address(arg),256))std::cout<<"0x"<<std::hex<<row.address<<std::dec<<"\t"<<row.text<<"\t"<<row.comment<<"\n";
     else if(op=="decompile") {
         const auto report = session.decompileReportFor(address(arg));
@@ -45,9 +79,16 @@ void command(Session& session,const std::string& line,bool allowEdits=false) {
         }
     }
     else if(op=="ir")std::cout<<session.irTextFor(address(arg));
+    else if(op=="derived-status")std::cout<<session.derivedStatusText();
+    else if(op=="analysis-option") {
+        std::string value;input>>value;
+        if(value!="0" && value!="1")throw std::runtime_error("analysis option value must be 0 or 1");
+        checked(session.setAnalysisOption(arg,value=="1"));
+    }
     else if(op=="cfg")std::cout<<session.cfgTextFor(address(arg));
     else if(op=="refs")std::cout<<session.referencesText(address(arg));
     else if(op=="provenance")std::cout<<session.provenanceText(address(arg));
+    else if(op=="recovery")std::cout<<session.recoveryText();
     else if(op=="search") {auto rest=remainder(input);std::cout<<session.searchText(arg+(rest.empty()?"":" "+rest));}
     else if(op=="types")std::cout<<session.typesText();
     else if(op=="types-c")std::cout<<session.typesCHeaderText();
@@ -72,16 +113,22 @@ void command(Session& session,const std::string& line,bool allowEdits=false) {
     else if(op=="compare-save" || op=="compare-load") {std::string text;checked(session.comparisonCommand(op=="compare-save"?"save":"load",0,0,joined(arg,input),&text));std::cout<<text;}
     else if(op=="compare-preview" || op=="compare-apply" || op=="compare-diff") {
         if(op=="compare-apply" && !allowEdits)throw std::runtime_error("comparison transfer requires --allow-edits");
-        std::string text;checked(session.comparisonCommand(op=="compare-preview"?"preview":op=="compare-apply"?"apply":"diff",0,0,"",&text));std::cout<<text;
+        // Preview names the offered manual candidates; taking them is a separate,
+        // explicit decision that only --accept-candidates makes.
+        std::string text;checked(session.comparisonCommand(op=="compare-preview"?"preview":op=="compare-apply"?"apply":"diff",0,0,"",&text,acceptCandidates));std::cout<<text;
     }
     else if(op=="debug-connect") {std::string port,backend,ack;input>>port>>backend>>ack;const auto number=address(port);if(number>65535)throw std::runtime_error("invalid debugger port");if(backend!="rsp" && backend!="dap")throw std::runtime_error("debug backend must be rsp or dap");checked(session.connectDebugger(arg,static_cast<u32>(number),backend=="dap",ack=="ack-plaintext"));}
     else if(op=="debug") {std::string at,value;input>>at>>value;std::string text;checked(session.debuggerCommand(arg,at.empty()?0:address(at),value.empty()?0:address(value),&text));std::cout<<text;}
     else if(op=="type") {auto rest=remainder(input);checked(session.defineType(arg+(rest.empty()?"":" "+rest)));}
+    else if(op=="observe-type") {std::string confidence;input>>confidence;auto rest=remainder(input);const auto number=confidence.empty()?0:address(confidence);if(number>100)throw std::runtime_error("confidence must be 0..100");checked(session.observeType(address(arg),rest,static_cast<u8>(number)));}
     else if(op=="erase-type")checked(session.eraseType(arg));
     else if(op=="cxx")std::cout<<cxxMetadataText(session.image());
     else if(op=="dwarf")std::cout<<session.debugInfoText();
     else if(op=="source")std::cout<<session.sourceLocationText(address(arg))<<'\n';
     else if(op=="plugins")std::cout<<session.pluginCommandsText();
+    else if(op=="plugin-recovery")std::cout<<session.pluginRecoveryText();
+    else if(op=="plugin-diagnostics")std::cout<<session.pluginDiagnosticsText();
+    else if(op=="plugin-unload") {checked(session.unloadPlugin(arg));std::cout<<session.pluginCommandsText();}
     else if(op=="plugin-run") {
         std::string output;const auto status=session.runPlugin(arg,remainder(input),allowEdits,&output);std::cout<<output;checked(status);
     }
@@ -89,10 +136,25 @@ void command(Session& session,const std::string& line,bool allowEdits=false) {
         std::string bytes;checked(session.assembleAt(address(arg),remainder(input),op=="asm",&bytes));std::cout<<bytes<<'\n';
     }
     else if(op=="edit") {std::string kind;input>>kind;checked(session.editAnnotation(address(arg),kind,remainder(input)));}
+    else if(op=="edit-batch")checked(session.editBatchText(joined(arg,input)));
     else if(op=="undo")checked(session.undoEdit(false));
     else if(op=="redo")checked(session.undoEdit(true));
     else if(op=="reanalyze")checked(session.reanalyze());
-    else if(op=="json")std::cout<<session.exportJsonText();
+    else if(op=="discard-cache")checked(session.discardDerivedCache());
+    else if (op == "contract-profiles") std::cout << Session::contractProfilesText();
+    else if (op == "completeness") {
+        // The machine-readable six-state answer for one function. Printing is the
+        // command's whole job, so it always exits 0: "error" is an answer here.
+        std::cout << session.completenessJsonText(address(arg));
+    }
+    else if (op == "json") {
+        std::cout << session.exportJsonText();
+        const auto verdict = session.exportCompleteness();
+        if (!decompileStatusUsable(verdict.state))
+            throw CommandFailure(verdict.state == DecompileStatus::kCancelled ? 130 : 1,
+                std::string("json export: ") + decompileStatusName(verdict.state) +
+                " (" + verdict.analysis + " " + verdict.cell + ")");
+    }
     else if(op=="export-patched")checked(session.exportPatchedCopy(joined(arg,input)));
     else if(op=="diff") {
         // Byte-level comparison only, not semantic function matching. Compare
@@ -112,20 +174,21 @@ void command(Session& session,const std::string& line,bool allowEdits=false) {
 }
 }
 int main(int argc,char** argv) {
-    if(argc<2){std::cerr<<"mint_headless INPUT [--project PROGRAM] [--raw ARCH BASE ENTRY [--raw-endian little|big] | --macho ARCH] [--script FILE] [--lua FILE] [--allow-edits] [--plugin PATH --trust-native] [COMMAND...]\n"
-        "Read: summary functions listing decompile ir cfg refs provenance search types types-c prototypes abi locals signatures cxx dwarf source json diff\n"
-        "Program: type erase-type import-library import-debug local local-clear edit undo redo reanalyze asm-preview asm export-patched\n"
+    if(argc<2){std::cerr<<"mint_headless INPUT [--project PROGRAM] [--raw ARCH BASE ENTRY [--raw-endian little|big] | --macho ARCH] [--script FILE] [--lua FILE] [--allow-edits] [--accept-candidates] [--plugin PATH --trust-native] [COMMAND...]\n"
+        "Read: summary functions listing decompile completeness contract-profiles ir derived-status cfg refs provenance recovery search types types-c prototypes abi locals signatures cxx dwarf source json diff\n"
+        "Program: type erase-type import-library import-debug local local-clear edit edit-batch undo redo reanalyze discard-cache analysis-option asm-preview asm export-patched\n"
         "Tracking: compare-open compare-project compare-confirm compare-save compare-load compare-diff compare-preview compare-apply\n"
-        "Extensions: plugins plugin-run debug-connect debug\n"
-        "Lua: text-only, bounded and read-only unless --allow-edits. Native plugins are unrestricted trusted code, not sandboxed. Debugger sockets require explicit numeric endpoints.\n"
-        "DSL scripts: one command per line, # comments, fail-fast. Explicit Program-edit commands require a writable project; earlier committed edits remain undoable. Transfer requires --allow-edits.\n";return 2;}
+        "Extensions: plugins plugin-recovery plugin-diagnostics plugin-unload plugin-run debug-connect debug\n"
+        "Lua: text-only, bounded and read-only unless --allow-edits. --plugin without --trust-native only previews and registers nothing; trusted plugins are unrestricted native code, not sandboxed. Debugger sockets require explicit numeric endpoints.\n"
+        "DSL scripts: one command per line, # comments, fail-fast. Explicit Program-edit commands require a writable project; earlier committed edits remain undoable. Transfer requires --allow-edits; a preview-named manual candidate is taken only with --accept-candidates.";return 2;}
     try {
-        std::string project,script,lua,rawName;std::vector<std::string> plugins;bool allowEdits=false,trustNative=false,macho=false;ByteOrder rawOrder=ByteOrder::kLittle;bool rawOrderSet=false;Arch arch=Arch::kUnknown;Address base=0,entry=0;int i=2;
+        std::string project,script,lua,rawName;std::vector<std::string> plugins;bool allowEdits=false,acceptCandidates=false,trustNative=false,macho=false;ByteOrder rawOrder=ByteOrder::kLittle;bool rawOrderSet=false;Arch arch=Arch::kUnknown;Address base=0,entry=0;int i=2;
         while(i<argc && std::string(argv[i]).rfind("--",0)==0) {
             std::string option=argv[i++];
             if((option=="--project" || option=="--script") && i<argc){(option=="--project"?project:script)=argv[i++];}
             else if(option=="--lua" && i<argc)lua=argv[i++];
             else if(option=="--allow-edits")allowEdits=true;
+            else if(option=="--accept-candidates")acceptCandidates=true;
             else if(option=="--plugin" && i<argc)plugins.push_back(argv[i++]);
             else if(option=="--trust-native")trustNative=true;
             else if(option=="--macho" && i<argc){rawName=argv[i++];macho=true;}
@@ -136,6 +199,25 @@ int main(int argc,char** argv) {
             } else throw std::runtime_error("invalid/incomplete option: "+option);
         }
         Session session;
+#ifdef MINT_HOST_TEST_PROGRAM_SAVE
+        // MINT_TEST_STOP_AT stops this process with SIGSTOP exactly on a save
+        // boundary so an owning driver can kill it there instead of racing a
+        // timer: `write` after a partial temporary, `before-rename` with the
+        // complete temporary, `after-rename` with the revision already
+        // published. Unset means an ordinary run.
+        if(const char* stopAt=std::getenv("MINT_TEST_STOP_AT")) {
+            const std::string stop(stopAt);
+            mint::testing::ProgramSaveHooks hooks;
+            if(stop=="write")hooks.write=[](int fd,const void* data,size_t size)->ssize_t {
+                const auto written=::write(fd,data,std::max<size_t>(size/2,1));
+                raise(SIGSTOP);return written;
+            };
+            else if(stop=="before-rename")hooks.beforeRename=[] {raise(SIGSTOP);};
+            else if(stop=="after-rename")hooks.afterRename=[] {raise(SIGSTOP);};
+            else throw std::runtime_error("MINT_TEST_STOP_AT must be write, before-rename or after-rename");
+            mint::testing::setProgramSaveHooks(hooks);
+        }
+#endif
         // Explicit trusted decoder plugins must be registered before resolving
         // a custom raw/ELF architecture, not after the first analysis attempt.
         for(const auto& plugin:plugins)checked(session.loadPlugin(plugin,trustNative));
@@ -155,6 +237,8 @@ int main(int argc,char** argv) {
             }
             if(!file.eof())throw std::runtime_error("cannot read complete Lua script");
             ScriptOptions options;options.allowEdits=allowEdits;std::string output;
+            LuaInterruptScope interrupt;
+            options.cancellationRequested = [] { return luaInterrupted != 0; };
             auto status=runLuaScript(session,source,options,&output);std::cout<<output;checked(status);
         }
         if(!script.empty()) {
@@ -163,7 +247,7 @@ int main(int argc,char** argv) {
             while (std::getline(file, line)) {
                 if (++number > 10000) throw std::runtime_error("script exceeds 10000 commands");
                 try {
-                    command(session, line, allowEdits);
+                    command(session, line, allowEdits, acceptCandidates);
                 } catch (const CommandFailure& e) {
                     throw CommandFailure(e.exitCode, "script line " + std::to_string(number) + ": " + e.what());
                 } catch (const std::exception& e) {
@@ -171,7 +255,7 @@ int main(int argc,char** argv) {
                 }
             }
         }
-        if(i<argc){std::string line;for(;i<argc;++i){if(!line.empty())line+=' ';line+=argv[i];}command(session,line,allowEdits);}
+        if(i<argc){std::string line;for(;i<argc;++i){if(!line.empty())line+=' ';line+=argv[i];}command(session,line,allowEdits,acceptCandidates);}
         else if(script.empty() && lua.empty())command(session,"summary");
         return 0;
     } catch (const CommandFailure& e) {

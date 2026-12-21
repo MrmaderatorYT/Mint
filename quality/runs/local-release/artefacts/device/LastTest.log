@@ -1,0 +1,2355 @@
+Start testing: Dec 14 03:35 EET
+----------------------------------------------------------
+31/90 Testing: indirect_flow
+31/90 Test: indirect_flow
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_indirect_flow_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"indirect_flow" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 4 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 4 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 4 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 4 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 4 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 2 symbols, 1 relocs, stripped
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 2 symbols, 1 relocs, stripped
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 2 symbols, 1 relocs, stripped
+I/MintCore: loaded ELF: arm64, entry 0x1000, 0 sections, 1 symbols, 2 relocs, stripped
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+Indirect-flow proof contracts: 113 checks, 0 failures
+<end of output>
+Test time =   0.27 sec
+----------------------------------------------------------
+Test Passed.
+"indirect_flow" end time: Dec 14 03:35 EET
+"indirect_flow" time elapsed: 00:00:00
+----------------------------------------------------------
+
+17/90 Testing: program_platform
+17/90 Test: program_platform
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_program_platform_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"program_platform" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 1 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 3 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 5 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 4 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 5 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 4 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 5 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: analysis: 3 functions, 4 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 3 analysis roots, 3 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+Program/Session/type/data/function/patch/reopen/export integration tests passed
+<end of output>
+Test time =   0.34 sec
+----------------------------------------------------------
+Test Passed.
+"program_platform" end time: Dec 14 03:35 EET
+"program_platform" time elapsed: 00:00:00
+----------------------------------------------------------
+
+19/90 Testing: program_recovery
+19/90 Test: program_recovery
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_program_recovery_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"program_recovery" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+randomized edit sequence: 24 accepted, 16 rejected, 15 injected faults
+Program recovery passed: ENOSPC write/sync/rename, failed edit/undo/redo, legacy migration, rejected binding without writes, SIGKILL at publication, corrupt and unwritable cache, failed derived publication, partial cache publication, randomized edit/undo/redo/reopen
+<end of output>
+Test time =   1.74 sec
+----------------------------------------------------------
+Test Passed.
+"program_recovery" end time: Dec 14 03:35 EET
+"program_recovery" time elapsed: 00:00:01
+----------------------------------------------------------
+
+18/90 Testing: program_cache
+18/90 Test: program_cache
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_program_cache_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"program_cache" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+portable AnalysisCache serializer contracts passed
+arm64 bounded snapshot contracts passed
+x86-64 bounded snapshot contracts passed
+arm64 shared-owner incremental contract passed
+x86-64 shared-owner incremental contract passed
+cross-ISA reused Session contract passed
+arm64 Program cache/incremental integration passed
+x86-64 Program cache/incremental integration passed
+Program cache contracts: 2284 checks, 0 failures
+<end of output>
+Test time =   1.87 sec
+----------------------------------------------------------
+Test Passed.
+"program_cache" end time: Dec 14 03:35 EET
+"program_cache" time elapsed: 00:00:01
+----------------------------------------------------------
+
+53/90 Testing: interprocedural_session_memory
+53/90 Test: interprocedural_session_memory
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_interprocedural_session_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"interprocedural_session_memory" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 8 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 4 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 7 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 13 instructions, 4 blocks, 3 edges, 0 incomplete
+89 interprocedural Session checks passed
+<end of output>
+Test time =   1.64 sec
+----------------------------------------------------------
+Test Passed.
+"interprocedural_session_memory" end time: Dec 14 03:35 EET
+"interprocedural_session_memory" time elapsed: 00:00:01
+----------------------------------------------------------
+
+55/90 Testing: interprocedural_type_evidence
+55/90 Test: interprocedural_type_evidence
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_interprocedural_types_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"interprocedural_type_evidence" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+205 interprocedural type checks passed
+<end of output>
+Test time =   0.26 sec
+----------------------------------------------------------
+Test Passed.
+"interprocedural_type_evidence" end time: Dec 14 03:35 EET
+"interprocedural_type_evidence" time elapsed: 00:00:00
+----------------------------------------------------------
+
+54/90 Testing: interprocedural_memory_effects
+54/90 Test: interprocedural_memory_effects
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_interprocedural_memory_tests"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"interprocedural_memory_effects" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+2654 interprocedural memory checks passed
+<end of output>
+Test time =   1.71 sec
+----------------------------------------------------------
+Test Passed.
+"interprocedural_memory_effects" end time: Dec 14 03:35 EET
+"interprocedural_memory_effects" time elapsed: 00:00:01
+----------------------------------------------------------
+
+58/90 Testing: tail_call_state
+58/90 Test: tail_call_state
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_tail_call_state_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"tail_call_state" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+156 tail-call state checks passed
+<end of output>
+Test time =   0.13 sec
+----------------------------------------------------------
+Test Passed.
+"tail_call_state" end time: Dec 14 03:35 EET
+"tail_call_state" time elapsed: 00:00:00
+----------------------------------------------------------
+
+61/90 Testing: interprocedural_type_session
+61/90 Test: interprocedural_type_session
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_interprocedural_type_session_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"interprocedural_type_session" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 12 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 17 instructions, 3 blocks, 0 edges, 0 incomplete
+184 interprocedural type Session checks passed
+<end of output>
+Test time =   3.21 sec
+----------------------------------------------------------
+Test Passed.
+"interprocedural_type_session" end time: Dec 14 03:35 EET
+"interprocedural_type_session" time elapsed: 00:00:03
+----------------------------------------------------------
+
+56/90 Testing: x86_pic_switch
+56/90 Test: x86_pic_switch
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_x86_switch_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"x86_pic_switch" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 4 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 8 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 5 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+425 x86 PIC switch checks passed
+<end of output>
+Test time =   3.39 sec
+----------------------------------------------------------
+Test Passed.
+"x86_pic_switch" end time: Dec 14 03:35 EET
+"x86_pic_switch" time elapsed: 00:00:03
+----------------------------------------------------------
+
+69/90 Testing: x86_pic_switch_copy_elided_corpus
+69/90 Test: x86_pic_switch_copy_elided_corpus
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_x86_switch_test" "--copy-elided" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/x86-pic-switch-copy-elided-O2.elf"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"x86_pic_switch_copy_elided_corpus" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: loaded ELF: x86-64, entry 0x1240, 12 sections, 10 symbols, 0 relocs
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 25 instructions, 9 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+14 x86 PIC switch checks passed
+<end of output>
+Test time =   0.17 sec
+----------------------------------------------------------
+Test Passed.
+"x86_pic_switch_copy_elided_corpus" end time: Dec 14 03:35 EET
+"x86_pic_switch_copy_elided_corpus" time elapsed: 00:00:00
+----------------------------------------------------------
+
+68/90 Testing: x86_pic_switch_compiler_corpus
+68/90 Test: x86_pic_switch_compiler_corpus
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_x86_switch_test" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/x86-pic-switch-O2.elf" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/x86-pic-switch-O3.elf"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"x86_pic_switch_compiler_corpus" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 4 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 8 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 5 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 12 instructions, 5 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 13 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 15 instructions, 6 blocks, 5 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 9 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 5 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 0 sections, 0 symbols, 0 relocs, stripped
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 3 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1240, 12 sections, 10 symbols, 0 relocs
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 25 instructions, 9 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1240, 12 sections, 10 symbols, 0 relocs
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 25 instructions, 9 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 49 instructions, 15 blocks, 8 edges, 0 incomplete
+449 x86 PIC switch checks passed
+<end of output>
+Test time =   3.36 sec
+----------------------------------------------------------
+Test Passed.
+"x86_pic_switch_compiler_corpus" end time: Dec 14 03:35 EET
+"x86_pic_switch_compiler_corpus" time elapsed: 00:00:03
+----------------------------------------------------------
+
+76/90 Testing: function_origin_probe
+76/90 Test: function_origin_probe
+Command: "/opt/homebrew/bin/cmake" "-DTOOL=/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_probe" "-DINPUT=/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/production/workspace-demo-aarch64-stripped.elf" "-P" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/function_origin_probe_test.cmake"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"function_origin_probe" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.15 sec
+----------------------------------------------------------
+Test Passed.
+"function_origin_probe" end time: Dec 14 03:35 EET
+"function_origin_probe" time elapsed: 00:00:00
+----------------------------------------------------------
+
+57/90 Testing: x86_tail_calls
+57/90 Test: x86_tail_calls
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_x86_tail_call_test"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"x86_tail_calls" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 16 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 16 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 26 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 26 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 11 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 11 blocks, 8 edges, 0 incomplete
+320 x86 verified tail checks passed
+<end of output>
+Test time =   3.95 sec
+----------------------------------------------------------
+Test Passed.
+"x86_tail_calls" end time: Dec 14 03:35 EET
+"x86_tail_calls" time elapsed: 00:00:03
+----------------------------------------------------------
+
+70/90 Testing: x86_tail_call_compiler_corpus
+70/90 Test: x86_tail_call_compiler_corpus
+Command: "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/mint_x86_tail_call_test" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/x86-tail-switch-O2.elf" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device/corpus/x86-tail-switch-O3.elf"
+Directory: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+"x86_tail_call_compiler_corpus" start time: Dec 14 03:35 EET
+Output:
+----------------------------------------------------------
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 16 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 16 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 26 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 26 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 21 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 1 functions, 11 instructions, 4 blocks, 3 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 2 functions, 11 instructions, 4 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 20 instructions, 8 blocks, 4 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1000, 4 sections, 4 symbols, 0 relocs
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 14 instructions, 6 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 11 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 4 analysis roots, 4 function boundaries
+I/MintCore: analysis: 4 functions, 24 instructions, 11 blocks, 8 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1250, 18 sections, 10 symbols, 0 relocs
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 21 instructions, 9 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 33 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 33 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: loaded ELF: x86-64, entry 0x1250, 18 sections, 10 symbols, 0 relocs
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 21 instructions, 9 blocks, 2 edges, 1 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 33 instructions, 15 blocks, 8 edges, 0 incomplete
+I/MintCore: seeded 7 analysis roots, 7 function boundaries
+I/MintCore: analysis: 7 functions, 33 instructions, 15 blocks, 8 edges, 0 incomplete
+330 x86 verified tail checks passed
+<end of output>
+Test time =   3.11 sec
+----------------------------------------------------------
+Test Passed.
+"x86_tail_call_compiler_corpus" end time: Dec 14 03:35 EET
+"x86_tail_call_compiler_corpus" time elapsed: 00:00:03
+----------------------------------------------------------
+
+End testing: Dec 14 03:35 EET
+
+prod003 =  25.30 sec*proc
+

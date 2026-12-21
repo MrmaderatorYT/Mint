@@ -1,0 +1,42 @@
+Test project <repo>/build/qa10-b
+      Start  10: production_support_matrix
+ 1/17 Test  #10: production_support_matrix ............   Passed    0.06 sec
+      Start  12: headless_batch
+ 2/17 Test  #12: headless_batch .......................   Passed   21.13 sec
+      Start  14: ssa_opaque_join
+ 3/17 Test  #14: ssa_opaque_join ......................   Passed    0.27 sec
+      Start  27: lua
+ 4/17 Test  #27: lua ..................................   Passed    0.26 sec
+      Start  37: control_flow_ast
+ 5/17 Test  #37: control_flow_ast .....................   Passed    0.46 sec
+      Start  41: platform_extensions
+ 6/17 Test  #41: platform_extensions ..................   Passed    0.30 sec
+      Start  67: elf64_semantics_aarch64
+ 7/17 Test  #67: elf64_semantics_aarch64 ..............   Passed    1.97 sec
+      Start  68: elf64_production_semantics_aarch64
+ 8/17 Test  #68: elf64_production_semantics_aarch64 ...   Passed    3.74 sec
+      Start  69: elf64_reproducibility_aarch64
+ 9/17 Test  #69: elf64_reproducibility_aarch64 ........   Passed    3.47 sec
+      Start  70: elf64_semantics_x86_64
+10/17 Test  #70: elf64_semantics_x86_64 ...............   Passed    1.70 sec
+      Start  71: elf64_production_semantics_x86_64
+11/17 Test  #71: elf64_production_semantics_x86_64 ....   Passed    5.94 sec
+      Start  72: elf64_reproducibility_x86_64
+12/17 Test  #72: elf64_reproducibility_x86_64 .........   Passed    3.03 sec
+      Start  83: production_elf64_corpus
+13/17 Test  #83: production_elf64_corpus ..............   Passed   52.01 sec
+      Start 113: feature_demo
+14/17 Test #113: feature_demo .........................   Passed    0.35 sec
+      Start 114: headless_script
+15/17 Test #114: headless_script ......................   Passed    1.20 sec
+      Start 116: project_process_death
+16/17 Test #116: project_process_death ................   Passed    5.00 sec
+      Start 117: invalidation_headless
+17/17 Test #117: invalidation_headless ................   Passed    0.77 sec
+
+100% tests passed out of 17
+
+Label Time Summary:
+prod004    =  19.85 sec*proc (6 tests)
+
+Total Test time (real) = 101.71 sec

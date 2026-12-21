@@ -8,6 +8,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -156,15 +157,30 @@ void dumpAnalysis(const mint::ElfImage& image, const mint::CodeAnalyzer& analyze
     }
 
     printf("\nfunctions by origin\n");
-    size_t byOrigin[6] = {};
+    std::map<mint::FunctionOrigin, size_t> byOrigin;
     for (const mint::Function& function : analyzer.functions()) {
-        byOrigin[static_cast<int>(function.origin)]++;
+        ++byOrigin[function.origin];
     }
-    for (int i = 0; i < 6; ++i) {
-        if (byOrigin[i] == 0) continue;
-        printf("  %-14s %zu\n",
-               mint::functionOriginName(static_cast<mint::FunctionOrigin>(i)),
-               byOrigin[i]);
+    for (const auto& [origin, count] : byOrigin) {
+        printf("  %-14s %zu\n", mint::functionOriginName(origin), count);
+    }
+
+    // Entry evidence is what the entry address itself is worth. Only "proven" is a
+    // function start; the rest are printed so they cannot pass for one silently.
+    printf("\nentry evidence\n");
+    std::map<mint::EntryEvidence, size_t> byEvidence;
+    for (const mint::Function& function : analyzer.functions()) {
+        ++byEvidence[function.entryEvidence];
+    }
+    static const mint::EntryEvidence kEvidenceOrder[] = {
+        mint::EntryEvidence::kProven, mint::EntryEvidence::kCandidate,
+        mint::EntryEvidence::kShared, mint::EntryEvidence::kTailExit,
+        mint::EntryEvidence::kLooksLikeData};
+    for (const mint::EntryEvidence evidence : kEvidenceOrder) {
+        const auto found = byEvidence.find(evidence);
+        const size_t count = found == byEvidence.end() ? 0 : found->second;
+        printf("  %-14s %zu%s\n", mint::entryEvidenceName(evidence), count,
+               evidence == mint::EntryEvidence::kProven ? "  <- proved function starts" : "");
     }
 
     // The largest functions are where obfuscation shows up, so they are the most
@@ -181,9 +197,10 @@ void dumpAnalysis(const mint::ElfImage& image, const mint::CodeAnalyzer& analyze
     printf("\nlargest functions by block count\n");
     for (size_t i = 0; i < byBlocks.size() && i < 8; ++i) {
         const mint::Function* f = byBlocks[i];
-        printf("  0x%08" PRIx64 "  %4zu blocks %5zu insns  ind=%u %s%.60s\n", f->entry,
+        printf("  0x%08" PRIx64 "  %4zu blocks %5zu insns  ind=%u %s%s%.60s\n", f->entry,
                f->cfg.size(), f->instructionCount(), f->indirectJumps,
-               f->incomplete ? "[partial] " : "", f->name.c_str());
+               f->incomplete ? "[partial] " : "", mint::entryEvidenceName(f->entryEvidence),
+               f->name.c_str());
     }
 }
 

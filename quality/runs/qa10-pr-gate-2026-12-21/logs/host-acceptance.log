@@ -1,0 +1,173 @@
+$ app/hosttest/run.sh ci build/qa10-b
+-- Could NOT find JNI (missing: JAVA_INCLUDE_PATH JAVA_INCLUDE_PATH2 AWT) 
+-- Configuring done (2.7s)
+-- Generating done (0.6s)
+-- Build files have been written to: <repo>/build/qa10-b
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[  1%] Built target mint_debug_loader_corpus_files
+[  3%] Built target mint_x86_switch_corpus_files
+[  5%] Built target mint_x86_tail_corpus_files
+[ 20%] Built target capstone
+[ 33%] Built target mint_lua
+[ 83%] Built target mint_engine
+[ 85%] Built target mint_probe
+[ 85%] Built target mint_headless
+[ 87%] Built target mint_program_platform_test
+[ 88%] Built target mint_program_cache_test
+[ 88%] Built target mint_program_recovery_test
+[ 90%] Built target mint_invalidation_test
+[ 92%] Built target mint_program_state_test
+[ 92%] Built target mint_program_migration_test
+[ 94%] Built target mint_indirect_flow_test
+[ 96%] Built target mint_interprocedural_session_test
+[ 96%] Built target mint_interprocedural_types_test
+[ 96%] Built target mint_interprocedural_memory_tests
+[ 96%] Built target mint_x86_switch_test
+[ 98%] Built target mint_x86_tail_call_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Built target mint_tail_call_state_test
+[100%] Built target mint_state_tests
+build guard: 592 build inputs stable during the build
+Test project <repo>/build/qa10-b
+      Start  17: program_platform
+      Start  18: program_cache
+      Start  19: program_recovery
+      Start  20: invalidation
+ 1/19 Test  #17: program_platform ....................   Passed    2.64 sec
+      Start  21: program_migration
+ 2/19 Test  #20: invalidation ........................   Passed    3.00 sec
+      Start  22: program_state
+ 3/19 Test  #22: program_state .......................   Passed    2.60 sec
+      Start  34: indirect_flow
+ 4/19 Test  #19: program_recovery ....................   Passed    5.62 sec
+      Start  58: interprocedural_session_memory
+ 5/19 Test  #21: program_migration ...................   Passed    3.13 sec
+      Start  59: interprocedural_memory_effects
+ 6/19 Test  #34: indirect_flow .......................   Passed    0.40 sec
+      Start  60: interprocedural_type_evidence
+ 7/19 Test  #60: interprocedural_type_evidence .......   Passed    0.67 sec
+      Start  61: x86_pic_switch
+ 8/19 Test  #58: interprocedural_session_memory ......   Passed    1.98 sec
+      Start  62: x86_tail_calls
+ 9/19 Test  #59: interprocedural_memory_effects ......   Passed    3.55 sec
+      Start  63: tail_call_state
+10/19 Test  #63: tail_call_state .....................   Passed    0.32 sec
+      Start  66: interprocedural_type_session
+11/19 Test  #61: x86_pic_switch ......................   Passed    3.09 sec
+      Start  73: x86_pic_switch_compiler_corpus
+12/19 Test  #62: x86_tail_calls ......................   Passed    2.81 sec
+      Start  74: x86_pic_switch_copy_elided_corpus
+13/19 Test  #74: x86_pic_switch_copy_elided_corpus ...   Passed    0.14 sec
+      Start  75: x86_tail_call_compiler_corpus
+14/19 Test  #66: interprocedural_type_session ........   Passed    2.67 sec
+      Start  86: function_origin_probe
+15/19 Test  #73: x86_pic_switch_compiler_corpus ......   Passed    2.73 sec
+      Start 109: program_migration_debug
+16/19 Test  #86: function_origin_probe ...............   Passed    0.44 sec
+17/19 Test  #75: x86_tail_call_compiler_corpus .......   Passed    3.36 sec
+18/19 Test  #18: program_cache .......................   Passed   14.57 sec
+19/19 Test #109: program_migration_debug .............   Passed    2.53 sec
+
+100% tests passed out of 19
+
+Label Time Summary:
+prod003    =  56.25 sec*proc (19 tests)
+
+Total Test time (real) =  15.03 sec
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[ 97%] Built target mint_headless
+[100%] Built target mint_elf64_semantics_fixtures
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_control_flow_ast_test
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_feature_test
+[ 27%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_ssa_test
+[  0%] Built target mint_dwarf_corpus_files
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_platform_extensions_test
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_lua_test
+build guard: 592 build inputs stable during the build
+Test project <repo>/build/qa10-b
+      Start  10: production_support_matrix
+ 1/17 Test  #10: production_support_matrix ............   Passed    0.06 sec
+      Start  12: headless_batch
+ 2/17 Test  #12: headless_batch .......................   Passed   21.13 sec
+      Start  14: ssa_opaque_join
+ 3/17 Test  #14: ssa_opaque_join ......................   Passed    0.27 sec
+      Start  27: lua
+ 4/17 Test  #27: lua ..................................   Passed    0.26 sec
+      Start  37: control_flow_ast
+ 5/17 Test  #37: control_flow_ast .....................   Passed    0.46 sec
+      Start  41: platform_extensions
+ 6/17 Test  #41: platform_extensions ..................   Passed    0.30 sec
+      Start  67: elf64_semantics_aarch64
+ 7/17 Test  #67: elf64_semantics_aarch64 ..............   Passed    1.97 sec
+      Start  68: elf64_production_semantics_aarch64
+ 8/17 Test  #68: elf64_production_semantics_aarch64 ...   Passed    3.74 sec
+      Start  69: elf64_reproducibility_aarch64
+ 9/17 Test  #69: elf64_reproducibility_aarch64 ........   Passed    3.47 sec
+      Start  70: elf64_semantics_x86_64
+10/17 Test  #70: elf64_semantics_x86_64 ...............   Passed    1.70 sec
+      Start  71: elf64_production_semantics_x86_64
+11/17 Test  #71: elf64_production_semantics_x86_64 ....   Passed    5.94 sec
+      Start  72: elf64_reproducibility_x86_64
+12/17 Test  #72: elf64_reproducibility_x86_64 .........   Passed    3.03 sec
+      Start  83: production_elf64_corpus
+13/17 Test  #83: production_elf64_corpus ..............   Passed   52.01 sec
+      Start 113: feature_demo
+14/17 Test #113: feature_demo .........................   Passed    0.35 sec
+      Start 114: headless_script
+15/17 Test #114: headless_script ......................   Passed    1.20 sec
+      Start 116: project_process_death
+16/17 Test #116: project_process_death ................   Passed    5.00 sec
+      Start 117: invalidation_headless
+17/17 Test #117: invalidation_headless ................   Passed    0.77 sec
+
+100% tests passed out of 17
+
+Label Time Summary:
+prod004    =  19.85 sec*proc (6 tests)
+
+Total Test time (real) = 101.71 sec
+test_apk_needs_a_signature_that_covers_the_provenance_entry (test_mint_release.ApkSignatureTests.test_apk_needs_a_signature_that_covers_the_provenance_entry) ... ok
+test_detects_unsigned_entries_even_if_the_bundle_contains_a_valid_signature (test_mint_release.RealBundleSignatureTests.test_detects_unsigned_entries_even_if_the_bundle_contains_a_valid_signature) ... ok
+test_build_forces_fresh_gradle_tasks_and_writes_verified_manifest (test_mint_release.ReleaseGuardTests.test_build_forces_fresh_gradle_tasks_and_writes_verified_manifest) ... ok
+test_build_rejects_wrong_head_and_dirty_checkout_before_gradle (test_mint_release.ReleaseGuardTests.test_build_rejects_wrong_head_and_dirty_checkout_before_gradle) ... ok
+test_publish_uploads_only_verified_apk_and_checksum (test_mint_release.ReleaseGuardTests.test_publish_uploads_only_verified_apk_and_checksum) ... ok
+test_records_exact_tag_and_both_archive_digests (test_mint_release.ReleaseGuardTests.test_records_exact_tag_and_both_archive_digests) ... ok
+test_rejects_missing_duplicate_and_ambiguous_revision_metadata (test_mint_release.ReleaseGuardTests.test_rejects_missing_duplicate_and_ambiguous_revision_metadata) ... ok
+test_rejects_stale_revision_in_either_artifact (test_mint_release.ReleaseGuardTests.test_rejects_stale_revision_in_either_artifact) ... ok
+test_rejects_version_or_signer_mismatch_in_either_artifact (test_mint_release.ReleaseGuardTests.test_rejects_version_or_signer_mismatch_in_either_artifact) ... ok
+test_remote_tag_uses_peeled_commit_and_rejects_stale_remote_tag (test_mint_release.ReleaseGuardTests.test_remote_tag_uses_peeled_commit_and_rejects_stale_remote_tag) ... ok
+test_verify_rejects_artifact_changed_after_build (test_mint_release.ReleaseGuardTests.test_verify_rejects_artifact_changed_after_build) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 3.915s
+
+OK
+test_committed_matrix_passes (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_committed_matrix_passes) ... ok
+test_duplicate_key_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_duplicate_key_fails) ... ok
+test_production_cell_without_qualification_suite_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_production_cell_without_qualification_suite_fails) ... ok
+test_unknown_status_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_unknown_status_fails) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.559s
+
+OK

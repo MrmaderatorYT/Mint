@@ -1,0 +1,238 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- Configuring done (4.6s)
+-- Generating done (1.0s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[  0%] Built target mint_x86_switch_corpus_files
+[  0%] Built target mint_production_corpus_files
+[  2%] Built target mint_x86_tail_corpus_files
+[ 15%] Built target mint_lua
+[ 34%] Built target capstone
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 34%] Linking CXX shared library libmint_engine.dylib
+[ 89%] Built target mint_engine
+[ 92%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_probe.dir/probe_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_platform_test.dir/program_platform_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_recovery_test.dir/program_recovery_main.cpp.o
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: warning: enumeration values 'kContainerRebase' and 'kContainerBind' not handled in switch [-Wswitch]
+   27 |     switch (source) {
+      |             ^~~~~~
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: note: add missing switch cases
+   27 |     switch (source) {
+      |             ^
+   28 |         case mint::ElfRelocation::Source::kRela: return "rela";
+   29 |         case mint::ElfRelocation::Source::kRel: return "rel";
+   30 |         case mint::ElfRelocation::Source::kAndroidPacked: return "android-packed";
+   31 |         case mint::ElfRelocation::Source::kRelr: return "relr";
+   32 |     }
+1 warning generated.
+[ 92%] Linking CXX executable mint_probe
+[ 92%] Built target mint_probe
+[ 92%] Building CXX object CMakeFiles/mint_indirect_flow_test.dir/indirect_flow_main.cpp.o
+[ 92%] Linking CXX executable mint_program_platform_test
+[ 92%] Built target mint_program_platform_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_session_test.dir/interprocedural_session_main.cpp.o
+[ 94%] Linking CXX executable mint_program_recovery_test
+[ 94%] Built target mint_program_recovery_test
+[ 94%] Linking CXX executable mint_program_cache_test
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_memory_tests.dir/interprocedural_memory_main.cpp.o
+[ 94%] Built target mint_program_cache_test
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_types_test.dir/interprocedural_types_main.cpp.o
+[ 94%] Linking CXX executable mint_indirect_flow_test
+[ 94%] Built target mint_indirect_flow_test
+[ 97%] Building CXX object CMakeFiles/mint_x86_switch_test.dir/x86_switch_main.cpp.o
+[ 97%] Linking CXX executable mint_interprocedural_session_test
+[ 97%] Built target mint_interprocedural_session_test
+[ 97%] Building CXX object CMakeFiles/mint_x86_tail_call_test.dir/x86_tail_call_main.cpp.o
+[ 97%] Linking CXX executable mint_interprocedural_types_test
+[ 97%] Built target mint_interprocedural_types_test
+[ 97%] Building CXX object CMakeFiles/mint_tail_call_state_test.dir/tail_call_state_main.cpp.o
+[100%] Linking CXX executable mint_interprocedural_memory_tests
+[100%] Linking CXX executable mint_x86_switch_test
+[100%] Built target mint_interprocedural_memory_tests
+[100%] Building CXX object CMakeFiles/mint_interprocedural_type_session_test.dir/interprocedural_type_session_main.cpp.o
+[100%] Built target mint_x86_switch_test
+[100%] Linking CXX executable mint_tail_call_state_test
+[100%] Built target mint_tail_call_state_test
+[100%] Linking CXX executable mint_x86_tail_call_test
+[100%] Built target mint_x86_tail_call_test
+[100%] Linking CXX executable mint_interprocedural_type_session_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Built target mint_state_tests
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+      Start 17: program_platform
+      Start 18: program_cache
+      Start 19: program_recovery
+      Start 31: indirect_flow
+ 1/15 Test #31: indirect_flow .......................   Passed    0.21 sec
+      Start 52: interprocedural_session_memory
+ 2/15 Test #17: program_platform ....................   Passed    0.26 sec
+      Start 53: interprocedural_memory_effects
+ 3/15 Test #19: program_recovery ....................***Failed    0.45 sec
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+Program recovery: failed publication publishes no cache for the abandoned revision
+
+      Start 54: interprocedural_type_evidence
+ 4/15 Test #18: program_cache .......................***Failed    0.49 sec
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+portable AnalysisCache serializer contracts passed
+arm64 bounded snapshot contracts passed
+x86-64 bounded snapshot contracts passed
+FAIL: shared arithmetic patch preserves flow topology (mode=full functions=3 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+FAIL: shared arithmetic patch preserves flow topology (mode=full functions=3 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+FAIL: local branch patch avoids full discovery (mode=full functions=1 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+FAIL: local branch patch avoids full discovery (mode=full functions=1 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+cross-ISA reused Session contract passed
+FAIL: unchanged-flow arithmetic patch uses incremental update (mode=full functions=3 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=3
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+FAIL: unchanged-flow arithmetic patch uses incremental update (mode=full functions=3 reason=affected function no longer decodes
+Derived references: lazy / not built; groups updated=3
+)
+Program cache contracts: 1961 checks, 6 failures
+
+      Start 55: x86_pic_switch
+ 5/15 Test #54: interprocedural_type_evidence .......   Passed    0.23 sec
+      Start 56: x86_tail_calls
+ 6/15 Test #52: interprocedural_session_memory ......   Passed    1.47 sec
+      Start 57: tail_call_state
+ 7/15 Test #53: interprocedural_memory_effects ......   Passed    1.44 sec
+      Start 60: interprocedural_type_session
+ 8/15 Test #57: tail_call_state .....................   Passed    0.12 sec
+      Start 67: x86_pic_switch_compiler_corpus
+ 9/15 Test #55: x86_pic_switch ......................   Passed    2.98 sec
+      Start 68: x86_pic_switch_copy_elided_corpus
+10/15 Test #68: x86_pic_switch_copy_elided_corpus ...   Passed    0.16 sec
+      Start 69: x86_tail_call_compiler_corpus
+11/15 Test #56: x86_tail_calls ......................   Passed    3.38 sec
+      Start 75: function_origin_probe
+12/15 Test #75: function_origin_probe ...............   Passed    0.14 sec
+13/15 Test #60: interprocedural_type_session ........   Passed    2.67 sec
+14/15 Test #67: x86_pic_switch_compiler_corpus ......   Passed    2.81 sec
+15/15 Test #69: x86_tail_call_compiler_corpus .......   Passed    2.31 sec
+
+87% tests passed, 2 tests failed out of 15
+
+Label Time Summary:
+prod003    =  19.13 sec*proc (15 tests)
+
+Total Test time (real) =   5.95 sec
+
+The following tests FAILED:
+	 18 - program_cache (Failed)                            prod003
+	 19 - program_recovery (Failed)                         prod003
+Errors while running CTest

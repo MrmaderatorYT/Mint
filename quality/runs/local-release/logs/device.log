@@ -1,0 +1,293 @@
+$ app/hosttest/run.sh state build/quality/device
+-- The C compiler identification is AppleClang 17.0.0.17000013
+-- The CXX compiler identification is AppleClang 17.0.0.17000013
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /opt/homebrew/Frameworks/Python.framework/Versions/3.15/bin/python3.15 (found version "3.15.2") found components: Interpreter
+-- Found JNI: /opt/homebrew/Cellar/openjdk@17/17.0.20.1/libexec/openjdk.jdk/Contents/Home/include  found components: AWT JVM
+-- Configuring done (3.6s)
+-- Generating done (0.6s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+[  0%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/cs.c.o
+[  0%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lapi.c.o
+[  0%] Generate the production ELF64 corpus and provenance manifest
+[  0%] Native x86-64 PIC signed rel32 switch fixture/O2
+[  0%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lcode.c.o
+[  0%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/Mapping.c.o
+[  0%] Native x86-64 PIC signed rel32 switch fixture/O3
+[  0%] x86-64 PIC switch without a post-guard index copy
+[  0%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/MCInst.c.o
+[  2%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lctype.c.o
+[  2%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/MCInstrDesc.c.o
+[  2%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ldebug.c.o
+[  2%] Built target mint_x86_switch_corpus_files
+[  5%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/MCInstPrinter.c.o
+[  5%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ldo.c.o
+[  5%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/MCRegisterInfo.c.o
+[  5%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ldump.c.o
+[  7%] Native x86-64 PIC tail-call switch fixture/O2
+[  7%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/SStream.c.o
+[  7%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lfunc.c.o
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lgc.c.o
+[ 10%] Native x86-64 PIC tail-call switch fixture/O3
+[ 10%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/utils.c.o
+[ 10%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64BaseInfo.c.o
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/llex.c.o
+[ 10%] Built target mint_x86_tail_corpus_files
+[ 12%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64Disassembler.c.o
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lmem.c.o
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lobject.c.o
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lopcodes.c.o
+[ 15%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lparser.c.o
+[ 15%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64DisassemblerExtension.c.o
+[ 15%] Built target mint_production_corpus_files
+[ 15%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lstate.c.o
+[ 15%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lstring.c.o
+[ 15%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ltable.c.o
+[ 15%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64InstPrinter.c.o
+[ 15%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64Mapping.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ltm.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lundump.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lvm.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lzio.c.o
+[ 17%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/AArch64/AArch64Module.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lauxlib.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lbaselib.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lmathlib.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lstrlib.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/ltablib.c.o
+[ 23%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMBaseInfo.c.o
+[ 23%] Building CXX object CMakeFiles/mint_lua.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/lua-5.5.1/src/lutf8lib.c.o
+[ 23%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMDisassembler.c.o
+[ 25%] Linking CXX static library libmint_lua.a
+[ 25%] Built target mint_lua
+[ 25%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMDisassemblerExtension.c.o
+[ 25%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMInstPrinter.c.o
+[ 25%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMMapping.c.o
+[ 28%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/ARM/ARMModule.c.o
+[ 28%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVBaseInfo.c.o
+[ 28%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVDisassembler.c.o
+[ 28%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVDisassemblerExtension.c.o
+[ 28%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVInstPrinter.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVMapping.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/RISCV/RISCVModule.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86ATTInstPrinter.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86Disassembler.c.o
+[ 33%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86DisassemblerDecoder.c.o
+[ 33%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86InstPrinterCommon.c.o
+[ 33%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86IntelInstPrinter.c.o
+[ 33%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86Mapping.c.o
+[ 33%] Building C object CMakeFiles/capstone.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/third_party/capstone/arch/X86/X86Module.c.o
+[ 35%] Linking C static library libcapstone.a
+[ 35%] Built target capstone
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/abi_model.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/cfg.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/class_hierarchy.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer_state.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_map.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/cxx_metadata.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/cxx_msvc_metadata.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/demangle.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/exception_metadata.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/indirect_flow.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/jump_table_recovery.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/local_variables.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/program.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/reference_analysis.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/unwind_roots.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/user_prototype.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/x86_switch_recovery.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/base/mapped_file.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/base/sha256.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/base/status.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/db/analysis_cache.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/db/database.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/db/persistence.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/db/query.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/codeview_lines.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/debugger.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/dwarf_reader.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/pdb_omap.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/pdb_reader.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/rsp_modules.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/rsp_target_description.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug_session.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/c_emitter.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/cfg_structurer.cpp.o
+[ 56%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/control_flow_ast.cpp.o
+[ 56%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/decompiler.cpp.o
+[ 56%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/expr_builder.cpp.o
+[ 56%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/decompile/tail_call.cpp.o
+[ 58%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/detectors/antitamper_detector.cpp.o
+[ 58%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/detectors/crypto_detector.cpp.o
+[ 58%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/detectors/detector.cpp.o
+[ 58%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/detectors/packer_detector.cpp.o
+[ 58%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/disasm/disassembler.cpp.o
+[ 61%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/external_debug_session.cpp.o
+[ 61%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interp/executor.cpp.o
+[ 61%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interp/memory.cpp.o
+[ 61%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interp/state.cpp.o
+[ 61%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interp/value.cpp.o
+[ 64%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interprocedural_memory_session.cpp.o
+[ 64%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/dataflow.cpp.o
+[ 64%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/dominance.cpp.o
+[ 64%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/interprocedural_types.cpp.o
+[ 64%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/ir_function.cpp.o
+[ 66%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/ir_op.cpp.o
+[ 66%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/ir_simplify.cpp.o
+[ 66%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter.cpp.o
+[ 66%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_arm32.cpp.o
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_arm32.cpp:457:108: warning: comparison of integers of different signs: 'const int' and 'const unsigned int' [-Wsign-compare]
+  457 |         if(op(n).type!=ARM_OP_REG || !scalarReg(op(n).reg) || (!load && op(n).reg==ARM_REG_PC) || op(n).reg==baseReg)return fail();
+      |                                                                                                   ~~~~~~~~~^ ~~~~~~~
+[ 66%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_arm64.cpp.o
+[ 69%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_dalvik.cpp.o
+1 warning generated.
+[ 69%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_riscv.cpp.o
+[ 69%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/lifter_x86.cpp.o
+[ 69%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/memory_analysis.cpp.o
+[ 69%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/normalize.cpp.o
+[ 71%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/registers.cpp.o
+[ 71%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/registers_capstone.cpp.o
+[ 71%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/stack_analysis.cpp.o
+[ 71%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/storage.cpp.o
+[ 74%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/tail_call_analysis.cpp.o
+[ 74%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/type_recovery.cpp.o
+[ 74%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ir/varnode.cpp.o
+[ 74%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/dex_image.cpp.o
+[ 74%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/elf32_image.cpp.o
+[ 76%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/elf_image.cpp.o
+[ 76%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/image_patch.cpp.o
+[ 76%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/macho_image.cpp.o
+[ 76%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/memory_map.cpp.o
+[ 76%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/pe_image.cpp.o
+[ 79%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/zip_reader.cpp.o
+[ 79%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/local_session.cpp.o
+[ 79%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/obfuscation/deobfuscator.cpp.o
+[ 79%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/obfuscation/ollvm_detect.cpp.o
+[ 79%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/obfuscation/ollvm_unroll.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/obfuscation/string_recovery.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/patch/assembler.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/plugin/architecture_bridge.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/plugin/plugin_runtime.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/power_session.cpp.o
+[ 84%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/program_session.cpp.o
+[ 84%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/prototype_session.cpp.o
+[ 84%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/script/lua_runtime.cpp.o
+[ 84%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/script_session.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/session.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ssa/ssa_builder.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/ssa/ssa_function.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/types/data_type_manager.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/types/signature_library.cpp.o
+[ 89%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/types/signature_library.cpp:18:8: warning: unused function 'parameterSlots' [-Wunused-function]
+   18 | size_t parameterSlots(SignatureAbi abi) {
+      |        ^~~~~~~~~~~~~~
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/types/signature_library.cpp:47:4: warning: unused function 'scalarWidth' [-Wunused-function]
+   47 | u8 scalarWidth(const std::string& type,u8 pointerWidth) {
+      |    ^~~~~~~~~~~
+2 warnings generated.
+[ 89%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/version_tracking.cpp.o
+[ 89%] Linking CXX shared library libmint_engine.dylib
+[ 89%] Built target mint_engine
+[ 89%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+[ 89%] Building CXX object CMakeFiles/mint_program_platform_test.dir/program_platform_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_recovery_test.dir/program_recovery_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_probe.dir/probe_main.cpp.o
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: warning: enumeration values 'kContainerRebase' and 'kContainerBind' not handled in switch [-Wswitch]
+   27 |     switch (source) {
+      |             ^~~~~~
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: note: add missing switch cases
+   27 |     switch (source) {
+      |             ^
+   28 |         case mint::ElfRelocation::Source::kRela: return "rela";
+   29 |         case mint::ElfRelocation::Source::kRel: return "rel";
+   30 |         case mint::ElfRelocation::Source::kAndroidPacked: return "android-packed";
+   31 |         case mint::ElfRelocation::Source::kRelr: return "relr";
+   32 |     }
+1 warning generated.
+[ 92%] Linking CXX executable mint_probe
+[ 92%] Built target mint_probe
+[ 92%] Linking CXX executable mint_program_platform_test
+[ 92%] Building CXX object CMakeFiles/mint_indirect_flow_test.dir/indirect_flow_main.cpp.o
+[ 92%] Built target mint_program_platform_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_session_test.dir/interprocedural_session_main.cpp.o
+[ 92%] Linking CXX executable mint_program_recovery_test
+[ 92%] Linking CXX executable mint_program_cache_test
+[ 92%] Built target mint_program_recovery_test
+[ 92%] Built target mint_program_cache_test
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_memory_tests.dir/interprocedural_memory_main.cpp.o
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_types_test.dir/interprocedural_types_main.cpp.o
+[ 94%] Linking CXX executable mint_indirect_flow_test
+[ 94%] Built target mint_indirect_flow_test
+[ 97%] Building CXX object CMakeFiles/mint_x86_switch_test.dir/x86_switch_main.cpp.o
+[ 97%] Linking CXX executable mint_interprocedural_session_test
+[ 97%] Built target mint_interprocedural_session_test
+[ 97%] Building CXX object CMakeFiles/mint_x86_tail_call_test.dir/x86_tail_call_main.cpp.o
+[100%] Linking CXX executable mint_interprocedural_types_test
+[100%] Built target mint_interprocedural_types_test
+[100%] Building CXX object CMakeFiles/mint_tail_call_state_test.dir/tail_call_state_main.cpp.o
+[100%] Linking CXX executable mint_interprocedural_memory_tests
+[100%] Linking CXX executable mint_x86_switch_test
+[100%] Built target mint_interprocedural_memory_tests
+[100%] Building CXX object CMakeFiles/mint_interprocedural_type_session_test.dir/interprocedural_type_session_main.cpp.o
+[100%] Built target mint_x86_switch_test
+[100%] Linking CXX executable mint_tail_call_state_test
+[100%] Built target mint_tail_call_state_test
+[100%] Linking CXX executable mint_x86_tail_call_test
+[100%] Built target mint_x86_tail_call_test
+[100%] Linking CXX executable mint_interprocedural_type_session_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Built target mint_state_tests
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/device
+      Start 17: program_platform
+      Start 18: program_cache
+      Start 19: program_recovery
+      Start 31: indirect_flow
+ 1/15 Test #31: indirect_flow .......................   Passed    0.27 sec
+      Start 53: interprocedural_session_memory
+ 2/15 Test #17: program_platform ....................   Passed    0.34 sec
+      Start 54: interprocedural_memory_effects
+ 3/15 Test #19: program_recovery ....................   Passed    1.74 sec
+      Start 55: interprocedural_type_evidence
+ 4/15 Test #18: program_cache .......................   Passed    1.87 sec
+      Start 56: x86_pic_switch
+ 5/15 Test #53: interprocedural_session_memory ......   Passed    1.64 sec
+      Start 57: x86_tail_calls
+ 6/15 Test #55: interprocedural_type_evidence .......   Passed    0.26 sec
+      Start 58: tail_call_state
+ 7/15 Test #54: interprocedural_memory_effects ......   Passed    1.71 sec
+      Start 61: interprocedural_type_session
+ 8/15 Test #58: tail_call_state .....................   Passed    0.13 sec
+      Start 68: x86_pic_switch_compiler_corpus
+ 9/15 Test #61: interprocedural_type_session ........   Passed    3.21 sec
+      Start 69: x86_pic_switch_copy_elided_corpus
+10/15 Test #56: x86_pic_switch ......................   Passed    3.39 sec
+      Start 70: x86_tail_call_compiler_corpus
+11/15 Test #69: x86_pic_switch_copy_elided_corpus ...   Passed    0.17 sec
+      Start 76: function_origin_probe
+12/15 Test #68: x86_pic_switch_compiler_corpus ......   Passed    3.36 sec
+13/15 Test #76: function_origin_probe ...............   Passed    0.15 sec
+14/15 Test #57: x86_tail_calls ......................   Passed    3.95 sec
+15/15 Test #70: x86_tail_call_compiler_corpus .......   Passed    3.11 sec
+
+100% tests passed out of 15
+
+Label Time Summary:
+prod003    =  25.30 sec*proc (15 tests)
+
+Total Test time (real) =   8.38 sec
+adb: no devices/emulators found
+Expected the first instrumentation process to die after saving.

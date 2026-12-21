@@ -246,13 +246,31 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
     Streams streams; Status status = streams.load(pdb); if (!status.ok()) return status;
     ByteView identity = streams.stream(1); u32 age = 0; std::array<u8, 16> guid{};
     if (!identity.read(8, &age) || !identity.covers(12, 16)) return bad("truncated PDB identity stream"); std::copy(identity.data() + 12, identity.data() + 28, guid.begin());
-    bool matched = false;
-    for (const auto& record : image.peCodeViewRecords()) if (record.guid == guid && record.age == age) matched = true;
-    if (!matched && (!image.peCodeViewRecords().empty() || !allowUnverified)) return bad("PDB GUID/age differs from PE RSDS identity or explicit unverified acknowledgement is absent");
+    bool matched = false, guidSeen = false, ageSeen = false;
+    const auto hexId = [](const std::array<u8, 16>& id) { std::string text; for (const u8 byte : id) { text += "0123456789abcdef"[byte >> 4]; text += "0123456789abcdef"[byte & 15]; } return text; };
+    const auto& records = image.peCodeViewRecords();
+    for (const auto& record : records) {
+        guidSeen = guidSeen || record.guid == guid; ageSeen = ageSeen || record.age == age;
+        if (record.guid == guid && record.age == age) matched = true;
+    }
+    const std::string pdbGuid = hexId(guid), peGuid = records.empty() ? std::string() : hexId(records.front().guid);
+    const std::string peAge = records.empty() ? std::string() : std::to_string(records.front().age);
+    // A real GUID/age mismatch is never repaired by an acknowledgement; the
+    // acknowledgement only covers a PE that records no RSDS identity at all.
+    if (!matched) {
+        if (records.empty()) {
+            if (!allowUnverified) return bad("PDB identity is unproven: the PE image records no RSDS GUID/age (checked: PE RSDS); an explicit unverified acknowledgement is required");
+        } else if (guidSeen) return bad("PDB identity mismatch: RSDS GUID matches but age differs (PE age " + peAge + ", PDB age " + std::to_string(age) + ")");
+        else if (ageSeen) return bad("PDB identity mismatch: RSDS age matches but GUID differs (PE GUID " + peGuid + ", PDB GUID " + pdbGuid + ")");
+        else return bad("PDB identity mismatch: RSDS GUID/age " + peGuid + '/' + peAge + " differs from PDB " + pdbGuid + '/' + std::to_string(age));
+    }
     ByteView dbi = streams.stream(3); u32 signature = 0, dbiAge = 0; u16 machine = 0, symbolStream = 0;
     if (!dbi.read(0, &signature) || signature != ~u32{0} || !dbi.read(8, &dbiAge) || dbiAge != age || !dbi.read(20, &symbolStream) || !dbi.read(58, &machine) ||
         machine != (image.arch() == Arch::kX86_64 ? 0x8664 : image.arch() == Arch::kAArch64 ? 0xaa64 : 0x14c)) return bad("DBI identity/target machine mismatch");
     DwarfReport report; report.format = "PDB7/CodeView"; report.addressSize = image.pointerSize(); report.units = 1;
+    report.identities.push_back({DwarfIdentity::Kind::kPdbGuidAge, matched ? DwarfIdentity::State::kMatched : DwarfIdentity::State::kUnavailable,
+        matched ? pdbGuid + '/' + std::to_string(age) : std::string("PE records no RSDS GUID/age")});
+    report.identityVerified = matched;
     report.warnings.push_back(matched ? "PDB explicitly selected and verified by PE RSDS GUID/age; recorded PDB path was not opened" : "UNVERIFIED PDB explicitly acknowledged; metadata identity is not proven");
     report.partial = !matched; Types types(image.pointerSize(), &report); status = types.load(streams.stream(2)); if (!status.ok()) return status;
     ByteView globalStrings;status=sourceStrings(streams,identity,&globalStrings);if(!status.ok())return status;

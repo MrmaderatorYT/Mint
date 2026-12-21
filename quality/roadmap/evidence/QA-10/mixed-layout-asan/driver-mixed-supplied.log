@@ -1,0 +1,100 @@
+=================================================================
+==17144==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x00016d7f2c80 at pc 0x000102611cac bp 0x00016d7f28c0 sp 0x00016d7f28b8
+WRITE of size 8 at 0x00016d7f2c80 thread T0
+    #0 0x000102611ca8 in mint::MemoryAnalysis::MemoryAnalysis() memory_analysis.h:110
+    #1 0x00010260aef4 in mint::MemoryAnalysis::MemoryAnalysis() memory_analysis.h:87
+    #2 0x00010388e714 in mint::recoverTypes(mint::SsaFunction const&, mint::TypeRecovery*, mint::MemoryAnalysis const*) type_recovery.cpp:163
+    #3 0x0001026099fc in main mixed_layout_driver.cpp:56
+    #4 0x000181556b94  (<unknown module>)
+
+Address 0x00016d7f2c80 is located in stack of thread T0 at offset 672 in frame
+    #0 0x00010388db44 in mint::recoverTypes(mint::SsaFunction const&, mint::TypeRecovery*, mint::MemoryAnalysis const*) type_recovery.cpp:143
+
+  This frame has 52 object(s):
+    [32, 40) 'out.addr'
+    [64, 88) 'agg.tmp'
+    [128, 152) 'problems' (line 147)
+    [192, 216) 'agg.tmp5'
+    [256, 384) 'ref.tmp' (line 152)
+    [416, 440) 'loadSources' (line 162)
+    [480, 672) 'preparedMemory' (line 163) <== Memory access at offset 672 overflows this variable
+    [736, 768) 'ref.tmp71' (line 165)
+    [800, 808) '__begin2' (line 166)
+    [832, 840) '__end2' (line 166)
+    [864, 888) 'structAccesses' (line 173)
+    [928, 936) 'ignored' (line 179)
+    [960, 964) 'accessed' (line 278)
+    [976, 980) 'base' (line 281)
+    [992, 1000) 'offset' (line 282)
+    [1024, 1040) 'ref.tmp502' (line 289)
+    [1056, 1080) 'users' (line 302)
+    [1120, 1124) 'n' (line 303)
+    [1136, 1140) 'n623' (line 305)
+    [1152, 1160) '__begin3717' (line 310)
+    [1184, 1192) '__end3723' (line 310)
+    [1216, 1220) 'ref.tmp747' (line 310)
+    [1232, 1256) 'queue' (line 311)
+    [1296, 1320) 'queued' (line 311)
+    [1360, 1361) 'ref.tmp770' (line 311)
+    [1376, 1380) 'n775' (line 312)
+    [1392, 1432) 'adopt' (line 313)
+    [1472, 1488) 'ref.tmp798' (line 321)
+    [1504, 1512) '__begin3832' (line 326)
+    [1536, 1544) '__end3838' (line 326)
+    [1568, 1572) 'base1132' (line 345)
+    [1584, 1588) 'offset1139' (line 345)
+    [1600, 1608) '__begin1' (line 352)
+    [1632, 1640) '__end1' (line 352)
+    [1664, 1688) 'merged' (line 362)
+    [1728, 1736) '__begin21273' (line 363)
+    [1760, 1768) '__end21279' (line 363)
+    [1792, 1824) 'structure' (line 378)
+    [1856, 1864) '__begin21404' (line 381)
+    [1888, 1896) '__end21410' (line 381)
+    [1920, 1968) 'recovered' (line 382)
+    [2000, 2008) '__begin21535' (line 393)
+    [2032, 2040) '__end21541' (line 393)
+    [2064, 2072) '__begin31559' (line 396)
+    [2096, 2104) '__end31565' (line 396)
+    [2128, 2152) 'ordered' (line 410)
+    [2192, 2196) 'id1662' (line 411)
+    [2208, 2212) 'position' (line 415)
+    [2224, 2232) 'ref.tmp1708' (line 417)
+    [2256, 2264) '__begin11739' (line 422)
+    [2288, 2296) '__end11745' (line 422)
+    [2320, 2332) 'ref.tmp1763' (line 423)
+HINT: this may be a false positive if your program uses some custom stack unwind mechanism, swapcontext or vfork
+      (longjmp and C++ exceptions *are* supported)
+SUMMARY: AddressSanitizer: stack-buffer-overflow memory_analysis.h:110 in mint::MemoryAnalysis::MemoryAnalysis()
+Shadow bytes around the buggy address:
+  0x00016d7f2a00: 00 f2 f2 f2 00 00 00 f2 f2 f2 f2 f2 00 00 00 f2
+  0x00016d7f2a80: f2 f2 f2 f2 00 00 00 f2 f2 f2 f2 f2 f8 f8 f8 f8
+  0x00016d7f2b00: f8 f8 f8 f8 f8 f8 f8 f8 f8 f8 f8 f8 f2 f2 f2 f2
+  0x00016d7f2b80: 00 00 00 f2 f2 f2 f2 f2 00 00 00 00 00 00 00 00
+  0x00016d7f2c00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x00016d7f2c80:[f2]f2 f2 f2 f2 f2 f2 f2 f8 f8 f8 f8 f2 f2 f2 f2
+  0x00016d7f2d00: f8 f2 f2 f2 f8 f2 f2 f2 f8 f8 f8 f2 f2 f2 f2 f2
+  0x00016d7f2d80: f8 f2 f2 f2 f8 f2 f8 f2 f8 f2 f2 f2 f8 f8 f2 f2
+  0x00016d7f2e00: f8 f8 f8 f2 f2 f2 f2 f2 f8 f2 f8 f2 f8 f2 f2 f2
+  0x00016d7f2e80: f8 f2 f2 f2 f8 f2 f8 f8 f8 f2 f2 f2 f2 f2 f8 f8
+  0x00016d7f2f00: f8 f2 f2 f2 f2 f2 f8 f2 f8 f2 f8 f8 f8 f8 f8 f2
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==17144==ABORTING

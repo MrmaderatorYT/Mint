@@ -1,0 +1,344 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/fmt-01
+      Start  16: native_loaders
+ 1/22 Test  #16: native_loaders .......................   Passed    0.25 sec
+      Start  21: elf32
+ 2/22 Test  #21: elf32 ................................   Passed    0.23 sec
+      Start  38: pe32
+ 3/22 Test  #38: pe32 .................................   Passed    0.14 sec
+      Start  62: elf64_semantics_aarch64
+ 4/22 Test  #62: elf64_semantics_aarch64 ..............   Passed    1.38 sec
+      Start  63: elf64_production_semantics_aarch64
+ 5/22 Test  #63: elf64_production_semantics_aarch64 ...   Passed    2.34 sec
+      Start  64: elf64_reproducibility_aarch64
+ 6/22 Test  #64: elf64_reproducibility_aarch64 ........   Passed    5.51 sec
+      Start  65: elf64_semantics_x86_64
+ 7/22 Test  #65: elf64_semantics_x86_64 ...............   Passed    1.64 sec
+      Start  66: elf64_production_semantics_x86_64
+ 8/22 Test  #66: elf64_production_semantics_x86_64 ....   Passed    3.59 sec
+      Start  67: elf64_reproducibility_x86_64
+ 9/22 Test  #67: elf64_reproducibility_x86_64 .........   Passed    7.21 sec
+      Start  74: loader_depth
+10/22 Test  #74: loader_depth .........................   Passed    0.15 sec
+      Start  75: production_elf64_corpus
+11/22 Test  #75: production_elf64_corpus ..............   Passed   84.08 sec
+      Start  79: scope04_elf32_arm_corpus
+12/22 Test  #79: scope04_elf32_arm_corpus .............***Failed    2.28 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  80: scope04_elf32_thumb_corpus
+13/22 Test  #80: scope04_elf32_thumb_corpus ...........***Failed    2.18 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  81: scope04_elf32_x86_corpus
+14/22 Test  #81: scope04_elf32_x86_corpus .............***Failed    2.34 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  82: scope04_elf32_riscv32_corpus
+15/22 Test  #82: scope04_elf32_riscv32_corpus .........***Failed    2.47 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  83: scope04_elf64_riscv64_corpus
+16/22 Test  #83: scope04_elf64_riscv64_corpus .........***Failed    2.51 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  84: scope04_elf64_aarch64_be_corpus
+17/22 Test  #84: scope04_elf64_aarch64_be_corpus ......***Failed    2.41 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  85: scope04_pe32_x86_corpus
+18/22 Test  #85: scope04_pe32_x86_corpus ..............***Failed    2.44 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  86: scope04_pe32plus_x64_corpus
+19/22 Test  #86: scope04_pe32plus_x64_corpus ..........***Failed    2.35 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  87: scope04_pe32plus_a64_corpus
+20/22 Test  #87: scope04_pe32plus_a64_corpus ..........***Failed    2.23 sec
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Traceback (most recent call last):
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 546, in <module>
+    count = verify(arguments.directory, arguments.headless, arguments.report, arguments.family)
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 484, in verify
+    check_sample(Probe(tool, workdir), workdir, binary, sample, mapping, coverage)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../../quality/corpus/scope04_verify.py", line 368, in check_sample
+    require(sha256(Path(sample["source"])) == sample["source_sha256"],
+            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/scope04.py", line 32, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 976, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py", line 970, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'
+
+      Start  92: native_compiler_corpus
+21/22 Test  #92: native_compiler_corpus ...............   Passed    5.10 sec
+      Start 102: feature_demo
+22/22 Test #102: feature_demo .........................   Passed    0.24 sec
+
+59% tests passed, 9 tests failed out of 22
+
+Label Time Summary:
+prod004    =  21.67 sec*proc (6 tests)
+
+Total Test time (real) = 133.09 sec
+
+The following tests FAILED:
+	 79 - scope04_elf32_arm_corpus (Failed)
+	 80 - scope04_elf32_thumb_corpus (Failed)
+	 81 - scope04_elf32_x86_corpus (Failed)
+	 82 - scope04_elf32_riscv32_corpus (Failed)
+	 83 - scope04_elf64_riscv64_corpus (Failed)
+	 84 - scope04_elf64_aarch64_be_corpus (Failed)
+	 85 - scope04_pe32_x86_corpus (Failed)
+	 86 - scope04_pe32plus_x64_corpus (Failed)
+	 87 - scope04_pe32plus_a64_corpus (Failed)
+Errors while running CTest
+exit=8

@@ -6,6 +6,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include "mint/decompile/control_flow_ast.h"
@@ -13,6 +14,7 @@
 #include "mint/ir/normalize.h"
 #include "mint/ir/ir_simplify.h"
 #include "mint/ir/registers.h"
+#include "mint/session.h"
 #include "mint/ssa/ssa_builder.h"
 
 using namespace mint;
@@ -273,6 +275,9 @@ void decompileReport() {
     DecompileResult result;
     require(decompileIr(ir, &result).ok(), "decompile unresolved transfer");
     require(result.report.status == DecompileStatus::kPartial, "unresolved transfer produces partial status");
+    require(std::any_of(result.report.diagnostics.begin(), result.report.diagnostics.end(), [](const auto& item) {
+        return item.address == 0x1000 && item.analysis == "cfg" && item.action == DecompileAction::kInspectCfg;
+    }), "unresolved transfer names its stage, address and safe action");
     require(result.cSource.find("return 0;") == std::string::npos &&
             result.cSource.find("transfer target") != std::string::npos &&
             result.cSource.find("__builtin_trap();") != std::string::npos,
@@ -327,6 +332,54 @@ void decompileReport() {
     const auto resolved = result.cSource.find("goto block_1;");
     require(stop < otherwise && otherwise < resolved && resolved != std::string::npos,
             "only the fallthrough goes to the recovered successor");
+}
+
+void recount(SsaFunction& function);
+void fallbackDiagnostics() {
+    auto check = [](const DecompileReport& report, Address address, const char* stage,
+                    DecompileAction action, const char* reason) {
+        return std::any_of(report.diagnostics.begin(), report.diagnostics.end(), [&](const auto& item) {
+            return item.address == address && item.analysis == stage && item.action == action &&
+                   item.reason.find(reason) != std::string::npos;
+        });
+    };
+    const auto link = Varnode::reg(arm64::kXn(30), 8);
+    auto opaque = singleBlock(Arch::kAArch64, "fallback_opcode");
+    instruction(opaque, MintOp::kIntrinsic);
+    opaque.insns.back().intrinsicId = 123;
+    opaque.intrinsicCount = 1;
+    opaque.intrinsicNames[123] = "fixture_opcode";
+    instruction(opaque, MintOp::kReturn, {}, link);
+    DecompileResult result;
+    require(decompileIr(opaque, &result).ok() && result.report.status == DecompileStatus::kPartial &&
+            check(result.report, 0x1000, "ir", DecompileAction::kInspectListing, "fixture_opcode"),
+            "opaque opcode retains mnemonic, address, lifting stage and listing action");
+
+    UserPrototype declaration;
+    require(parseUserPrototype("void(uint64_t value)", &declaration).ok(), "fallback callee prototype");
+    const auto prototypes = [&](Address target) { return target == 0x3000 ? declaration : UserPrototype{}; };
+    auto argument = singleBlock(Arch::kAArch64, "fallback_argument");
+    instruction(argument, MintOp::kCall, {}, Varnode::constant(0x3000, 8));
+    instruction(argument, MintOp::kReturn, {}, link);
+    require(decompileIr(argument, &result, {}, {}, {}, prototypes).ok() &&
+            result.report.status == DecompileStatus::kPartial &&
+            check(result.report, 0x1000, "abi", DecompileAction::kReviewPrototype, "Call argument 1") &&
+            result.cSource.find("op_undefined()") != std::string::npos,
+            "an authoritative signature with no reaching value reports the unproven call argument");
+    argument = singleBlock(Arch::kAArch64, "bound_argument");
+    instruction(argument, MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), Varnode::constant(42, 8));
+    instruction(argument, MintOp::kCall, {}, Varnode::constant(0x3000, 8));
+    instruction(argument, MintOp::kReturn, {}, link);
+    require(decompileIr(argument, &result, {}, {}, {}, prototypes).ok() &&
+            !check(result.report, 0x1004, "abi", DecompileAction::kReviewPrototype, "Call argument 1"),
+            "a proven reaching value needs no call-argument fallback");
+
+    auto oversized = fixture(Graph(4097));
+    recount(oversized);
+    require(decompileSsa(oversized, &result).ok() && result.report.status == DecompileStatus::kBudgetExhausted &&
+            check(result.report, oversized.entry, "ast", DecompileAction::kUseListingOrIr, "Control-flow structuring") &&
+            result.report.text().find("action=use-listing-or-ir") != std::string::npos,
+            "the AST budget refusal retains its stage, entry and safe action in the rendered report");
 }
 void identity(Arch arch) {
     auto ir = singleBlock(arch, "identity_" + std::to_string(static_cast<unsigned>(arch)));
@@ -416,12 +469,383 @@ void executableLoop() {
     require(build(out.ssa).structured && std::count_if(out.ssa.phis.begin(), out.ssa.phis.end(), [](const SsaPhi& phi) { return !phi.dead; }) >= 2, "executable fixture has structured loop and live loop/join phis");
     cFixtures << out.cSource << '\n';
 }
+
+/// Six distinguishable outcomes, per analysis and per contract cell.
+///
+/// The pairs asserted here are the ones that historically collapsed: a budget
+/// stop or a cancellation surfacing as "error", an unsupported profile surfacing
+/// as a partial result, and a later complete sub-analysis upgrading an earlier
+/// partial one into a global "complete".
+void completenessStates() {
+    CompletenessScope scope;
+    scope.analysis = "decompile";
+    scope.profile = "elf64-x64";
+    scope.cell = "elf64_scalar_decompile";
+    scope.contract = "production";
+
+    const auto outcome = [&](ErrorCode code) {
+        DecompileReport report;
+        report.stampScope(scope);
+        report.noteFailure(Status::error(code, "fixture failure"), "decompiler");
+        return report;
+    };
+    const auto token = [](const DecompileReport& report) {
+        return std::string(decompileStatusName(report.verdict().state));
+    };
+
+    DecompileReport clean;
+    clean.stampScope(scope);
+    require(token(clean) == "complete" && clean.usable() &&
+            clean.verdict().cell == "elf64_scalar_decompile" &&
+            clean.verdict().profile == "elf64-x64" &&
+            clean.verdict().contract == "production" &&
+            clean.verdict().reason == "no limitation recorded" &&
+            clean.completions().size() == 1,
+            "a clean report is one complete verdict carrying its analysis and cell");
+    require(clean.text().rfind("/* Decompilation status: complete */\n", 0) == 0,
+            "the machine-readable status line stays first and unchanged");
+
+    const auto budget = outcome(ErrorCode::kTooLarge);
+    const auto unsupported = outcome(ErrorCode::kUnsupported);
+    const auto cancelled = outcome(ErrorCode::kCancelled);
+    const auto broken = outcome(ErrorCode::kNotFound);
+    const auto partial = outcome(ErrorCode::kIoError);
+    (void)partial;
+
+    require(token(budget) == "budget-exhausted" && budget.status == DecompileStatus::kBudgetExhausted &&
+            !budget.usable(),
+            "a resource refusal is budget-exhausted, not error");
+    require(token(unsupported) == "unsupported" &&
+            unsupported.status == DecompileStatus::kUnsupported && !unsupported.usable(),
+            "an unsupported input is unsupported and not a usable partial");
+    require(token(cancelled) == "cancelled" && cancelled.status == DecompileStatus::kCancelled,
+            "a cooperative stop stays cancelled");
+    require(token(broken) == "error" && broken.usable() == false,
+            "a malformed or missing input is error");
+    require(std::string(decompileStatusName(DecompileStatus::kComplete)) == "complete" &&
+            std::string(decompileStatusName(DecompileStatus::kPartial)) == "partial",
+            "the two usable tokens are spelled as the export contract spells them");
+    require(decompileStatusUsable(DecompileStatus::kComplete) &&
+            decompileStatusUsable(DecompileStatus::kPartial) &&
+            !decompileStatusUsable(DecompileStatus::kBudgetExhausted) &&
+            !decompileStatusUsable(DecompileStatus::kCancelled) &&
+            !decompileStatusUsable(DecompileStatus::kUnsupported) &&
+            !decompileStatusUsable(DecompileStatus::kError),
+            "only complete and partial publish text");
+
+    // Scope rule: a complete ABI sub-analysis does not upgrade a partial decompile.
+    DecompileReport mixed;
+    mixed.stampScope(scope);
+    mixed.note(DecompileStatus::kPartial, "computed call target", 0x1010, "decompile");
+    mixed.note(DecompileStatus::kComplete, "prototype evidence converged", 0x1010, "abi");
+    require(mixed.status == DecompileStatus::kPartial && token(mixed) == "partial",
+            "a later complete sub-analysis never upgrades a partial verdict");
+    require(mixed.completions().size() == 2 &&
+            mixed.completions()[0].analysis == "decompile" &&
+            mixed.completions()[0].state == DecompileStatus::kPartial &&
+            mixed.completions()[1].analysis == "abi" &&
+            mixed.completions()[1].state == DecompileStatus::kComplete,
+            "both pairs survive grouping, worst first, each with its own analysis");
+    require(mixed.text().find("[analysis=decompile profile=elf64-x64 cell=elf64_scalar_decompile contract=production]") !=
+            std::string::npos,
+            "the rendered reason names its analysis, cell, profile and contract");
+    require(mixed.text().find("completed: abi") == std::string::npos,
+            "a complete sub-analysis keeps its own row instead of absorbing the status line");
+
+    // Nor does a complete result elsewhere hide a worse state in another analysis.
+    mixed.note(DecompileStatus::kBudgetExhausted, "structuring budget", 0x1020, "decompile");
+    require(mixed.status == DecompileStatus::kBudgetExhausted &&
+            mixed.verdict().state == DecompileStatus::kBudgetExhausted &&
+            mixed.verdict().reason == "structuring budget",
+            "the worst pair wins the verdict and supplies its reason");
+
+    // Same analysis, same reason: one row, escalated in place.
+    DecompileReport repeated;
+    repeated.stampScope(scope);
+    repeated.note(DecompileStatus::kPartial, "undecodable bytes", 0x1030, "discovery");
+    const size_t before = repeated.diagnostics.size();
+    repeated.note(DecompileStatus::kBudgetExhausted, "undecodable bytes", 0x1030, "discovery");
+    require(repeated.diagnostics.size() == before && repeated.status == DecompileStatus::kBudgetExhausted,
+            "a repeated limitation escalates its own row instead of duplicating it");
+
+    // An unlisted scope is explicit, never borrowed from a neighbour.
+    DecompileReport unlisted;
+    unlisted.noteFailure(Status::error(ErrorCode::kUnsupported, "no decoder"), "decompiler");
+    require(unlisted.verdict().cell == "unlisted" && unlisted.verdict().profile == "unlisted" &&
+            unlisted.verdict().contract == "unlisted",
+            "a report without a scope reports unlisted rather than inheriting one");
+}
+/// The hand-built fixtures here never maintain operand counters; the SSA verifier
+/// cross-checks them, so they are recounted before a fixture is used as "valid".
+void recount(SsaFunction& function) {
+    for (auto& value : function.values) value.uses = 0;
+    for (const auto& insn : function.insns)
+        for (SsaId use : insn.use) if (use != kNoValue) ++function.values[use].uses;
+    for (const auto& phi : function.phis)
+        for (SsaId argument : phi.args) if (argument != kNoValue) ++function.values[argument].uses;
+}
+
+/// Every boundary of loader → … → AST has to reject its own breakage without
+/// publishing pseudo-C. The positive half is the control: a clean function must
+/// pass all of them, or the checks would be free noise.
+void stageBoundaries() {
+    auto clean = singleBlock(Arch::kAArch64, "stage_clean");
+    instruction(clean, MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), Varnode::constant(42, 8));
+    instruction(clean, MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    UserPrototype prototype;
+    require(parseUserPrototype("uint64_t(void)", &prototype).ok(), "stage fixture prototype");
+    const PrototypeResolver declared = [&](Address) { return prototype; };
+    require(clean.verify().empty(), "clean stage fixture verifies");
+
+    DecompileResult passed;
+    auto status = decompileIr(clean, &passed, {}, {}, {}, declared);
+    require(status.ok(), "a clean function passes every boundary: " + status.message());
+    require(passed.report.diagnostics.empty() && passed.report.status == DecompileStatus::kComplete &&
+            passed.report.usable() && !passed.cSource.empty(),
+            "a clean function records no stage rejection and publishes C");
+    cFixtures << passed.cSource << '\n';
+
+    // A rejection has to be inspectable afterwards: no C, not usable, the stage in
+    // the row, the safer level named. `published` is that whole statement.
+    const auto published = [](DecompileResult& result, const char* stage, const char* detail,
+                              const IrFunction* lower) {
+        require(!result.report.usable(), result.report.verdict().reason + std::string(": must not publish"));
+        require(result.cSource.empty(), result.report.verdict().reason + std::string(": still emitted C"));
+        require(!result.report.diagnostics.empty() &&
+                result.report.verdict().analysis == stage,
+                std::string("rejection is attributed to ") + stage);
+        require(result.report.verdict().reason.find(detail) != std::string::npos,
+                std::string("rejection names the finding: ") + result.report.verdict().reason);
+        require(result.report.verdict().reason.find("remains available") != std::string::npos,
+                "rejection names the safer lower level that survives");
+        if (lower != nullptr) require(!lower->toText().empty(), "the lower level still renders");
+    };
+
+    // The loader and discovery live outside the decompiler, so their rejections are
+    // asserted against a Session: what matters is the same statement in Session
+    // terms — refused, named, and no pseudo-C invented for it.
+    const std::string scratch = "/private/tmp/mint-stage-boundary-XXXXXX";
+    const auto temporary = [&](const std::string& contents) {
+        std::string path = scratch;
+        const int fd = mkstemp(path.data());
+        require(fd >= 0, "stage boundary fixture file");
+        require(contents.empty() ||
+                    ::write(fd, contents.data(), contents.size()) == static_cast<ssize_t>(contents.size()),
+                "stage boundary fixture write");
+        ::close(fd);
+        return path;
+    };
+
+    // Loader: bytes no container loader can map never reach discovery at all, and
+    // the reason is the loader's own rather than a downstream guess.
+    const std::string garbage = temporary("this is not an executable container\n");
+    Session unloadable;
+    const Status loadStatus = unloadable.openPath(garbage);
+    require(!loadStatus.ok(), "unloadable bytes are rejected at the loader boundary");
+    require(!loadStatus.message().empty(), "the loader rejection carries a reason");
+    require(!unloadable.analyzed(), "a rejected load leaves nothing analysed");
+    const DecompileReport loadReport = unloadable.decompileReportFor(0x1000);
+    require(!loadReport.usable() && loadReport.cSource.empty(),
+            "a rejected load publishes no pseudo-C");
+    require(loadReport.verdict().reason.find("analysis is unavailable") != std::string::npos,
+            "a rejected load names the missing analysis, not a decompiler fault");
+    std::remove(garbage.c_str());
+
+    // Discovery: an address discovery never proved a function for is refused by
+    // name. The raw import itself succeeds, so this is the discovery gate and not
+    // the loader one.
+    const std::string oneInsn("\xc0\x03\x5f\xd6", 4);  // ret
+    const std::string raw = temporary(oneInsn);
+    Session discovered;
+    require(discovered.openRawPath(raw, Arch::kAArch64, 0x1000, 0x1000).ok(),
+            "the discovery fixture raw-imports");
+    require(discovered.analyze().ok(), "the discovery fixture analyses");
+    require(discovered.analyzer().functionAt(0x1000) != nullptr,
+            "discovery proves the fixture entry");
+    const DecompileReport unproven = discovered.decompileReportFor(0x9000);
+    require(!unproven.usable() && unproven.cSource.empty(),
+            "an unproven address publishes no pseudo-C");
+    require(unproven.verdict().reason.find("no analyzed function") != std::string::npos,
+            "an unproven address names discovery as the stage that did not prove it");
+    std::remove(raw.c_str());
+
+    // IR: an out-of-range successor is a lifter defect, caught before any pass
+    // consumes it.
+    auto dangling = singleBlock(Arch::kAArch64, "stage_dangling");
+    instruction(dangling, MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    dangling.blocks[0].successors = {7};
+    require(!dangling.verify().empty(), "dangling successor breaks the IR contract");
+    DecompileResult danglingResult;
+    require(!decompileIr(dangling, &danglingResult, {}, {}, {}, declared).ok(),
+            "invalid IR is rejected at its own boundary");
+    published(danglingResult, "ir", "out-of-range successor", &dangling);
+
+    // Normalized IR: a register field spanning two storage units survives
+    // normalization unchanged, so it is the normalized postcondition that has to
+    // name it rather than a generic SSA failure.
+    auto spanning = singleBlock(Arch::kAArch64, "stage_spanning");
+    spanning.tempCount = 1;
+    instruction(spanning, MintOp::kCopy, Varnode::temp(0, 12), Varnode::reg(arm64::kXn(0), 12));
+    instruction(spanning, MintOp::kCopy, Varnode::reg(arm64::kXn(1), 12), Varnode::temp(0, 12));
+    instruction(spanning, MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    require(spanning.verify().empty(), "spanning register access still satisfies the IR contract");
+    DecompileResult spanningResult;
+    require(!decompileIr(spanning, &spanningResult, {}, {}, {}, declared).ok(),
+            "an unnormalizable access is rejected at the normalized boundary");
+    published(spanningResult, "normalized-ir", "whole storage unit", &spanning);
+
+    // Exception edges carry their own relation, so they get their own negative: a
+    // landing pad the CFG points outside the block list is refused at the gate that
+    // first sees the relation — the IR contract — and never reaches SSA.
+    auto orphanPad = singleBlock(Arch::kAArch64, "stage_orphan_pad");
+    instruction(orphanPad, MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    orphanPad.blocks[0].exceptionSuccessors = {{9, {}}};
+    require(!orphanPad.verify().empty(), "an out-of-range pad target breaks the IR contract");
+    DecompileResult orphanResult;
+    require(!decompileIr(orphanPad, &orphanResult, {}, {}, {}, declared).ok(),
+            "an out-of-range pad target is rejected at the IR boundary");
+    published(orphanResult, "ir", "out-of-range exception successor", &orphanPad);
+
+    // The same relation, but one the IR gate cannot see: a pad phi left unfilled is
+    // what the SSA verifier caught when the builder did not extend phi arguments
+    // across exception edges. This is the exact shape of the original defect, so it
+    // is also the fixture that keeps the SSA gate honest about it.
+    auto pad = singleBlock(Arch::kAArch64, "stage_pad");
+    pad.blocks.resize(3);
+    for (u32 id = 1; id < pad.blocks.size(); ++id) {
+        pad.blocks[id].id = id;
+        pad.blocks[id].start = 0x1000 + id * 0x10;
+        pad.blocks[id].end = pad.blocks[id].start + 0x10;
+    }
+    pad.blocks[0].end = 0x1010;
+    // Two blocks protect a call with an edge to the pad, and both also reach it by
+    // a static edge, so the pad really joins four values and needs a phi. A
+    // definition after the first call keeps the fallthrough value distinct from the
+    // exception one.
+    pad.blocks[0].successors = {1, 2};
+    pad.blocks[0].exceptionSuccessors = {{1, {}}};
+    pad.blocks[2].successors = {1};
+    pad.blocks[2].exceptionSuccessors = {{1, {}}};
+    pad.tempCount = 1;
+    instruction(pad, MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), Varnode::constant(7, 8));
+    instruction(pad, MintOp::kCall, Varnode::invalid(), Varnode::constant(0x9000, 8));
+    instruction(pad, MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), Varnode::constant(9, 8));
+    instruction(pad, MintOp::kCondBranch, Varnode::invalid(), Varnode::temp(0, 1),
+                Varnode::constant(0x1020, 8));
+    instruction(pad, MintOp::kCopy, Varnode::reg(arm64::kXn(1), 8), Varnode::reg(arm64::kXn(0), 8));
+    instruction(pad, MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    instruction(pad, MintOp::kCall, Varnode::invalid(), Varnode::constant(0x9100, 8));
+    instruction(pad, MintOp::kBranch, Varnode::invalid(), Varnode::constant(0x1010, 8));
+    // `instruction` counts into block 0, so the real split is set here.
+    pad.blocks[0].insnCount = 4;
+    pad.blocks[1].firstInsn = 4;
+    pad.blocks[1].insnCount = 2;
+    pad.blocks[2].firstInsn = 6;
+    pad.blocks[2].insnCount = 2;
+    require(pad.verify().empty(), "the pad fixture satisfies the IR contract");
+
+    // Positive half: a pad the builder fills reaches C. Without this the negative
+    // below could be satisfied by rejecting every function that throws.
+    DecompileResult padResult;
+    require(decompileIr(pad, &padResult, {}, {}, {}, declared).ok(),
+            "a filled pad passes every boundary");
+    bool padRejected = false;
+    for (const auto& diagnostic : padResult.report.diagnostics) {
+        padRejected = padRejected ||
+            diagnostic.reason.find("boundary") != std::string::npos;
+    }
+    require(!padRejected && padResult.report.usable() && !padResult.cSource.empty(),
+            "a filled pad records no stage rejection and publishes C");
+    cFixtures << padResult.cSource << '\n';
+
+    // Negative half: unfill one phi argument, exactly as the builder left it before
+    // the fix, and the SSA gate has to reject, name the edge, and keep the raw IR.
+    SsaFunction unfilled;
+    require(buildSsa(pad, &unfilled).ok(), "the pad fixture builds as SSA");
+    const auto unset = [](SsaFunction& function) {
+        for (SsaPhi& phi : function.phis) {
+            for (size_t slot = 0; slot < phi.args.size(); ++slot) {
+                if (slot == 1 && phi.block == 1) {
+                    phi.args[slot] = kNoValue;
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    require(unset(unfilled), "the pad phi has an exception argument to unset");
+    require(!unfilled.verify().empty(), "an unset pad argument breaks the SSA contract");
+    DecompileResult unfilledResult;
+    const auto unfilledStatus = decompileSsa(unfilled, &unfilledResult, {}, {}, {}, declared);
+    require(!unfilledStatus.ok() && unfilledStatus.code() == ErrorCode::kBadFormat,
+            "an unfilled pad argument is rejected as bad format");
+    require(unfilledResult.cSource.empty(), "no C is published for an unfilled pad argument");
+    require(unfilledResult.report.verdict().analysis == "ssa" &&
+                unfilledResult.report.verdict().reason.rfind("ssa boundary: ", 0) == 0,
+            "the rejection is attributed to the ssa boundary");
+    require(unfilledResult.report.verdict().reason.find("raw IR listing") != std::string::npos,
+            "the rejection names the raw IR listing as the safer level");
+    require(unfilledResult.report.verdict().reason.find("edge from block 0") != std::string::npos,
+            "the rejection names the edge the argument is missing from");
+
+
+    // SSA: a use that names no value would emit a plausible but wrong operand.
+    auto ssa = fixture({{}});
+    recount(ssa);
+    require(ssa.verify().empty(), "stage SSA fixture starts valid");
+    ssa.insns[1].use[0] = static_cast<SsaId>(ssa.values.size() + 4);
+    require(!ssa.verify().empty(), "dangling SSA use breaks the dominance contract");
+    DecompileResult ssaResult;
+    require(!decompileSsa(ssa, &ssaResult, {}, {}, {}, declared).ok(),
+            "invalid SSA is rejected at the SSA boundary");
+    require(ssaResult.cSource.empty() && ssaResult.ssa.values.size() == ssa.values.size(),
+            "no C is published and the rejected SSA stays inspectable in the result");
+    published(ssaResult, "ssa", "invalid use", nullptr);
+    require(ssaResult.ssa.toText().find("block 0") != std::string::npos,
+            "the rejected SSA still renders as a listing");
+
+    // AST: SSA that verifies but duplicates an original edge passes the SSA
+    // contract and fails the structurer's ownership contract. The exact labelled
+    // CFG is the safe output, and no half-written AST may precede it.
+    auto duplicated = fixture({{1, 1}, {}});
+    recount(duplicated);
+    require(duplicated.verify().empty(), "duplicate edge still verifies as SSA");
+    DecompileResult astResult;
+    const auto astStatus = decompileSsa(duplicated, &astResult, {}, {}, {}, declared);
+    require(astStatus.ok(), "AST rejection does not fail the decompilation: " + astStatus.message());
+    require(astResult.report.status == DecompileStatus::kPartial && astResult.report.usable(),
+            "a labelled-CFG fallback stays usable partial output");
+    require(astResult.report.verdict().analysis == "ast" &&
+            astResult.report.verdict().reason.find("AST rejected") != std::string::npos &&
+            astResult.report.verdict().reason.find("labelled CFG emitted instead") != std::string::npos,
+            "the fallback states the stage and the safer representation");
+    require(!astResult.cSource.empty() &&
+            std::count(astResult.cSource.begin(), astResult.cSource.end(), '\n') > 0 &&
+            astResult.cSource.find("original labelled CFG retained") != std::string::npos,
+            "the fallback is the exact labelled CFG, not an empty shell");
+    const auto label = astResult.cSource.find("block_1:;");
+    require(label != std::string::npos &&
+            astResult.cSource.find("block_1:;", label + 1) == std::string::npos,
+            "no partial AST text precedes the fallback");
+    cFixtures << astResult.cSource << '\n';
+
+    // Property: whatever the verdict, an accepted result has verified SSA and a
+    // rejected one has no pseudo-C. Nothing in between is publishable.
+    const IrFunction* shapes[] = {&clean, &dangling, &spanning};
+    for (const IrFunction* shape : shapes) {
+        DecompileResult result;
+        const auto verdict = decompileIr(*shape, &result, {}, {}, {}, declared);
+        require(verdict.ok() ? result.ssa.verify().empty() && result.report.usable()
+                             : !result.report.usable() && result.cSource.empty(),
+                std::string("verdict and published output agree for ") + shape->name);
+    }
+}
 }  // namespace
-int main(int argc, char** argv) {
-    cFixtures << "#include <stdint.h>\n#include <stdbool.h>\n";
-    structured(); fallbacks(); indexedSwitches(); native(Arch::kAArch64); native(Arch::kX86_64); identity(Arch::kAArch64); identity(Arch::kX86_64); narrowReturn(Arch::kArm32); narrowReturn(Arch::kRiscV32); declaredFields(); executableLoop(); decompileReport();
-    cFixtures << "\n#ifdef MINT_AST_GENERATED_MAIN\nint main(void) {\n"
+int main(int argc, char** argv) {    cFixtures << "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\nuint64_t op_undefined();\nuint64_t call(uintptr_t);\n";
+    structured(); fallbacks(); indexedSwitches(); native(Arch::kAArch64); native(Arch::kX86_64); identity(Arch::kAArch64); identity(Arch::kX86_64); narrowReturn(Arch::kArm32); narrowReturn(Arch::kRiscV32); declaredFields(); executableLoop(); decompileReport(); fallbackDiagnostics(); completenessStates(); stageBoundaries();
+    cFixtures << "\n#ifdef MINT_AST_GENERATED_MAIN\nuint64_t op_undefined(void) { return 0; }\nuint64_t call(uintptr_t address) { (void)address; return 0; }\nint main(void) {\n"
         "    uint64_t memory[3] = {3, 1, 0};\n"
+        "    if (stage_clean() != 42) return 6;\n    (void)stage_pad();\n"
         "    if (generated_loop_semantics(memory) != 2 || memory[0] != 1 || memory[2] != 11) return 1;\n"
         "    memory[0] = 3; memory[1] = 0; memory[2] = 0;\n"
         "    if (generated_loop_semantics(memory) != 2 || memory[0] != 1 || memory[2] != 21) return 2;\n"

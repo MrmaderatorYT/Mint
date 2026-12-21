@@ -1,0 +1,18 @@
+{
+  "profile": "elf32-x86",
+  "operations": {
+    "load": 6,
+    "listing": 6,
+    "cfg": 6,
+    "lift": 6,
+    "decompile": 6,
+    "typed_abi_storage": 2,
+    "assembler": 2,
+    "patch_export": 2
+  },
+  "samples": 2,
+  "sha256": [
+    "de4bcfbd53a2a762cfc7a44d54d866c1e4d9f2afce2dc1ae7bf4ac2a60a58b3e",
+    "d84c067f3952d6920886a40cae1899c4fc835da18408cf99289dbb5cea1373ef"
+  ]
+}

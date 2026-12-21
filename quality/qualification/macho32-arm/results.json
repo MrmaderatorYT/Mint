@@ -1,0 +1,17 @@
+{
+  "profile": "macho32-arm",
+  "operations": {
+    "load": 3,
+    "listing": 3,
+    "cfg": 3,
+    "lift": 3,
+    "decompile": 3,
+    "typed_abi_storage": 1,
+    "assembler": 1,
+    "patch_export": 1
+  },
+  "samples": 1,
+  "sha256": [
+    "f2e684828b94b2b3aef51d5d92c18a61b43db203cd38e22e4a1a9ab94c7351fb"
+  ]
+}

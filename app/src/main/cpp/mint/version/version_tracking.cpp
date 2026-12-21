@@ -24,7 +24,10 @@ Status io(const std::string& message){return Status::error(ErrorCode::kIoError,"
 std::string hex(Address value){char text[32];std::snprintf(text,sizeof(text),"0x%llx",static_cast<unsigned long long>(value));return text;}
 bool digestText(const std::string& value){if(value.size()!=64)return false;for(char c:value)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;return true;}
 bool identityText(const std::string& value){return value.size()==79&&value.compare(0,15,"mint-version-1:")==0&&digestText(value.substr(15));}
-bool transferable(const std::string& kind){return kind=="name"||kind=="comment"||kind=="bookmark"||kind=="prototype";}
+// Classes with a transfer contract. Everything else stays out until it has its
+// own proof, which is why the list is explicit rather than "not structural".
+bool transferable(const std::string& kind){return kind=="name"||kind=="comment"||kind=="bookmark"||kind=="prototype"||kind=="patch"||kind=="type-library";}
+size_t valueLimit(const std::string& kind){return kind=="type-library"?1024*1024:4096;}
 u32 checksum(const u8* bytes,size_t size){u32 crc=0xffffffffu;for(size_t i=0;i<size;++i){crc^=bytes[i];for(unsigned bit=0;bit<8;++bit)crc=(crc>>1)^((crc&1)?0xedb88320u:0);}return crc^0xffffffffu;}
 void integer(std::vector<u8>* data,u64 value,unsigned width){for(unsigned i=0;i<width;++i)data->push_back(static_cast<u8>(value>>(i*8)));}
 void string(std::vector<u8>* data,const std::string& value){integer(data,value.size(),4);data->insert(data->end(),value.begin(),value.end());}
@@ -45,11 +48,48 @@ Status portable(const TrackingState& state){
             !digestText(pair.sourceCode)||!digestText(pair.targetCode)||!digestText(pair.sourceTopology)||!digestText(pair.targetTopology))return bad("invalid/non-one-to-one confirmed pair");
     }return Status::success();
 }
-bool correspondingAddress(const std::vector<InstructionCorrespondence>& correspondence,Address address,Address* mapped){
+// Maps an address inside a proved instruction to the same byte of its target
+// instruction and reports the anchor the proof came from. A byte offset must
+// stay inside the instruction width, never beyond it.
+bool correspondingAddress(const std::vector<InstructionCorrespondence>& correspondence,Address address,Address* mapped,std::string* anchor){
     auto after=std::upper_bound(correspondence.begin(),correspondence.end(),address,[](Address address,const InstructionCorrespondence& pair){return address<pair.source;});
     if(after==correspondence.begin())return false;const auto& pair=*(after-1);
     if(address-pair.source>=pair.size||pair.target>std::numeric_limits<Address>::max()-(address-pair.source))return false;
-    *mapped=pair.target+(address-pair.source);return true;
+    *mapped=pair.target+(address-pair.source);if(anchor)*anchor=pair.evidence;return true;
+}
+size_t patchWidth(const std::string& value){
+    std::istringstream input(value);std::string token;size_t count=0;
+    while(input>>token){if(token.size()!=2||!std::isxdigit(static_cast<unsigned char>(token[0]))||!std::isxdigit(static_cast<unsigned char>(token[1])))return 0;++count;if(count>1024)return 0;}
+    return count;
+}
+// A patch replaces the instruction at `address`, so that instruction is not an
+// anchor any more. The location is proved by a neighbouring proved instruction
+// plus byte-identical original file content on both sides: the same instruction
+// is being rewritten, not a look-alike at a guessed offset.
+Address patchDestination(const Session& source,const Session& target,const std::vector<InstructionCorrespondence>& correspondence,Address address,const std::string& value,std::string* evidence){
+    const size_t width=patchWidth(value);if(!width)return kNoAddress;
+    const Function* function=source.analyzer().functionAt(address);if(!function)return kNoAddress;
+    const InsnRecord* record=source.analyzer().code().find(address);if(!record||!record->size)return kNoAddress;
+    u64 sourceOffset=0;if(!source.image().fileOffsetAt(address,width,&sourceOffset))return kNoAddress;
+    const ByteView original=source.file().view();if(sourceOffset+width>original.size())return kNoAddress;
+    const ByteView other=target.file().view();
+    // Nearest proved instruction on either side of the patched one, because the
+    // patched instruction's own block context is no longer identical. The byte
+    // comparison below is what accepts the arithmetic.
+    std::vector<Address> candidates;
+    for(const auto& entry:correspondence){
+        if(entry.source>address&&entry.target>=entry.source-address)candidates.push_back(entry.target-(entry.source-address));
+        else if(entry.source+entry.size<=address)candidates.push_back(entry.target+(address-entry.source));
+    }
+    for(Address destination:candidates){
+        if(!target.image().memory().isMapped(destination)||!target.image().memory().isExecutable(destination))continue;
+        u64 targetOffset=0;if(!target.image().fileOffsetAt(destination,width,&targetOffset))continue;
+        if(targetOffset+width>other.size())continue;
+        if(std::memcmp(original.data()+sourceOffset,other.data()+targetOffset,width))continue;
+        *evidence="patch: neighbouring proved instruction + identical original file bytes";
+        return destination;
+    }
+    return kNoAddress;
 }
 }  // namespace
 
@@ -112,33 +152,109 @@ Status loadTracking(const Session& source,const Session& target,const std::strin
     if(reader.pos!=bytes.size())return bad("trailing tracking data");
     Status status=validateTracking(source,target,prepared);if(!status.ok())return status;*state=std::move(prepared);return Status::success();
 }
-Status planAnnotationTransfer(const Session& source,const Session& target,const TrackingState& state,TransferPlan* plan){
+Status planAnnotationTransfer(const Session& source,const Session& target,const TrackingState& state,TransferPlan* plan,bool acceptCandidates){
     if(!plan)return bad("missing transfer plan output");
     Status status=validateTracking(source,target,state);if(!status.ok())return status;
-    TransferPlan prepared;prepared.sourceIdentity=state.sourceIdentity;prepared.targetIdentity=state.targetIdentity;prepared.authorization=state;
-    std::set<std::pair<Address,std::string>> scheduled;
-    std::vector<std::vector<InstructionCorrespondence>> correspondence(state.confirmed.size());
-    size_t totalMappings=0;
-    for(size_t i=0;i<state.confirmed.size();++i){const auto& pair=state.confirmed[i];status=correspondInstructions(source,target,pair.source,pair.target,&correspondence[i]);if(!status.ok())return status;totalMappings+=correspondence[i].size();if(totalMappings>1000000)return Status::error(ErrorCode::kTooLarge,"version tracking correspondence budget exceeded");}
-    size_t mappingChecks=0;
-    for(const auto& annotation:source.program().annotations()){
-        if(!transferable(annotation.kind))continue;
-        if(prepared.edits.size()+prepared.skipped.size()>=kMaxTransfers)return Status::error(ErrorCode::kTooLarge,"version tracking annotation budget exceeded");
-        const Function* from=nullptr;const Function* to=nullptr;Address mapped=kNoAddress;size_t candidates=0;
-        for(size_t i=0;i<state.confirmed.size();++i){const auto& pair=state.confirmed[i];
-            if(++mappingChecks>8000000)return Status::error(ErrorCode::kTooLarge,"version tracking instruction-offset mapping budget exceeded");
-            const Function* candidateSource=source.analyzer().functionAt(pair.source);const Function* candidateTarget=target.analyzer().functionAt(pair.target);Address destination=0;
-            const bool prototypeEntry=annotation.kind=="prototype"&&candidateSource&&candidateTarget&&annotation.address==candidateSource->entry;
-            if(candidateSource&&candidateTarget&&(prototypeEntry||(correspondingAddress(correspondence[i],annotation.address,&destination)&&target.image().memory().isMapped(destination)))){
-                if(prototypeEntry)destination=candidateTarget->entry;
-                ++candidates;from=candidateSource;to=candidateTarget;mapped=destination;
-            }
+    // The preview carries its own acceptance flag, so a caller may set it on the
+    // plan it already holds instead of threading a second parameter through.
+    const bool accepted=acceptCandidates||plan->acceptCandidates;
+    TransferPlan prepared;prepared.sourceIdentity=state.sourceIdentity;prepared.targetIdentity=state.targetIdentity;prepared.authorization=state;prepared.acceptCandidates=accepted;
+    // One identity binding per confirmed pair: the pair itself, whether its
+    // entry instruction is exactly corresponded, and the linkage symbol the two
+    // share (if any). A pair without entry proof only ever offers a name.
+    struct PairBinding{Address source=0,target=0;bool entryProven=false;bool sharedSymbol=false;std::vector<InstructionCorrespondence> mapping;};
+    std::vector<PairBinding> bindings(state.confirmed.size());size_t totalMappings=0;bool allEntriesProven=true;
+    for(size_t i=0;i<state.confirmed.size();++i){
+        const auto& pair=state.confirmed[i];PairBinding& binding=bindings[i];binding.source=pair.source;binding.target=pair.target;
+        status=correspondInstructions(source,target,pair.source,pair.target,&binding.mapping);if(!status.ok())return status;
+        totalMappings+=binding.mapping.size();if(totalMappings>1000000)return Status::error(ErrorCode::kTooLarge,"version tracking correspondence budget exceeded");
+        for(const auto& pairMapping:binding.mapping)if(pairMapping.source==pair.source){binding.entryProven=pairMapping.target==pair.target;break;}
+        FunctionFingerprint left,right;status=fingerprintFunction(source,pair.source,&left);if(!status.ok())return status;status=fingerprintFunction(target,pair.target,&right);if(!status.ok())return status;
+        binding.sharedSymbol=!left.symbol.empty()&&left.symbol==right.symbol;
+        if(!binding.entryProven)allEntriesProven=false;
+    }
+    // The automatic diff is preview evidence only: it offers the ambiguity groups
+    // that still have no confirmed pair, with every candidate spelled out.
+    std::set<Address> confirmedSources;for(const auto& pair:state.confirmed)confirmedSources.insert(pair.source);
+    BinaryDiff diff;status=compareBinaries(source,target,&diff);
+    if(!status.ok()){
+        AmbiguousTransfer note;note.reason="automatic ambiguity preview unavailable: "+status.message();prepared.ambiguous.push_back(std::move(note));
+    }else{
+        for(const auto& group:diff.ambiguous){
+            bool annotated=false;for(Address candidate:group.sources)if(!confirmedSources.count(candidate)&&!source.program().annotations().empty()){annotated=true;break;}
+            if(!annotated)continue;
+            bool unconfirmed=false;for(Address candidate:group.sources)if(!confirmedSources.count(candidate))unconfirmed=true;
+            if(!unconfirmed)continue;
+            AmbiguousTransfer offer;offer.sources=group.sources;offer.targets=group.targets;offer.reason=group.reason;prepared.ambiguous.push_back(std::move(offer));
         }
-        if(candidates!=1){prepared.skipped.push_back({annotation.address,kNoAddress,annotation.kind,candidates?"shared instruction has multiple confirmed mappings":"annotation is not inside an offset-corresponding matched instruction"});continue;}
-        if(annotation.kind=="prototype"&&(annotation.address!=from->entry||mapped!=to->entry)){prepared.skipped.push_back({annotation.address,mapped,annotation.kind,"prototype requires corresponding function entries"});continue;}
-        if(!target.annotation(mapped,annotation.kind).empty()){prepared.skipped.push_back({annotation.address,mapped,annotation.kind,"existing target edit preserved"});continue;}
-        if(!scheduled.insert({mapped,annotation.kind}).second){prepared.skipped.push_back({annotation.address,mapped,annotation.kind,"duplicate destination annotation"});continue;}
-        prepared.edits.push_back({annotation.address,mapped,annotation.kind,annotation.value});
+    }
+    std::set<std::pair<Address,std::string>> scheduled;size_t mappingChecks=0;
+    auto conflict=[&](const ProgramAnnotation& annotation,TransferConflictKind reasonKind,const std::string& reason,std::vector<Address> candidates,Address existingAt=kNoAddress){
+        TransferConflict entry;entry.source=annotation.address;entry.kind=annotation.kind;entry.reasonKind=reasonKind;entry.reason=reason;entry.candidates=std::move(candidates);entry.incoming=annotation.value;
+        if(existingAt!=kNoAddress)entry.existing=target.annotation(existingAt,annotation.kind);
+        prepared.conflicts.push_back(std::move(entry));
+    };
+    auto row=[&](const ProgramAnnotation& annotation,const PairBinding* binding,Address destination,TransferBinding kind,const std::string& evidence)->bool{
+        if(!scheduled.insert({destination,annotation.kind}).second){conflict(annotation,TransferConflictKind::kDuplicateDestination,"duplicate destination annotation",{destination});return false;}
+        AnnotationTransfer transfer;transfer.source=annotation.address;transfer.target=destination;transfer.kind=annotation.kind;transfer.value=annotation.value;transfer.binding=kind;transfer.evidence=evidence;
+        if(binding){transfer.sourceMatch=binding->source;transfer.targetMatch=binding->target;}else transfer.sourceMatch=transfer.targetMatch=kNoAddress;
+        if(kind==TransferBinding::kProvenIdentity)prepared.edits.push_back(std::move(transfer));
+        else{prepared.candidates.push_back(std::move(transfer));if(accepted)prepared.edits.push_back(prepared.candidates.back());}
+        return true;
+    };
+    for(const auto& annotation:source.program().annotations()){
+        if(annotation.kind=="data"||annotation.kind=="function"||annotation.kind=="source")continue;
+        if(!transferable(annotation.kind)){prepared.skipped.push_back({annotation.address,kNoAddress,annotation.kind,"kind stays outside the transfer contract"});continue;}
+        if(prepared.edits.size()+prepared.skipped.size()+prepared.conflicts.size()>=kMaxTransfers)return Status::error(ErrorCode::kTooLarge,"version tracking annotation budget exceeded");
+        if(annotation.value.empty()){prepared.skipped.push_back({annotation.address,kNoAddress,annotation.kind,"empty value"});continue;}
+        if(annotation.value.size()>valueLimit(annotation.kind)){prepared.skipped.push_back({annotation.address,kNoAddress,annotation.kind,"value exceeds the transfer limit"});continue;}
+        if(annotation.kind=="type-library"){
+            // The library is project-level, so it is bound to no function. Only a
+            // plan whose every confirmed entry is exactly corresponded proves it.
+            if(!target.annotation(0,"type-library").empty()){conflict(annotation,TransferConflictKind::kOccupiedTarget,"existing target type library preserved",{},0);continue;}
+            if(!allEntriesProven){
+                std::vector<Address> fuzzy;for(const auto& binding:bindings)if(!binding.entryProven)fuzzy.push_back(binding.target);
+                conflict(annotation,TransferConflictKind::kUnprovenIdentity,"project-level type library is bound to no function; approximate match is not proof",std::move(fuzzy));
+                continue;
+            }
+            row(annotation,nullptr,0,TransferBinding::kProvenIdentity,"project-level type library; every confirmed entry is exactly corresponded");
+            continue;
+        }
+        std::vector<Address> candidates;std::vector<const PairBinding*> candidateBindings;std::vector<std::string> evidences;std::vector<TransferBinding> kinds;
+        for(const auto& binding:bindings){
+            if(++mappingChecks>8000000)return Status::error(ErrorCode::kTooLarge,"version tracking instruction-offset mapping budget exceeded");
+            Address destination=0;TransferBinding kind=TransferBinding::kProvenIdentity;std::string evidence;
+            if(annotation.kind=="name"&&annotation.address==binding.source){
+                // A name is display metadata: an exact entry proof applies it, a
+                // manual pair without one offers it.
+                destination=binding.target;kind=binding.entryProven?TransferBinding::kProvenIdentity:TransferBinding::kManualCandidate;
+                evidence=binding.entryProven?"function entry: exact decoded entry instruction corresponds":"approx: manually confirmed entry pair without exact proof at the entry";
+                if(!binding.entryProven&&!binding.sharedSymbol)evidence+="; no shared linkage symbol";
+            }else if(annotation.kind=="prototype"&&annotation.address==binding.source&&binding.entryProven){
+                destination=binding.target;evidence="prototype location: both function entries exactly correspond";
+            }else if(annotation.kind=="patch"){
+                // A patch rewrote the instruction, so that instruction itself has
+                // no anchor left. The proof is the neighbouring anchor plus the
+                // identical original bytes: only then is the patch the same edit.
+                destination=patchDestination(source,target,binding.mapping,annotation.address,annotation.value,&evidence);
+                if(destination==kNoAddress)destination=0;
+            }else{
+                if(annotation.kind=="prototype")continue;
+                if(!correspondingAddress(binding.mapping,annotation.address,&destination,&evidence))continue;
+                if(!target.image().memory().isMapped(destination))destination=0;
+            }
+            if(!destination)continue;
+            candidates.push_back(destination);candidateBindings.push_back(&binding);evidences.push_back(std::move(evidence));kinds.push_back(kind);
+        }
+        if(candidates.empty()){
+            std::string reason=annotation.kind=="prototype"?"prototype requires corresponding function entries":annotation.kind=="name"?"function entry has no confirmed pair":annotation.kind=="patch"?"patch has no anchored neighbour with identical original bytes":"annotation is not inside an offset-corresponding matched instruction";
+            conflict(annotation,TransferConflictKind::kUnprovenIdentity,reason,std::move(candidates));
+            continue;
+        }
+        if(candidates.size()>1){conflict(annotation,TransferConflictKind::kAmbiguousMapping,"annotation has multiple confirmed candidate mappings",std::move(candidates));continue;}
+        const Address destination=candidates.front();
+        if(!target.annotation(destination,annotation.kind).empty()){conflict(annotation,TransferConflictKind::kOccupiedTarget,"existing target edit preserved",{destination},destination);continue;}
+        row(annotation,candidateBindings.front(),destination,kinds.front(),evidences.front());
     }
     *plan=std::move(prepared);return Status::success();
 }
@@ -146,34 +262,93 @@ Status applyAnnotationTransfer(const Session& source,Session* target,const Trans
     if(!target||!result)return bad("missing transfer target/result");*result={};result->skipped=plan.skipped.size();
     if(plan.sourceIdentity!=plan.authorization.sourceIdentity||plan.targetIdentity!=plan.authorization.targetIdentity)return bad("transfer plan has no matching manual authorization");
     TransferPlan expected;
-    Status status=planAnnotationTransfer(source,*target,plan.authorization,&expected);if(!status.ok())return status;
+    Status status=planAnnotationTransfer(source,*target,plan.authorization,&expected,plan.acceptCandidates);if(!status.ok())return status;
+    if(expected.acceptCandidates!=plan.acceptCandidates)return bad("transfer candidate acceptance is not reproducible");
     if(plan.edits.size()>kMaxTransfers)return Status::error(ErrorCode::kTooLarge,"version tracking annotation budget exceeded");
+    if(plan.edits.size()!=expected.edits.size())return bad("transfer plan no longer matches the current pair set; re-plan");
     std::set<std::pair<Address,std::string>> scheduled;
     std::map<std::pair<Address,std::string>,const AnnotationTransfer*> authorized;
     for(const auto& edit:expected.edits)authorized[{edit.target,edit.kind}]=&edit;
     for(const auto& edit:plan.edits){
         const auto grant=authorized.find({edit.target,edit.kind});
-        if(grant==authorized.end()||grant->second->source!=edit.source||grant->second->value!=edit.value)return bad("transfer edit is outside the manually confirmed instruction mapping");
-        if(!transferable(edit.kind)||edit.value.empty()||edit.value.size()>4096||!source.image().memory().isMapped(edit.source)||!target->image().memory().isMapped(edit.target)||
+        if(grant==authorized.end()||grant->second->source!=edit.source||grant->second->value!=edit.value||grant->second->binding!=edit.binding)return bad("transfer edit is outside the manually confirmed instruction mapping");
+        if(edit.binding==TransferBinding::kManualCandidate&&!plan.acceptCandidates)return bad("manual candidate row needs an accepted candidate plan");
+        if(!transferable(edit.kind)||edit.value.empty()||edit.value.size()>valueLimit(edit.kind)||
+            (edit.kind!="type-library"&&(!source.image().memory().isMapped(edit.source)||!target->image().memory().isMapped(edit.target)))||
             source.annotation(edit.source,edit.kind)!=edit.value||!target->annotation(edit.target,edit.kind).empty()||!scheduled.insert({edit.target,edit.kind}).second)return bad("transfer plan became stale/invalid; no target edits changed");
     }
     for(const auto& edit:plan.edits){
         status=target->editAnnotation(edit.target,edit.kind,edit.value);
         if(!status.ok()){
-            const size_t completed=result->applied;
-            for(size_t i=0;i<completed;++i){const Status rollback=target->undoEdit(false);if(!rollback.ok())return Status::error(ErrorCode::kIoError,"version tracking edit failed and rollback failed; "+std::to_string(completed-i)+" transferred edits may remain");}
-            result->applied=0;result->rolledBack=completed!=0;return status;
+            const size_t completed=result->applied;size_t reverted=0;
+            for(size_t i=0;i<completed;++i){const Status rollback=target->undoEdit(false);if(!rollback.ok())break;++reverted;}
+            if(reverted==completed){result->applied=0;result->rolledBack=completed!=0;return status;}
+            result->applied=completed-reverted;result->rolledBack=false;
+            return Status::error(ErrorCode::kInternalError,"version tracking edit failed and rollback failed after "+std::to_string(completed-reverted)+" edits; "+status.message());
         }
         ++result->applied;
     }
+    result->receipt.sourceIdentity=plan.sourceIdentity;result->receipt.applied=plan.edits;
+    // The receipt pins the post-apply target, so undo can tell a later edit from
+    // the revision it is allowed to revert.
+    return binaryIdentity(*target,&result->receipt.targetIdentity);
+}
+Status undoAnnotationTransfer(Session* target,const TransferReceipt& receipt){
+    if(!target)return bad("missing undo target");
+    if(receipt.applied.empty())return bad("transfer receipt has no applied edits");
+    std::string actual;Status status=binaryIdentity(*target,&actual);if(!status.ok())return status;
+    if(actual!=receipt.targetIdentity)return bad("target changed since the transfer was applied; undo refused");
+    for(const auto& edit:receipt.applied)if(target->annotation(edit.target,edit.kind)!=edit.value)return bad("transferred annotation changed since apply; undo refused");
+    size_t undone=0;
+    for(size_t i=0;i<receipt.applied.size();++i){
+        status=target->undoEdit(false);
+        if(!status.ok()){
+            size_t redone=0;
+            for(size_t n=0;n<undone;++n){if(!target->undoEdit(true).ok())break;++redone;}
+            if(redone!=undone)return Status::error(ErrorCode::kInternalError,"version tracking undo failed and redo failed after "+std::to_string(undone-redone)+" reverts; "+status.message());
+            return status;
+        }
+        ++undone;
+    }
+    for(const auto& edit:receipt.applied)if(!target->annotation(edit.target,edit.kind).empty())return bad("undo did not restore the pre-apply annotation set");
     return Status::success();
 }
 std::string trackingText(const TrackingState& state){std::ostringstream out;out<<"Manually confirmed one-to-one version matches\nSource: "<<state.sourceIdentity<<"\nTarget: "<<state.targetIdentity<<'\n';for(const auto& pair:state.confirmed)out<<hex(pair.source)<<" -> "<<hex(pair.target)<<" [manual; code/CFG fingerprints pinned]\n";return out.str();}
+const char* conflictName(TransferConflictKind reason){
+    switch(reason){
+        case TransferConflictKind::kOccupiedTarget:return "occupied target";
+        case TransferConflictKind::kAmbiguousMapping:return "ambiguous match";
+        case TransferConflictKind::kDuplicateDestination:return "duplicate destination";
+        case TransferConflictKind::kUnprovenIdentity:return "unproven identity";
+    }return "conflict";
+}
+std::string preview(const std::string& value){std::string text;const size_t limit=std::min<size_t>(value.size(),512);for(size_t n=0;n<limit;++n){const unsigned char c=value[n];if(c=='\n')text+="\\n";else if(c=='\r')text+="\\r";else if(c=='\t')text+="\\t";else if(c=='\\')text+="\\\\";else if(c<32 || c==127)text+='?';else text+=static_cast<char>(c);}if(value.size()>limit)text+=" [truncated preview; "+std::to_string(value.size())+" bytes total]";return text;}
 std::string transferPlanText(const TransferPlan& plan){
-    std::ostringstream out;out<<"Annotation transfer: "<<plan.edits.size()<<" applicable; "<<plan.skipped.size()<<" skipped. Patches/types/structural decisions excluded.\n";
-    auto preview=[](const std::string& value){std::string text;const size_t limit=std::min<size_t>(value.size(),512);for(size_t n=0;n<limit;++n){const unsigned char c=value[n];if(c=='\n')text+="\\n";else if(c=='\r')text+="\\r";else if(c=='\t')text+="\\t";else if(c=='\\')text+="\\\\";else if(c<32 || c==127)text+='?';else text+=static_cast<char>(c);}if(value.size()>limit)text+=" [truncated preview; "+std::to_string(value.size())+" bytes total]";return text;};
-    for(const auto& edit:plan.edits){out<<hex(edit.source)<<" -> "<<hex(edit.target)<<" "<<edit.kind<<" = "<<preview(edit.value)<<'\n';if(out.tellp()>1024*1024){out<<"Additional transfer entries omitted by the 1 MiB report limit.\n";return out.str();}}
+    std::ostringstream out;
+    out<<"Annotation transfer preview: "<<plan.edits.size()<<" applicable; "<<plan.candidates.size()<<" manual candidate; "<<plan.conflicts.size()<<" conflict; "<<plan.skipped.size()<<" skipped; "<<plan.ambiguous.size()<<" ambiguous pair group(s).\n";
+    out<<(plan.acceptCandidates?"Manual candidates are accepted and will be applied.\n":"Manual candidates are offered only; names may follow an approximate match, types and patches never do.\n");
+    auto body=[&](const AnnotationTransfer& edit,bool applicable){
+        out<<hex(edit.source)<<" -> "<<hex(edit.target)<<" "<<edit.kind<<(applicable?" = ":" offered as " )<<preview(edit.value)<<'\n';
+        out<<"  identity: "<<(edit.sourceMatch==kNoAddress?std::string("project-level"):hex(edit.sourceMatch)+" -> "+hex(edit.targetMatch))<<" ["<<(edit.binding==TransferBinding::kProvenIdentity?"proven":"manual candidate")<<"] "<<edit.evidence<<'\n';
+    };
+    for(const auto& edit:plan.edits){body(edit,true);if(out.tellp()>1024*1024){out<<"Additional transfer entries omitted by the 1 MiB report limit.\n";return out.str();}}
+    for(const auto& edit:plan.candidates){if(plan.acceptCandidates)continue;body(edit,false);if(out.tellp()>1024*1024){out<<"Additional candidate entries omitted by the 1 MiB report limit.\n";return out.str();}}
+    for(const auto& conflict:plan.conflicts){
+        out<<"Conflict "<<hex(conflict.source)<<" "<<conflict.kind<<": "<<conflict.reason<<" ["<<conflictName(conflict.reasonKind)<<']';
+        if(!conflict.candidates.empty()){out<<" candidates {";for(Address candidate:conflict.candidates)out<<hex(candidate)<<' ';out<<'}';}
+        if(!conflict.existing.empty())out<<" existing = "<<preview(conflict.existing);
+        if(!conflict.existing.empty()&&!conflict.incoming.empty())out<<" ;";
+        if(!conflict.incoming.empty())out<<" incoming = "<<preview(conflict.incoming);
+        out<<'\n';
+        if(out.tellp()>1024*1024){out<<"Additional conflict entries omitted by the 1 MiB report limit.\n";return out.str();}
+    }
+    for(const auto& group:plan.ambiguous){out<<"Ambiguous pair group: "<<group.reason<<" source {";for(Address address:group.sources)out<<hex(address)<<' ';out<<"} target {";for(Address address:group.targets)out<<hex(address)<<' ';out<<"} confirm one pair to make its annotations transferable\n";}
     for(const auto& issue:plan.skipped){out<<"Skipped "<<hex(issue.source)<<" "<<issue.kind<<": "<<issue.reason<<'\n';if(out.tellp()>1024*1024){out<<"Additional skipped entries omitted by the 1 MiB report limit.\n";break;}}
+    return out.str();
+}
+std::string transferReceiptText(const TransferReceipt& receipt){
+    std::ostringstream out;out<<"Applied annotation transfer: "<<receipt.applied.size()<<" edit(s) against "<<receipt.targetIdentity<<"\n";
+    for(const auto& edit:receipt.applied)out<<hex(edit.source)<<" -> "<<hex(edit.target)<<" "<<edit.kind<<" ["<<(edit.binding==TransferBinding::kProvenIdentity?"proven":"manual candidate")<<"]\n";
     return out.str();
 }
 }  // namespace mint

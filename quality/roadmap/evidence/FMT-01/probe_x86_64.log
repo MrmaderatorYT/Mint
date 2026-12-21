@@ -1,0 +1,168 @@
+I/MintCore: loaded ELF: x86-64, entry 0x0, 37 sections, 7113 symbols, 4253 relocs
+I/MintCore: seeded 2859 analysis roots, 2859 function boundaries
+I/MintCore: analysis: 2859 functions, 134117 instructions, 26747 blocks, 36171 edges, 658 incomplete
+I/MintCore: seeded 2859 analysis roots, 2859 function boundaries
+I/MintCore: analysis: 2859 functions, 139606 instructions, 28020 blocks, 38326 edges, 624 incomplete
+I/MintCore: seeded 2859 analysis roots, 2859 function boundaries
+I/MintCore: analysis: 2859 functions, 139794 instructions, 28051 blocks, 38378 edges, 623 incomplete
+I/MintCore: seeded 2859 analysis roots, 2859 function boundaries
+I/MintCore: analysis: 2859 functions, 134117 instructions, 26747 blocks, 36171 edges, 658 incomplete
+file          : /Users/dmytoparkhomenko/Library/Android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so (8808664 bytes)
+
+arch          : x86-64
+type          : 3 (PIE/shared)
+entry         : 0x0
+soname        : libc++_shared.so
+stripped      : no
+sections      : 37
+symbols       : 7113
+relocations   : 4253
+plt stubs     : 475
+needed libs   : 3
+
+memory map (4 segments, span 0x0-0x13f530)
+  0x00000000-0x0009391c  r--  file-backed 604444
+  0x00097920-0x00125cc0  r-x  file-backed 582560
+  0x00129cc0-0x00134000  rw-  file-backed 39696
+  0x001377d0-0x0013f530  rw-  file-backed 568
+
+allocated sections
+  .note.android.ident    0x00000270 size 152        
+  .note.gnu.build-id     0x00000308 size 36         
+  .dynsym                0x00000330 size 59832      
+  .gnu.version           0x0000ece8 size 4986       
+  .gnu.version_r         0x00010064 size 64         
+  .gnu.hash              0x000100a8 size 15780      
+  .hash                  0x00013e4c size 19952      
+  .dynstr                0x00018c3c size 118941     
+  .rela.dyn              0x00035ce0 size 90672      
+  .rela.plt              0x0004bf10 size 11400      
+  .rodata                0x0004eba0 size 153604     
+  .gcc_except_table      0x000743a4 size 21036      
+  .eh_frame_hdr          0x000795d0 size 19068      
+  .eh_frame              0x0007e050 size 88268      
+  .text                  0x00097920 size 574598     X
+  __lcxx_override        0x00123db0 size 325        X
+  .plt                   0x00123f00 size 7616       X
+  .data.rel.ro           0x00129cc0 size 33888      
+  .fini_array            0x00132120 size 16         
+  .init_array            0x00132130 size 8          
+  .dynamic               0x00132138 size 448        
+  .got                   0x001322f8 size 1512       
+  .got.plt               0x001328e0 size 3824       
+  .relro_padding         0x001337d0 size 2096       
+  .data                  0x001377d0 size 568        
+  .bss                   0x00137a40 size 31472      
+
+DT_NEEDED
+  libc.so
+  libm.so
+  libdl.so
+
+initialisers (1) — where packers and anti-analysis code live
+  0x000e6a40  _GLOBAL__I_000100
+
+defined function symbols: 4215 (first 15)
+  0x000c27d0  size 8        _ZNKSt12bad_any_cast4whatEv
+  0x000c2fc0  size 281      _ZNSt6__ndk18to_charsEPcS0_g
+  0x00107040  size 19       _ZNKSt6__ndk112ctype_bynameIcE10do_toupperEc
+  0x00123db0  size 109      _Znwm
+  0x000b99f0  size 48       _ZNSt6__ndk16__sortIRNS_6__lessIxxEEPxEEvT0_S5_T_
+  0x000d5000  size 34       _ZNKSt6__ndk115error_condition7messageEv
+  0x00106730  size 9        _ZNKSt6__ndk15ctypeIwE9do_narrowEwc
+  0x0010b7b0  size 9        _ZNKSt6__ndk115__codecvt_utf16IDiLb1EE10do_unshiftER9mbstate_tPcS4_RS4_
+  0x00117910  size 143      _ZNSt6__ndk112strstreambufC1EPalS1_
+  0x000d8040  size 106      _ZNSt6__ndk119__thread_local_dataEv
+  0x000f74f0  size 60       _ZNKSt6__ndk117moneypunct_bynameIwLb0EE14do_curr_symbolEv
+  0x000b3e20  size 8        _ZdaPvmSt11align_val_t
+  0x000b9310  size 48       _ZNSt6__ndk16__sortIRNS_6__lessImmEEPmEEvT0_S5_T_
+  0x000d5960  size 1372     _ZNSt6__ndk16gslice6__initEm
+  0x000d8890  size 273      _ZNSt6__ndk18ios_base5iwordEi
+
+relocations by encoding
+  rela             4253
+  rel              0
+  android-packed   0
+  relr             0
+
+PLT stubs (stride 16, first 6 by address)
+  0x00123f10  __cxa_finalize
+  0x00123f20  __cxa_atexit
+  0x00123f30  __cxa_allocate_exception
+  0x00123f40  _ZNSt8bad_castC1Ev
+  0x00123f50  _ZNSt8bad_castD1Ev
+  0x00123f60  __cxa_throw
+
+==================== code analysis ====================
+instructions        : 134117
+functions           : 2859 (0 from linear sweep)
+basic blocks        : 26747
+cfg edges           : 36171
+indirect jumps (raw): 663  <- before IR/dataflow recovery
+undecodable sites   : 0
+incomplete functions: 658
+.text coverage      : 473123 / 574598 bytes (82.3%)
+
+functions by origin
+  symbol         2380
+  initializer    3
+  plt-stub       475
+  unwind         1
+
+entry evidence
+  proven         2859  <- proved function starts
+  candidate      0
+  shared         0
+  tail-exit      0
+  data?          0
+
+largest functions by block count
+  0x000fdbc0   307 blocks  1556 insns  ind=0 proven_ZNSt6__ndk16locale5__impC2Em
+  0x000c7940   265 blocks   979 insns  ind=0 proven_ZNSt6__ndk112__next_primeEm
+  0x0010ef60   173 blocks   868 insns  ind=1 [partial] proven_ZNSt6__ndk118__time_get_storageIwE9__analyzeEcRKNS_5ctypeIw
+  0x00110bb0   165 blocks   755 insns  ind=0 proven_ZNSt6__ndk118__time_get_storageIwE4initERKNS_5ctypeIwEE
+  0x000ca410   157 blocks   910 insns  ind=0 proven_ZNSt6__ndk118__d2exp_buffered_nEPcS0_dj
+  0x000b5280   153 blocks   482 insns  ind=1 [partial] proven_ZNSt6__ndk111__introsortINS_17_ClassicAlgPolicyENS_6ranges4
+  0x000b6100   153 blocks   482 insns  ind=1 [partial] proven_ZNSt6__ndk111__introsortINS_17_ClassicAlgPolicyENS_6ranges4
+  0x000b6900   153 blocks   482 insns  ind=1 [partial] proven_ZNSt6__ndk111__introsortINS_17_ClassicAlgPolicyENS_6ranges4
+
+==================== symbol-extent validation ====================
+functions checked      : 4212
+boundary overruns      : 767 (18.21%)
+exact end match        : 2713 (64.4%)
+mean in-range coverage : 94.9%
+  overrun at 0x00123db0: 3 bytes outside
+  overrun at 0x000d5960: 1 bytes outside
+  overrun at 0x000d8890: 1 bytes outside
+  overrun at 0x00106e90: 1 bytes outside
+  overrun at 0x000d7820: 1 bytes outside
+  ! linear-sweep fallback is AArch64-only; unreached code in this x86-64 image was left undecoded rather than guessed at
+  ! switch case discovery remained incomplete; proposed switch edges were discarded
+
+==================== ir lifting ====================
+functions lifted    : 2859
+machine insns       : 134117
+ir ops              : 762016  (5.68 ops per machine insn)
+temporaries         : 451429
+unmodelled insns    : 68  (0.05% of machine insns)
+fully modelled fns  : 2830 / 2859 (99.0%)
+verifier failures   : 0 functions  <- structurally clean
+jump tables         : 663 indirect, 0 recovered, 0 CFG edges present, 0 added late
+
+top unmodelled instructions (the work list, by payoff)
+  21      id=687   shrd      | shrd r10, rdx, cl  | shrd r10, rdx, cl  | shrd r12, rdx, cl
+  16      id=57    bt        | bt rdi, rsi  | bt rcx, rax  | bt rdx, rcx
+  5       id=684   shld      | shld rax, rdx, cl  | shld rax, r9, 1  | shld r8, rsi, 4
+  4       id=605   ptest     | ptest xmm0, xmm0  | ptest xmm0, xmm0  | ptest xmm0, xmm0
+  3       id=65    cdqe      | cdqe  | cdqe  | cdqe
+  3       id=429   pshufb    | pshufb xmm5, xmm4  | pshufb xmm6, xmm4  | pshufb xmm2, xmm0
+  3       id=143   cwde      | cwde  | cwde  | cwde
+  3       id=737   tzcnt     | tzcnt ecx, edx  | tzcnt ecx, ecx  | tzcnt ecx, r10d
+  2       id=124   cqo       | cqo  | cqo
+  2       id=601   pshuflw   | pshuflw xmm2, xmm0, 0  | pshuflw xmm1, xmm0, 0
+  2       id=571   pmovsxbq  | pmovsxbq xmm1, word ptr [rip - 0x645d0]  | pmovsxbq xmm0, word ptr [rip - 0x645e0]
+  2       id=453   punpcklbw  | punpcklbw xmm0, xmm0  | punpcklbw xmm0, xmm0
+  1       id=561   pinsrq    | pinsrq xmm1, r12, 0
+  1       id=475   movlps    | movlps qword ptr [rax + 0x10], xmm0
+  (14 distinct unmodelled opcodes)
+exit=0

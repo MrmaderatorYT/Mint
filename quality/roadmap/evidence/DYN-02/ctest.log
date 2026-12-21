@@ -1,0 +1,21 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+    Start 12: headless_batch
+1/8 Test #12: headless_batch ...................   Passed   23.66 sec
+    Start 29: debugger_protocols
+2/8 Test #29: debugger_protocols ...............   Passed    5.69 sec
+    Start 37: platform_extensions
+3/8 Test #37: platform_extensions ..............   Passed    0.17 sec
+    Start 39: external_debug
+4/8 Test #39: external_debug ...................   Passed    1.79 sec
+    Start 50: debugger_portability
+5/8 Test #50: debugger_portability .............   Passed    0.21 sec
+    Start 85: external_debug_integration
+6/8 Test #85: external_debug_integration .......   Passed    2.16 sec
+    Start 88: headless_summary
+7/8 Test #88: headless_summary .................   Passed    0.17 sec
+    Start 90: headless_script
+8/8 Test #90: headless_script ..................   Passed    1.78 sec
+
+100% tests passed out of 8
+
+Total Test time (real) =  35.64 sec

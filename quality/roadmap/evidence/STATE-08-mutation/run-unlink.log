@@ -1,0 +1,216 @@
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+portable AnalysisCache serializer contracts passed
+arm64 bounded snapshot contracts passed
+x86-64 bounded snapshot contracts passed
+arm64 shared-owner incremental contract passed
+x86-64 shared-owner incremental contract passed
+cross-ISA reused Session contract passed
+FAIL: a discarded cache leaves no file behind
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+FAIL: a discarded cache leaves no file behind
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 6 instructions, 4 blocks, 1 edges, 0 incomplete
+arm64 stale proof fact contract passed
+x86-64 stale proof fact contract passed
+arm64 Program cache/incremental integration passed
+x86-64 Program cache/incremental integration passed
+Program cache contracts: 2468 checks, 2 failures

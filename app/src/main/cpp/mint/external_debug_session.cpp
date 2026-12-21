@@ -87,7 +87,7 @@ Status Session::importExternalDebug(const std::string& path, bool allowUnverifie
     // baseline before any disk/live-state publication.
     DwarfReport previous = std::move(debugInfo_); debugInfo_ = report;
     const DataTypeManager types = importedDebugTypes(); debugInfo_ = std::move(previous);
-    Program candidate = program_; status = candidate.setImportedTypes(types); if (!status.ok()) return status;
+    Program candidate = program_; status = candidate.setImportedTypes(types, report.partial || allowUnverified); if (!status.ok()) return status;
     const std::string digest = sha256(selected.view()), source = sha256(file_.view());
     const std::string destination = program_.path() + ".debug." + digest + ".bin";
     const int fd = open(destination.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);

@@ -113,6 +113,82 @@ void multiprocessThreads(){
     exact.disconnect();auto legacy=std::make_shared<Trace>();legacy->incoming="+"+packet("PacketSize=4000")+"+"+packet("vCont;c;s")+"+"+packet("T05thread:2;");
     require(exact.connect(std::make_unique<Wire>(legacy),DebuggerBackend::kGdbRemote).ok()&&!exact.snapshot().supportsMultiprocess&&!exact.snapshot().processId&&exact.snapshot().threadId==2,"reconnect resets capability and process identity");
 }
+void processSwitchIdentity(){
+    auto trace=std::make_shared<Trace>();
+    trace->incoming="+"+packet("PacketSize=4000;multiprocess+")+"+"+packet("vCont;c;s")+"+"+packet("T05thread:p1.2;")
+        +"+"+packet("OK")+"+"+packet("12345678")
+        +"+"+packet("mp1.2,p2.2")+"+"+packet("l")+"+"+packet("OK")
+        +"+"+packet("OK")+"+"+packet("aabb")
+        +"+"+packet("mp1.2,p2.2")+"+"+packet("l")+"+"+packet("OK");
+    DebuggerOptions options;options.registerLayout={{"pc",0,32}};DebuggerClient client;
+    require(client.connect(std::make_unique<Wire>(trace),DebuggerBackend::kGdbRemote,options).ok(),"multiprocess identity connect");
+    const auto generation=client.snapshot().targetGeneration;
+    require(client.snapshot().identityEstablished&&client.snapshot().processId==1&&client.snapshot().targetGeneration>0,"stop establishes an explicit process identity and generation");
+    require(client.setImageMappings({{0x1000,0x7000000ULL,0x100,"fixture"}},"image-digest").ok(),"explicit ASLR mapping is recorded for the current identity");
+    require(client.snapshot().activeMappings==1&&client.snapshot().imageId=="image-digest"&&client.snapshot().mappingImageBase==0x1000&&client.snapshot().mappingRuntimeBase==0x7000000ULL,"mapping state carries image and ASLR base");
+    Address runtime=0;
+    require(client.imageToRuntime(0x1010,&runtime).ok()&&runtime==0x7000010ULL,"image address resolves at the recorded ASLR base");
+    std::vector<DebuggerRegister> registers;
+    require(client.readRegisters(&registers).ok()&&registers.size()==1&&registers[0].name=="pc","exact layout applied while the process is stable");
+    require(client.setImageMappings({{0x1000,0x9000000ULL,0x100,"fixture"}},"image-digest").ok(),"re-map at a new ASLR base");
+    require(client.imageToRuntime(0x1010,&runtime).ok()&&runtime==0x9000010ULL,"ASLR base change moves the reported address");
+    Address image=0;
+    require(client.addressMappingState(0x1010)==DebuggerAddressMappingState::kActive&&client.snapshot().staleMappings==1,"superseded mapping is archived as stale");
+    const auto stale=client.runtimeToImage(0x7000010ULL,&image);
+    require(!stale.ok()&&stale.code()==ErrorCode::kNotFound&&stale.message().find("stale")!=std::string::npos&&stale.message().find("generation")!=std::string::npos,"superseded runtime address reports staleness with its generation");
+    require(client.runtimeToImage(0x9000010ULL,&image).ok()&&image==0x1010,"current runtime address still resolves");
+    require(client.selectThread(2,2).ok(),"identical TID in a different process is a process switch");
+    const auto switched=client.snapshot().targetGeneration;
+    require(switched>generation&&client.snapshot().processId==2,"process switch advances the generation even with an equal thread ID");
+    require(client.snapshot().activeMappings==0&&client.snapshot().imageId.empty()&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"process switch drops the mapping and leaves the address stale");
+    require(client.snapshot().registerLayoutEntries==0,"a process switch drops the exact register layout");
+    require(client.readRegisters(&registers).ok()&&registers.size()==1&&registers[0].name.find("raw-register")!=std::string::npos,"process switch falls back to the raw register file");
+    const auto moved=client.imageToRuntime(0x1010,&runtime);
+    require(!moved.ok()&&moved.code()==ErrorCode::kNotFound&&moved.message().find("process 0x1")!=std::string::npos,"stale image address names the process it was mapped for");
+    require(client.addressMappingState(0x50000000ULL)==DebuggerAddressMappingState::kUnmapped&&client.imageToRuntime(0x50000000ULL,&runtime).code()==ErrorCode::kUnsupported,"a never-mapped address is unmapped, not stale");
+    require(client.selectThread(2,1).ok(),"switch back to the first process");
+    require(client.snapshot().targetGeneration>switched,"switching back is another process change");
+    require(client.snapshot().activeMappings==0,"switching back does not resurrect the pre-switch mapping");
+    require(!client.imageToRuntime(0x1010,&runtime).ok()&&debuggerSnapshotText(client.snapshot()).find("address mappings: 0 active, 2 stale")!=std::string::npos,"snapshot text states mapping and staleness counters");
+}
+void execIdentity(){
+    auto trace=std::make_shared<Trace>();trace->incoming=handshake("")+"+"+packet("OK")+"+"+packet("12345678")+"+"+packet("W00");
+    DebuggerOptions options;options.registerLayout={{"pc",0,32}};DebuggerClient client;
+    require(client.connect(std::make_unique<Wire>(trace),DebuggerBackend::kGdbRemote,options).ok(),"single process exec connect");
+    std::vector<DebuggerRegister> registers;
+    require(client.readRegisters(&registers).ok()&&registers[0].name=="pc"&&client.snapshot().registerLayoutEntries==1,"layout present before exec");
+    require(client.setImageMappings({{0x1000,0x7000000ULL,0x100,"fixture"}},"image-digest").ok(),"mapping present before exec");
+    const auto generation=client.snapshot().targetGeneration;
+    require(client.resume().ok()&&client.waitForStop().ok()&&client.snapshot().state==DebuggerState::kExited,"target exits");
+    require(client.snapshot().targetGeneration>generation&&client.snapshot().activeMappings==0&&client.snapshot().staleMappings==1,"exit/exec drops the mapping into the stale archive");
+    require(client.snapshot().registerLayoutEntries==0&&!client.snapshot().identityEstablished,"exec drops the register layout and the identity");
+    require(!client.readRegisters(&registers).ok()&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"no operation reuses the pre-exec mapping");
+    Address runtime=0;require(!client.imageToRuntime(0x1010,&runtime).ok(),"pre-exec image address is stale");
+    client.disconnect();
+    const auto disconnected=client.snapshot().targetGeneration;
+    require(client.snapshot().state==DebuggerState::kDisconnected&&client.snapshot().staleMappings==1&&disconnected>generation,"disconnect keeps the stale archive");
+    auto restart=std::make_shared<Trace>();restart->incoming=handshake("")+"+"+packet("OK")+"+"+packet("aabbccdd");
+    require(client.connect(std::make_unique<Wire>(restart),DebuggerBackend::kGdbRemote).ok(),"reconnect without an explicit layout");
+    require(client.snapshot().targetGeneration>disconnected&&client.snapshot().activeMappings==0&&client.snapshot().staleMappings==1,"reconnect advances the generation without resurrecting mappings");
+    const auto again=client.imageToRuntime(0x1010,&runtime);
+    require(!again.ok()&&again.code()==ErrorCode::kNotFound&&again.message().find("stale")!=std::string::npos,"pre-disconnect image address stays stale after reconnect");
+    require(client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"mapping state stays stale, never active, across reconnect");
+    require(client.readRegisters(&registers).ok()&&registers.size()==1&&registers[0].name.find("raw-register")!=std::string::npos,"reconnect does not restore the dropped register layout");
+    require(client.setImageMappings({{0x1000,0x9000000ULL,0x100,"fixture"}},"image-digest").ok(),"explicit re-map after reconnect");
+    require(client.imageToRuntime(0x1010,&runtime).ok()&&runtime==0x9000010ULL,"re-mapped address uses the new ASLR base");
+}
+void reconnectIdentity(){
+    auto trace=std::make_shared<Trace>();trace->incoming=handshake("");
+    DebuggerClient client;require(client.connect(std::make_unique<Wire>(trace),DebuggerBackend::kGdbRemote).ok(),"mapping reconnect connect");
+    require(client.setImageMappings({{0x1000,0x2000,0x100,"a"}},{}).ok(),"mapping without an image identity");
+    Address runtime=0;require(client.imageToRuntime(0x1010,&runtime).ok(),"identity-less mapping still resolves while current");
+    client.disconnect();
+    require(client.snapshot().activeMappings==0&&client.snapshot().staleMappings==1&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"disconnect stales the mapping immediately");
+    auto legacy=std::make_shared<Trace>();legacy->incoming=handshake("");
+    require(client.connect(std::make_unique<Wire>(legacy),DebuggerBackend::kGdbRemote).ok(),"reconnect after disconnect");
+    require(client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale&&client.imageToRuntime(0x1010,&runtime).code()==ErrorCode::kNotFound,"reconnect does not resurrect the pre-disconnect mapping");
+    require(client.setImageMappings({}).ok()&&client.addressMappingState(0x1010)==DebuggerAddressMappingState::kStale,"clearing mappings keeps the stale record");
+}
 void targetDescriptions(){
     using Documents=std::map<std::string,std::string>;
     auto parse=[](const Documents& documents,std::vector<DebuggerRegisterSpec>* out,std::vector<std::string>* requested=nullptr){
@@ -186,4 +262,4 @@ void targetDescriptions(){
     require(exact.programCounter(&pc).ok()&&pc==0x12345678,"explicit layouts also use increasing register-number order");
 }
 }
-int main(){parser();transport();endian();multiprocessThreads();targetDescriptions();std::cout<<checks<<" debugger portability checks passed\n";}
+int main(){parser();transport();endian();multiprocessThreads();targetDescriptions();processSwitchIdentity();execIdentity();reconnectIdentity();std::cout<<checks<<" debugger portability checks passed\n";}

@@ -1,0 +1,10 @@
+# from repo root: verifier resolves, family passes
+exit=0
+Rejected the negative set for elf32-arm
+Qualified 2 samples.
+
+# from the ctest working directory (build dir): repo-relative sample source is not resolved
+exit=1
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'quality/corpus/scope04/scope_program.c'

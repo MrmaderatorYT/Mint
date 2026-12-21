@@ -89,12 +89,50 @@
             android:contentDescription="@string/licences"
             app:icon="@android:drawable/ic_menu_info_details" />
 
+    </LinearLayout>
+
+    <!--
+      The detected format and its matrix cell. It sits above the panes because
+      support is a property of the open file, not of the selected pane, and it has
+      to survive pane switches. Tapping it shows the cell limits.
+    -->
+    <TextView
+        android:id="@+id/support_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="4dp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:clickable="true"
+        android:focusable="true"
+        android:accessibilityLiveRegion="polite"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/opening_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/opening_phase"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:accessibilityLiveRegion="polite"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/cancel_analysis"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:visibility="gone"
             android:text="@string/cancel_analysis" />
     </LinearLayout>
 

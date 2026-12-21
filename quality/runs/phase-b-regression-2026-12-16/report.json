@@ -1,0 +1,374 @@
+{
+  "budget_exhausted": false,
+  "budget_s": 3000,
+  "device_evidence": [],
+  "elapsed_s": 440.85,
+  "exit_code": 0,
+  "gated_platforms": [],
+  "generated_at": "2026-12-16T12:55:15Z",
+  "identity": {
+    "branch": "master",
+    "built_engine_identity": "72f37f8a2b652691e9e0062b60274bb0d719410915fbc236da997aa905e5e1f0",
+    "dirty_files": 517,
+    "dirty_sample": [
+      " M .github/workflows/native-regressions.yml",
+      " M README.md",
+      " M app/CMakeLists.txt",
+      " M app/build.gradle",
+      " M app/hosttest/CMakeLists.txt",
+      " M app/hosttest/aapcs_aggregate_main.cpp",
+      " M app/hosttest/architecture_sdk_main.cpp",
+      " M app/hosttest/batch_test.py",
+      " M app/hosttest/big_endian_corpus.cmake",
+      " M app/hosttest/control_flow_ast_main.cpp",
+      " M app/hosttest/debugger_main.cpp",
+      " M app/hosttest/debugger_portability_main.cpp",
+      " M app/hosttest/elf64_semantics.cmake",
+      " M app/hosttest/elf64_semantics_test.py",
+      " M app/hosttest/exception_metadata_main.cpp",
+      " M app/hosttest/external_debug_main.cpp",
+      " M app/hosttest/feature_main.cpp",
+      " M app/hosttest/fixtures/cxx_exceptions.cpp",
+      " M app/hosttest/fixtures/elf64_semantic_score.c",
+      " M app/hosttest/floating_atomic_main.cpp"
+    ],
+    "engine_identity": "0579b0845b0cff360f3d8bf3735401050412a1fd4f3bacad0b21ce2cde9050e0",
+    "engine_identity_source": "sha256 over app/src/main/cpp/mint and third_party/capstone",
+    "notes": [
+      "engine identity differs from the built header in build/blk-07/generated/mint_analysis_engine_id.h; the build tree predates the current sources"
+    ],
+    "revision": "4dcfdf3e5cbe1fa3a12b7276c6ee3b80af80d3e0"
+  },
+  "levels": [
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "python3",
+          "tools/mint_roadmap.py",
+          "verify"
+        ],
+        [
+          "python3",
+          "tools/mint_roadmap.py",
+          "sync",
+          "--check"
+        ],
+        [
+          "python3",
+          "tools/mint_check_opencode.py"
+        ],
+        [
+          "python3",
+          "tools/mint_verify_dependencies.py"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_roadmap"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_check_opencode"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_verify_support_matrix"
+        ],
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "-v",
+          "tools.tests.test_mint_quality"
+        ]
+      ],
+      "covers": [
+        "ledger-integrity",
+        "opencode-wiring",
+        "quality-entry-point-contract",
+        "quality-tier-split"
+      ],
+      "duration_s": 23.97,
+      "exit_code": 0,
+      "id": "ledger",
+      "log": "quality/runs/phase-b-regression-2026-12-16/logs/ledger.log",
+      "output_tail": "",
+      "platforms": [
+        "macos-arm64-host",
+        "linux-x86_64-ci"
+      ],
+      "reason": null,
+      "redactions": 0,
+      "required": true,
+      "sanitizers": {},
+      "status": "pass",
+      "summary": "Roadmap ledger consistency, OpenCode wiring and the tooling that guards the other levels.",
+      "tier": "pr",
+      "timeout_s": 900
+    },
+    {
+      "artefacts": [],
+      "commands": [
+        [
+          "app/hosttest/run.sh",
+          "ci",
+          "build/quality/host"
+        ]
+      ],
+      "covers": [
+        "state-edit-undo-redo",
+        "cache-corruption-recovery",
+        "resource-limit-faults",
+        "headless-outcome-contract",
+        "elf64-semantic-oracles",
+        "support-matrix-completeness",
+        "release-metadata-guard",
+        "stateful-program-schedule"
+      ],
+      "duration_s": 416.29,
+      "exit_code": 0,
+      "id": "host-acceptance",
+      "log": "quality/runs/phase-b-regression-2026-12-16/logs/host-acceptance.log",
+      "output_tail": "",
+      "platforms": [
+        "macos-arm64-host",
+        "linux-x86_64-ci"
+      ],
+      "reason": null,
+      "redactions": 3,
+      "required": true,
+      "sanitizers": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "status": "pass",
+      "summary": "Required host gates: sanitized state suite with compiler fixtures, the seeded stateful Program schedule, headless and semantic ELF64 CTest selection, release-metadata guard, support-matrix verifier.",
+      "tier": "pr",
+      "timeout_s": 1800
+    }
+  ],
+  "overbooked": false,
+  "performance": null,
+  "pinned": false,
+  "platform": "darwin arm64, Python 3.15.2",
+  "platforms": {
+    "android-arm64-device": {
+      "arch": [],
+      "exercised_by": [],
+      "gate": "never",
+      "on_host": true,
+      "os": [
+        "linux",
+        "darwin"
+      ],
+      "reason": "no passing level claimed this platform",
+      "status": "unexercised",
+      "summary": "Attached ARM64 Android device or emulator for instrumentation and process-recovery journeys."
+    },
+    "linux-x86_64-ci": {
+      "arch": [
+        "x86_64"
+      ],
+      "exercised_by": [
+        "ledger",
+        "host-acceptance"
+      ],
+      "gate": "on-host",
+      "on_host": false,
+      "os": [
+        "linux"
+      ],
+      "reason": "needs linux x86_64; this run is darwin arm64 (targeted by ledger, host-acceptance)",
+      "status": "off-host",
+      "summary": "GitHub Actions ubuntu-24.04 runner with the NDK 28c toolchain and ninja."
+    },
+    "macos-arm64-host": {
+      "arch": [
+        "arm64"
+      ],
+      "exercised_by": [
+        "ledger",
+        "host-acceptance"
+      ],
+      "gate": "on-host",
+      "on_host": true,
+      "os": [
+        "darwin"
+      ],
+      "reason": null,
+      "status": "covered",
+      "summary": "Apple silicon macOS workstation with clang, cmake and a JDK 17."
+    },
+    "windows-x86_64-host": {
+      "arch": [
+        "AMD64",
+        "x86_64"
+      ],
+      "exercised_by": [],
+      "gate": "never",
+      "on_host": false,
+      "os": [
+        "win32"
+      ],
+      "reason": "needs win32 AMD64 x86_64; this run is darwin arm64",
+      "status": "off-host",
+      "summary": "Windows x64 workstation with MSVC or clang-cl and a JDK 17. Not wired to a runner yet."
+    }
+  },
+  "profile": "pr",
+  "redactions_map": [
+    [
+      "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint",
+      "<repo>"
+    ],
+    [
+      "/var/folders/y9/fqz0qqpn2qxb527vs1w642lc0000gn/T",
+      "<tmp>"
+    ],
+    [
+      "/Users/dmytoparkhomenko",
+      "<home>"
+    ]
+  ],
+  "report_id": "phase-b-regression-2026-12-16",
+  "report_root": "quality/runs",
+  "schema_version": 1,
+  "tiers": [
+    "pr"
+  ],
+  "toolchains": {
+    "clang": {
+      "path": "/opt/homebrew/opt/llvm/bin/clang",
+      "version": "Homebrew clang version 23.1.7"
+    },
+    "cmake": {
+      "path": "/opt/homebrew/bin/cmake",
+      "version": "cmake version 4.4.4"
+    },
+    "git": {
+      "path": "/usr/bin/git",
+      "version": "git version 2.39.5 (Apple Git-154)"
+    },
+    "java": {
+      "path": "/opt/homebrew/opt/openjdk@17/bin/java",
+      "version": "openjdk 17.0.20.1 2026-08-18"
+    },
+    "python3": {
+      "path": "/opt/homebrew/bin/python3",
+      "version": "Python 3.15.2"
+    }
+  },
+  "uncovered": {
+    "android-instrumentation": {
+      "reason": "device: not in this profile",
+      "summary": "Instrumentation journeys on a real device or emulator."
+    },
+    "big-endian-stock-ndk-recipe": {
+      "reason": "BLK-04: the generated GNU-compressed big-endian fixture still needs a workaround with the stock NDK.",
+      "summary": "not exercised by this entry point"
+    },
+    "corpus-quota-programs": {
+      "reason": "The entry point proves coverage, not the 200-program quota of QA-04.",
+      "summary": "not exercised by this entry point"
+    },
+    "coverage-guided-campaigns": {
+      "reason": "The entry point runs a bounded mutation smoke (300); the 24 CPU-hour campaigns per parser group stay with SEC-02 and the nightly split.",
+      "summary": "not exercised by this entry point"
+    },
+    "device-process-recovery": {
+      "reason": "device: not in this profile",
+      "summary": "Confirmed edits survive process death on a device."
+    },
+    "elf-header-mutation-robustness": {
+      "reason": "fuzz: not in this profile",
+      "summary": "Mutated headers and tables fail an analysis rather than the process."
+    },
+    "external-dwarf-pdb-import": {
+      "reason": "archive: not in this profile",
+      "summary": "External DWARF and PDB debug files attach to the stripped image."
+    },
+    "feature-contracts": {
+      "reason": "feature: not in this profile",
+      "summary": "Feature contract suite and real-library feature pass."
+    },
+    "function-origin-tally": {
+      "reason": "engine-probe: not in this profile",
+      "summary": "Every function origin category is counted without overflowing the tally."
+    },
+    "jni-marshalling": {
+      "reason": "jni: not in this profile",
+      "summary": "JNI status, ranges and export marshalling from a real JVM."
+    },
+    "memory-pressure-on-device": {
+      "reason": "Needs an injected memory-pressure profile on device, not a host suite.",
+      "summary": "not exercised by this entry point"
+    },
+    "minified-release-build": {
+      "reason": "REL-03 needs an actual minified, resource-shrunk build; this entry point builds Debug host binaries.",
+      "summary": "not exercised by this entry point"
+    },
+    "multi-device-matrix": {
+      "reason": "One attached device at most; the declared reference device matrix is not replayed here.",
+      "summary": "not exercised by this entry point"
+    },
+    "native-compiler-corpus": {
+      "reason": "corpus: not in this profile",
+      "summary": "Compiler-generated corpus across ISA, ABI, endianness and debug states."
+    },
+    "performance-comparison": {
+      "reason": "no performance evidence supplied (--performance)",
+      "summary": "Probe samples compared against a baseline with medians per fixture and mode."
+    },
+    "performance-regression-threshold": {
+      "reason": "no performance evidence supplied (--performance)",
+      "summary": "A 20 percent median regression is named per metric instead of hidden in raw samples."
+    },
+    "platform-jni-loopback": {
+      "reason": "jni: not in this profile",
+      "summary": "Platform JNI probe over a permitted localhost loopback."
+    },
+    "project-archive-restore": {
+      "reason": "archive: not in this profile",
+      "summary": "Project archive export and restore through JNI."
+    },
+    "sanitizer-real-binary-load": {
+      "reason": "engine-probe: not in this profile",
+      "summary": "ASan/UBSan probe over a large real library with no report finding."
+    },
+    "signed-release-artifact": {
+      "reason": "tools/mint_release.py build/verify runs against a tag outside this entry point; the report only covers its metadata guard.",
+      "summary": "not exercised by this entry point"
+    },
+    "soak-endurance": {
+      "reason": "No multi-hour endurance run; the longest level is the corpus suite.",
+      "summary": "not exercised by this entry point"
+    },
+    "stateful-fuzz-sequences": {
+      "reason": "Stateful parser sequences exist as an opt-in driver target and need a longer run than a release gate.",
+      "summary": "not exercised by this entry point"
+    },
+    "upgrade-from-supported-release": {
+      "reason": "Needs an installed previous supported app version and a matching signing identity; owned by REL-04.",
+      "summary": "not exercised by this entry point"
+    },
+    "windows-arm64-abi": {
+      "reason": "Modelled as experimental; no Windows ARM64 corpus in this run.",
+      "summary": "not exercised by this entry point"
+    },
+    "x86-64-android-runtime": {
+      "reason": "Host CI runs the x86_64 app ABI only when a device is attached; the emulator matrix is QA-08.",
+      "summary": "not exercised by this entry point"
+    }
+  },
+  "verdict": "pass",
+  "worst_case_s": 2700
+}

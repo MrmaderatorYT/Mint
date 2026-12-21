@@ -1,0 +1,15 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+    Start 22: dwarf
+1/5 Test #22: dwarf ............................   Passed    1.08 sec
+    Start 39: external_debug
+2/5 Test #39: external_debug ...................   Passed    1.23 sec
+    Start 40: debug_identity_contract
+3/5 Test #40: debug_identity_contract ..........   Passed    0.14 sec
+    Start 85: external_debug_integration
+4/5 Test #85: external_debug_integration .......   Passed    1.08 sec
+    Start 87: pdb_program_integration
+5/5 Test #87: pdb_program_integration ..........   Passed    0.26 sec
+
+100% tests passed out of 5
+
+Total Test time (real) =   3.79 sec

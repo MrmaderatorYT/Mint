@@ -1,0 +1,6 @@
+== type_recovery.cpp.o
+                    DW_AT_location	(DW_OP_fbreg -304)                     DW_AT_name	("loadSources")
+                    DW_AT_location	(DW_OP_fbreg -504)                     DW_AT_name	("preparedMemory")
+== type_recovery.old-layout.o
+                    DW_AT_location	(DW_OP_fbreg -304)                     DW_AT_name	("loadSources")
+                    DW_AT_location	(DW_OP_fbreg -496)                     DW_AT_name	("preparedMemory")

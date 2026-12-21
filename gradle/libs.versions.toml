@@ -7,6 +7,7 @@ ndk = "28.2.13676358"
 cmake = "3.22.1"
 
 junit = "4.13.2"
+json = "20240303"
 androidxJunit = "1.2.1"
 espressoCore = "3.6.1"
 appcompat = "1.7.1"
@@ -34,6 +35,7 @@ lifecycle-viewmodel = { group = "androidx.lifecycle", name = "lifecycle-viewmode
 lifecycle-livedata = { group = "androidx.lifecycle", name = "lifecycle-livedata", version.ref = "lifecycle" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { group = "org.json", name = "json", version.ref = "json" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxJunit" }
 espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 

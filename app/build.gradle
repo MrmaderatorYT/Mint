@@ -26,8 +26,8 @@ android {
         applicationId "com.ccs.mint"
         minSdk 26
         targetSdk 36
-        versionCode 8
-        versionName "0.8 Preview"
+        versionCode 9
+        versionName "0.9 Preview"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -42,6 +42,7 @@ android {
                 arguments '-DANDROID_STL=c++_static'
                 arguments "-DMINT_SANDBOX_TEST_PLUGIN=${providers.gradleProperty('mintSandboxTestPlugin').getOrElse('false').toBoolean() ? 'ON' : 'OFF'}"
                 arguments "-DMINT_COMPACT_DEBUG=${providers.gradleProperty('mintCompactDebug').getOrElse('false').toBoolean() ? 'ON' : 'OFF'}"
+                arguments "-DMINT_OPTIMIZE_DEBUG=${providers.gradleProperty('mintOptimizeDebug').getOrElse('false').toBoolean() ? 'ON' : 'OFF'}"
             }
         }
     }
@@ -98,6 +99,19 @@ android {
     }
 }
 
+// The workspace shows a support cell when a file opens, so the APK has to carry
+// the matrix. Copying it keeps `docs/production/support-matrix.json` the one
+// source: the verifier and the native mirror already hold what is committed, and
+// a hand-maintained asset copy would be a fourth place to drift.
+def supportMatrixFile = rootProject.file('docs/production/support-matrix.json')
+def supportMatrixAssets = layout.buildDirectory.dir('generated/supportMatrixAssets')
+def copySupportMatrix = tasks.register('copySupportMatrix', Copy) {
+    from(supportMatrixFile)
+    into(supportMatrixAssets)
+}
+android.sourceSets.main.assets.srcDir(supportMatrixAssets)
+tasks.named('preBuild') { dependsOn(copySupportMatrix) }
+
 // Signing is configured via signing.properties or environment variables.
 // The build will fail at the Gradle signing step if credentials are missing.
 
@@ -115,6 +129,8 @@ dependencies {
     implementation libs.lifecycle.livedata
 
     testImplementation libs.junit
+    // Local unit tests parse the real JSON; android.jar stubs org.json to throws.
+    testImplementation libs.json
     androidTestImplementation libs.androidx.junit
     androidTestImplementation libs.espresso.core
 }

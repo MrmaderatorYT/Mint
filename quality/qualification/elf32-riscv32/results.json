@@ -1,0 +1,18 @@
+{
+  "profile": "elf32-riscv32",
+  "operations": {
+    "load": 6,
+    "listing": 6,
+    "cfg": 6,
+    "lift": 6,
+    "decompile": 6,
+    "typed_abi_storage": 2,
+    "assembler": 2,
+    "patch_export": 2
+  },
+  "samples": 2,
+  "sha256": [
+    "d2ef43d19502028f18c58eedc45d132e7fde8d4c27e69cb3935494ef1a01db49",
+    "131e1398884c241abf3f1ae13d26fe577be7f032d6b010317ea8ee5548fbcf89"
+  ]
+}

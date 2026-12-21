@@ -1,0 +1,54 @@
+# 2026-12-21T18:04:58Z adb -s emulator-5560 shell am instrument -w -r -e class com.ccs.mint.ui.ProjectArchiveDeviceTest,com.ccs.mint.ui.WorkspaceViewModelRecoveryTest com.ccs.mint.test/androidx.test.runner.AndroidJUnitRunner
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.ProjectArchiveDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=
+com.ccs.mint.ui.ProjectArchiveDeviceTest:
+INSTRUMENTATION_STATUS: test=nativeProgramBackupRestoresIndependentEditsTypesAndPatches
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.ProjectArchiveDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=nativeProgramBackupRestoresIndependentEditsTypesAndPatches
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.ProjectArchiveDeviceTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=nonfirstMachOSliceArchiveRestoresExplicitImportIdentity
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.ProjectArchiveDeviceTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=nonfirstMachOSliceArchiveRestoresExplicitImportIdentity
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.WorkspaceViewModelRecoveryTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=
+com.ccs.mint.ui.WorkspaceViewModelRecoveryTest:
+INSTRUMENTATION_STATUS: test=savedProjectOpensWhenPreferenceWritesFail
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.WorkspaceViewModelRecoveryTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=savedProjectOpensWhenPreferenceWritesFail
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 0.215
+
+OK (3 tests)
+
+
+INSTRUMENTATION_CODE: -1
+# exit 0

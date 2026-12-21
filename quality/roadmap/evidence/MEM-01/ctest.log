@@ -1,0 +1,43 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+      Start 14: ssa_opaque_join
+ 1/13 Test #14: ssa_opaque_join ..................   Passed    0.14 sec
+      Start 32: interprocedural_prototypes
+ 2/13 Test #32: interprocedural_prototypes .......   Passed    0.14 sec
+      Start 43: type_recovery_semantics
+ 3/13 Test #43: type_recovery_semantics ..........   Passed    0.12 sec
+      Start 47: memory_phi_semantics
+ 4/13 Test #47: memory_phi_semantics .............   Passed    0.47 sec
+      Start 53: interprocedural_session_memory
+ 5/13 Test #53: interprocedural_session_memory ...   Passed    2.69 sec
+      Start 54: interprocedural_memory_effects
+ 6/13 Test #54: interprocedural_memory_effects ...   Passed    7.52 sec
+      Start 55: interprocedural_type_evidence
+ 7/13 Test #55: interprocedural_type_evidence ....   Passed    0.94 sec
+      Start 57: x86_tail_calls
+ 8/13 Test #57: x86_tail_calls ...................   Passed   10.95 sec
+      Start 58: tail_call_state
+ 9/13 Test #58: tail_call_state ..................   Passed    0.14 sec
+      Start 59: tail_call_ir
+10/13 Test #59: tail_call_ir .....................   Passed    0.19 sec
+      Start 60: tail_call_generated_c
+11/13 Test #60: tail_call_generated_c ............   Passed    0.45 sec
+      Start 61: interprocedural_type_session
+12/13 Test #61: interprocedural_type_session .....   Passed    3.34 sec
+      Start 70: x86_tail_call_compiler_corpus
+13/13 Test #70: x86_tail_call_compiler_corpus ....   Passed    3.24 sec
+
+100% tests passed out of 13
+
+Label Time Summary:
+prod003    =  28.84 sec*proc (7 tests)
+
+Total Test time (real) =  30.36 sec
+exit=0
+3/3 Test #75: production_elf64_corpus ..........   Passed   92.53 sec
+
+100% tests passed out of 3
+
+Label Time Summary:
+prod003    =   1.84 sec*proc (1 test)
+
+Total Test time (real) =  94.79 sec

@@ -1,0 +1,171 @@
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+FAIL: wrong dependency identity is rejected
+FAIL: wrong dependency identity cannot publish partial decoded state
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 1 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 5 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 5 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 3 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 6 instructions, 3 blocks, 2 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+arm64 bounded snapshot contracts passed
+x86-64 bounded snapshot contracts passed
+arm64 shared-owner incremental contract passed
+x86-64 shared-owner incremental contract passed
+cross-ISA reused Session contract passed
+arm64 cache discard recovery contract passed
+x86-64 cache discard recovery contract passed
+FAIL: a changed identity rebuilds (mode=restored functions=0 reason=validated source/model/version snapshot
+Derived references: ready; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+FAIL: a changed identity rebuilds (mode=restored functions=0 reason=validated source/model/version snapshot
+Derived references: ready; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+FAIL: model-mismatched cache is not restored (mode=restored functions=0 reason=validated source/model/version snapshot
+Derived references: ready; groups updated=0
+)
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 3 functions, 7 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+FAIL: model-mismatched cache is not restored (mode=restored functions=0 reason=validated source/model/version snapshot
+Derived references: ready; groups updated=0
+)
+Program cache contracts: 620 checks, 6 failures

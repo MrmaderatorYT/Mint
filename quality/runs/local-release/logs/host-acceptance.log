@@ -1,0 +1,224 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- Configuring done (2.3s)
+-- Generating done (0.6s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[  0%] Built target mint_x86_switch_corpus_files
+[  0%] Built target mint_production_corpus_files
+[  2%] Built target mint_x86_tail_corpus_files
+[ 15%] Built target mint_lua
+[ 34%] Built target capstone
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer_state.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/db/analysis_cache.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/debugger.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug_session.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/external_debug_session.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/interprocedural_memory_session.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/local_session.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/plugin/plugin_runtime.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/power_session.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/program_session.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/prototype_session.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/script/lua_runtime.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/script_session.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/session.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/version_tracking.cpp.o
+[ 42%] Linking CXX shared library libmint_engine.dylib
+[ 89%] Built target mint_engine
+[ 89%] Building CXX object CMakeFiles/mint_program_recovery_test.dir/program_recovery_main.cpp.o
+[ 89%] Building CXX object CMakeFiles/mint_probe.dir/probe_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_platform_test.dir/program_platform_main.cpp.o
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: warning: enumeration values 'kContainerRebase' and 'kContainerBind' not handled in switch [-Wswitch]
+   27 |     switch (source) {
+      |             ^~~~~~
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/probe_main.cpp:27:13: note: add missing switch cases
+   27 |     switch (source) {
+      |             ^
+   28 |         case mint::ElfRelocation::Source::kRela: return "rela";
+   29 |         case mint::ElfRelocation::Source::kRel: return "rel";
+   30 |         case mint::ElfRelocation::Source::kAndroidPacked: return "android-packed";
+   31 |         case mint::ElfRelocation::Source::kRelr: return "relr";
+   32 |     }
+1 warning generated.
+[ 92%] Linking CXX executable mint_probe
+[ 92%] Built target mint_probe
+[ 92%] Building CXX object CMakeFiles/mint_indirect_flow_test.dir/indirect_flow_main.cpp.o
+[ 92%] Linking CXX executable mint_program_platform_test
+[ 92%] Built target mint_program_platform_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_session_test.dir/interprocedural_session_main.cpp.o
+[ 94%] Linking CXX executable mint_program_recovery_test
+[ 94%] Linking CXX executable mint_program_cache_test
+[ 94%] Built target mint_program_recovery_test
+[ 94%] Built target mint_program_cache_test
+[ 97%] Linking CXX executable mint_interprocedural_memory_tests
+[ 97%] Linking CXX executable mint_interprocedural_types_test
+[ 97%] Built target mint_interprocedural_types_test
+[ 97%] Built target mint_interprocedural_memory_tests
+[ 97%] Building CXX object CMakeFiles/mint_x86_tail_call_test.dir/x86_tail_call_main.cpp.o
+[100%] Building CXX object CMakeFiles/mint_x86_switch_test.dir/x86_switch_main.cpp.o
+[100%] Linking CXX executable mint_indirect_flow_test
+[100%] Built target mint_indirect_flow_test
+[100%] Linking CXX executable mint_tail_call_state_test
+[100%] Built target mint_tail_call_state_test
+[100%] Building CXX object CMakeFiles/mint_interprocedural_type_session_test.dir/interprocedural_type_session_main.cpp.o
+[100%] Linking CXX executable mint_interprocedural_session_test
+[100%] Built target mint_interprocedural_session_test
+[100%] Linking CXX executable mint_x86_switch_test
+[100%] Built target mint_x86_switch_test
+[100%] Linking CXX executable mint_interprocedural_type_session_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Linking CXX executable mint_x86_tail_call_test
+[100%] Built target mint_x86_tail_call_test
+[100%] Built target mint_state_tests
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+      Start 18: program_cache
+      Start 56: x86_tail_calls
+      Start 55: x86_pic_switch
+      Start 67: x86_pic_switch_compiler_corpus
+ 1/15 Test #18: program_cache .......................   Passed    3.34 sec
+      Start 60: interprocedural_type_session
+ 2/15 Test #55: x86_pic_switch ......................   Passed    7.97 sec
+      Start 69: x86_tail_call_compiler_corpus
+ 3/15 Test #67: x86_pic_switch_compiler_corpus ......   Passed    8.02 sec
+      Start 52: interprocedural_session_memory
+ 4/15 Test #56: x86_tail_calls ......................   Passed    9.92 sec
+      Start 53: interprocedural_memory_effects
+ 5/15 Test #60: interprocedural_type_session ........   Passed    8.42 sec
+      Start 17: program_platform
+ 6/15 Test #17: program_platform ....................   Passed    0.24 sec
+      Start 54: interprocedural_type_evidence
+ 7/15 Test #52: interprocedural_session_memory ......   Passed    4.24 sec
+      Start 31: indirect_flow
+ 8/15 Test #54: interprocedural_type_evidence .......   Passed    0.59 sec
+      Start 68: x86_pic_switch_copy_elided_corpus
+ 9/15 Test #31: indirect_flow .......................   Passed    0.32 sec
+      Start 75: function_origin_probe
+10/15 Test #75: function_origin_probe ...............   Passed    0.17 sec
+      Start 57: tail_call_state
+11/15 Test #57: tail_call_state .....................   Passed    0.11 sec
+      Start 19: program_recovery
+12/15 Test #68: x86_pic_switch_copy_elided_corpus ...   Passed    0.30 sec
+13/15 Test #53: interprocedural_memory_effects ......   Passed    4.92 sec
+14/15 Test #19: program_recovery ....................   Passed    3.18 sec
+15/15 Test #69: x86_tail_call_compiler_corpus .......   Passed   13.09 sec
+
+100% tests passed out of 15
+
+Label Time Summary:
+prod003    =  64.84 sec*proc (15 tests)
+
+Total Test time (real) =  21.07 sec
+-- Configuring done (2.5s)
+-- Generating done (0.6s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[  0%] Built target mint_production_corpus_files
+[ 14%] Built target mint_lua
+[ 34%] Built target capstone
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/program_session.cpp.o
+[ 34%] Linking CXX shared library libmint_engine.dylib
+[ 94%] Built target mint_engine
+[ 97%] Building CXX object CMakeFiles/mint_headless.dir/headless_main.cpp.o
+[ 97%] Linking CXX executable mint_headless
+[ 97%] Built target mint_headless
+[ 97%] Compile production semantics fixture for x86_64
+[100%] Compile ELF64 semantic score fixture for aarch64
+[100%] Compile production semantics fixture for aarch64
+[100%] Compile ELF64 semantic score fixture for x86_64
+[100%] Built target mint_elf64_semantics_fixtures
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_control_flow_ast_test.dir/control_flow_ast_main.cpp.o
+[100%] Linking CXX executable mint_control_flow_ast_test
+[100%] Built target mint_control_flow_ast_test
+-- Configuring done (2.3s)
+-- Generating done (0.5s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/debug/dwarf_reader.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 36%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 36%] Linking CXX shared library libmint_engine.dylib
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_feature_test.dir/feature_main.cpp.o
+[100%] Linking CXX executable mint_feature_test
+[100%] Built target mint_feature_test
+-- Configuring done (3.1s)
+-- Generating done (0.9s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[ 14%] Built target mint_lua
+[ 35%] Built target capstone
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 35%] Linking CXX shared library libmint_engine.dylib
+[ 97%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_ssa_test.dir/ssa_main.cpp.o
+[100%] Linking CXX executable mint_ssa_test
+[100%] Built target mint_ssa_test
+[  0%] Native DWARF corpus aarch64/DWARF5
+[  0%] Native DWARF corpus x86_64/DWARF4
+[ 21%] Built target capstone
+[ 36%] Built target mint_lua
+[ 36%] Built target mint_dwarf_corpus_files
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_platform_extensions_test.dir/platform_extensions_main.cpp.o
+[100%] Linking CXX executable mint_platform_extensions_test
+[100%] Built target mint_platform_extensions_test
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+      Start 10: production_support_matrix
+ 1/14 Test #10: production_support_matrix ............   Passed    0.09 sec
+      Start 12: headless_batch
+ 2/14 Test #12: headless_batch .......................   Passed   24.60 sec
+      Start 14: ssa_opaque_join
+ 3/14 Test #14: ssa_opaque_join ......................   Passed    0.13 sec
+      Start 34: control_flow_ast
+ 4/14 Test #34: control_flow_ast .....................   Passed    0.21 sec
+      Start 36: platform_extensions
+ 5/14 Test #36: platform_extensions ..................   Passed    0.19 sec
+      Start 61: elf64_semantics_aarch64
+ 6/14 Test #61: elf64_semantics_aarch64 ..............   Passed    2.06 sec
+      Start 62: elf64_production_semantics_aarch64
+ 7/14 Test #62: elf64_production_semantics_aarch64 ...   Passed    3.21 sec
+      Start 63: elf64_reproducibility_aarch64
+ 8/14 Test #63: elf64_reproducibility_aarch64 ........***Failed    2.80 sec
+aarch64: workspace-demo-aarch64-debug.elf: expected restored analysis and JSON export
+Format: ELF64 | arm64 | revision 1
+Data byte order: little-endian
+mode=full functions=17 reason=full native discovery
+Derived references: lazy / not built; groups updated=0
+cache not used: bad-format: analysis snapshot: function reachability/callees/completeness mismatch
+0	seg1 [0x0, 0x760) r-- | file-backed 1888 / 1888 bytes
+4760	seg2 [0x4760, 0x4920) r-x | file-backed 448 / 448 bytes
+8920	seg3 [0x8920, 0x9000) rw- | file-backed 448 / 1760 bytes
+
+      Start 64: elf64_semantics_x86_64
+ 9/14 Test #64: elf64_semantics_x86_64 ...............   Passed    1.85 sec
+      Start 65: elf64_production_semantics_x86_64
+10/14 Test #65: elf64_production_semantics_x86_64 ....   Passed    5.21 sec
+      Start 66: elf64_reproducibility_x86_64
+11/14 Test #66: elf64_reproducibility_x86_64 .........   Passed    9.41 sec
+      Start 74: production_elf64_corpus
+12/14 Test #74: production_elf64_corpus ..............   Passed   96.49 sec
+      Start 88: feature_demo
+13/14 Test #88: feature_demo .........................   Passed    0.24 sec
+      Start 89: headless_script
+14/14 Test #89: headless_script ......................   Passed    1.12 sec
+
+93% tests passed, 1 tests failed out of 14
+
+Label Time Summary:
+prod004    =  24.55 sec*proc (6 tests)
+
+Total Test time (real) = 147.63 sec
+
+The following tests FAILED:
+	 63 - elf64_reproducibility_aarch64 (Failed)            prod004
+Errors while running CTest

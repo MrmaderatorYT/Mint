@@ -78,13 +78,21 @@ void finiteSets(){
     SsaFunction opaque;opaque.entry=0x1000;opaque.arch=Arch::kX86_64;const auto known=literal(&opaque,0x1020);
     SsaInsn intrinsic;intrinsic.op=MintOp::kIntrinsic;opaque.insns.push_back(intrinsic);site(&opaque,known);
     expect(recoverIndirectFlow(image,opaque,&report).ok() && !report.sites[0].complete && report.sites[0].targets.size()==1,"unmodeled instruction cannot preserve a confident register target");
+    SsaFunction unknownOutput; unknownOutput.entry=0x1000; unknownOutput.arch=Arch::kX86_64;
+    const auto undefined=op(&unknownOutput,MintOp::kUndefined,kNoValue);
+    site(&unknownOutput,literal(&unknownOutput,0x1020));
+    expect(recoverIndirectFlow(image,unknownOutput,&report).ok() && report.sites[0].complete,
+           "a named undefined value does not invalidate an independent target");
+    unknownOutput.insns.back().use[0]=undefined;
+    expect(recoverIndirectFlow(image,unknownOutput,&report).ok() && !report.sites[0].complete && report.sites[0].targets.empty(),
+           "a target taken from an undefined value stays unresolved");
     opaque.insns.erase(opaque.insns.begin());site(&opaque,entry(&opaque));
     expect(recoverIndirectFlow(image,opaque,&report).ok() && !report.sites[0].complete && report.sites[0].targets.size()==1,"unclosed branch predecessors prevent another site's closed-set claim");
 }
 
 // A sectionless native image with independent code and data segments permits
 // checking immutable, mutable, virtual-only and relocated pointer slots.
-std::vector<u8> elfFixture(bool writable,bool relocated,bool imported=false){
+std::vector<u8> elfFixture(bool writable,bool relocated,bool imported=false,bool duplicateRelocation=false){
     std::vector<u8> bytes(0x380);const u8 ident[]={0x7f,'E','L','F',2,1,1};std::memcpy(bytes.data(),ident,sizeof(ident));
     elf::Ehdr header{};std::memcpy(header.ident,ident,sizeof(ident));header.type=elf::kEtDyn;header.machine=183;header.version=1;header.entry=0x1000;header.phoff=sizeof(header);header.ehsize=sizeof(header);header.phentsize=sizeof(elf::Phdr);header.phnum=relocated?3:2;
     std::memcpy(bytes.data(),&header,sizeof(header));
@@ -97,9 +105,21 @@ std::vector<u8> elfFixture(bool writable,bool relocated,bool imported=false){
     if(relocated){
         elf::Phdr dynamic{};dynamic.type=elf::kPtDynamic;dynamic.offset=0x2a0;dynamic.vaddr=0x2020;dynamic.filesz=7*sizeof(elf::Dyn);dynamic.memsz=dynamic.filesz;dynamic.flags=elf::kPfR;dynamic.align=1;
         std::memcpy(bytes.data()+sizeof(header)+2*sizeof(code),&dynamic,sizeof(dynamic));
-        const elf::Dyn records[]={{elf::kDtRela,0x20a0},{elf::kDtRelaSz,sizeof(elf::Rela)},{elf::kDtRelaEnt,sizeof(elf::Rela)},{elf::kDtSymTab,0x20c0},{elf::kDtStrTab,0x20f0},{elf::kDtStrSz,16},{elf::kDtNull,0}};
+        const elf::Dyn records[] = {
+            {elf::kDtRela, 0x20a0},
+            {elf::kDtRelaSz, (duplicateRelocation ? 2u : 1u) * sizeof(elf::Rela)},
+            {elf::kDtRelaEnt, sizeof(elf::Rela)},
+            {elf::kDtSymTab, duplicateRelocation ? 0x20d0u : 0x20c0u},
+            {elf::kDtStrTab, 0x20f0},
+            {elf::kDtStrSz, 16},
+            {elf::kDtNull, 0},
+        };
         std::memcpy(bytes.data()+0x2a0,records,sizeof(records));
         elf::Rela relocation{};relocation.offset=0x2000;relocation.info=imported?(u64{1}<<32)|1026:1027;relocation.addend=0x1020;std::memcpy(bytes.data()+0x320,&relocation,sizeof(relocation));
+        if (duplicateRelocation) {
+            relocation.addend = 0x1030;
+            std::memcpy(bytes.data() + 0x320 + sizeof(relocation), &relocation, sizeof(relocation));
+        }
         if(imported){elf::Sym symbol{};symbol.name=1;symbol.info=0x12;std::memcpy(bytes.data()+0x340+sizeof(symbol),&symbol,sizeof(symbol));const char strings[]="\0external\0";std::memcpy(bytes.data()+0x370,strings,sizeof(strings));}
     }
     return bytes;
@@ -133,6 +153,29 @@ void memoryProof(){
     SsaFunction f;f.entry=0x1000;f.arch=Arch::kAArch64;site(&f,op(&f,MintOp::kLoad,literal(&f,0x2000)));IndirectFlowReport report;
     expect(recoverIndirectFlow(image,f,&report).ok() && !report.sites[0].complete && report.sites[0].targets.empty(),"unresolved import is not guessed from relocation addend");
 }
+
+void duplicateRelocationProof() {
+    auto bytes = elfFixture(false, true, false, true);
+    ElfImage image;
+    if (!expect(image.load(view(bytes)).ok() && image.relocations().size() == 2,
+                "duplicate relocation fixture preserves both records")) return;
+    expect(image.relocationAt(0x2000) == &image.relocations().front(),
+           "relocation index preserves the first record at a slot");
+
+    CodeAnalyzer::Options options;
+    options.linearSweepFallback = false;
+    CodeAnalyzer analyzer;
+    if (!expect(analyzer.analyze(image, options).ok(), "discover duplicate relocation fixture")) return;
+    const auto followsFirstTarget = [](const CodeAnalyzer& analysis) {
+        const auto* function = analysis.functionAt(0x1000);
+        return function && !function->incomplete && function->resolvedIndirectJumps.size() == 1 &&
+            function->resolvedIndirectJumps.front().targets == std::vector<Address>{0x1020};
+    };
+    expect(followsFirstTarget(analyzer), "indirect-flow discovery uses the first relocation target");
+    CodeAnalyzer restored;
+    expect(restored.restore(image, options, analyzer.snapshot()).ok() && followsFirstTarget(restored),
+           "cache restore re-proves the same first relocation target");
+}
 }
 int main(){
     native(Arch::kAArch64,words({0xd2820410,0xd61f0200}),Arch::kAArch64);
@@ -142,6 +185,6 @@ int main(){
     native(Arch::kThumb,{0x01,0x4b,0x18,0x47,0,0,0,0,0x21,0x10,0,0},Arch::kThumb);
     native(Arch::kRiscV32,words({0x00001337,0x02030313,0x00030067}),Arch::kRiscV32);
     native(Arch::kRiscV64,words({0x00001337,0x02030313,0x00030067}),Arch::kRiscV64);
-    finiteSets();memoryProof();
+    finiteSets();memoryProof();duplicateRelocationProof();
     std::cout<<"Indirect-flow proof contracts: "<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;
 }

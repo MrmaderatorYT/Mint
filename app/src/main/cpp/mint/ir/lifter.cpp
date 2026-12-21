@@ -158,6 +158,8 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
     out->name = function.name;
     out->arch = arch_;
     out->byteOrder = memory.byteOrder();
+    out->exceptionSupport = function.exceptionSupport;
+    out->exceptionDiagnostic = function.exceptionDiagnostic;
 
     std::map<Address,std::vector<const ResolvedIndirectJump*>> captures;
     std::map<Address,const ResolvedIndirectJump*> switches;
@@ -236,6 +238,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         for (const CfgEdge& edge : machineBlock.successors) {
             block.successors.push_back(edge.target);
         }
+        block.exceptionSuccessors = machineBlock.exceptionSuccessors;
         out->blocks.push_back(std::move(block));
     }
 
@@ -243,6 +246,14 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         for (u32 successor : block.successors) {
             if (successor < out->blocks.size()) {
                 out->blocks[successor].predecessors.push_back(block.id);
+            }
+        }
+    }
+    if (out->intrinsicCount != 0) {
+        for (const auto& instruction : out->insns) {
+            if (instruction.op == MintOp::kIntrinsic && instruction.intrinsicId != 0 &&
+                out->intrinsicNames.count(instruction.intrinsicId) == 0) {
+                out->intrinsicNames.emplace(instruction.intrinsicId, instructionName(instruction.intrinsicId));
             }
         }
     }

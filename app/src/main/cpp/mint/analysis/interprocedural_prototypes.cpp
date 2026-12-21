@@ -11,15 +11,24 @@
 
 namespace mint {
 namespace {
-struct Abi {u8 width=0;u64 result=0;std::vector<u64> arguments;};
+struct Abi {u8 width=0;u64 result=0;std::string convention;std::vector<AbiSlotLayout> slots;};
+u64 stackPointer(Arch arch){
+    if(arch==Arch::kX86_64 || arch==Arch::kX86_32)return x86::kRsp;
+    if(arch==Arch::kArm32 || arch==Arch::kThumb)return arm32::kSp;
+    if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64)return riscv::kSp;
+    return arm64::kSp;
+}
+// Slots come from the ABI model, not from a second register list, so a binding
+// can never be proven against a table the placement does not use.
 Abi abiFor(Arch arch){
     Abi abi;ArchitectureDescription description;if(!architectureDescription(arch,&description))return abi;abi.width=description.pointerSize;
-    if(arch==Arch::kAArch64){abi.result=arm64::kXn(0);for(unsigned n=0;n<8;++n)abi.arguments.push_back(arm64::kXn(n));}
-    else if(arch==Arch::kArm32 || arch==Arch::kThumb){abi.result=arm32::kRn(0);for(unsigned n=0;n<4;++n)abi.arguments.push_back(arm32::kRn(n));}
-    else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64){abi.result=riscv::kXn(10);for(unsigned n=10;n<18;++n)abi.arguments.push_back(riscv::kXn(n));}
-    else if(arch==Arch::kX86_64){abi.result=x86::kRax;abi.arguments={x86::kRdi,x86::kRsi,x86::kRdx,x86::kRcx,x86::kR8,x86::kGpr(9)};}
-    else if(arch==Arch::kX86_32)abi.result=x86::kRax;
-    else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)){abi.width=custom.pointer_size;abi.result=custom.return_register_offset;for(u32 n=0;n<custom.argument_count;++n)abi.arguments.push_back(custom.argument_offsets[n]);}else abi.width=0;}
+    if(!defaultAbiConvention(arch,&abi.convention).ok())return abi;
+    if(!abiArgumentSlots(arch,abi.convention,&abi.slots).ok())return abi;
+    if(arch==Arch::kAArch64)abi.result=arm64::kXn(0);
+    else if(arch==Arch::kArm32 || arch==Arch::kThumb)abi.result=arm32::kRn(0);
+    else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64)abi.result=riscv::kXn(10);
+    else if(arch==Arch::kX86_64 || arch==Arch::kX86_32)abi.result=x86::kRax;
+    else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)){abi.result=custom.return_register_offset;abi.width=custom.pointer_size;}else abi.width=0;}
     return abi;
 }
 bool scalar(u8 width){return width==1 || width==2 || width==4 || width==8;}
@@ -43,9 +52,14 @@ struct Context {
     std::vector<u16> origins; // Entry register parameter bits, not alias guesses.
     std::vector<std::vector<std::pair<u32,u8>>> uses;
 };
+struct Reach {SsaId value=kNoValue;bool touched=false;};
 struct Call {
     Address caller=0,site=0;u32 instruction=0;std::vector<Address> targets;bool complete=false;
-    std::vector<SsaId> arguments;SsaId result=kNoValue;
+    std::vector<PrototypeArgumentBinding> arguments;
+    // Parameter width the argument was last audited against. Re-binding is only
+    // needed when it changes; the caller body itself does not change.
+    std::vector<u8> auditedWidths;
+    SsaId result=kNoValue;
 };
 class Inference {
 public:
@@ -55,29 +69,112 @@ private:
     const std::map<Address,UserPrototype>& declarations_;const InterproceduralPrototypeOptions& options_;
     std::map<Address,Context> contexts_;std::map<Address,FunctionPrototypeEvidence> evidence_;std::vector<Call> calls_;size_t work_=0;bool workLimit_=false;
     bool work(){if(work_>=options_.maxWork){workLimit_=true;return false;}++work_;return true;}
-    SsaId reaching(const Context&,u32 block,u32 limit,u64 registerOffset);
+    Reach reaching(const Context&,u32 block,u32 limit,u64 registerOffset);
+    bool stackAddress(const Context&,SsaId,i64*,unsigned depth=0) const;
+    bool stackInput(const Context&,u32 block,u32 limit,const AbiSlotLayout&,PrototypeArgumentBinding*);
+    u8 argumentWidth(const Context&,SsaId,const std::map<Address,FunctionPrototypeEvidence>&);
+    void bindArgument(const Context&,u32 block,u32 limit,size_t slot,const std::map<Address,FunctionPrototypeEvidence>&,u8 expected,PrototypeArgumentBinding*);
     u8 definitionWidth(const Context&,SsaId,const std::map<Address,FunctionPrototypeEvidence>&,std::set<SsaId>* visiting);
     bool definitionPointer(const Context&,SsaId,const std::map<Address,FunctionPrototypeEvidence>&,std::set<SsaId>* visiting);
     bool constrain(Context&,SsaId,u8,bool,const char*);
+    bool constrainSlot(Context&,size_t,u8,bool,const char*);
     bool observed(Context&);
 };
-SsaId Inference::reaching(const Context& c,u32 block,u32 limit,u64 offset){
+Reach Inference::reaching(const Context& c,u32 block,u32 limit,u64 offset){
     const auto& f=*c.f;for(size_t depth=0;depth<=f.blocks.size() && block<f.blocks.size();++depth){
         const auto& current=f.blocks[block];
-        for(u32 n=std::min<u32>(limit,current.firstInsn+current.insnCount);n>current.firstInsn;){if(!work())return kNoValue;const auto& instruction=f.insns[--n];if(instruction.dead)continue;
-            for(SsaId id:instruction.clobbers)if(id<f.values.size() && f.values[id].storage.isRegister() && f.values[id].storage.offset==offset)return id;
-            if(instruction.dest<f.values.size() && f.values[instruction.dest].storage.isRegister() && f.values[instruction.dest].storage.offset==offset)return instruction.dest;
+        for(u32 n=std::min<u32>(limit,current.firstInsn+current.insnCount);n>current.firstInsn;){if(!work())return {kNoValue,true};const auto& instruction=f.insns[--n];if(instruction.dead)continue;
+            if(instruction.op==MintOp::kIntrinsic)return {kNoValue,true};
+            for(SsaId id:instruction.clobbers)if(id<f.values.size() && f.values[id].storage.isRegister() && f.values[id].storage.offset==offset)return {id,true};
+            if(instruction.dest<f.values.size() && f.values[instruction.dest].storage.isRegister() && f.values[instruction.dest].storage.offset==offset)return {instruction.dest,true};
         }
-        for(u32 index:current.phis){const auto& phi=f.phis[index];if(!phi.dead && phi.dest<f.values.size() && f.values[phi.dest].storage.isRegister() && f.values[phi.dest].storage.offset==offset)return phi.dest;}
+        for(u32 index:current.phis){const auto& phi=f.phis[index];if(!phi.dead && phi.dest<f.values.size() && f.values[phi.dest].storage.isRegister() && f.values[phi.dest].storage.offset==offset)return {phi.dest,true};}
         if(!c.dominance.reachable(block))break;const auto parent=c.dominance.idom[block];if(parent==block || parent>=f.blocks.size())break;block=parent;limit=f.blocks[block].firstInsn+f.blocks[block].insnCount;
     }
-    for(SsaId id=0;id<f.values.size();++id)if(f.values[id].def==SsaDef::kEntry && f.values[id].storage.isRegister() && f.values[id].storage.offset==offset)return id;
-    return kNoValue;
+    // The slot is untouched on every reachable path: the caller's own register
+    // still holds whatever the ABI handed it, so the position is real even
+    // before a definition exists for it.
+    for(SsaId id=0;id<f.values.size();++id)if(f.values[id].def==SsaDef::kEntry && f.values[id].storage.isRegister() && f.values[id].storage.offset==offset)return {id,true};
+    return {kNoValue,false};
+}
+// Caller-SP-relative displacement of `id`, through copies and constant
+// arithmetic. Anything else (a second frame pointer, an unknown addend) fails
+// instead of being assumed to address the argument area.
+bool Inference::stackAddress(const Context& c,SsaId id,i64* out,unsigned depth) const {
+    if(depth>8 || id>=c.f->values.size() || !out)return false;
+    const auto& value=c.f->values[id];
+    if(value.def==SsaDef::kEntry) {if(value.storage.offset!=stackPointer(c.f->arch))return false;*out=0;return true;}
+    if(value.def!=SsaDef::kInsn || value.defIndex>=c.f->insns.size())return false;
+    const auto& instruction=c.f->insns[value.defIndex];
+    if(instruction.dead)return false;
+    if(transparent(instruction.op))return stackAddress(c,instruction.use[0],out,depth+1);
+    if(instruction.op!=MintOp::kAdd && instruction.op!=MintOp::kSub)return false;
+    const SsaId base=instruction.use[0],constant=instruction.use[1];
+    if(constant>=c.f->values.size() || c.f->values[constant].def!=SsaDef::kConstant || c.f->values[constant].storage.size>8)return false;
+    i64 displacement=0;if(!stackAddress(c,base,&displacement,depth+1))return false;
+    const i64 delta=static_cast<i64>(c.f->values[constant].storage.offset);
+    *out=instruction.op==MintOp::kSub ? displacement-delta : displacement+delta;return true;
+}
+// A stack slot is proven only by a store into exactly that displacement in the
+// call instruction's own block. Climbing predecessors would need every other
+// path to be shown to store the same slot; the same-block rule is the part that
+// can be proven locally.
+bool Inference::stackInput(const Context& c,u32 block,u32 limit,const AbiSlotLayout& slot,PrototypeArgumentBinding* out) {
+    if(block>=c.f->blocks.size()){out->reason="call block is not modeled";return false;}
+    const auto& blocks=c.f->blocks[block];
+    if(limit<blocks.firstInsn || limit>blocks.firstInsn+blocks.insnCount){out->reason="call index is outside its block";return false;}
+    if(limit>c.f->insns.size()){out->reason="call index exceeds the instruction list";return false;}
+    for(u32 n=limit;n>blocks.firstInsn;) {
+        if(!work()){out->reason="stack slot scan hit the work limit";return false;}
+        const auto& instruction=c.f->insns[--n];if(instruction.dead)continue;
+        if(instruction.op!=MintOp::kStore && instruction.op!=MintOp::kVectorStore)continue;
+        i64 displacement=0;
+        if(!stackAddress(c,instruction.use[0],&displacement,0) || displacement!=static_cast<i64>(slot.offset))continue;
+        const SsaId stored=instruction.use[1];
+        if(stored>=c.f->values.size()){out->reason="stack store has no value";return false;}
+        const u8 width=c.f->values[stored].storage.size;out->value=stored;out->width=width;
+        if(width!=slot.width){out->width=0;out->reason=std::to_string(width*8)+"-bit store in a "+std::to_string(unsigned(slot.width)*8)+"-bit stack slot";return false;}
+        out->reason="stored into the stack argument slot";return true;
+    }
+    out->reason="no store into the stack argument slot in the call block";return false;
+}
+u8 Inference::argumentWidth(const Context& c,SsaId id,const std::map<Address,FunctionPrototypeEvidence>& known) {
+    if(id>=c.f->values.size())return 0;
+    // A caller entry value is written by our caller for the whole container, so
+    // its width is the register width rather than anything this body proved.
+    if(c.f->values[id].def==SsaDef::kEntry)return c.f->values[id].storage.size;
+    std::set<SsaId> visiting;return definitionWidth(c,id,known,&visiting);
+}
+void Inference::bindArgument(const Context& c,u32 block,u32 index,size_t slot,const std::map<Address,FunctionPrototypeEvidence>& known,u8 expected,PrototypeArgumentBinding* out) {
+    *out=PrototypeArgumentBinding{};out->slot=static_cast<u32>(slot);
+    if(slot>=c.abi.slots.size()){out->reason="ABI position is not modeled for this convention";return;}
+    const auto& position=c.abi.slots[slot];out->storage=position.offset;out->stack=position.kind!=AbiStorageKind::kRegister;
+    if(out->stack){out->state=stackInput(c,block,index,position,out)?PrototypeBindingState::kProven:PrototypeBindingState::kUnproven;return;}
+    const auto reach=reaching(c,block,index,position.offset);
+    if(reach.value!=kNoValue)out->value=reach.value;
+    if(!reach.touched){out->state=PrototypeBindingState::kProven;out->width=position.width;out->reason="slot untouched, the value is still at its ABI storage";return;}
+    if(reach.value==kNoValue){out->reason="reaching register write has no SSA definition";return;}
+    const auto& value=c.f->values[reach.value];
+    if(!value.storage.isRegister() || value.storage.offset!=position.offset){out->reason="reaching value does not live in the slot register";return;}
+    const u8 width=argumentWidth(c,reach.value,known);
+    if(!width){out->reason="reaching definition has no proven width";return;}
+    out->width=width;
+    // A narrow value is only fine when the callee itself only demands that many
+    // bytes (a byte argument). Otherwise the upper bytes of the slot are simply
+    // not written and the binding cannot be called proven.
+    if(width!=position.width && !(expected && width>=expected)){out->reason=std::to_string(width*8)+"-bit value in a "+std::to_string(unsigned(position.width)*8)+"-bit ABI slot";return;}
+    out->state=PrototypeBindingState::kProven;out->reason="value, width and ABI slot agree";
 }
 bool Inference::constrain(Context& c,SsaId value,u8 width,bool pointer,const char* provenance){
     if(value>=c.origins.size())return false;auto& prototype=evidence_[c.f->entry];if(prototype.authoritative)return false;bool changed=false;
     for(size_t slot=0;slot<prototype.parameters.size();++slot)if(c.origins[value]&(1u<<slot))changed|=join(&prototype.parameters[slot],width,pointer,provenance);
     return changed;
+}
+// An untouched argument slot has no SSA value to carry an origin, but it still
+// is that parameter position of this function.
+bool Inference::constrainSlot(Context& c,size_t slot,u8 width,bool pointer,const char* provenance){
+    auto& prototype=evidence_[c.f->entry];if(prototype.authoritative || slot>=prototype.parameters.size())return false;
+    return join(&prototype.parameters[slot],width,pointer,provenance);
 }
 bool Inference::observed(Context& c){
     const auto& f=*c.f;bool changed=false;
@@ -150,10 +247,10 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
         std::vector<std::vector<u32>> successors;
         for(const auto& block:f->blocks){if(block.id!=successors.size() || block.firstInsn>f->insns.size() || block.insnCount>f->insns.size()-block.firstInsn)return Status::error(ErrorCode::kBadFormat,"prototype SSA block is invalid");for(u32 successor:block.successors)if(successor>=f->blocks.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA edge is invalid");for(u32 phi:block.phis)if(phi>=f->phis.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA phi is invalid");successors.push_back(block.successors);}
         c.dominance=computeDominance(successors);
-        for(SsaId id=0;id<f->values.size();++id)if(f->values[id].def==SsaDef::kEntry && f->values[id].storage.isRegister())for(size_t n=0;n<c.abi.arguments.size();++n)if(f->values[id].storage.offset==c.abi.arguments[n])c.origins[id]|=1u<<n;
+        for(SsaId id=0;id<f->values.size();++id)if(f->values[id].def==SsaDef::kEntry && f->values[id].storage.isRegister())for(size_t n=0;n<c.abi.slots.size();++n)if(c.abi.slots[n].kind==AbiStorageKind::kRegister && f->values[id].storage.offset==c.abi.slots[n].offset)c.origins[id]|=1u<<n;
         for(u32 n=0;n<f->insns.size();++n){const auto& instruction=f->insns[n];if(instruction.block>=f->blocks.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA instruction block is invalid");for(unsigned operand=0;operand<3;++operand){SsaId id=instruction.use[operand];if(id!=kNoValue && id>=f->values.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA operand is invalid");if(id<f->values.size() && !instruction.dead)c.uses[id].push_back({n,operand});}for(SsaId id:instruction.clobbers)if(id>=f->values.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA clobber is invalid");}
         for(const auto& phi:f->phis){if(phi.dest>=f->values.size() || phi.block>=f->blocks.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA phi is invalid");for(SsaId id:phi.args)if(id>=f->values.size())return Status::error(ErrorCode::kBadFormat,"prototype SSA phi operand is invalid");}
-        FunctionPrototypeEvidence prototype;prototype.entry=f->entry;prototype.architecture=f->arch;prototype.parameters.resize(c.abi.arguments.size());evidence_.emplace(f->entry,std::move(prototype));contexts_.emplace(f->entry,std::move(c));
+        FunctionPrototypeEvidence prototype;prototype.entry=f->entry;prototype.architecture=f->arch;prototype.parameters.resize(c.abi.slots.size());evidence_.emplace(f->entry,std::move(prototype));contexts_.emplace(f->entry,std::move(c));
     }
     for(const auto& declaration:declarations_){if(!declaration.second.valid() || declaration.second.returnType.size()>256 || declaration.second.parameters.size()>64)return Status::error(ErrorCode::kBadFormat,"authoritative prototype is empty or unbounded");for(const auto& parameter:declaration.second.parameters)if(parameter.type.size()>256 || parameter.name.size()>128)return Status::error(ErrorCode::kBadFormat,"authoritative parameter is unbounded");auto& result=evidence_[declaration.first];result.entry=declaration.first;result.authoritative=true;result.parameterCountKnown=!declaration.second.variadic;result.declaration=declaration.second;result.returnsVoid=result.declaration.returnType=="void";
         const auto context=contexts_.find(declaration.first);const u8 width=context==contexts_.end()?0:context->second.abi.width;result.parameters.resize(result.declaration.parameters.size());
@@ -172,7 +269,7 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
             if(instruction.op==MintOp::kCall && instruction.use[0]<f.values.size() && f.values[instruction.use[0]].def==SsaDef::kConstant){Address target=f.values[instruction.use[0]].storage.offset;if(f.arch==Arch::kArm32 || f.arch==Arch::kThumb)target&=~Address{1};call.targets={target};call.complete=true;}
             else {const auto found=indirectSites.find({f.entry,instruction.address});if(found!=indirectSites.end()){call.complete=found->second->complete;for(const auto& target:found->second->targets)call.targets.push_back(target.address);}}
             std::sort(call.targets.begin(),call.targets.end());call.targets.erase(std::unique(call.targets.begin(),call.targets.end()),call.targets.end());
-            for(u64 argument:c.abi.arguments)call.arguments.push_back(reaching(c,instruction.block,index,argument));
+            call.arguments.resize(c.abi.slots.size());call.auditedWidths.assign(c.abi.slots.size(),0xff);
             for(SsaId id:instruction.clobbers)if(f.values[id].storage.isRegister() && f.values[id].storage.offset==c.abi.result)call.result=id;
             calls_.push_back(std::move(call));
         }
@@ -182,14 +279,28 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
         for(auto& pair:contexts_){auto& c=pair.second;auto& prototype=evidence_[pair.first];if(prototype.authoritative)continue;
             for(const auto& returned:c.f->returnValues){std::set<SsaId> visiting;const u8 width=definitionWidth(c,returned.second,evidence_,&visiting);visiting.clear();const bool pointer=definitionPointer(c,returned.second,evidence_,&visiting);changed|=join(&prototype.result,width,pointer,"observed return definition");}
         }
-        for(const auto& call:calls_){if(!work())break;if(!call.complete)continue;auto& caller=contexts_.at(call.caller);
+        for(auto& call:calls_){if(!work())break;if(!call.complete)continue;auto& caller=contexts_.at(call.caller);
             for(Address target:call.targets){auto callee=evidence_.find(target);if(callee==evidence_.end())continue;auto& signature=callee->second;
                 if(signature.authoritative && !prototypeUsesSimpleIntegerRegisters(signature.declaration,caller.f->arch))continue;
-                for(size_t n=0;n<std::min(call.arguments.size(),signature.parameters.size());++n){const auto& parameter=signature.parameters[n];u8 width=parameter.width;if(parameter.pointer && !width)width=caller.abi.width;changed|=constrain(caller,call.arguments[n],width,parameter.pointer,"callee parameter constraint");
+                for(size_t n=0;n<std::min(call.arguments.size(),signature.parameters.size());++n){
+                    auto& parameter=signature.parameters[n];auto& binding=call.arguments[n];
+                    // The callee's current width is the only thing that can make a
+                    // narrow value sufficient, so the audit is re-run when it moves.
+                    if(call.auditedWidths[n]!=parameter.width){bindArgument(caller,caller.f->insns[call.instruction].block,call.instruction,n,evidence_,parameter.width,&binding);call.auditedWidths[n]=parameter.width;}
+                    const bool proven=binding.state==PrototypeBindingState::kProven;
+                    if(signature.authoritative)parameter.binding=PrototypeBindingState::kProven;
+                    else if(!proven)parameter.binding=PrototypeBindingState::kUnproven;
+                    else if(parameter.binding!=PrototypeBindingState::kUnproven)parameter.binding=PrototypeBindingState::kProven;
+                    // An unproven input keeps its position but must not widen the
+                    // parameter or constrain the caller's own signature.
+                    if(!proven)continue;
+                    u8 width=parameter.width;if(parameter.pointer && !width)width=caller.abi.width;
+                    if(binding.value!=kNoValue)changed|=constrain(caller,binding.value,width,parameter.pointer,"callee parameter constraint");
+                    else changed|=constrainSlot(caller,n,width,parameter.pointer,"callee parameter constraint");
                     // A known callee parameter is the only evidence this ABI
                     // position is actually consumed; a pre-call constant alone
                     // never invents an argument in an unknown declaration.
-                    if(!signature.authoritative && parameter.width && call.arguments[n]<caller.f->values.size()){std::set<SsaId> visiting;changed|=join(&signature.parameters[n],definitionWidth(caller,call.arguments[n],evidence_,&visiting),false,"observed caller argument definition");}
+                    if(!signature.authoritative && parameter.width && binding.value!=kNoValue){std::set<SsaId> visiting;changed|=join(&signature.parameters[n],definitionWidth(caller,binding.value,evidence_,&visiting),false,"observed caller argument definition");}
                 }
             }
             if(call.result<caller.uses.size())for(const auto& use:caller.uses[call.result]){const auto& instruction=caller.f->insns[use.first];if(instruction.dead || instruction.op==MintOp::kCopy || instruction.op==MintOp::kReturn)continue;const u8 width=instruction.op==MintOp::kTrunc && instruction.dest<caller.f->values.size()?caller.f->values[instruction.dest].storage.size:caller.f->values[call.result].storage.size;const bool pointer=(instruction.op==MintOp::kLoad || instruction.op==MintOp::kStore) && use.second==0;for(Address target:call.targets){auto found=evidence_.find(target);if(found!=evidence_.end() && !found->second.authoritative)changed|=join(&found->second.result,pointer?caller.abi.width:width,pointer,"caller result-use constraint");}}
@@ -198,7 +309,7 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
     }
     report.converged=!changed && !workLimit_;
     for(auto& pair:evidence_)report.functions.push_back(std::move(pair.second));
-    for(const auto& call:calls_)report.calls.push_back({call.caller,call.site,call.targets,call.complete});
+    for(const auto& call:calls_)report.calls.push_back({call.caller,call.site,call.targets,call.complete,call.arguments});
     std::sort(report.calls.begin(),report.calls.end(),[](const auto& a,const auto& b){return a.caller<b.caller || (a.caller==b.caller && a.site<b.site);});
     *output=std::move(report);return Status::success();
 }

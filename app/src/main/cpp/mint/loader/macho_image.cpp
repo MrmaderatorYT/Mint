@@ -237,7 +237,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 if (arch_ == Arch::kX86_64 && flavor == 4 && count >= 42) view.read(state + 128, &unixEntry);
                 if (arch_ == Arch::kAArch64 && flavor == 6 && count >= 68) view.read(state + 256, &unixEntry);
                 if (arch_ == Arch::kX86_32 && flavor == 1 && count >= 16) { u32 pc = 0; view.read(state + 40, &pc); unixEntry = pc; }
-                if (arch_ == Arch::kArm32 && flavor == 1 && count >= 17) { u32 pc = 0; view.read(state + 60, &pc); unixEntry = pc & ~u32{1}; if (pc & 1) armModes_.emplace_back(unixEntry, true); }
+                if (arch_ == Arch::kArm32 && flavor == 1 && count >= 17) { u32 pc = 0; view.read(state + 60, &pc); unixEntry = pc & ~u32{1}; /* A Thumb-tagged entry marks Thumb code for the image; below the entry there is no other marker in a stripped file. */ if (pc & 1) armModes_.emplace_back(0, true); }
                 cursor = state + static_cast<u64>(count) * 4;
             }
         } else if (command == 0xc || command == 0x80000018 || command == 0x8000001f ||

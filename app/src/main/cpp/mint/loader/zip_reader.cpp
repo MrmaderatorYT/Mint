@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
 
 #include <zlib.h>
 
@@ -11,6 +14,11 @@ namespace {
 constexpr u32 kEocd = 0x06054b50;
 constexpr u32 kCentral = 0x02014b50;
 constexpr u32 kLocal = 0x04034b50;
+constexpr u32 kCentralSignature = 0x05054b50;
+constexpr u64 kEndRecordSize = 22;
+constexpr u64 kCentralHeaderSize = 46;
+constexpr u64 kLocalHeaderSize = 30;
+constexpr u64 kMaxExtractedBytes = 256ull * 1024 * 1024;
 
 bool read16(ByteView view, u64 offset, u16* value) { return view.read(offset, value); }
 bool read32(ByteView view, u64 offset, u32* value) { return view.read(offset, value); }
@@ -18,32 +26,82 @@ bool read32(ByteView view, u64 offset, u32* value) { return view.read(offset, va
 }  // namespace
 
 Status ZipReader::open(ByteView file) {
-    file_ = file; entries_.clear();
-    const u64 search = std::min<u64>(file.size(), 0xffff + 22);
+    file_ = {};
+    centralOffset_ = 0;
+    entries_.clear();
+    file = file.withByteOrder(ByteOrder::kLittle);
+    if (file.size() < kEndRecordSize)
+        return Status::error(ErrorCode::kTruncated, "truncated ZIP end record");
+    const u64 search = std::min<u64>(file.size(), 0xffff + kEndRecordSize);
     u64 eocd = kNoAddress;
-    for (u64 i = file.size() - search; i + 4 <= file.size(); ++i) {
+    const u64 first = file.size() - search;
+    u16 count = 0;
+    u32 centralSize = 0, centralOffset = 0;
+    for (u64 i = file.size() - kEndRecordSize;; --i) {
         u32 signature = 0;
-        if (read32(file, i, &signature) && signature == kEocd) { eocd = i; break; }
+        u16 comment = 0;
+        if (read32(file, i, &signature) && signature == kEocd &&
+            read16(file, i + 20, &comment) && comment == file.size() - i - kEndRecordSize) {
+            read16(file, i + 10, &count);
+            read32(file, i + 12, &centralSize);
+            read32(file, i + 16, &centralOffset);
+            // Comment bytes can resemble an end record. Require a plausible
+            // directory before choosing a candidate.
+            if (centralOffset <= i && centralSize == i - centralOffset &&
+                count <= centralSize / kCentralHeaderSize) {
+                eocd = i;
+                break;
+            }
+        }
+        if (i == first) break;
     }
     if (eocd == kNoAddress) return Status::error(ErrorCode::kBadFormat, "ZIP end-of-central-directory not found");
-    u16 disk = 0, diskEntries = 0, entries = 0, comment = 0; u32 centralSize = 0, centralOffset = 0;
-    if (!read16(file, eocd + 4, &disk) || !read16(file, eocd + 8, &diskEntries) || !read16(file, eocd + 10, &entries) ||
-        !read32(file, eocd + 12, &centralSize) || !read32(file, eocd + 16, &centralOffset) || !read16(file, eocd + 20, &comment))
-        return Status::error(ErrorCode::kTruncated, "truncated ZIP end record");
-    if (disk != 0 || diskEntries != entries) return Status::error(ErrorCode::kUnsupported, "multi-disk ZIP is unsupported");
-    if (!file.covers(centralOffset, centralSize)) return Status::error(ErrorCode::kTruncated, "ZIP central directory is truncated");
-    u64 cursor = centralOffset;
-    for (u32 i = 0; i < entries; ++i) {
-        u32 signature = 0; u16 nameSize = 0, extraSize = 0, commentSize = 0; u16 method = 0; u32 crc = 0, compressed = 0, uncompressed = 0, local = 0;
-        if (!read32(file, cursor, &signature) || signature != kCentral || !read16(file, cursor + 10, &method) ||
-            !read32(file, cursor + 16, &crc) || !read32(file, cursor + 20, &compressed) || !read32(file, cursor + 24, &uncompressed) ||
-            !read16(file, cursor + 28, &nameSize) || !read16(file, cursor + 30, &extraSize) || !read16(file, cursor + 32, &commentSize) ||
-            !read32(file, cursor + 42, &local)) return Status::error(ErrorCode::kTruncated, "truncated ZIP central entry");
-        if (!file.covers(cursor + 46, static_cast<u64>(nameSize) + extraSize + commentSize)) return Status::error(ErrorCode::kTruncated, "truncated ZIP entry name");
-        std::string name(reinterpret_cast<const char*>(file.data() + cursor + 46), nameSize);
-        entries_.push_back({std::move(name), method, crc, compressed, uncompressed, local});
-        cursor += 46 + nameSize + extraSize + commentSize;
+    u16 disk = 0, centralDisk = 0, diskEntries = 0;
+    read16(file, eocd + 4, &disk);
+    read16(file, eocd + 6, &centralDisk);
+    read16(file, eocd + 8, &diskEntries);
+    if (disk || centralDisk || diskEntries != count)
+        return Status::error(ErrorCode::kUnsupported, "multi-disk ZIP is unsupported");
+    const ByteView central = file.subview(centralOffset, centralSize);
+    std::vector<ZipEntry> entries;
+    std::unordered_set<std::string_view> names;
+    u64 cursor = 0;
+    for (u32 i = 0; i < count; ++i) {
+        u32 signature = 0, crc = 0, compressed = 0, uncompressed = 0, local = 0;
+        u16 nameSize = 0, extraSize = 0, commentSize = 0, method = 0, localDisk = 0;
+        if (!central.covers(cursor, kCentralHeaderSize) ||
+            !read32(central, cursor, &signature) || signature != kCentral)
+            return Status::error(ErrorCode::kBadFormat, "invalid ZIP central entry");
+        read16(central, cursor + 10, &method);
+        read32(central, cursor + 16, &crc);
+        read32(central, cursor + 20, &compressed);
+        read32(central, cursor + 24, &uncompressed);
+        read16(central, cursor + 28, &nameSize);
+        read16(central, cursor + 30, &extraSize);
+        read16(central, cursor + 32, &commentSize);
+        read16(central, cursor + 34, &localDisk);
+        read32(central, cursor + 42, &local);
+        cursor += kCentralHeaderSize;
+        const u64 fieldsSize = static_cast<u64>(nameSize) + extraSize + commentSize;
+        if (!nameSize || !central.covers(cursor, fieldsSize) || localDisk ||
+            local > centralOffset || kLocalHeaderSize > centralOffset - local)
+            return Status::error(ErrorCode::kBadFormat, "invalid ZIP entry extent");
+        const std::string_view name(reinterpret_cast<const char*>(central.data() + cursor), nameSize);
+        if (!names.insert(name).second)
+            return Status::error(ErrorCode::kBadFormat, "duplicate ZIP entry name");
+        entries.push_back({std::string(name), method, crc, compressed, uncompressed, local});
+        cursor += fieldsSize;
     }
+    if (cursor != central.size()) {
+        u32 signature = 0;
+        u16 length = 0;
+        if (!read32(central, cursor, &signature) || signature != kCentralSignature ||
+            !read16(central, cursor + 4, &length) || central.size() - cursor != 6u + length)
+            return Status::error(ErrorCode::kBadFormat, "unexpected bytes in ZIP central directory");
+    }
+    file_ = file;
+    centralOffset_ = centralOffset;
+    entries_ = std::move(entries);
     return Status::success();
 }
 
@@ -59,28 +117,51 @@ Status ZipReader::extract(const std::string& name, std::vector<u8>* output) cons
 
 Status ZipReader::extract(const ZipEntry& entry, std::vector<u8>* output) const {
     if (!output) return Status::error(ErrorCode::kInternalError, "null ZIP output");
-    u32 signature = 0; u16 nameSize = 0, extraSize = 0;
-    if (!read32(file_, entry.localHeaderOffset, &signature) || signature != kLocal || !read16(file_, entry.localHeaderOffset + 26, &nameSize) || !read16(file_, entry.localHeaderOffset + 28, &extraSize))
+    const ByteView payload = file_.subview(0, centralOffset_);
+    const u64 offset = entry.localHeaderOffset;
+    u32 signature = 0;
+    u16 flags = 0, method = 0, nameSize = 0, extraSize = 0;
+    if (!payload.covers(offset, kLocalHeaderSize) ||
+        !read32(payload, offset, &signature) || signature != kLocal)
         return Status::error(ErrorCode::kTruncated, "truncated ZIP local header");
-    const u64 dataOffset = entry.localHeaderOffset + 30 + nameSize + extraSize;
-    if (!file_.covers(dataOffset, entry.compressedSize) || entry.uncompressedSize > 256ull * 1024 * 1024)
+    read16(payload, offset + 6, &flags);
+    read16(payload, offset + 8, &method);
+    read16(payload, offset + 26, &nameSize);
+    read16(payload, offset + 28, &extraSize);
+    const u64 nameOffset = offset + kLocalHeaderSize;
+    const u64 fieldsSize = static_cast<u64>(nameSize) + extraSize;
+    if (!payload.covers(nameOffset, fieldsSize) ||
+        std::string_view(reinterpret_cast<const char*>(payload.data() + nameOffset), nameSize) != entry.name ||
+        method != entry.method)
+        return Status::error(ErrorCode::kBadFormat, "ZIP local name or method differs from directory");
+    if ((flags & 1) || (method != 0 && method != 8))
+        return Status::error(ErrorCode::kUnsupported, "ZIP encryption or compression method unsupported");
+    const u64 dataOffset = nameOffset + fieldsSize;
+    if (!payload.covers(dataOffset, entry.compressedSize) || entry.uncompressedSize > kMaxExtractedBytes)
         return Status::error(ErrorCode::kTooLarge, "invalid or oversized ZIP entry");
-    ByteView compressed(file_.data() + dataOffset, static_cast<size_t>(entry.compressedSize));
-    output->assign(static_cast<size_t>(entry.uncompressedSize), 0);
-    if (entry.method == 0) {
-        if (entry.compressedSize != entry.uncompressedSize) return Status::error(ErrorCode::kBadFormat, "stored ZIP size mismatch");
-        std::memcpy(output->data(), compressed.data(), compressed.size());
-    } else if (entry.method == 8) {
+    if (method == 0 && entry.compressedSize != entry.uncompressedSize)
+        return Status::error(ErrorCode::kBadFormat, "stored ZIP size mismatch");
+    const ByteView compressed = payload.subview(dataOffset, entry.compressedSize);
+    std::vector<u8> decoded(static_cast<size_t>(entry.uncompressedSize));
+    if (method == 0) {
+        if (!decoded.empty()) std::memcpy(decoded.data(), compressed.data(), compressed.size());
+    } else {
+        u8 empty = 0;
         z_stream stream{};
         stream.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(compressed.data()));
         stream.avail_in = static_cast<uInt>(compressed.size());
-        stream.next_out = reinterpret_cast<Bytef*>(output->data());
-        stream.avail_out = static_cast<uInt>(output->size());
+        stream.next_out = decoded.empty() ? &empty : decoded.data();
+        stream.avail_out = static_cast<uInt>(decoded.empty() ? 1 : decoded.size());
         if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return Status::error(ErrorCode::kInternalError, "zlib initialization failed");
         const int code = inflate(&stream, Z_FINISH);
         inflateEnd(&stream);
-        if (code != Z_STREAM_END || stream.total_out != output->size()) return Status::error(ErrorCode::kBadFormat, "invalid deflated ZIP entry");
-    } else return Status::error(ErrorCode::kUnsupported, "ZIP compression method unsupported");
+        if (code != Z_STREAM_END || stream.total_out != decoded.size() ||
+            stream.total_in != compressed.size())
+            return Status::error(ErrorCode::kBadFormat, "invalid deflated ZIP entry");
+    }
+    if (crc32(0, decoded.data(), static_cast<uInt>(decoded.size())) != entry.crc32)
+        return Status::error(ErrorCode::kBadFormat, "ZIP entry checksum mismatch");
+    *output = std::move(decoded);
     return Status::success();
 }
 

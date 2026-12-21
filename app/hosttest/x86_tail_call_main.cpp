@@ -85,7 +85,7 @@ void checkReopen(const std::string& source, const std::string& project, const st
     require(testing::hasAnalysisMode(reopened, mode), label + " uses mode=" + mode + "\n" + reopened.analysisStatusText());
     if (!diagnostic.empty()) {
         require(reopened.analysisStatusText().find(diagnostic) != std::string::npos,
-                label + " reports why cache was rejected\n" + reopened.analysisStatusText());
+                label + " reports what happened to the cache\n" + reopened.analysisStatusText());
     }
     require(snapshot(reopened) == expected, label + " keeps exact tail semantics, callers and views");
     compareToFresh(reopened, source, project, label);
@@ -148,10 +148,10 @@ void typedAndLifecycle(){
     okay(session.undoEdit(true), "redo invalid stack patch");
     require(snapshot(session) == invalid, "stack redo retains conservative incomplete result");
     fresh("invalid stack redo");
-    // Cached case seeds still require discovery when one path has an unproved frame.
+    // Case seeds still require discovery when one path has an unproved frame.
     checkReopen(source, project, invalid, "full", "invalid tail frame reopen",
-                "cached switch cases need further discovery");
-    okay(testing::corruptDerivedCache(project), "corrupt the rejected-tail cache");
+                "derived cache not written: switch case discovery remained incomplete");
+    okay(testing::corruptDerivedCache(project), "corrupt the previously saved complete-switch cache");
     checkReopen(source, project, invalid, "full", "invalid tail frame recovery", "checksum mismatch");
 }
 void argumentPhiAndTampering(){

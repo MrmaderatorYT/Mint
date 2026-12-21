@@ -4,12 +4,27 @@ import os
 from pathlib import Path
 import subprocess
 import sqlite3
+import struct
 import sys
 import tempfile
 import time
 import unittest
+import zipfile
+import zlib
 
 RUNNER = Path(__file__).resolve().parents[2] / "tools" / "mint_batch.py"
+# These tests check exit status and output. The watchdog covers cold ASan
+# process startup on a loaded CI worker and still fails a blocked FIFO open.
+HEADLESS_WATCHDOG = 30
+
+
+def dex_header(file_size=112, type_count=0, type_offset=0):
+    header = bytearray(112)
+    header[:8] = b"dex\n035\0"
+    struct.pack_into("<III", header, 32, file_size, len(header), 0x12345678)
+    struct.pack_into("<II", header, 64, type_count, type_offset)
+    struct.pack_into("<I", header, 8, zlib.adler32(header[12:]))
+    return header
 
 
 class BatchTest(unittest.TestCase):
@@ -18,14 +33,25 @@ class BatchTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.tool = self.root / "fake headless"
-        self.tool.write_text(f"#!{sys.executable}\n" + '''import json, sys, time
+        self.tool.write_text(f"#!{sys.executable}\n" + '''import json, os, subprocess, sys, time
 from pathlib import Path
 name = Path(sys.argv[1]).name
 if name == 'slow':
     print('partial', flush=True)
     time.sleep(30)
+if name == 'held-pipe':
+    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(4)'], start_new_session=True)
+    print('partial', flush=True)
+    sys.exit(0)
 if name == 'crashslow':
     time.sleep(2)
+if name == 'rewritten':
+    path = Path(sys.argv[1])
+    initial = path.stat()
+    data = path.read_bytes()
+    path.write_bytes(b'temporary content')
+    path.write_bytes(data)
+    os.utime(path, ns=(initial.st_atime_ns, initial.st_mtime_ns))
 if name == 'flaky' and not Path(sys.argv[1]).with_name('ready').exists():
     sys.exit(1)
 if name == 'largeerr':
@@ -66,11 +92,16 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         self.tool.chmod(0o700)
         self.output = self.root / "results"
 
-    def run_batch(self, *inputs, options=()):
+    def run_batch(self, *inputs, options=(), environment=None, create_inputs=True):
+        if create_inputs:
+            for name in inputs:
+                path = self.root / name
+                if not path.exists():
+                    path.touch()
         return subprocess.run([sys.executable, str(RUNNER),
                                *[str(self.root / name) for name in inputs],
                                "--tool", str(self.tool), "--output", str(self.output),
-                               *options], capture_output=True, text=True, timeout=15)
+                               *options], capture_output=True, text=True, timeout=15, env=environment)
 
     def report(self):
         return json.loads((self.output / "report.json").read_text())["results"]
@@ -93,6 +124,16 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         rows = self.report()
         self.assertEqual([r["status"] for r in rows], ["timeout", "ok"])
         self.assertEqual((self.output / rows[0]["output"]).read_text().strip(), "partial")
+
+    def test_timeout_includes_draining_inherited_output(self):
+        result = self.run_batch("held-pipe", "next", options=("--timeout", "1"))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first, second = self.report()
+        self.assertEqual(first["status"], "timeout")
+        self.assertEqual(first["exit_code"], 0)
+        self.assertTrue(first["output"].endswith(".partial"))
+        self.assertEqual((self.output / first["output"]).read_text().strip(), "partial")
+        self.assertEqual(second["status"], "ok")
 
     def test_output_limit_preserves_bounded_partial(self):
         result = self.run_batch("large", options=("--max-output-bytes", "1024"))
@@ -212,6 +253,8 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         folder = self.root / "list directory"
         folder.mkdir()
         manifest = folder / "inputs.txt"
+        (folder / "one").touch()
+        (folder / " space ").touch()
         manifest.write_text("one\n\n space \n", encoding="utf-8")
         result = self.run_batch(options=("--input-list", str(manifest)))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -226,6 +269,8 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
                 self.assertFalse(self.output.exists())
 
     def test_cancellation_publishes_report(self):
+        for name in ("slow", "queued"):
+            (self.root / name).touch()
         process = subprocess.Popen([sys.executable, str(RUNNER), str(self.root / "slow"),
                                     str(self.root / "queued"), "--tool", str(self.tool),
                                     "--output", str(self.output)], stdout=subprocess.PIPE,
@@ -264,6 +309,38 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         self.assertNotEqual(before[1]["output"], after[1]["output"])
         self.assertNotEqual(before[2]["output"], after[2]["output"])
         self.assertEqual([r["status"] for r in after], ["ok", "ok", "ok"])
+
+    def test_rewrite_with_restored_bytes_and_mtime_is_not_published(self):
+        binary = self.root / "rewritten"
+        binary.write_bytes(b"original")
+        initial = binary.stat()
+        result = self.run_batch("rewritten", "stable", options=("--command", "decompile", "--address", "0"))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(binary.read_bytes(), b"original")
+        self.assertEqual(binary.stat().st_mtime_ns, initial.st_mtime_ns)
+        first, second = self.report()
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(first["error"], "input changed during analysis")
+        self.assertIsNone(first["analysis_status"])
+        self.assertTrue(first["output"].endswith(".partial"))
+        self.assertEqual(second["status"], "ok")
+
+    def test_missing_and_non_regular_input_never_launch_headless(self):
+        os.mkfifo(self.root / "fifo")
+        result = self.run_batch("missing", "fifo", create_inputs=False)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for row in self.report():
+            self.assertEqual(row["status"], "failed")
+            self.assertIsNone(row["output"])
+            self.assertIsNone(row["exit_code"])
+
+    def test_resume_rechecks_environment(self):
+        first = dict(os.environ, MINT_TEST_WRAPPER_MODE="one")
+        second = dict(first, MINT_TEST_WRAPPER_MODE="two")
+        self.assertEqual(self.run_batch("first", environment=first).returncode, 0)
+        initial = self.report()[0]["output"]
+        self.assertEqual(self.run_batch("first", options=("--resume",), environment=second).returncode, 0)
+        self.assertNotEqual(self.report()[0]["output"], initial)
 
     def test_resume_after_kill_preserves_completed_job(self):
         for name in ("first", "crashslow"):
@@ -385,6 +462,60 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
                     self.assertIn("unresolved", body.lower())
                 else:
                     self.assertIn("no analyzed function", body)
+
+    @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
+    def test_headless_rejects_fifo_directly_without_waiting_for_writer(self):
+        source = self.root / "fifo"
+        os.mkfifo(source)
+        result = subprocess.run([os.environ["MINT_BATCH_TOOL"], str(source), "summary"],
+                                capture_output=True, text=True, timeout=HEADLESS_WATCHDOG)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a regular file", result.stderr)
+
+    @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
+    def test_dex_reads_only_tables_inside_declared_size(self):
+        tool = os.environ["MINT_BATCH_TOOL"]
+        for name, fixture, diagnostic in (
+            ("short.dex", dex_header(file_size=8), "invalid DEX sizes"),
+            ("trailer.dex", dex_header(type_count=1, type_offset=112) + b"\0" * 4, "DEX table extends"),
+        ):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(fixture)
+                result = subprocess.run([tool, str(path), "summary"],
+                                        capture_output=True, text=True, timeout=HEADLESS_WATCHDOG)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+
+    @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
+    def test_dex_and_apk_summary_with_explicit_json_failure(self):
+        tool = os.environ["MINT_BATCH_TOOL"]
+        dex = self.root / "empty.dex"
+        apk = self.root / "baseline.apk"
+        dex.write_bytes(dex_header())
+        with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("classes.dex", dex_header())
+        for path, label in ((dex, "DEX"), (apk, "APK (classes.dex)")):
+            with self.subTest(container=label):
+                summary = subprocess.run([tool, str(path), "summary"],
+                                         capture_output=True, text=True, timeout=HEADLESS_WATCHDOG)
+                self.assertEqual(summary.returncode, 0, summary.stderr)
+                self.assertIn(f"Format: {label} | Dalvik", summary.stdout)
+                report = subprocess.run([tool, str(path), "json"],
+                                        capture_output=True, text=True, timeout=HEADLESS_WATCHDOG)
+                self.assertEqual(report.returncode, 1, report.stderr)
+                self.assertIn("not supported", json.loads(report.stdout)["error"])
+                # The export is unsupported for DEX, not an error: the JSON says which
+                # analysis and contract cell the verdict belongs to.
+                completeness = json.loads(report.stdout)["completeness"]
+                self.assertEqual(completeness["state"], "unsupported")
+                self.assertEqual(completeness["analysis"], "export-json")
+                self.assertEqual(completeness["profile"], "dex-dalvik" if label == "DEX" else "apk-dalvik")
+                self.assertEqual(completeness["contract"], "outside-1.0")
+        result = subprocess.run([sys.executable, str(RUNNER), str(apk), "--tool", tool,
+                                 "--output", str(self.output)], capture_output=True, text=True, timeout=HEADLESS_WATCHDOG)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.report()[0]["status"], "failed")
 
     @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
     def test_real_engine_success_and_missing_input(self):

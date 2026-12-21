@@ -1,4 +1,5 @@
 #include "mint/session.h"
+#include "mint/base/sha256.h"
 #include <iomanip>
 #include <sstream>
 #include <sys/stat.h>
@@ -36,7 +37,7 @@ Status Session::debuggerCommand(const std::string& operation,Address address,u64
         std::vector<DebuggerFrame> frames;status=debugger_.stackFrames(value?static_cast<size_t>(std::min<u64>(value,256)):64,&frames);
         if(status.ok())for(const auto& frame:frames){Address mapped=kNoAddress;const auto mapping=debugger_.runtimeToImage(frame.pc,&mapped);
             text<<frame.id<<"\truntime 0x"<<std::hex<<frame.pc;
-            if(mapping.ok())text<<"\timage 0x"<<mapped;else text<<"\tunmapped";
+            if(mapping.ok())text<<"\timage 0x"<<mapped;else text<<(debugger_.addressMappingState(frame.pc)==DebuggerAddressMappingState::kStale?"\tstale":"\tunmapped");
             text<<"\t"<<frame.name<<"\t"<<frame.source<<":"<<std::dec<<frame.line<<'\n';}
     } else if(operation=="modules") {
         std::vector<DebuggerModule> modules;status=debugger_.modules(&modules);
@@ -56,9 +57,15 @@ Status Session::debuggerCommand(const std::string& operation,Address address,u64
             if(delta>std::numeric_limits<Address>::max()-address || segment.size>std::numeric_limits<Address>::max()-(address+delta))return Status::error(ErrorCode::kBadFormat,"runtime mapping overflows");
             mappings.push_back({segment.start,address+delta,segment.size,"explicit current Program"});
         }
-        status=debugger_.setImageMappings(mappings);
-        if(status.ok())text<<"Mapped image base 0x"<<std::hex<<image_.imageBase()<<" to explicitly supplied runtime base 0x"<<address<<". Verify the loaded module is this binary.\n";
+        // The image identity is the input digest: a different binary at the same
+        // static addresses must not inherit this mapping.
+        status=debugger_.setImageMappings(mappings,sha256(file_.view()));
+        if(status.ok())text<<"Mapped image base 0x"<<std::hex<<image_.imageBase()<<" to explicitly supplied runtime base 0x"<<address<<" (aslr slide 0x"<<(address-image_.imageBase())<<"). Verify the loaded module is this binary.\n";
     } else if(operation=="unmap")status=debugger_.setImageMappings({});
+    else if(operation=="mapping") {
+        const auto state=debugger_.addressMappingState(address);
+        text<<(state==DebuggerAddressMappingState::kActive?"active":state==DebuggerAddressMappingState::kStale?"stale":"unmapped")<<" image address 0x"<<std::hex<<address<<'\n';
+    }
     else if(operation=="pc" || operation=="pc-image") {
         Address runtime=kNoAddress;status=debugger_.programCounter(&runtime);
         if(status.ok()) {Address mapped=runtime;if(operation=="pc-image")status=debugger_.runtimeToImage(runtime,&mapped);
@@ -106,7 +113,7 @@ Status Session::openComparison(const std::string& path,const std::string& projec
     status=candidate->analyze();if(!status.ok())return status;
     comparison_=std::move(candidate);tracking_={};return Status::success();
 }
-Status Session::comparisonCommand(const std::string& operation,Address source,Address target,const std::string& path,std::string* output) {
+Status Session::comparisonCommand(const std::string& operation,Address source,Address target,const std::string& path,std::string* output,bool acceptCandidates) {
     if(!output)return Status::error(ErrorCode::kInternalError,"missing comparison output");
     if(!comparison_)return Status::error(ErrorCode::kBadFormat,"open a comparison Program first");
     Status status=Status::success();std::string text;
@@ -119,10 +126,10 @@ Status Session::comparisonCommand(const std::string& operation,Address source,Ad
         if(operation=="preview" && tracking_.confirmed.empty()){
             *output="Annotation transfer: 0 applicable; no confirmed function pairs. Diff candidates do not authorize edits. Confirm exact source/target function pairs first.\n";return Status::success();
         }
-        TransferPlan plan;status=planAnnotationTransfer(*this,*comparison_,tracking_,&plan);
+        TransferPlan plan;plan.acceptCandidates=acceptCandidates;status=planAnnotationTransfer(*this,*comparison_,tracking_,&plan,acceptCandidates);
         if(status.ok()) {
             text=transferPlanText(plan);
-            if(operation=="apply") {TransferResult result;status=applyAnnotationTransfer(*this,comparison_.get(),plan,&result);text+="Applied: "+std::to_string(result.applied)+"; skipped: "+std::to_string(result.skipped)+"\n";}
+            if(operation=="apply") {TransferResult result;status=applyAnnotationTransfer(*this,comparison_.get(),plan,&result);text+="Applied: "+std::to_string(result.applied)+"; skipped: "+std::to_string(result.skipped)+(result.rolledBack?"; rolled back to the previous annotations":"")+"\n";}
         }
     } else return Status::error(ErrorCode::kBadFormat,"unknown comparison operation");
     if(!status.ok())return status;*output=std::move(text);return Status::success();

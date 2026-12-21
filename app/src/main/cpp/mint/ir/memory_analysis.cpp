@@ -152,7 +152,46 @@ struct SummaryRange {
             std::tie(other.absolute,other.address,other.input.space,other.input.offset,other.input.size,other.offset,other.width);
     }
 };
-struct CallSummary {bool complete=false;std::vector<SummaryRange> writes;};
+struct CallSummary {
+    // Published lattice value (see the header contract). writes is meaningful
+    // only when state != kUnknown.
+    MemorySummaryState state=MemorySummaryState::kUnknown;
+    MemorySummaryReason reason=MemorySummaryReason::kNoBody;
+    std::vector<SummaryRange> writes;
+    // Pairs inside writes that describe the same root range with a different
+    // offset/width. Both stay published; this only counts the disagreement so a
+    // consumer sees that the footprint is not one consistent layout.
+    u32 overlaps=0;
+    bool known() const {return state!=MemorySummaryState::kUnknown;}
+};
+// Failure precedence inside one component. Published reasons must not depend on
+// which member an iteration happened to reach first, so every round aggregates
+// all member failures and keeps the strongest structural cause: a body gap is
+// more actionable than an escape, an escape than resource exhaustion, and
+// non-convergence is last because it already describes the whole component.
+int reasonRank(MemorySummaryReason reason) {
+    switch(reason) {
+    case MemorySummaryReason::kNoBody:return 6;
+    case MemorySummaryReason::kUnmodeledEffect:return 5;
+    case MemorySummaryReason::kReturnContract:return 4;
+    case MemorySummaryReason::kUnrootedWrite:return 3;
+    case MemorySummaryReason::kBudget:return 2;
+    case MemorySummaryReason::kNotConverged:return 1;
+    case MemorySummaryReason::kNone:return 0;
+    }
+    return 0;
+}
+MemorySummaryReason worstReason(const std::vector<MemorySummaryReason>& failures) {
+    auto result=MemorySummaryReason::kNotConverged;
+    for(auto reason:failures)if(reasonRank(reason)>reasonRank(result))result=reason;
+    return result;
+}
+// In-flight fixed-point approximant: the may-write set known so far. It carries
+// no state, which is the point: an empty approximant is not yet a clean claim.
+struct Approximant {std::vector<SummaryRange> writes;};
+static CallSummary unknownSummary(MemorySummaryReason reason) {
+    CallSummary result;result.reason=reason;return result;
+}
 struct CallContext {
     const SsaFunction& function;const std::vector<MemoryAddress>& facts;Dominance dominance;std::vector<u8> priorEffects;
     CallContext(const SsaFunction& f,const std::vector<MemoryAddress>& a):function(f),facts(a) {
@@ -184,7 +223,10 @@ public:
     std::vector<MemoryDependencyBinding> dependencies;
     MemoryCallEffect call(const CallContext& context,u32 index) {
         Address target;
-        if(!directTarget(context.function,index,&target)){MemoryCallEffect unknown;unknown.instruction=index;return unknown;}
+        if(!directTarget(context.function,index,&target)) {
+            MemoryCallEffect unknown;unknown.instruction=index;unknown.reason=MemorySummaryReason::kUnmodeledEffect;
+            return unknown;
+        }
         return instantiate(context,index,target,get(target,context.function.arch,context.function.byteOrder));
     }
     bool bind(const CallContext& context,u32 index,const Varnode& storage,MemoryAddress* result) {
@@ -213,26 +255,31 @@ private:
         *result=target.storage.offset;return true;
     }
     MemoryCallEffect instantiate(const CallContext& context,u32 index,Address target,const CallSummary& summary) {
-        MemoryCallEffect result;result.instruction=index;result.target=target;
-        if(!summary.complete)return result;
+        MemoryCallEffect result;result.instruction=index;result.target=target;result.reason=summary.reason;
+        if(!summary.known())return result;
+        result.overlaps=summary.overlaps;
         const auto& function=context.function;
         const bool x86=function.arch==Arch::kX86_32||function.arch==Arch::kX86_64;
+        auto fail=[&](){result.state=MemorySummaryState::kUnknown;result.reason=MemorySummaryReason::kUnrootedWrite;result.writes.clear();result.overlaps=0;return result;};
         MemoryAddress entryStack;
         if(x86) {
             // CALL writes its return address even when a leaf body itself is
             // read-only. The IR call does not explicitly contain that push.
             entryStack=at(context,index,Varnode::reg(stackOffset(function.arch),pointerWidth(function.arch)));
-            if(!displace(&entryStack,-static_cast<i64>(pointerWidth(function.arch))))return result;
+            if(!displace(&entryStack,-static_cast<i64>(pointerWidth(function.arch))))return fail();
             result.writes.push_back({entryStack,pointerWidth(function.arch)});
         }
         for(const auto& write:summary.writes) {
             auto address=write.absolute?MemoryAddress{MemoryBaseKind::kAbsolute,kNoValue,write.address,0,pointerWidth(function.arch)}:
                 x86&&write.input.offset==stackOffset(function.arch)?entryStack:at(context,index,write.input);
-            if(!write.absolute && !displace(&address,write.offset))return result;
-            if(!address.exact())return result;
+            if(!write.absolute && !displace(&address,write.offset))return fail();
+            // A callee-relative range the caller cannot root is an escaped
+            // pointer, not a dropped range.
+            if(!address.exact())return fail();
             result.writes.push_back({address,write.width});
         }
-        result.complete=true;return result;
+        result.state=result.writes.empty()?MemorySummaryState::kClean:MemorySummaryState::kWrites;
+        result.reason=MemorySummaryReason::kNone;return result;
     }
     static bool forbiddenInput(Arch arch,const Varnode& input) {
         if(input.offset==stackOffset(arch))return true;
@@ -307,18 +354,27 @@ private:
         if(address->kind==MemoryBaseKind::kAbsolute){address->absolute+=static_cast<u64>(offset);if(address->pointerWidth==4)address->absolute&=0xffffffffu;return true;}
         return add(address->offset,offset,&address->offset)&&address->offset>=-16*1024*1024&&address->offset<=16*1024*1024;
     }
-    bool record(const SsaFunction& f,const MemoryAddress& address,u8 width,std::set<SummaryRange>* writes) {
+    bool record(const SsaFunction& f,const MemoryAddress& address,u8 width,std::set<SummaryRange>* writes,
+                MemorySummaryReason* reason) {
         SummaryRange write;write.width=width;
-        if(!width || width>16 || !address.exact())return false;
+        if(!width || width>16) {*reason=MemorySummaryReason::kUnmodeledEffect;return false;}
+        if(!address.exact()) {*reason=MemorySummaryReason::kUnrootedWrite;return false;}
         if(address.kind==MemoryBaseKind::kAbsolute){write.absolute=true;write.address=address.absolute;}
         else if(address.kind==MemoryBaseKind::kEntryStack) {
             write.input=Varnode::reg(stackOffset(f.arch),pointerWidth(f.arch));write.offset=address.offset;
         } else if(address.kind==MemoryBaseKind::kSymbolic && address.base<f.values.size()) {
             const auto& value=f.values[address.base];
-            if(value.def!=SsaDef::kEntry || !value.storage.isRegister() || value.storage.size!=pointerWidth(f.arch) || forbiddenInput(f.arch,value.storage))return false;
+            // Only an unmodified live-in register can be re-rooted in the
+            // caller. A load result, a computed pointer or SP/LR/PC is an
+            // escaped root and widens the whole effect.
+            if(value.def!=SsaDef::kEntry || !value.storage.isRegister() || value.storage.size!=pointerWidth(f.arch) || forbiddenInput(f.arch,value.storage)) {
+                *reason=MemorySummaryReason::kUnrootedWrite;return false;
+            }
             write.input=value.storage;write.offset=address.offset;
-        } else return false;
-        writes->insert(write);return writes->size()<=64;
+        } else {*reason=MemorySummaryReason::kUnrootedWrite;return false;}
+        writes->insert(write);
+        if(writes->size()>64){*reason=MemorySummaryReason::kBudget;return false;}
+        return true;
     }
     bool internalBranch(const SsaFunction& f,const SsaInsn& insn) {
         const unsigned operand=insn.op==MintOp::kCondBranch?1:0;
@@ -331,18 +387,27 @@ private:
     void discover(Address target,Arch arch,ByteOrder order,size_t depth) {
         if(cache_.count(target))return;
         const bool native=arch==Arch::kAArch64||arch==Arch::kArm32||arch==Arch::kThumb||arch==Arch::kX86_32||arch==Arch::kX86_64||arch==Arch::kRiscV32||arch==Arch::kRiscV64;
-        if(!resolver_ || cache_.size()>=64 || depth>=16 || !native || !tick())return;
-        auto& node=cache_[target];node.solved=true; // Invalid/unavailable bodies are unknown.
+        if(!resolver_ || cache_.size()>=64 || depth>=16 || !native || !tick()) {
+            // Invalid/unavailable bodies are unknown, never clean.
+            auto& node=cache_[target];node.solved=true;
+            node.summary=unknownSummary(MemorySummaryReason::kBudget);
+            if(!resolver_ || !native)node.summary.reason=MemorySummaryReason::kNoBody;
+            return;
+        }
+        auto& node=cache_[target];node.solved=true;
         std::shared_ptr<const SsaFunction> body;
-        try{body=resolver_(target);}catch(...){return;}
-        if(!body || body->entry!=target || body->arch!=arch || body->byteOrder!=order || !boundedGraph(*body) || body->blocks.empty() ||
+        try{body=resolver_(target);}catch(...){node.summary=unknownSummary(MemorySummaryReason::kNoBody);return;}
+        if(!body || body->entry!=target || body->arch!=arch || body->byteOrder!=order) {node.summary=unknownSummary(MemorySummaryReason::kNoBody);return;}
+        if(!boundedGraph(*body) || body->blocks.empty() ||
             body->values.size()>32768 || body->phis.size()>32768 || body->insns.size()>8192 || body->blocks.size()>512 ||
-            body->values.size()>250000-values_ || body->insns.size()>250000-instructions_)return;
+            body->values.size()>250000-values_ || body->insns.size()>250000-instructions_) {
+            node.summary=unknownSummary(MemorySummaryReason::kBudget);return;
+        }
         values_+=body->values.size();instructions_+=body->insns.size();
-        if(!body->verify().empty())return;
+        if(!body->verify().empty()){node.summary=unknownSummary(MemorySummaryReason::kNoBody);return;}
         dependencies.push_back({body,fingerprint(*body)});
         node.body=body;
-        if(!addressFacts(*body,&node.facts,&work_).ok())return;
+        if(!addressFacts(*body,&node.facts,&work_).ok()){node.summary=unknownSummary(MemorySummaryReason::kBudget);return;}
         node.context=std::make_unique<CallContext>(*body,node.facts);
         for(const auto& block:body->blocks)if(node.context->dominance.reachable(block.id))
             for(u32 index=block.firstInsn;index<block.firstInsn+block.insnCount;++index) {
@@ -354,79 +419,130 @@ private:
         node.solved=false;
         for(auto callee:node.edges)discover(callee,arch,order,depth+1);
     }
-    CallSummary evaluateBody(const Cache& node,const std::map<Address,CallSummary>& approximants) {
+    CallSummary evaluateBody(const Cache& node,const std::map<Address,Approximant>& approximants) {
         const auto& body=node.body;const auto& facts=node.facts;const auto& context=*node.context;
         const auto arch=body->arch;
+        MemorySummaryReason reason=MemorySummaryReason::kNone;
+        auto fail=[&](){return unknownSummary(reason);};
         std::set<SummaryRange> writes;std::vector<Varnode> preservedWrites;
         const auto callerSaved=abiCallerSavedRegisters(arch);
         for(const auto& insn:body->insns)if(insn.dest<body->values.size()) {
-            if(!tick())return {};
+            if(!tick()){reason=MemorySummaryReason::kBudget;return fail();}
             const auto storage=body->values[insn.dest].storage;
             if(storage.isRegister()&&std::find(callerSaved.begin(),callerSaved.end(),storage)==callerSaved.end()&&
                 std::find(preservedWrites.begin(),preservedWrites.end(),storage)==preservedWrites.end())preservedWrites.push_back(storage);
         }
         const Varnode sp=Varnode::reg(stackOffset(arch),pointerWidth(arch));
-        if((arch==Arch::kX86_32||arch==Arch::kX86_64)&&std::find(preservedWrites.begin(),preservedWrites.end(),sp)==preservedWrites.end())return {};
+        if((arch==Arch::kX86_32||arch==Arch::kX86_64)&&std::find(preservedWrites.begin(),preservedWrites.end(),sp)==preservedWrites.end()) {
+            reason=MemorySummaryReason::kReturnContract;return fail();
+        }
         for(const auto& block:body->blocks) {
             if(!context.dominance.reachable(block.id))continue;
             const SsaInsn* last=nullptr;
             for(u32 index=block.firstInsn;index<block.firstInsn+block.insnCount;++index) {
-                if(!tick())return {};const auto& insn=body->insns[index];if(insn.dead)continue;last=&insn;
+                if(!tick()){reason=MemorySummaryReason::kBudget;return fail();}
+                const auto& insn=body->insns[index];if(insn.dead)continue;last=&insn;
                 if(writeMemory(insn.op)) {
-                    if(insn.use[0]>=facts.size()||insn.use[1]>=body->values.size()||!record(*body,facts[insn.use[0]],body->values[insn.use[1]].storage.size,&writes))return {};
+                    if(insn.use[0]>=facts.size()||insn.use[1]>=body->values.size()){reason=MemorySummaryReason::kUnmodeledEffect;return fail();}
+                    if(!record(*body,facts[insn.use[0]],body->values[insn.use[1]].storage.size,&writes,&reason))return fail();
                 } else if(insn.op==MintOp::kCall || insn.op==MintOp::kCallInd) {
-                    Address target;if(!directTarget(*body,index,&target))return {};
-                    // SCC approximants are private. An empty one is not a
-                    // published purity proof; every body is validated each round.
+                    Address target;if(!directTarget(*body,index,&target)){reason=MemorySummaryReason::kUnmodeledEffect;return fail();}
+                    // SCC approximants are private and carry no state: the empty
+                    // set is the current guess, not a clean claim.
                     const auto internal=approximants.find(target);const auto external=cache_.find(target);
-                    if(internal==approximants.end()&&(external==cache_.end()||!external->second.solved))return {};
-                    const auto& summary=internal!=approximants.end()?internal->second:external->second.summary;
-                    const auto effect=instantiate(context,index,target,summary);if(!effect.complete)return {};
-                    for(const auto& write:effect.writes)if(!record(*body,write.address,write.width,&writes))return {};
-                } else if(barrier(insn.op)||insn.op==MintOp::kBranchInd||insn.op==MintOp::kTrap)return {};
-                else if((insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch)&&!internalBranch(*body,insn))return {};
+                    if(internal==approximants.end()&&(external==cache_.end()||!external->second.solved)) {
+                        reason=MemorySummaryReason::kUnmodeledEffect;return fail();
+                    }
+                    CallSummary summary;
+                    if(internal!=approximants.end()){summary.state=MemorySummaryState::kWrites;summary.writes=internal->second.writes;}
+                    else summary=external->second.summary;
+                    const auto effect=instantiate(context,index,target,summary);
+                    if(effect.state==MemorySummaryState::kUnknown){reason=effect.reason;return fail();}
+                    for(const auto& write:effect.writes)
+                        if(!record(*body,write.address,write.width,&writes,&reason))return fail();
+                } else if(barrier(insn.op)||insn.op==MintOp::kBranchInd||insn.op==MintOp::kTrap) {
+                    reason=MemorySummaryReason::kUnmodeledEffect;return fail();
+                } else if((insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch)&&!internalBranch(*body,insn)) {
+                    reason=MemorySummaryReason::kUnmodeledEffect;return fail();
+                }
+                // Only a reachable return carries the preserved-register and
+                // stack contract. A non-returning path contributes writes and
+                // never inherits the fallthrough return.
                 if(insn.op==MintOp::kReturn)for(const auto& storage:preservedWrites) {
                     const auto value=at(context,index,storage,true);
                     if(storage==sp) {
                         const i64 expected=arch==Arch::kX86_32||arch==Arch::kX86_64?pointerWidth(arch):0;
-                        if(value.kind!=MemoryBaseKind::kEntryStack||value.offset!=expected)return {};
+                        if(value.kind!=MemoryBaseKind::kEntryStack||value.offset!=expected) {
+                            reason=MemorySummaryReason::kReturnContract;return fail();
+                        }
                     } else if(value.kind!=MemoryBaseKind::kSymbolic||value.offset!=0||value.base>=body->values.size()||
-                        body->values[value.base].def!=SsaDef::kEntry||body->values[value.base].storage!=storage)return {};
+                        body->values[value.base].def!=SsaDef::kEntry||body->values[value.base].storage!=storage) {
+                        reason=MemorySummaryReason::kReturnContract;return fail();
+                    }
                 }
             }
-            if(!last || (last->op!=MintOp::kReturn&&last->op!=MintOp::kBranch&&last->op!=MintOp::kCondBranch))return {};
+            if(!last || (last->op!=MintOp::kReturn&&last->op!=MintOp::kBranch&&last->op!=MintOp::kCondBranch)) {
+                reason=MemorySummaryReason::kUnmodeledEffect;return fail();
+            }
         }
-        CallSummary result;result.complete=true;result.writes.assign(writes.begin(),writes.end());return result;
+        if(writes.empty()){CallSummary empty;empty.state=MemorySummaryState::kClean;return empty;}
+        CallSummary result;result.state=MemorySummaryState::kWrites;result.writes.assign(writes.begin(),writes.end());return result;
+    }
+    static u32 overlapCount(const std::vector<SummaryRange>& writes) {
+        // Only the same root range can disagree with itself. Two different
+        // symbolic inputs may alias, but that is the ordinary alias rule, not a
+        // layout disagreement, so it is not counted here.
+        auto place=[&](const SummaryRange& write){return std::make_pair(write.absolute,write.absolute?static_cast<i64>(write.address):write.offset);};
+        u32 count=0;
+        for(size_t left=0;left<writes.size();++left)for(size_t right=left+1;right<writes.size();++right) {
+            const auto a=place(writes[left]),b=place(writes[right]);
+            if(a.first!=b.first || (!a.first && !(writes[left].input==writes[right].input)))continue;
+            if(a.second==b.second && writes[left].width==writes[right].width)continue;
+            if(a.second<b.second+static_cast<i64>(writes[right].width) && b.second<a.second+static_cast<i64>(writes[left].width))++count;
+        }
+        return count;
     }
     void solveComponent(const std::vector<Address>& component) {
-        // May-write equations start at bottom (no known writes), NOT at a
-        // complete public summary. Union is monotone; publication requires a
+        // May-write equations start at bottom: the empty approximant set, NOT a
+        // published clean summary. Union is monotone; publication requires a
         // simultaneous fixed point and every local/nested effect and return
         // contract to validate. This bounds writes along every finite execution
         // prefix, without asserting termination or private/disjoint stack frames.
-        std::map<Address,CallSummary> current;
-        for(auto target:component)current[target].complete=true;
+        std::map<Address,Approximant> current;
+        for(auto target:component)current[target];
         bool converged=false;
+        MemorySummaryReason failure=MemorySummaryReason::kNotConverged;
         for(unsigned round=0;round<64;++round) {
-            auto next=current;bool changed=false,valid=true;
+            auto next=current;bool changed=false;
+            std::vector<MemorySummaryReason> failures;
             for(auto target:component) {
-                auto effect=evaluateBody(cache_.at(target),current);
-                if(!effect.complete){valid=false;break;}
+                const auto effect=evaluateBody(cache_.at(target),current);
+                // Every member is still evaluated after a failed sibling, so the
+                // aggregated reason cannot depend on which member came first.
+                // join(unknown, anything) stays unknown: one invalid member
+                // keeps the whole component unknown.
+                if(!effect.known()){failures.push_back(effect.reason);continue;}
                 std::set<SummaryRange> ranges(current.at(target).writes.begin(),current.at(target).writes.end());
                 ranges.insert(effect.writes.begin(),effect.writes.end());
-                if(ranges.size()>64){valid=false;break;}
+                if(ranges.size()>64){failures.push_back(MemorySummaryReason::kBudget);continue;}
                 changed|=ranges.size()!=current.at(target).writes.size();
                 next[target].writes.assign(ranges.begin(),ranges.end());
             }
-            if(!valid)break;
+            if(!failures.empty()){failure=worstReason(failures);break;}
             current=std::move(next);
             if(!changed){converged=true;break;}
         }
         // All-or-nothing SCC publication. A failed round never leaves partial
-        // effects on a member or on callers that depend on that member.
+        // effects on a member or on callers that depend on that member, and
+        // assigns no kClean from the seed set alone.
         for(auto target:component) {
             auto& node=cache_.at(target);node.solved=true;
-            node.summary=converged?std::move(current.at(target)):CallSummary{};
+            if(!converged){node.summary=unknownSummary(failure);continue;}
+            auto& writes=current.at(target).writes;
+            node.summary.state=writes.empty()?MemorySummaryState::kClean:MemorySummaryState::kWrites;
+            node.summary.reason=MemorySummaryReason::kNone;
+            node.summary.writes=std::move(writes);
+            node.summary.overlaps=overlapCount(node.summary.writes);
         }
     }
     void solvePending() {
@@ -449,7 +565,8 @@ private:
     }
     CallSummary get(Address target,Arch arch,ByteOrder order) {
         discover(target,arch,order,0);solvePending();
-        const auto found=cache_.find(target);return found==cache_.end()?CallSummary{}:found->second.summary;
+        const auto found=cache_.find(target);
+        return found==cache_.end()?unknownSummary(MemorySummaryReason::kNoBody):found->second.summary;
     }
 
 };
@@ -538,7 +655,9 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
         for(u32 n=0;n<function.insns.size();++n)if(!function.insns[n].dead && (function.insns[n].op==MintOp::kCall||function.insns[n].op==MintOp::kCallInd)) {
             if(prepared.calls.size()>=4096)continue;
             auto effect=summaries.call(context,n);
-            if(effect.writes.size()>65536-effectRanges){effect.complete=false;effect.writes.clear();}
+            if(effect.writes.size()>65536-effectRanges) {
+                effect.state=MemorySummaryState::kUnknown;effect.reason=MemorySummaryReason::kBudget;effect.writes.clear();
+            }
             effectRanges+=effect.writes.size();callByInstruction[n]=static_cast<u32>(prepared.calls.size());prepared.calls.push_back(std::move(effect));
         }
         prepared.dependencies=std::move(summaries.dependencies);
@@ -549,8 +668,15 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
         const auto& insn=function.insns[index];if(insn.dead)continue;
         if(barrier(insn.op)) {
             const auto call=callByInstruction[index];
-            if(call<prepared.calls.size()&&prepared.calls[call].complete) {
-                if(prepared.calls[call].writes.empty())++prepared.readOnlyCalls;else ++prepared.selectiveCalls;
+            if(call<prepared.calls.size()) {
+                const auto& effect=prepared.calls[call];
+                if(effect.state==MemorySummaryState::kClean)++prepared.readOnlyCalls;
+                else if(effect.state==MemorySummaryState::kWrites)++prepared.selectiveCalls;
+                else {
+                    ++prepared.callBarriers;
+                    if(effect.reason==MemorySummaryReason::kUnrootedWrite)++prepared.escapedCalls;
+                    else if(effect.reason==MemorySummaryReason::kReturnContract)++prepared.returnContractRejections;
+                }
             } else ++prepared.callBarriers;
         }
         if(!readMemory(insn.op) && !writeMemory(insn.op))continue;
@@ -621,7 +747,7 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
             }
             if(barrier(insn.op)) {
                 const auto call=callByInstruction[i];
-                if(call<prepared.calls.size()&&prepared.calls[call].complete) {
+                if(call<prepared.calls.size()&&prepared.calls[call].state!=MemorySummaryState::kUnknown) {
                     for(const auto& write:prepared.calls[call].writes)for(auto it=state.begin();it!=state.end();) {
                         if(memoryMayAlias(it->first.address,it->first.width,write.address,write.width))it=state.erase(it);else ++it;
                     }
@@ -645,8 +771,30 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
     prepared.analyzedFunction=&function;prepared.functionFingerprint=fingerprint(function);
     *result=std::move(prepared);return Status::success();
 }
+namespace {
+const char* summaryStateName(MemorySummaryState state) {
+    switch(state) {
+    case MemorySummaryState::kClean:return "clean";
+    case MemorySummaryState::kWrites:return "writes";
+    case MemorySummaryState::kUnknown:return "unknown";
+    }
+    return "unknown";
+}
+const char* summaryReasonName(MemorySummaryReason reason) {
+    switch(reason) {
+    case MemorySummaryReason::kNone:return "-";
+    case MemorySummaryReason::kNoBody:return "no-body";
+    case MemorySummaryReason::kUnrootedWrite:return "escaped-write";
+    case MemorySummaryReason::kUnmodeledEffect:return "unmodeled-effect";
+    case MemorySummaryReason::kReturnContract:return "return-contract";
+    case MemorySummaryReason::kBudget:return "budget";
+    case MemorySummaryReason::kNotConverged:return "not-converged";
+    }
+    return "-";
+}
+}
 std::string MemoryAnalysis::toText(const SsaFunction& function) const {
-    std::ostringstream out;out<<"Memory SSA evidence: "<<exactDependencies<<" exact store/load dependencies; "<<phis.size()<<" all-path memory merges; "<<agreedValueDependencies<<" agreed-value dependencies; "<<callBarriers<<" call/intrinsic barriers; "<<readOnlyCalls<<" proven read-only calls; "<<selectiveCalls<<" bounded write-effect calls; "<<unknownWrites<<" unknown writes; "<<unresolvedAccesses<<" unresolved accesses\n";
+    std::ostringstream out;out<<"Memory SSA evidence: "<<exactDependencies<<" exact store/load dependencies; "<<phis.size()<<" all-path memory merges; "<<agreedValueDependencies<<" agreed-value dependencies; "<<callBarriers<<" call/intrinsic barriers ("<<escapedCalls<<" with escaped writes; "<<returnContractRejections<<" rejected return contracts); "<<readOnlyCalls<<" proven read-only calls; "<<selectiveCalls<<" bounded write-effect calls; "<<unknownWrites<<" unknown writes; "<<unresolvedAccesses<<" unresolved accesses\n";
     for(const auto& access:accesses) {
         if(out.tellp()>1024*1024){out<<"[truncated]\n";break;}
         out<<"0x"<<std::hex<<(access.instruction<function.insns.size()?function.insns[access.instruction].address:0)<<std::dec<<(access.store?" store ":" load ")<<unsigned(access.width)<<" bytes at ";
@@ -665,7 +813,7 @@ std::string MemoryAnalysis::toText(const SsaFunction& function) const {
         if(out.tellp()>1024*1024){out<<"[truncated]\n";break;}
         out<<"call insn "<<call.instruction<<" target=";
         if(call.target==kNoAddress)out<<"unknown";else out<<"0x"<<std::hex<<call.target<<std::dec;
-        out<<(call.complete?" verified body effects; writes=":" unknown effects; writes=")<<call.writes.size()<<'\n';
+        out<<(call.state==MemorySummaryState::kUnknown?" unknown effects":" verified body effects")<<" ("<<summaryStateName(call.state)<<","<<summaryReasonName(call.reason)<<",writes="<<call.writes.size()<<",overlaps="<<call.overlaps<<')'<<'\n';
     }
     return out.str();
 }

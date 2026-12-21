@@ -1,14 +1,27 @@
 #include "mint/session.h"
+#ifdef MINT_HOST_TEST_SESSION_EDIT
+#include "session_edit_test_hook.h"
+#endif
+#ifdef MINT_HOST_TEST_PROJECT_IO
+#include "project_io_test_hook.h"
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
+#include <cstdlib>
 #include <sstream>
 #include <tuple>
 #include <fstream>
 #include <fcntl.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <cerrno>
 #include <functional>
+#ifdef __ANDROID__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #include "mint/analysis/demangle.h"
 #include "mint/analysis/reference_analysis.h"
 #include "mint/ssa/ssa_builder.h"
@@ -16,7 +29,37 @@
 #include "mint/analysis/abi_model.h"
 
 namespace mint {
+#ifdef MINT_HOST_TEST_SESSION_EDIT
 namespace {
+thread_local testing::SessionEditHooks sessionEditHooksStorage;
+}
+void testing::setSessionEditHooks(testing::SessionEditHooks hooks) { sessionEditHooksStorage = std::move(hooks); }
+const testing::SessionEditHooks& testing::sessionEditHooks() { return sessionEditHooksStorage; }
+#endif
+#ifdef MINT_HOST_TEST_PROJECT_IO
+namespace {
+thread_local testing::ProjectIoHooks projectIoHooksStorage;
+}
+void testing::setProjectIoHooks(testing::ProjectIoHooks hooks) { projectIoHooksStorage = std::move(hooks); }
+const testing::ProjectIoHooks& testing::projectIoHooks() { return projectIoHooksStorage; }
+#endif
+namespace {
+int publishExport(const char* temporary, const char* destination) {
+#if defined(__ANDROID__)
+#if defined(__NR_renameat2) && defined(RENAME_NOREPLACE)
+    // Android app storage may deny hard links. Use the kernel entry point so
+    // this works without a Bionic renameat2 symbol at Mint's minimum API level.
+    return static_cast<int>(::syscall(__NR_renameat2, AT_FDCWD, temporary,
+                                      AT_FDCWD, destination, RENAME_NOREPLACE));
+#else
+    errno = ENOSYS;
+    return -1;
+#endif
+#else
+    return ::link(temporary, destination);
+#endif
+}
+
 std::string hex(Address a) { char b[32]; std::snprintf(b,sizeof(b),"%llx",static_cast<unsigned long long>(a)); return b; }
 std::string lower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
 std::string oneLine(std::string s) { for (char& c : s) if (c == '\n' || c == '\r' || c == '\t') c = ' '; return s; }
@@ -32,6 +75,28 @@ u64 cstringSize(const MemoryMap& memory,Address address) {
     const auto bytes=memory.viewAt(address,4096);
     for(size_t i=0;i<bytes.size();++i)if(bytes.data()[i]==0)return i+1;
     return 0;
+}
+// The two temporary patterns `Program::save` and `AnalysisCache::save` create
+// next to their target. Nothing else in the directory is reported. `readdir`
+// order is not promised, so the cap is applied after sorting: with more matches
+// than the cap the reported set must still be the first ones by name.
+std::vector<std::string> leftoverTemporaries(const std::string& path) {
+    std::vector<std::string> result;
+    if(path.empty())return result;
+    const auto slash=path.find_last_of('/');
+    const auto parent=slash==std::string::npos?".":slash==0?"/":path.substr(0,slash);
+    const auto base=slash==std::string::npos?path:path.substr(slash+1);
+    DIR* directory=::opendir(parent.c_str());if(!directory)return result;
+    const auto project=base+".tmp.", cache=base+".analysis.tmp.";
+    while(const dirent* entry=::readdir(directory)) {
+        const std::string name=entry->d_name;
+        if(name.rfind(project,0)!=0 && name.rfind(cache,0)!=0)continue;
+        result.push_back(name);
+    }
+    ::closedir(directory);
+    std::sort(result.begin(),result.end());
+    if(result.size()>32)result.resize(32);
+    return result;
 }
 }
 u64 Session::dataSize(Address address,const std::string& type,const DataTypeManager& types) const {
@@ -71,15 +136,110 @@ Status Session::attachProject(const std::string& path) {
     if(image_.format()==ImageFormat::kRaw && image_.memory().byteOrder()==ByteOrder::kBig)architecture+=":be";
     const auto source=std::string(image_.formatName())+":"+architecture+":"+hex(image_.entryPoint())+":"+hex(image_.imageBase())+":"+hex(fingerprint);
     Program candidate(image_.pointerSize());auto status=candidate.setImportedTypes(importedDebugTypes());if(!status.ok())return status;
-    status=candidate.open(path,source);if(!status.ok())return status;
     ElfImage trial;
-    if(!isDexLike()){status=prepareUserImage(candidate.annotations(),candidate.types(),&trial);if(!status.ok())return status;}
+    SignatureLibrary signatures;
+    status = candidate.open(path, source, [&](const auto& annotations, const auto& types) {
+        if (isDexLike()) return Status::success();
+        return prepareUserImage(annotations, types, &trial, &signatures);
+    });
+    if (!status.ok()) return status;
+    // Everything below adopts the candidate. The previous binding is kept so a
+    // failure in the half a caller can still lose — the image rebuild and the
+    // republication of the analysis — returns the session to the project it had.
+    const std::string previousPath=program_.path();
+    const bool previousAnalyzed=analyzed_;
     program_=std::move(candidate);debugStateAccepted=true;
+    if (!isDexLike()) {
+        image_ = std::move(trial);
+        program_.bindMemory(image_.memory());
+        signatures_ = std::move(signatures);
+    }
     analysisCachePath_=isDexLike()?"":path+".analysis";
+    // The plugin crash record belongs to the project, so it is bound only once the
+    // project is accepted: a killed process then leaves the loaded names behind.
+    plugins_.bindProject(path);
+    // The adopted overlay and image replace the previous revision, so nothing
+    // rendered from it may be served afterwards, whatever the caller does next.
+    invalidateAllArtifacts("import");
     allowCacheRestore_=true;analysisCacheDiagnostic_.clear();
-    status=applyUserModel();if(!status.ok())return status;
-    if(!analyzed_) return Status::success();
-    analyzed_=false;programReport_={};return analyze();
+    prototypeEvidence_ = {};
+    prototypeEvidenceBuilt_ = false;
+    // Leftovers of a killed save sit next to this Project; note them so the
+    // reopen reports an unfinished operation instead of silently forgetting it.
+    interrupted_=leftoverTemporaries(path);
+    if(!previousAnalyzed) return Status::success();
+    analyzed_=false;programReport_={};
+#ifdef MINT_HOST_TEST_PROJECT_IO
+    if(testing::projectIoHooks().beforeImportCommit && !testing::projectIoHooks().beforeImportCommit("import"))
+        status=Status::error(ErrorCode::kInternalError,"injected derived publication failure at import");
+    else
+      status=analyze();
+#else
+    status=analyze();
+#endif
+    return status.ok()?status:rollbackImport(previousPath,status);
+}
+Status Session::rollbackImport(const std::string& previousPath,Status cause) {
+    // The imported file itself stays a complete, valid revision: rename already
+    // committed it. What is restored is the session, which must never be left
+    // showing the abandoned project's overlay next to no analysis.
+    if(previousPath.empty()) {
+        analyzed_=false;analysisPhase_.store(AnalysisPhase::kIdle);
+        interrupted_.clear();
+        analysisMode_="unavailable";
+        analysisReason_="import failed and there was no previous program to return to: "+cause.toString();
+        return Status::error(ErrorCode::kInternalError,cause.message()+"; no previous program to restore");
+    }
+    Program previous(image_.pointerSize());
+    // Decode only: this path restores a Program that something just failed on,
+    // so it must not add a second storage requirement of its own. The next
+    // ordinary open migrates the older revision.
+    auto status=previous.open(previousPath, {}, {}, false);
+    if(status.ok())program_=std::move(previous);
+    const auto debugStatus=restoreExternalDebug(previousPath);
+    // applyUserModel rebuilds the patched image and the signature library from
+    // the restored overlay instead of from the abandoned one.
+    if(status.ok())status=applyUserModel();
+    analysisCachePath_=previousPath+".analysis";
+    plugins_.bindProject(previousPath);
+    interrupted_=leftoverTemporaries(previousPath);
+    analysisCacheDiagnostic_.clear();programReport_={};
+    invalidateAllArtifacts("import-rollback");
+    prototypeEvidence_={};prototypeEvidenceBuilt_=false;
+    if(status.ok()) {
+        // The failed import may have republished the cache for its own overlay,
+        // so recompute rather than trust a store keyed by the project path.
+        const bool cache=allowCacheRestore_;allowCacheRestore_=false;cancel_.store(false);
+        status=analyze();allowCacheRestore_=cache;
+    }
+    const std::string note="; import rolled back, previous program preserved";
+    if(status.ok()) {
+        if(!debugStatus.ok()){status=debugStatus;}
+        else {
+            analysisReason_+="; previous program restored after a failed import";
+            return Status::error(cause.code(),cause.message()+note);
+        }
+    }
+    analyzed_=false;analysisPhase_.store(AnalysisPhase::kIdle);
+    analysisMode_="unavailable";
+    analysisReason_="import failed and the previous program could not be restored: "+status.toString();
+    return Status::error(ErrorCode::kInternalError,cause.message()+"; previous program not restored: "+status.message());
+}
+std::string Session::recoveryText() const {
+    // The policy, not only the state: the committed Project is authoritative, the
+    // leftovers of a killed process are ignored, and history is session-only.
+    std::string out="recovery: ";
+    if(program_.path().empty())out+="no project bound";
+    else if(interrupted_.empty())out+="no unfinished save or cache write";
+    else {
+        out+=std::to_string(interrupted_.size())+" unfinished save/cache file";
+        if(interrupted_.size()!=1)out+='s';
+        out+=" ignored, never read; the last published revision is kept whole:";
+        for(const auto& name:interrupted_)out+=' '+name;
+    }
+    out+="; undo/redo history is session-only and is not restored (at most "+
+        std::to_string(Program::kHistoryDepth)+" steps are kept)\n";
+    return out;
 }
 Status Session::openMachOPath(const std::string& path,Arch architecture) {
     beginOpen();auto status=file_.open(path);if(!status.ok())return status;
@@ -92,13 +252,16 @@ Status Session::openMachOPath(const std::string& path,Arch architecture) {
 }
 Status Session::applyUserModel() {
     if(isDexLike())return Status::success();
-    ElfImage trial;auto status=prepareUserImage(program_.annotations(),program_.types(),&trial);if(!status.ok())return status;
+    ElfImage trial;
+    SignatureLibrary signatures;
+    auto status = prepareUserImage(program_.annotations(), program_.types(), &trial, &signatures);
+    if (!status.ok()) return status;
     image_=std::move(trial);program_.bindMemory(image_.memory());
-    signatures_=SignatureLibrary{};const auto library=program_.get(0,"signature-library");
-    if(!library.empty()){status=signatures_.deserialize(library);if(!status.ok())return status;}
+    signatures_ = std::move(signatures);
     return Status::success();
 }
-Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotations,const DataTypeManager& types,ElfImage* result) const {
+Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotations,
+                                 const DataTypeManager& types, ElfImage* result, SignatureLibrary* signatures) const {
     *result=image_;result->resetPatches();std::vector<std::pair<Address,Address>> patchRanges;
     for(const auto& entry:annotations)if(entry.kind=="patch") {
         std::vector<u8> bytes;auto status=patchBytes(entry.value,&bytes);if(!status.ok())return status;
@@ -109,7 +272,14 @@ Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotatio
     std::vector<std::pair<Address,Address>> dataRanges;
     for(const auto& entry:annotations) {
         if(entry.kind!="type-library" && entry.kind!="signature-library" && entry.kind!="source" && !result->memory().isMapped(entry.address))return Status::error(ErrorCode::kBadFormat,"persisted annotation address is not mapped");
-        if(entry.kind=="signature-library") {SignatureLibrary library;auto status=library.deserialize(entry.value);if(!status.ok())return status;status=library.validateFor(*result);if(!status.ok())return status;}
+        if (entry.kind == "signature-library") {
+            SignatureLibrary library;
+            auto status = library.deserialize(entry.value);
+            if (!status.ok()) return status;
+            status = library.validateFor(*result);
+            if (!status.ok()) return status;
+            if (signatures) *signatures = std::move(library);
+        }
         if(entry.kind=="function" && (entry.value!="code" || !result->memory().isExecutable(entry.address) || (result->arch()==Arch::kAArch64 && entry.address%4)))return Status::error(ErrorCode::kBadFormat,"invalid persisted function seed");
         if(entry.kind=="data") {
             u64 size=0;
@@ -129,6 +299,12 @@ Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotatio
     return Status::success();
 }
 Status Session::reanalyze() {
+    // Every rebuild enters here. The rendered artifacts of the previous revision
+    // must not survive it even though the overlay is unchanged: a reanalyze can
+    // follow a rolled-back import or a discarded cache, and serving the earlier
+    // rendering next to the new analysis is exactly the stale read this contract
+    // exists to prevent.
+    invalidateAllArtifacts("reanalyze");
     prototypeEvidence_={};prototypeEvidenceBuilt_=false;
     analyzed_=false;cancel_.store(false);programReport_={};program_.invalidateReferences();
     auto status=applyUserModel();if(!status.ok())return status;
@@ -137,6 +313,16 @@ Status Session::reanalyze() {
 }
 Status Session::defineType(const std::string& declaration) {
     auto types=program_.types();auto status=types.define(declaration);if(!status.ok())return status;
+    return editAnnotation(0,"type-library",types.serialize());
+}
+Status Session::observeType(Address runtimeAddress, const std::string& declaration, u8 confidence) {
+    if(isDexLike())return Status::error(ErrorCode::kUnsupported,"observed types require a native Program");
+    auto types=program_.types();
+    // The generation identifies the run the sample belongs to; a stale
+    // generation is a different observation, never a silent replacement of it.
+    const std::vector<std::string> dependencies{
+        "run:"+std::to_string(debugger_.snapshot().targetGeneration)+"@"+hex(runtimeAddress)};
+    auto status=types.observe(declaration,dependencies,confidence);if(!status.ok())return status;
     return editAnnotation(0,"type-library",types.serialize());
 }
 Status Session::importLibrary(const std::string& text,bool signatures) {
@@ -159,19 +345,22 @@ Status Session::eraseType(const std::string& name) {
     auto types=program_.types();auto status=types.erase(name);if(!status.ok())return status;
     return editAnnotation(0,"type-library",types.serialize());
 }
-Status Session::editAnnotation(Address address, const std::string& kind, const std::string& value) {
-    if (isDexLike()) return Status::error(ErrorCode::kUnsupported,"program edits require a native binary");
+Status Session::validateAnnotation(const EditRequest& edit, std::vector<ProgramAnnotation>& overlay,
+                                   const DataTypeManager& types) {
+    const Address address = edit.address;
+    const std::string& kind = edit.kind;
+    const std::string& value = edit.value;
     if (kind=="source")return Status::error(ErrorCode::kBadFormat,"source identity is read-only");
     if (kind!="type-library" && kind!="signature-library" && !image_.memory().isMapped(address)) return Status::error(ErrorCode::kNotFound,"address is not mapped");
     if (kind=="function" && !value.empty() && (value!="code" || !image_.memory().isExecutable(address)))return Status::error(ErrorCode::kBadFormat,"function seed requires executable address and value 'code'");
     if(kind=="function" && !value.empty()) {
         if(image_.arch()==Arch::kAArch64 && address%4)return Status::error(ErrorCode::kBadFormat,"AArch64 function entry must be 4-byte aligned");
-        for(const auto& e:program_.annotations())if(e.kind=="data" && address>=e.address && address-e.address<dataSize(e.address,e.value,program_.types()))return Status::error(ErrorCode::kBadFormat,"function seed lies inside defined data");
+        for(const auto& e:overlay)if(e.kind=="data" && address>=e.address && address-e.address<dataSize(e.address,e.value,types))return Status::error(ErrorCode::kBadFormat,"function seed lies inside defined data");
     }
     if (kind=="patch" && !value.empty()) {
         std::vector<u8> bytes;auto status=patchBytes(value,&bytes);if(!status.ok())return status;
         u64 offset;if(bytes.empty() || !image_.fileOffsetAt(address,bytes.size(),&offset))return Status::error(ErrorCode::kBadFormat,"patch must be uniquely mapped and file-backed");
-        for(const auto& e:program_.annotations())if(e.kind=="patch" && e.address!=address) {
+        for(const auto& e:overlay)if(e.kind=="patch" && e.address!=address) {
             std::vector<u8> other;patchBytes(e.value,&other);
             if(e.address<address+bytes.size() && address<e.address+other.size())return Status::error(ErrorCode::kBadFormat,"patch overlaps another patch");
         }
@@ -181,7 +370,7 @@ Status Session::editAnnotation(Address address, const std::string& kind, const s
         prototype=effectivePrototype(std::move(prototype));
         if (!analyzer_.functionAt(address)) return Status::error(ErrorCode::kNotFound,"prototype requires a function entry");
         const auto mode=image_.architectureAt(address);
-        AbiModel model;status=buildAbiModel(mode,prototype,&model,[this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);});
+        AbiModel model;status=buildAbiModel(mode,prototype,&model,[&](const std::string& type,DataTypeLayout* layout){return types.resolve(type,layout);});
         if(!status.ok())return status;
     }
     if(kind=="signature-library" && !value.empty()) {
@@ -189,7 +378,7 @@ Status Session::editAnnotation(Address address, const std::string& kind, const s
         status=library.validateFor(image_);if(!status.ok())return status;
     }
     if (kind == "data" && !value.empty()) {
-        u64 width = dataSize(address,value,program_.types());
+        u64 width = dataSize(address,value,types);
         if(!width || width>16*1024*1024)return Status::error(ErrorCode::kBadFormat,"invalid/oversized data type");
         if (value == "cstring") {
             std::string text;
@@ -198,42 +387,124 @@ Status Session::editAnnotation(Address address, const std::string& kind, const s
         }
         const auto* segment = image_.memory().segmentAt(address);
         if (width > segment->end() - address) return Status::error(ErrorCode::kTruncated,"data crosses a memory segment");
-        for(const auto& e:program_.annotations())if(e.kind=="function" && e.address>=address && e.address-address<width)return Status::error(ErrorCode::kBadFormat,"data overlaps an explicit function seed");
-        for (const auto& entry : program_.annotations()) if (entry.kind == "data") {
-            u64 other = dataSize(entry.address,entry.value,program_.types());
+        for(const auto& e:overlay)if(e.kind=="function" && e.address>=address && e.address-address<width)return Status::error(ErrorCode::kBadFormat,"data overlaps an explicit function seed");
+        for (const auto& entry : overlay) if (entry.kind == "data") {
+            u64 other = dataSize(entry.address,entry.value,types);
             if (entry.value == "cstring") { std::string text; if (image_.memory().readCString(entry.address,&text,4096)) other = text.size()+1; }
             if (entry.address != address && entry.address < address + width && address < entry.address + other)
                 return Status::error(ErrorCode::kBadFormat,"data overlaps another definition");
         }
     }
     if(kind=="type-library") {
-        DataTypeManager types(image_.pointerSize());auto status=types.deserialize(value);if(!status.ok())return status;
+        DataTypeManager library(image_.pointerSize());auto status=library.deserialize(value);if(!status.ok())return status;
         std::vector<std::pair<Address,u64>> ranges;
-        for(const auto& e:program_.annotations())if(e.kind=="data") {
-            const auto width=dataSize(e.address,e.value,types);const auto* segment=image_.memory().segmentAt(e.address);
+        for(const auto& e:overlay)if(e.kind=="data") {
+            const auto width=dataSize(e.address,e.value,library);const auto* segment=image_.memory().segmentAt(e.address);
             if(!segment || !width || width>segment->end()-e.address)return Status::error(ErrorCode::kBadFormat,"type edit would invalidate a mapped data definition");
-            for(const auto& seed:program_.annotations())if(seed.kind=="function" && seed.address>=e.address && seed.address-e.address<width)return Status::error(ErrorCode::kBadFormat,"type edit would overlap a function seed");
+            for(const auto& seed:overlay)if(seed.kind=="function" && seed.address>=e.address && seed.address-e.address<width)return Status::error(ErrorCode::kBadFormat,"type edit would overlap a function seed");
             ranges.push_back({e.address,e.address+width});
         }
         std::sort(ranges.begin(),ranges.end());for(size_t i=1;i<ranges.size();++i)if(ranges[i].first<ranges[i-1].second)return Status::error(ErrorCode::kBadFormat,"type edit would overlap data definitions");
     }
-    const bool structural=kind=="data" || kind=="function" || kind=="patch" || kind=="type-library";
-    ElfImage trial;
-    if(structural) {
-        auto entries=program_.annotations();entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const auto& e){return e.address==address && e.kind==kind;}),entries.end());
-        if(!value.empty())entries.push_back({address,kind,value});
-        auto types=program_.types();if(kind=="type-library"){auto status=types.deserialize(value);if(!status.ok())return status;}
-        auto status=prepareUserImage(entries,types,&trial);if(!status.ok())return status;
+    return Status::success();
+}
+Status Session::editAnnotation(Address address, const std::string& kind, const std::string& value) {
+    return editAnnotations({{address, kind, value}});
+}
+Status Session::editAnnotations(const std::vector<EditRequest>& edits) {
+    if (isDexLike()) return Status::error(ErrorCode::kUnsupported,"program edits require a native binary");
+    if (edits.empty()) return Status::error(ErrorCode::kBadFormat,"an edit needs at least one record");
+    if (edits.size() > Program::kMaxBatchRecords)
+        return Status::error(ErrorCode::kTooLarge,
+            "an atomic edit carries at most " + std::to_string(Program::kMaxBatchRecords) + " records");
+    // Every record is validated against the tentative overlay of the records
+    // before it, so "record two is invalid" is a refusal of the whole batch
+    // rather than a half-applied revision.
+    auto entries = program_.annotations();
+    // The effective type model for a tentative overlay: the imported facts plus
+    // the library the batch builds up, exactly as Program::validate will see it.
+    auto effectiveTypes = [&](const std::vector<ProgramAnnotation>& overlay) {
+        DataTypeManager types = importedDebugTypes();
+        for (const auto& entry : overlay)
+            if (entry.kind=="type-library") { auto candidate = types; if (candidate.mergeLibrary(entry.value).ok()) types = std::move(candidate); }
+        return types;
+    };
+    bool structural = false;
+    for (const auto& edit : edits) {
+        auto status = validateAnnotation(edit, entries, effectiveTypes(entries));
+        if (!status.ok()) return status;
+        if (invalidation::invalidatesDiscovery(edit.kind)) structural = true;
+        entries.erase(std::remove_if(entries.begin(), entries.end(),
+            [&](const auto& entry){ return entry.address==edit.address && entry.kind==edit.kind; }), entries.end());
+        if (!edit.value.empty()) entries.push_back({edit.address, edit.kind, edit.value});
     }
-    const auto before=program_.annotations();
-    auto status=program_.edit(address,kind,value);
-    if(!status.ok())return status;status=updateAfterEdit(before,structural?&trial:nullptr);
-    if(status.ok())notifyPluginEvent(MINT_EVENT_ANNOTATION_CHANGED,address,kind);return status;
+    // One image is prepared for the whole batch: the derived half is a single
+    // republication, never one per record.
+    ElfImage trial;
+    if (structural) {
+        auto status=prepareUserImage(entries,effectiveTypes(entries),&trial);if(!status.ok())return status;
+    }
+    // Everything above validated a tentative revision without touching live
+    // state. The checkpoint below is what makes the commit below reversible.
+    Program::Checkpoint checkpoint;
+    auto status=program_.checkpoint(&checkpoint);if(!status.ok())return status;
+    const auto before=checkpoint.annotations();
+    std::vector<Program::Edit> records;
+    records.reserve(edits.size());
+    for (const auto& edit : edits) records.push_back({edit.address, edit.kind, edit.value});
+    status=program_.editMany(records);
+    if(!status.ok())return status;
+    const char* stage = edits.size() > 1 ? "edit-batch" : "edit";
+    status=refreshAfterCommit(stage,before,structural?&trial:nullptr);
+    if(status.ok())for(const auto& edit:edits)notifyPluginEvent(MINT_EVENT_ANNOTATION_CHANGED,edit.address,edit.kind);
+    else status=rollbackEdit(checkpoint,status);
+    return status;
+}
+Status Session::editBatchText(const std::string& spec) {
+    if (spec.size() > 65536) return Status::error(ErrorCode::kTooLarge,"edit batch exceeds 64 KiB");
+    std::vector<EditRequest> edits;
+    size_t start = 0;
+    while (start <= spec.size()) {
+        auto end = spec.find_first_of(";\n", start);
+        if (end == std::string::npos) end = spec.size();
+        std::string line = spec.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back()=='\r') line.pop_back();
+        const auto first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first]=='#') continue;
+        std::istringstream fields(line.substr(first));
+        std::string textAddress, kind;
+        if (!(fields >> textAddress >> kind))
+            return Status::error(ErrorCode::kBadFormat,"edit batch record " + std::to_string(edits.size() + 1) + " requires an address and a kind");
+        char* parsed = nullptr;
+        const auto address = std::strtoull(textAddress.c_str(), &parsed, 0);
+        if (parsed == textAddress.c_str() || *parsed != '\0' || textAddress.empty())
+            return Status::error(ErrorCode::kBadFormat,"edit batch address '" + textAddress + "' is not a number");
+        std::string value;
+        std::getline(fields, value);
+        if (!value.empty() && value[0]==' ') value.erase(0,1);
+        if (edits.size() >= Program::kMaxBatchRecords)
+            return Status::error(ErrorCode::kTooLarge,"an atomic edit carries at most " + std::to_string(Program::kMaxBatchRecords) + " records");
+        edits.push_back({static_cast<Address>(address), kind, value});
+    }
+    if (edits.empty()) return Status::error(ErrorCode::kBadFormat,"edit batch carries no record");
+    return editAnnotations(edits);
 }
 Status Session::undoEdit(bool redo) {
-    const auto before=program_.annotations();
-    auto status = redo ? program_.redo() : program_.undo();
-    return status.ok()?updateAfterEdit(before):status;
+    Program::Checkpoint checkpoint;
+    auto status=program_.checkpoint(&checkpoint);if(!status.ok())return status;
+    const auto before=checkpoint.annotations();
+    status = redo ? program_.redo() : program_.undo();
+    if(!status.ok())return status;
+    status=refreshAfterCommit(redo?"redo":"undo",before,nullptr);
+    return status.ok()?status:rollbackEdit(checkpoint,status);
+}
+Status Session::refreshAfterCommit(const std::string& stage,const std::vector<ProgramAnnotation>& before,ElfImage* prepared) {
+#ifdef MINT_HOST_TEST_SESSION_EDIT
+    if(testing::sessionEditHooks().beforeRefresh && !testing::sessionEditHooks().beforeRefresh(stage))
+        return Status::error(ErrorCode::kInternalError,"injected derived publication failure at "+stage);
+#endif
+    return updateAfterEdit(before,prepared);
 }
 std::string Session::nameAt(Address address) const {
     auto name = program_.get(address,"name");
@@ -250,6 +521,12 @@ std::string Session::displayNameAt(Address address) const { return demangleSymbo
 std::string Session::memoryBlocksText() const {
     std::string out="Format: "+std::string(image_.formatName())+" | "+architectureName(image_.arch())+" | revision "+std::to_string(program_.revision())+"\n";
     out+="Data byte order: "+std::string(image_.memory().byteOrder()==ByteOrder::kBig?"big-endian":"little-endian")+"\n";
+    if(!image_.patchedMetadata().empty()) {
+        out+="Patched bytes land in original-container metadata (not re-read):";
+        for(const auto& region:image_.patchedMetadata())out+=' '+region;
+        out+='\n';
+        if(image_.patchedHeader())out+="Header patch: entry point, segment layout, section list and table counts are still the original file's\n";
+    }
     out+=analysisStatusText();
     for(const auto& block:program_.memory().segments()) {
         out+=hex(block.start)+"\t"+block.name+" [0x"+hex(block.start)+", 0x"+hex(block.end())+") ";
@@ -262,6 +539,21 @@ std::string Session::provenanceText(Address address) const {
     const Function* fn=analyzer_.functionContaining(address);
     if(!fn)return "No discovered function contains this address.\n";
     std::string out="Function: "+displayNameAt(fn->entry)+" @ 0x"+hex(fn->entry)+"\nOrigin: "+functionOriginName(fn->origin)+"\n";
+    out+="Entry evidence: "+std::string(entryEvidenceName(fn->entryEvidence))+" ("+
+        (fn->entryEvidence==EntryEvidence::kProven
+             ? "authoritative metadata or an exact call target"
+             : fn->entryEvidence==EntryEvidence::kShared
+             ? "these bytes are also interior code of another function"
+             : fn->entryEvidence==EntryEvidence::kTailExit
+             ? "no caller; a neighbour only falls off its end into this entry"
+             : fn->entryEvidence==EntryEvidence::kLooksLikeData
+             ? "unproved, and the body has no control transfer at all"
+             : "heuristic root, not proved")+")\n";
+    if(!fn->exitedTo.empty()) {
+        out+="Falls off its end into:";
+        for(Address exit:fn->exitedTo)out+=" 0x"+hex(exit);
+        out+='\n';
+    }
     out+="Confidence: "+std::string(fn->origin==FunctionOrigin::kLinearSweep?"heuristic":"metadata, direct reachability, or explicit user decision")+" (not a proof of semantics)\n";
     out+="Incomplete flow: "+std::string(fn->incomplete?"yes":"no")+"\nIndirect jumps: "+std::to_string(fn->indirectJumps)+"; recovered sites: "+std::to_string(fn->resolvedIndirectJumps.size())+"\nUndecodable sites: "+std::to_string(fn->undecodableSites)+"\n";
     const auto evidence=analyzer_.indirectFlowReports().find(fn->entry);
@@ -277,26 +569,62 @@ std::string Session::provenanceText(Address address) const {
 }
 Status Session::exportPatchedCopy(const std::string& path) const {
     if(isDexLike() || !loaded_)return Status::error(ErrorCode::kUnsupported,"patched export requires native input");
-    // O_EXCL also refuses the original input and existing exports. The mapped
-    // source is never writable; cleanup only removes this newly created file.
-    int fd=::open(path.c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);
-    if(fd<0)return Status::error(ErrorCode::kIoError,"export destination must be a new writable file");
-    bool ok=true;size_t written=0;
+    // Build and sync a sibling temporary, then publish it atomically without
+    // replacing an existing name. An interrupted export leaves the requested
+    // name absent or complete and preserves the original input.
+    if(::access(path.c_str(),F_OK)==0)return Status::error(ErrorCode::kIoError,"export destination must be a new writable file");
+    std::string temporary=path+".tmp.XXXXXX";
+    int fd=::mkstemp(temporary.data());
+    if(fd<0)return Status::error(ErrorCode::kIoError,
+        std::string("export transaction: create temporary file: ")+std::strerror(errno));
+    ::fcntl(fd,F_SETFD,FD_CLOEXEC);
+    const char* stage="write export";
+    int failure=0;bool ok=true;
+    auto abandon=[&]{ ::unlink(temporary.c_str());
+        return Status::error(ErrorCode::kIoError,std::string("export transaction: ")+stage+": "+std::strerror(failure)); };
+#ifdef MINT_HOST_TEST_PROJECT_IO
+    const auto writeBytes=testing::projectIoHooks().write?testing::projectIoHooks().write: ::write;
+    const auto syncFile=testing::projectIoHooks().sync?testing::projectIoHooks().sync: ::fsync;
+    const auto publish=testing::projectIoHooks().publish?testing::projectIoHooks().publish:publishExport;
+#else
+    const auto writeBytes=::write;const auto syncFile=::fsync;const auto publish=publishExport;
+#endif
+    size_t written=0;
     while(written<file_.size()) {
-        auto n=::write(fd,file_.view().data()+written,std::min<size_t>(file_.size()-written,1024*1024));
-        if(n<0 && errno==EINTR)continue;if(n<=0){ok=false;break;}written+=static_cast<size_t>(n);
+        auto n=writeBytes(fd,file_.view().data()+written,std::min<size_t>(file_.size()-written,1024*1024));
+        if(n<0 && errno==EINTR)continue;if(n<=0){failure=n==0?EIO:errno;ok=false;break;}written+=static_cast<size_t>(n);
     }
     for(const auto& entry:program_.annotations())if(ok && entry.kind=="patch") {
         std::vector<u8> bytes;u64 offset=0;
         ok=patchBytes(entry.value,&bytes).ok() && image_.fileOffsetAt(entry.address,bytes.size(),&offset);
+        if(!ok){failure=EIO;stage="resolve patch";break;}
         size_t at=0;
         while(ok && at<bytes.size()) {
             auto n=::pwrite(fd,bytes.data()+at,bytes.size()-at,static_cast<off_t>(offset+at));
-            if(n<0 && errno==EINTR)continue;if(n<=0){ok=false;break;}at+=static_cast<size_t>(n);
+            if(n<0 && errno==EINTR)continue;if(n<=0){failure=n==0?EIO:errno;ok=false;break;}at+=static_cast<size_t>(n);
         }
+        stage="write patch";
     }
-    if(ok)ok=::fsync(fd)==0;if(::close(fd)!=0)ok=false;
-    if(!ok){::unlink(path.c_str());return Status::error(ErrorCode::kIoError,"patched export failed; incomplete new file removed");}
+    if(ok){stage="sync export";if(syncFile(fd)!=0){failure=errno;ok=false;}}
+    if(::close(fd)!=0&&ok){failure=errno;stage="close export";ok=false;}
+    if(ok){stage="publish export";if(publish(temporary.c_str(),path.c_str())!=0){failure=errno;ok=false;}}
+    if(!ok)return abandon();
+#ifdef MINT_HOST_TEST_PROJECT_IO
+    const auto afterPublish=testing::projectIoHooks().afterPublish;
+#else
+    const void (*afterPublish)()=nullptr;
+#endif
+    // Link publication leaves the staging name behind. Android's rename consumes it.
+#if !defined(__ANDROID__) || defined(MINT_HOST_TEST_PROJECT_IO)
+    ::unlink(temporary.c_str());
+#endif
+    if(afterPublish)afterPublish();
+    // Publication is the commit point. A directory sync failure cannot roll the
+    // export back, so the entry is best effort exactly as in Program::save.
+    const auto slash=path.find_last_of('/');
+    const auto parent=slash==std::string::npos?".":slash==0?"/":path.substr(0,slash);
+    const int directory=::open(parent.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if(directory>=0){::fsync(directory);::close(directory);}
     return Status::success();
 }
 UserPrototype Session::effectivePrototype(UserPrototype prototype) const {

@@ -1,0 +1,21 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/sdk03
+    Start 10: program_recovery
+1/6 Test #10: program_recovery .................   Passed    2.40 sec
+    Start 18: plugin_sdk
+2/6 Test #18: plugin_sdk .......................   Passed    0.19 sec
+    Start 19: architecture_sdk
+3/6 Test #19: architecture_sdk .................   Passed    0.12 sec
+    Start 56: security_open_contract
+4/6 Test #56: security_open_contract ...........   Passed    0.13 sec
+    Start 58: headless_summary
+5/6 Test #58: headless_summary .................   Passed    0.14 sec
+    Start 60: headless_script
+6/6 Test #60: headless_script ..................   Passed    1.05 sec
+
+100% tests passed out of 6
+
+Label Time Summary:
+prod003    =   2.40 sec*proc (1 test)
+
+Total Test time (real) =   4.02 sec
+ctest_status=0

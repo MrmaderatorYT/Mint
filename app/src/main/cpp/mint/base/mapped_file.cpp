@@ -45,7 +45,8 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
 
 Status MappedFile::open(const std::string& path) {
     close();
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    // Opening a FIFO without a writer must reach the regular-file check too.
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return errnoStatus("open " + path);
 
     Status status = openFd(fd);
@@ -66,10 +67,10 @@ Status MappedFile::openFd(int fd) {
     if (st.st_size <= 0) {
         return Status::error(ErrorCode::kBadFormat, "file is empty");
     }
-    const auto size = static_cast<size_t>(st.st_size);
-    if (size > kMaxMappedSize) {
+    if (static_cast<u64>(st.st_size) > kMaxMappedSize) {
         return Status::error(ErrorCode::kTooLarge, "file larger than 3 GiB");
     }
+    const auto size = static_cast<size_t>(st.st_size);
 
     void* base = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
     if (base == MAP_FAILED) return errnoStatus("mmap");

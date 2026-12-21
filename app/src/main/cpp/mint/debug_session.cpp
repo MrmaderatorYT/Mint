@@ -9,7 +9,15 @@ DataTypeManager Session::importedDebugTypes() const {
     for(const auto& type:debugInfo_.types)if(!type.declaration.empty())pending.push_back(type.declaration);
     std::string library="MINT_TYPES 1 "+std::to_string(image_.pointerSize())+'\n';
     for(const auto& declaration:pending)library+=declaration+'\n';
-    if(types.deserialize(library).ok())return types;
+    if(types.deserialize(library).ok()) {
+        // A debug DIE that names a type but whose storage this build cannot
+        // represent is still evidence. Keep the name visible with an explicit
+        // caveat instead of dropping it as if the metadata never mentioned it.
+        for(const auto& type:debugInfo_.types)
+            if(type.declaration.empty() && !type.name.empty())
+                types.note(type.name, TypeProvenanceRank::kDebugFact, kCaveatUnsupportedEncoding);
+        return types;
+    }
     const auto passes=pending.size();
     for(size_t pass=0;pass<passes && !pending.empty();++pass) {
         bool progress=false;
@@ -18,6 +26,9 @@ DataTypeManager Session::importedDebugTypes() const {
         }
         if(!progress)break;
     }
+    for(const auto& type:debugInfo_.types)
+        if(type.declaration.empty() && !type.name.empty())
+            types.note(type.name, TypeProvenanceRank::kDebugFact, kCaveatUnsupportedEncoding);
     return types;
 }
 void Session::loadDebugInfo() {
@@ -28,7 +39,10 @@ void Session::loadDebugInfo() {
         if(!status.ok()){debugInfo_.partial=true;debugInfo_.warnings.push_back(status.toString());}
     }
     program_=Program(image_.pointerSize());
-    const auto status=program_.setImportedTypes(importedDebugTypes());
+    // `partial` means this build already failed or truncated part of the
+    // metadata: keep the facts, but caveat them so they lose to analysis
+    // evidence instead of pretending to be authoritative.
+    const auto status=program_.setImportedTypes(importedDebugTypes(), debugInfo_.partial);
     if(!status.ok())debugInfo_.warnings.push_back("Debug types not adopted: "+status.toString());
 }
 std::string Session::sourceLocationText(Address address) const {

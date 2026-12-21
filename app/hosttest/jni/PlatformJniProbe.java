@@ -15,6 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -237,6 +239,12 @@ public final class PlatformJniProbe {
             check(session.runScript("mint.edit('0x1000','comment','denied')", false).contains("read-only") && session.annotation(0x1000, "comment").equals(previousComment), "read-only Lua cannot persist edits across JNI");
             check(session.runScript("mint.read('0xfffffffffffffffff',1)", false).contains("Script stopped") && session.runScript("mint.read(1.5,1)", false).contains("Script stopped"), "Lua rejects u64 overflow and floating-point addresses across JNI");
             check(session.runScript("while true do end", false).contains("instruction limit"), "Lua runaway script is stopped by instruction budget through JNI");
+            var cancelledScript = new java.util.concurrent.atomic.AtomicBoolean(true);
+            check(session.runScript("mint.edit('0x1000','comment','cancelled')", true, cancelledScript).contains("script cancelled")
+                    && session.annotation(0x1000, "comment").equals(previousComment), "Lua cancellation crosses JNI before any edit");
+            cancelledScript.set(false);
+            check(session.runScript("print('replacement run')", false, cancelledScript).contains("replacement run"),
+                    "JNI cancellation belongs to the given token");
             check(session.runScript("mint.edit('0x1000','comment','Lua JNI review'); print(mint.annotation('0x1000','comment'))", true).contains("Lua JNI review") && session.annotation(0x1000, "comment").equals("Lua JNI review"), "explicit Lua edit permission writes the same persistent Program");
             check(!session.runScript("mint.undo(); assert(mint.annotation('0x1000','comment')==''); mint.redo()", true).contains("Script stopped") && session.annotation(0x1000, "comment").equals("Lua JNI review"), "Lua undo/redo share Program transactions through JNI");
             check(session.runScript("print('session survived')", false).contains("session survived"), "Lua failures leave the JNI session usable");
@@ -244,7 +252,9 @@ public final class PlatformJniProbe {
             String plugins = session.pluginCommands();
             rejects(IllegalStateException.class, () -> session.loadPlugin(source.toString(), false), "native plugin load requires explicit trust before touching code");
             rejects(IllegalStateException.class, () -> session.runPlugin("not-loaded", "", false), "unknown plugin command rejected through JNI");
-            check(session.pluginCommands().equals(plugins) && plugins.contains("not sandboxed"), "failed plugin request preserves command registry and states native trust boundary");
+            check(session.pluginCommands().equals(plugins), "failed plugin request preserves command registry");
+            check(plugins.contains("unrestricted code inside Mint's own process")
+                    && plugins.contains("separate UID process over Binder"), "registry states the trusted and isolated plugin boundaries");
             check(session.debugger("status", 0, 0).contains("disconnected"), "debugger has no implicit connection or target launch");
             rejects(IllegalStateException.class, () -> session.connectDebugger("example.com", 3333, false, false), "debugger DNS endpoint refused before network through JNI");
             rejects(IllegalStateException.class, () -> session.connectDebugger("192.0.2.1", 3333, false, false), "unauthenticated remote debugger needs explicit acknowledgement through JNI");
@@ -258,7 +268,7 @@ public final class PlatformJniProbe {
             session.edit(0x1000, "prototype", "uint32_t(void)");
             rejects(IllegalStateException.class, () -> session.openComparison(target.toString(), sourceProject.toString(), true), "comparison cannot create competing writers for the source project");
             String diff = session.openComparison(target.toString(), targetProject.toString(), true);
-            check(diff.contains("Native binary diff") && diff.contains("0x1000 -> 0x1000") && diff.contains("No annotations are transferred automatically"), "semantic comparison consumes target persistent patch overlay without automatic transfer");
+            check(diff.contains("Native binary diff") && diff.contains("0x1000 -> 0x1000") && diff.contains("only applied when accepted") && diff.contains("Types and patches need exact proof"), "semantic comparison consumes target persistent patch overlay without automatic transfer");
             check(!diff.contains("0x1010 -> 0x1010"), "semantic diff retains changed constants rather than treating distinct patched functions as exact matches");
             check(session.comparison("preview", 0, 0, "").contains("0 applicable"), "diff candidates alone never authorize annotation transfer");
             rejects(IllegalStateException.class, () -> session.comparison("confirm", 0x1000, 0x1004, ""), "manual match requires an actual target function entry");
@@ -278,7 +288,7 @@ public final class PlatformJniProbe {
             session.openComparison(target.toString(), targetProject.toString(), true);
             check(session.comparison("load", 0, 0, tracking.toString()).contains("0x1010 -> 0x1010"), "tracking file reopens against exact current source and target Programs");
             String plan = session.comparison("preview", 0, 0, "");
-            check(plan.contains("0x1004 -> 0x1004 comment") && plan.contains("Skipped 0x1000 name") && plan.contains("Patches/types/structural decisions excluded"), "transfer preview maps exact instruction offsets and preserves target conflicts");
+            check(plan.contains("0x1004 -> 0x1004 comment") && plan.contains("Conflict 0x1000 name: existing target edit preserved") && plan.contains("types and patches never do"), "transfer preview maps exact instruction offsets and preserves target conflicts");
             check(session.comparison("apply", 0, 0, "").contains("Applied: 3"), "confirmed transfer applies only two comments and an entry prototype through JNI");
             rejects(IllegalStateException.class, () -> session.comparison("load", 0, 0, tracking.toString()), "persisted matches reject target prototype/config changes after transfer");
             check(session.annotation(0x1000, "name").equals("source_entry") && session.annotation(0x1000, "comment").equals("transfer entry review"), "version transfer never rewrites source annotations");
@@ -320,9 +330,49 @@ public final class PlatformJniProbe {
         int high=Character.digit((char)input.read(),16),low=Character.digit((char)input.read(),16);if(high<0||low<0||high*16+low!=checksum)throw new IOException("mock request checksum mismatch");return request.toString();
     }
     private static void rspReply(OutputStream output,String text)throws Exception{int sum=0;for(byte value:text.getBytes(StandardCharsets.US_ASCII))sum=(sum+(value&255))&255;output.write(("+$"+text+"#"+String.format(java.util.Locale.ROOT,"%02x",sum)).getBytes(StandardCharsets.US_ASCII));output.flush();}
+
+    private static boolean advertisesDebuggerFeatures(String request) {
+        String prefix = "qSupported:";
+        if (!request.startsWith(prefix)) return false;
+        String[] features = request.substring(prefix.length()).split(";", -1);
+        Set<String> expected = Set.of("swbreak+", "vContSupported+", "multiprocess+");
+        return features.length == expected.size() && expected.equals(new HashSet<>(Arrays.asList(features)));
+    }
+
     private static void debuggerMappingWorkflow(Path directory)throws Exception{
         Path binary=directory.resolve("debug-map.bin");Files.write(binary,words(0xd28000e0,0xd65f03c0));AtomicReference<Throwable> failure=new AtomicReference<>();
-        try(ServerSocket listener=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){listener.setSoTimeout(5000);Thread server=new Thread(()->{try(Socket socket=listener.accept()){socket.setSoTimeout(5000);String[] expected={"qSupported:swbreak+;vContSupported+","vCont?","?","m7fff1000,4","Z0,7fff1000,4"};String[] replies={"PacketSize=4000","vCont;c;s","T05thread:2;","01020304","OK"};for(int i=0;i<expected.length;i++){String request=rspRequest(socket.getInputStream());if(!request.equals(expected[i]))throw new IOException("mock got "+request+", expected "+expected[i]);rspReply(socket.getOutputStream(),replies[i]);}}catch(Throwable error){failure.set(error);}},"mint-jni-loopback-mock");server.setDaemon(true);server.start();
+        check(advertisesDebuggerFeatures("qSupported:multiprocess+;swbreak+;vContSupported+"),
+                "JNI loopback accepts reordered qSupported features");
+        check(!advertisesDebuggerFeatures("qSupported:swbreak+;vContSupported+"),
+                "JNI loopback requires multiprocess advertisement");
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            listener.setSoTimeout(5000);
+            Thread server = new Thread(() -> {
+                try (Socket socket = listener.accept()) {
+                    socket.setSoTimeout(5000);
+                    InputStream input = socket.getInputStream();
+                    OutputStream output = socket.getOutputStream();
+                    String negotiation = rspRequest(input);
+                    if (!advertisesDebuggerFeatures(negotiation)) {
+                        throw new IOException("mock expected qSupported with swbreak+, vContSupported+, and multiprocess+; got "
+                                + negotiation);
+                    }
+                    rspReply(output, "PacketSize=4000");
+                    String[] expected = {"vCont?", "?", "m7fff1000,4", "Z0,7fff1000,4"};
+                    String[] replies = {"vCont;c;s", "T05thread:2;", "01020304", "OK"};
+                    for (int i = 0; i < expected.length; i++) {
+                        String request = rspRequest(input);
+                        if (!request.equals(expected[i])) {
+                            throw new IOException("mock got " + request + ", expected " + expected[i]);
+                        }
+                        rspReply(output, replies[i]);
+                    }
+                } catch (Throwable error) {
+                    failure.set(error);
+                }
+            }, "mint-jni-loopback-mock");
+            server.setDaemon(true);
+            server.start();
             try(MintSession session=MintSession.openRaw(binary.toString(),"aarch64",0x1000,0x1000)){session.analyze();session.connectDebugger("127.0.0.1",listener.getLocalPort(),false,false);check(session.debugger("map-image",0x7fff1000,0).contains("Mapped image base 0x1000"),"explicit runtime mapping crosses JNI without guessing image slide");check(session.debugger("memory-image",0x1000,4).contains("01 02 03 04"),"image memory read sends the mapped runtime address to actual loopback transport");check(session.debugger("break-image",0x1000,0).contains("stopped"),"image breakpoint reaches exact mapped runtime address and instruction width");session.debugger("unmap",0,0);rejects(IllegalStateException.class,()->session.debugger("memory-image",0x1000,4),"unmapped image reads fail before any new remote request");session.debugger("disconnect",0,0);}
             server.join(5500);check(!server.isAlive()&&failure.get()==null,"JNI loopback mock verified exact protocol requests without operating a real debugger");if(failure.get()!=null)System.out.println(failure.get());
         }
@@ -563,14 +613,155 @@ public final class PlatformJniProbe {
         }
     }
 
+    /** The six outcome tokens round-trip across JNI, and never collapse into each other. */
+    private static void completenessTokens(Path directory) throws Exception {
+        String[] tokens = {"complete", "partial", "unsupported", "budget-exhausted", "cancelled", "error"};
+        MintSession.DecompilationStatus[] expected = {
+            MintSession.DecompilationStatus.COMPLETE, MintSession.DecompilationStatus.PARTIAL,
+            MintSession.DecompilationStatus.UNSUPPORTED, MintSession.DecompilationStatus.BUDGET_EXHAUSTED,
+            MintSession.DecompilationStatus.CANCELLED, MintSession.DecompilationStatus.ERROR};
+        for (int i = 0; i < tokens.length; i++) {
+            MintSession.DecompilationStatus status = MintSession.DecompilationStatus.fromNative(tokens[i]);
+            check(status == expected[i] && status.token().equals(tokens[i]),
+                    "token " + tokens[i] + " survives the JNI boundary both ways");
+        }
+        check(MintSession.DecompilationStatus.fromNative("budget-exhausted") != MintSession.DecompilationStatus.ERROR,
+                "budget-exhausted does not decode as error");
+        check(MintSession.DecompilationStatus.fromNative("unsupported") != MintSession.DecompilationStatus.PARTIAL,
+                "unsupported does not decode as partial");
+        check(MintSession.DecompilationStatus.fromNative("cancelled")
+                != MintSession.DecompilationStatus.ERROR, "cancelled does not decode as error");
+        check(!MintSession.DecompilationStatus.BUDGET_EXHAUSTED.isUsable()
+                && !MintSession.DecompilationStatus.CANCELLED.isUsable()
+                && !MintSession.DecompilationStatus.UNSUPPORTED.isUsable()
+                && MintSession.DecompilationStatus.PARTIAL.isUsable()
+                && MintSession.DecompilationStatus.COMPLETE.isUsable(),
+                "only complete and partial are usable");
+        check(MintSession.DecompilationStatus.fromNative("something-new") == MintSession.DecompilationStatus.ERROR,
+                "an unknown token falls back to error");
+
+        Path binary = directory.resolve("jni-scope.bin");
+        Files.write(binary, new byte[]{(byte) 0x8d, 0x47, 0x07, (byte) 0xc3});
+        try (MintSession session = MintSession.openRaw(binary.toString(), "x86-64", 0x4000, 0x4000)) {
+            session.analyze();
+            MintSession.DecompileView view = session.decompileResult(0x4000);
+            check(view.status == MintSession.DecompilationStatus.COMPLETE
+                            && view.scope.analysis.equals("decompile")
+                            && view.scope.cell.equals("raw_core_decompile")
+                            && view.scope.profile.equals("raw-x64")
+                            && view.scope.contract.equals("production"),
+                    "a complete verdict crosses JNI with its analysis and contract cell");
+            check(!view.anchors.isEmpty() || view.report.contains("/* Decompilation status: complete */"),
+                    "the report still arrives with the state it declares");
+            MintSession.DecompileView absent = session.decompileResult(0xdead);
+            check(absent.status == MintSession.DecompilationStatus.ERROR && !absent.status.isUsable()
+                            && absent.scope.cell.equals("raw_core_decompile")
+                            && !absent.diagnostics.isEmpty()
+                            && absent.diagnostics.get(0).cell.equals("raw_core_decompile")
+                            && absent.diagnostics.get(0).analysis.equals("decompile"),
+                    "a missing function is an error with scope on the diagnostic row");
+        }
+        Path indirect = directory.resolve("jni-fallback.bin");
+        // br x0, inspected by Mint as bytes only.
+        Files.write(indirect, new byte[]{0, 0, 0x1f, (byte) 0xd6});
+        try (MintSession session = MintSession.openRaw(indirect.toString(), "aarch64", 0x4000, 0x4000)) {
+            session.analyze();
+            MintSession.DecompileView partial = session.decompileResult(0x4000);
+            check(partial.status == MintSession.DecompilationStatus.PARTIAL
+                            && partial.diagnostics.stream().anyMatch(row -> row.analysis.equals("cfg")
+                                    && row.action.equals("inspect-cfg")
+                                    && Long.valueOf(0x4000).equals(row.address)
+                                    && Long.valueOf(0x4004).equals(row.instructionEnd)),
+                    "a fallback stage, action and verified instruction range cross native JNI together");
+        }
+    }
+
+    private static void batchHistoryWorkflow(Path directory) throws Exception {
+        final long base = 0x1000, callee = 0x1010;
+        Path binary = directory.resolve("batch.bin");
+        Path batchProject = directory.resolve("batch.mint");
+        Path pairProject = directory.resolve("pair.mint");
+        Files.write(binary, rawFixture());
+        final String batch = "0x1000 function code; 0x1010 patch 60 01 80 d2";
+        try (MintSession session = MintSession.openRaw(binary.toString(), "aarch64", base, base)) {
+            session.attachProject(batchProject.toString());
+            session.analyze();
+            check(session.undoDepth() == 0 && session.redoDepth() == 0, "a fresh analysis starts without history");
+            session.editBatch(batch);
+            check(session.annotation(0x1000, "function").equals("code")
+                            && session.annotation(0x1010, "patch").equals("60 01 80 d2"),
+                    "both batch records cross JNI");
+            check(session.undoDepth() == 1, "a two-record batch costs one undo step across JNI");
+            byte[] batched = Files.readAllBytes(batchProject);
+            session.undoEdit(false);
+            check(session.annotation(0x1000, "function").isEmpty()
+                            && session.annotation(0x1010, "patch").isEmpty(),
+                    "one undo reverts both batch records across JNI");
+            check(session.undoDepth() == 0 && session.redoDepth() == 1, "the undo consumed one step and left one redo");
+            byte[] undone = Files.readAllBytes(batchProject);
+            rejects(IllegalStateException.class, () -> session.undoEdit(false),
+                    "the second undo has nothing left, so the batch really was one step");
+
+            // The direct API path reaching the same overlay by two edits and two
+            // undos has to persist the same bytes: the batch is not a private
+            // JNI-only history.
+            try (MintSession pair = MintSession.openRaw(binary.toString(), "aarch64", base, base)) {
+                pair.attachProject(pairProject.toString());
+                pair.analyze();
+                pair.edit(0x1000, "function", "code");
+                pair.edit(0x1010, "patch", "60 01 80 d2");
+                pair.undoEdit(false);
+                pair.undoEdit(true);
+                pair.undoEdit(false);
+                pair.undoEdit(false);
+                check(java.util.Arrays.equals(Files.readAllBytes(pairProject), undone),
+                        "the batch undo persists exactly the revision two separate edits and two undos reach");
+            }
+
+            session.undoEdit(true);
+            check(java.util.Arrays.equals(Files.readAllBytes(batchProject), batched),
+                    "one redo reapplies the whole batch and persists the batched revision");
+            session.undoEdit(false);
+
+            // A failure on the second record must not commit the first one.
+            byte[] before = Files.readAllBytes(batchProject);
+            rejects(IllegalArgumentException.class,
+                    () -> session.editBatch("0x1000 patch 60 01 80 d2; 0x1002 patch c0 03 5f d6"),
+                    "a second record that overlaps the first refuses the batch across JNI");
+            check(session.annotation(0x1010, "patch").isEmpty() && session.undoDepth() == 0
+                            && session.redoDepth() == 1 && java.util.Arrays.equals(Files.readAllBytes(batchProject), before),
+                    "a refused batch leaves no record, no history entry and the same bytes");
+            rejects(IllegalArgumentException.class, () -> session.editBatch("0x1000 nonsense code"),
+                    "an unknown kind refuses the batch across JNI");
+            session.edit(0x1000, "comment", "kept across reopen");
+        }
+        try (MintSession reopened = MintSession.openRaw(binary.toString(), "aarch64", base, base)) {
+            reopened.attachProject(batchProject.toString());
+            reopened.analyze();
+            check(reopened.annotation(0x1000, "comment").equals("kept across reopen")
+                            && reopened.annotation(0x1000, "function").isEmpty()
+                            && reopened.annotation(0x1010, "patch").isEmpty(),
+                    "the reopen keeps the committed overlay and the undone batch stays out");
+            check(reopened.undoDepth() == 0 && reopened.redoDepth() == 0, "a reopen starts with no history");
+            rejects(IllegalStateException.class, () -> reopened.undoEdit(false),
+                    "a reopen reports nothing to undo instead of replaying pre-reopen edits");
+            rejects(IllegalStateException.class, () -> reopened.undoEdit(true), "a reopen has no redo either");
+            String recovery = reopened.recoveryText();
+            check(recovery.contains("session-only") && recovery.contains("64"),
+                    "the recovery note states the session-only history and its depth across JNI");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         System.out.println("engine: " + NativeCore.engineInfo());
         Path directory = Files.createTempDirectory("mint-platform-jni-");
         try {
+            completenessTokens(directory);
             rawProgram(directory);
             rawArchitectures(directory);
             powerWorkflow(directory);
             localAndAbiWorkflow(directory);
+            batchHistoryWorkflow(directory);
             debuggerMappingWorkflow(directory);
             selectedMachO(directory);
             Path native32 = directory.resolve("synthetic-elf32.elf"), windows32 = directory.resolve("synthetic-pe32.exe");

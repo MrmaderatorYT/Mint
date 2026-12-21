@@ -1,0 +1,44 @@
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 2026-12-21 18:44:54.455
+  package: com.ccs.mint
+    Historical Process Exit for uid=10174
+        ApplicationExitInfo #0:
+          timestamp=2026-12-21 19:06:34.043 pid=11835 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=125 pss=0.00 rss=0.00 description=stop com.ccs.mint due to finished inst state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2026-12-21 19:06:33.239 pid=11749 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.ccs.mint due to start instr state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2026-12-21 19:06:25.394 pid=11075 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=53MB rss=7.7MB description=null state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2026-12-21 18:49:47.530 pid=10132 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.ccs.mint due to from pid 10368 state=empty trace=null
+        ApplicationExitInfo #4:
+          timestamp=2026-12-21 18:49:36.068 pid=8870 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=77MB rss=153MB description=null state=empty trace=null
+        ApplicationExitInfo #5:
+          timestamp=2026-12-21 18:42:17.793 pid=8204 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.ccs.mint due to from pid 8279 state=empty trace=null
+        ApplicationExitInfo #6:
+          timestamp=2026-12-21 18:42:07.219 pid=7230 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=53MB rss=8.5MB description=null state=empty trace=null
+        ApplicationExitInfo #7:
+          timestamp=2026-12-21 18:38:30.775 pid=6707 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.ccs.mint due to from pid 6797 state=empty trace=null
+        ApplicationExitInfo #8:
+          timestamp=2026-12-21 18:34:05.782 pid=5750 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=53MB rss=8.5MB description=null state=empty trace=null
+        ApplicationExitInfo #9:
+          timestamp=2026-12-21 18:22:32.904 pid=5042 realUid=10174 packageUid=10174 definingUid=10174 user=0
+          process=com.ccs.mint reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=40MB rss=4.9MB description=null state=empty trace=null

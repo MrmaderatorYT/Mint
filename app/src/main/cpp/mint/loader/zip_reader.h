@@ -27,6 +27,7 @@ public:
 
 private:
     ByteView file_;
+    u64 centralOffset_ = 0;
     std::vector<ZipEntry> entries_;
 };
 

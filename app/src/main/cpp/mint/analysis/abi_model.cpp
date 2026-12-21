@@ -11,6 +11,27 @@ namespace mint {
 namespace {
 u64 rounded(u64 value,u64 alignment) {return (value+alignment-1)/alignment*alignment;}
 bool aggregate(const DataTypeLayout& t){return t.kind==DataTypeKind::kStruct||t.kind==DataTypeKind::kUnion||t.kind==DataTypeKind::kArray;}
+// Number of stack slots a convention publishes beyond its register slots. The
+// arity is not known here; the bound keeps `AbiSlotLayout` finite while still
+// naming the storage a stack argument has to use.
+constexpr unsigned kStackSlots=8;
+struct ConventionLayout {u8 word=8;std::vector<u64> gp,fp;u64 stack=0;u32 shadow=0;u8 flen=0;};
+// The single convention table. `Builder::configure` and `abiArgumentSlots` both
+// read it, so a slot proof cannot disagree with the placement it audits.
+bool conventionLayout(Arch arch,const std::string& cc,ConventionLayout* out) {
+    if(cc=="aapcs64" && arch==Arch::kAArch64){for(unsigned n=0;n<8;++n){out->gp.push_back(arm64::kXn(n));out->fp.push_back(arm64::kVn(n));}return true;}
+    if(cc=="sysv64" && arch==Arch::kX86_64){out->gp={x86::kRdi,x86::kRsi,x86::kRdx,x86::kRcx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<8;++n)out->fp.push_back(x86::kXmmN(n));out->stack=8;return true;}
+    if(cc=="windows64" && arch==Arch::kX86_64){out->gp={x86::kRcx,x86::kRdx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<4;++n)out->fp.push_back(x86::kXmmN(n));out->stack=40;out->shadow=32;return true;}
+    if((cc=="cdecl32"||cc=="stdcall32") && arch==Arch::kX86_32){out->word=4;out->stack=4;return true;}
+    if((cc=="aapcs32"||cc=="aapcs32-vfp") && (arch==Arch::kArm32||arch==Arch::kThumb)){out->word=4;for(unsigned n=0;n<4;++n)out->gp.push_back(arm32::kRn(n));return true;}
+    if(((cc=="riscv32"||cc=="riscv32f"||cc=="riscv32d") && arch==Arch::kRiscV32) || ((cc=="riscv64"||cc=="riscv64f"||cc=="riscv64d") && arch==Arch::kRiscV64)) {
+        out->word=arch==Arch::kRiscV32?4:8;for(unsigned n=10;n<18;++n)out->gp.push_back(riscv::kXn(n));
+        out->flen=cc.back()=='d'?8:cc.back()=='f'?4:0;
+        if(out->flen)for(unsigned n=10;n<18;++n)out->fp.push_back(riscv::kF0+n*8);
+        return true;
+    }
+    return false;
+}
 struct Builder {
     Arch arch;const UserPrototype& prototype;AbiTypeResolver resolver;AbiModel model;
     std::vector<u64> gp,fp;u32 nextGp=0,nextFp=0,nextPosition=0;u64 stack=0;u8 word=8,flen=0;
@@ -166,34 +187,18 @@ struct Builder {
         } else {nextGp=static_cast<u32>(gp.size());onStack(value,type,indirect);}
     }
     Status configure() {
-        model.convention=prototype.callingConvention;
-        if(model.convention.empty()) {
-            switch(arch) {
-                case Arch::kAArch64:model.convention="aapcs64";break;case Arch::kX86_64:model.convention="sysv64";break;case Arch::kX86_32:model.convention="cdecl32";break;
-                case Arch::kArm32:case Arch::kThumb:model.convention="aapcs32";break;case Arch::kRiscV32:model.convention="riscv32";break;case Arch::kRiscV64:model.convention="riscv64";break;
-                default: {
-                    MintArchitectureSemanticsV2 custom{};if(!architecturePluginAbi(arch,&custom))return Status::error(ErrorCode::kUnsupported,"no custom architecture ABI description");
-                    ArchitectureDescription desc;if(!architectureDescription(arch,&desc))return Status::error(ErrorCode::kUnsupported,"missing architecture descriptor");
-                    word=desc.pointerSize;for(u32 n=0;n<custom.argument_count;++n)gp.push_back(custom.argument_offsets[n]);model.convention="plugin-register";return Status::success();
-                }
-            }
+        if(prototype.callingConvention.empty()) {
+            const auto status=defaultAbiConvention(arch,&model.convention);if(!status.ok())return status;
+        } else model.convention=prototype.callingConvention;
+        if(model.convention=="plugin-register") {
+            MintArchitectureSemanticsV2 custom{};if(!architecturePluginAbi(arch,&custom))return Status::error(ErrorCode::kUnsupported,"no custom architecture ABI description");
+            ArchitectureDescription desc;if(!architectureDescription(arch,&desc))return Status::error(ErrorCode::kUnsupported,"missing architecture descriptor");
+            word=desc.pointerSize;for(u32 n=0;n<custom.argument_count;++n)gp.push_back(custom.argument_offsets[n]);return Status::success();
         }
-        const auto& cc=model.convention;
-        if(cc=="aapcs64" && arch==Arch::kAArch64){for(unsigned n=0;n<8;++n){gp.push_back(arm64::kXn(n));fp.push_back(arm64::kVn(n));}}
-        else if((cc=="sysv64"||cc=="windows64") && arch==Arch::kX86_64) {
-            if(cc=="sysv64"){gp={x86::kRdi,x86::kRsi,x86::kRdx,x86::kRcx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<8;++n)fp.push_back(x86::kXmmN(n));stack=8;}
-            else {gp={x86::kRcx,x86::kRdx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<4;++n)fp.push_back(x86::kXmmN(n));stack=40;model.shadowBytes=32;}
-        }
-        else if((cc=="cdecl32"||cc=="stdcall32") && arch==Arch::kX86_32){word=4;stack=4;}
-        else if((cc=="aapcs32"||cc=="aapcs32-vfp") && (arch==Arch::kArm32||arch==Arch::kThumb)) {
-            word=4;for(unsigned n=0;n<4;++n)gp.push_back(arm32::kRn(n));
-            if(cc=="aapcs32-vfp")return Status::error(ErrorCode::kUnsupported,"AAPCS32 VFP packing/backfill not modeled; select aapcs32 only for proven soft-float binaries");
-        }
-        else if(((cc=="riscv32"||cc=="riscv32f"||cc=="riscv32d") && arch==Arch::kRiscV32) || ((cc=="riscv64"||cc=="riscv64f"||cc=="riscv64d") && arch==Arch::kRiscV64)) {
-            word=arch==Arch::kRiscV32?4:8;for(unsigned n=10;n<18;++n)gp.push_back(riscv::kXn(n));
-            flen=cc.back()=='d'?8:cc.back()=='f'?4:0;
-            if(flen)for(unsigned n=10;n<18;++n)fp.push_back(riscv::kF0+n*8);
-        } else return Status::error(ErrorCode::kBadFormat,"calling convention is incompatible with target architecture");
+        ConventionLayout layout;
+        if(!conventionLayout(arch,model.convention,&layout))return Status::error(ErrorCode::kBadFormat,"calling convention is incompatible with target architecture");
+        word=layout.word;gp=std::move(layout.gp);fp=std::move(layout.fp);stack=layout.stack;model.shadowBytes=layout.shadow;flen=layout.flen;
+        if(model.convention=="aapcs32-vfp")return Status::error(ErrorCode::kUnsupported,"AAPCS32 VFP packing/backfill not modeled; select aapcs32 only for proven soft-float binaries");
         return Status::success();
     }
     Status hiddenReturn(const DataTypeLayout& type) {
@@ -273,6 +278,40 @@ Status buildAbiModel(Arch architecture,const UserPrototype& prototype,AbiModel* 
     builder.model.stackBytes=builder.stack;
     if(prototype.variadic)builder.model.diagnostics.push_back("Only named parameters have declared storage; unnamed arguments require call-site type evidence.");
     *output=std::move(builder.model);return Status::success();
+}
+Status defaultAbiConvention(Arch architecture,std::string* convention) {
+    if(!convention)return Status::error(ErrorCode::kInternalError,"null ABI convention output");
+    switch(architecture) {
+        case Arch::kAArch64:*convention="aapcs64";return Status::success();
+        case Arch::kX86_64:*convention="sysv64";return Status::success();
+        case Arch::kX86_32:*convention="cdecl32";return Status::success();
+        case Arch::kArm32:case Arch::kThumb:*convention="aapcs32";return Status::success();
+        case Arch::kRiscV32:*convention="riscv32";return Status::success();
+        case Arch::kRiscV64:*convention="riscv64";return Status::success();
+        default:
+            MintArchitectureSemanticsV2 custom{};
+            if(!architecturePluginAbi(architecture,&custom))return Status::error(ErrorCode::kUnsupported,"no custom architecture ABI description");
+            *convention="plugin-register";return Status::success();
+    }
+}
+Status abiArgumentSlots(Arch architecture,const std::string& convention,std::vector<AbiSlotLayout>* slots) {
+    if(!slots)return Status::error(ErrorCode::kInternalError,"null ABI slot output");slots->clear();
+    std::string selected=convention;
+    if(selected.empty()) {const auto status=defaultAbiConvention(architecture,&selected);if(!status.ok())return status;}
+    if(selected=="plugin-register") {
+        MintArchitectureSemanticsV2 custom{};if(!architecturePluginAbi(architecture,&custom))return Status::error(ErrorCode::kUnsupported,"no custom architecture ABI description");
+        ArchitectureDescription description;if(!architectureDescription(architecture,&description))return Status::error(ErrorCode::kUnsupported,"missing architecture descriptor");
+        for(u32 n=0;n<custom.argument_count;++n)slots->push_back({AbiStorageKind::kRegister,custom.argument_offsets[n],description.pointerSize});
+        return Status::success();
+    }
+    ConventionLayout layout;
+    if(!conventionLayout(architecture,selected,&layout))return Status::error(ErrorCode::kBadFormat,"calling convention is incompatible with target architecture");
+    for(u64 offset:layout.gp)slots->push_back({AbiStorageKind::kRegister,offset,layout.word});
+    // Stack slots are published by position, not by arity: the caller SP offset
+    // is fixed by the convention, so a binding can still be checked even when
+    // the argument count is unknown.
+    for(unsigned n=0;n<kStackSlots;++n)slots->push_back({AbiStorageKind::kStack,layout.stack+u64(n)*layout.word,layout.word});
+    return Status::success();
 }
 bool prototypeUsesSimpleIntegerRegisters(const UserPrototype& prototype,Arch architecture) {
     const auto& cc=prototype.callingConvention;

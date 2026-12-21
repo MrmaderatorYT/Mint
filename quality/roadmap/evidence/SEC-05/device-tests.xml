@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="com.ccs.mint.NativePluginSandboxTest" tests="12" failures="0" errors="0" skipped="0" time="8.873" timestamp="2026-12-14T19:37:08" hostname="localhost">
+  <properties>
+    <property name="device" value="mint33(AVD) - 13" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="manifestRequiresNonExportedIsolatedService" classname="com.ccs.mint.NativePluginSandboxTest" time="0.004" />
+  <testcase name="theDeadlineBoundsTheWaitAndLeavesNoWorkerBehind" classname="com.ccs.mint.NativePluginSandboxTest" time="3.839" />
+  <testcase name="nativeCodeCannotReadPrivateFilesConnectOrEditHostProgram" classname="com.ccs.mint.NativePluginSandboxTest" time="0.528" />
+  <testcase name="hostApiRejectsProgramEdits" classname="com.ccs.mint.NativePluginSandboxTest" time="0.77" />
+  <testcase name="nativeCrashIsContainedAndTheNextCallGetsAFreshWorker" classname="com.ccs.mint.NativePluginSandboxTest" time="2.119" />
+  <testcase name="cancellationEndsTheWaitStopsTheWorkerAndTheNextCallIsClean" classname="com.ccs.mint.NativePluginSandboxTest" time="1.023" />
+  <testcase name="aSurplusFieldAfterTheCopyIsRefused" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.085" />
+  <testcase name="aDifferentProtocolVersionIsNotParsed" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.01" />
+  <testcase name="aThirdDescriptorIsRefusedByTheDeclaredCount" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.01" />
+  <testcase name="twoDescriptorsParseAndBecomeOneRequest" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.001" />
+  <testcase name="aShortBodyCannotBecomeARequest" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.019" />
+  <testcase name="theWorkerRejectsUnusableOrWritableHandles" classname="com.ccs.mint.plugin.SandboxProtocolParcelTest" time="0.003" />
+</testsuite>

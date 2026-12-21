@@ -1,0 +1,10 @@
+MintCore: mintcore/1 capstone/5.0.3 arm64:yes x86:yes
+MintCore: open begin path=<abs>/libvendor.so size=1284096
+MintCore: loader: ELF64 AArch64, 41 sections, entry 0x0
+MintCore: discovery: mode=full budget=4000000 steps
+MintCore: decompile 0x1a4c: partial (unresolved indirect transfer)
+MintCore: warning: DWARF sidecar missing for <abs>/libmintdemo.so
+MintCore: reanalyze 0x1a4c: status=partial cache=restored
+MintCore: crash: signal 11 at 0x1a50, coming from <abs>/libvendor.so
+MintCore: support request token Bearer <token>
+MintCore: reporter contact <email>

@@ -7,11 +7,13 @@
 #include "mint/analysis/exception_metadata.h"
 #include "mint/analysis/cxx_metadata.h"
 #include "mint/analysis/code_analyzer.h"
+#include "mint/decompile/decompiler.h"
+#include "mint/ir/lifter.h"
 #include "mint/base/mapped_file.h"
 
 using namespace mint;
 namespace {
-size_t checks=0;
+size_t checks=0,filesWithPlainCalls=0;
 void require(bool good,const char* message) { ++checks;if(!good){std::fprintf(stderr,"exception metadata: %s\n",message);std::exit(1);} }
 void success(const Status& status,const char* message){if(!status.ok())std::fprintf(stderr,"%s\n",status.toString().c_str());require(status.ok(),message);}
 void integer(std::vector<u8>* bytes,u64 value,size_t width){for(size_t i=0;i<width;++i)bytes->push_back(static_cast<u8>(value>>(i*8)));}
@@ -88,6 +90,66 @@ void types(){
     auto negative=direct.exceptions;negative[19]=0x7f;
     success(parseExceptionLsda({negative.data(),negative.size()},0x5000,direct.memory,8,direct.frame(),10,&result),"negative legacy filter inventory");require(!result.notes.empty(),"unsupported exception specification explicitly noted");
 }
+std::vector<u8> fsize(const std::vector<u8>& bytes){
+    std::vector<u8> copy(bytes.begin(),bytes.end()-4);return copy;
+}
+void supportBoundary(){
+    // A frame with no LSDA pointer claims nothing: that is the `noexcept`/C case
+    // and it must stay `kAbsent`, not an empty claimed edge.
+    Fixture f(8,0,0x6000);const auto frame=f.frame();
+    require(frame.lsda==0x5000,"fixture frame carries an LSDA pointer");
+    std::vector<UnwindFrame> absentFrame{frame};absentFrame[0].lsda=0;
+    std::vector<std::string> notes;
+    auto absent=inspectExceptionEvidenceFrom({f.exceptions.data(),f.exceptions.size()},0x5000,
+        f.memory,8,absentFrame,10,&notes);
+    require(absent.size()==1 && absent[0x1000].support==ExceptionSupport::kAbsent &&
+        absent[0x1000].regions.empty() && absent[0x1000].diagnostic.empty(),
+        "no LSDA pointer is kAbsent with no region and no diagnostic");
+
+    // A decoded LSDA reports regions and never claims support is absent.
+    auto decoded=inspectExceptionEvidenceFrom({f.exceptions.data(),f.exceptions.size()},0x5000,
+        f.memory,8,{frame},10,&notes);
+    require(decoded[0x1000].support==ExceptionSupport::kDecoded && !decoded[0x1000].regions.empty() &&
+        decoded[0x1000].landingPadKnown(),"decoded LSDA keeps regions and known pads");
+    require(decoded[0x1000].regions.size()==2 && decoded[0x1000].regions[0].actions.cleanup &&
+        decoded[0x1000].regions[1].actions.catchType && !decoded[0x1000].regions[1].actions.catchAll,
+        "region keeps the cleanup action and the typed catch apart");
+    // A null type record is the catch-all class, kept distinct from a typed catch.
+    Fixture catchAll(8,0,0);
+    auto all=inspectExceptionEvidenceFrom({catchAll.exceptions.data(),catchAll.exceptions.size()},
+        0x5000,catchAll.memory,8,{catchAll.frame()},10,&notes);
+    // A positive filter is always a typed catch slot; a null record makes it the
+    // catch-all class as well, so the two facts stay independent.
+    require(all[0x1000].regions.size()==2 && all[0x1000].regions[1].actions.catchAll &&
+        all[0x1000].regions[1].actions.catchType,"null catch type is the catch-all class");
+
+    // A present but unreadable LSDA keeps the low-level edge with a diagnostic
+    // instead of vanishing: truncating the record is the cheapest real case.
+    auto truncated=fsize(f.exceptions);notes.clear();
+    auto unreadable=inspectExceptionEvidenceFrom({truncated.data(),truncated.size()},0x5000,
+        f.memory,8,{frame},10,&notes);
+    require(unreadable[0x1000].support==ExceptionSupport::kUnreadable &&
+        !unreadable[0x1000].diagnostic.empty() && unreadable[0x1000].regions.empty(),
+        "truncated LSDA is kUnreadable with an explicit diagnostic");
+    require(!notes.empty() && notes.front().find("Exception evidence")!=std::string::npos,
+        "unreadable LSDA is also reported as a note");
+
+    // An LSDA pointer outside the mapped section is unreadable, not absent.
+    auto outsideFrame=std::vector<UnwindFrame>{frame};outsideFrame[0].lsda=0x5ff0;
+    auto outside=inspectExceptionEvidenceFrom({f.exceptions.data(),f.exceptions.size()},0x5000,
+        f.memory,8,outsideFrame,10,&notes);
+    require(outside[0x1000].support==ExceptionSupport::kUnreadable &&
+        outside[0x1000].diagnostic.find("does not point into")!=std::string::npos,
+        "LSDA outside the section is unreadable with the reason");
+
+    // Frame without an LSDA is never turned into a claimed region by a neighbour.
+    std::vector<UnwindFrame> mixed{frame,frame};mixed[1].entry=0x1010;mixed[1].lsda=0;
+    auto both=inspectExceptionEvidenceFrom({f.exceptions.data(),f.exceptions.size()},0x5000,
+        f.memory,8,mixed,10,&notes);
+    require(both[0x1000].support==ExceptionSupport::kDecoded &&
+        both[0x1010].support==ExceptionSupport::kAbsent,
+        "one decoded frame does not make a neighbour's absence decoded");
+}
 void real(const char* path){
     MappedFile file;success(file.open(path),"open real clang C++ fixture");ElfImage image;success(image.load(file.view()),"load linked throw/catch ELF");
     std::vector<std::string> warnings;const auto frames=collectUnwindFrames(image,200000,&warnings);
@@ -100,7 +162,186 @@ void real(const char* path){
     require(cxxMetadataText(image).find("Exception metadata")!=std::string::npos,"C++ report includes LSDA inventory");
     CodeAnalyzer analyzer;CodeAnalyzer::Options options;options.linearSweepFallback=false;success(analyzer.analyze(image,options),"analyze with FDE roots");
     bool consumed=false;for(const auto& function:analyzer.functions())consumed|=function.origin==FunctionOrigin::kUnwind;require(consumed,"real FDE roots reach analyzer provenance");
-    std::printf("%s: %zu frames, %zu LSDAs, %zu landing pads, %zu cleanup actions\n",path,frames.size(),report.functions.size(),landing,cleanup);
+
+    // The edge must survive analysis: a protected call site keeps a landing-pad
+    // edge in its own relation, the pad becomes a block of the same body, and the
+    // normal successor set of the protecting block is unchanged by it.
+    const Function* protector=nullptr;const BasicBlock* protectedBlock=nullptr;const BasicBlock* padBlock=nullptr;
+    size_t edges=0,blocks=0,absentBodies=0,throwingCalls=0;
+    for(const auto& function:analyzer.functions()){
+        if(function.exceptionSupport==ExceptionSupport::kAbsent)++absentBodies;
+        for(const auto& block:function.cfg.blocks()){
+            edges+=block.exceptionSuccessors.size();
+            if(block.exceptionSuccessors.empty())continue;
+            protector=&function;protectedBlock=&block;
+            const auto& edge=block.exceptionSuccessors.front();
+            padBlock=&function.cfg.blocks()[edge.target];
+            for(const auto& region:function.exceptionRegions)
+                if(region.start>=block.start&&region.start<block.end&&region.landingPad==padBlock->start)
+                    for(Address address:function.instructions)
+                        if(address>=region.start&&address<region.end&&analyzer.code().find(address)&&
+                           analyzer.code().find(address)->flow==FlowKind::kCall)++throwingCalls;
+        }
+        for(const auto& block:function.cfg.blocks())
+            if(block.landingPad)++blocks;
+    }
+    require(protector!=nullptr&&protectedBlock!=nullptr&&padBlock!=nullptr,"a protected block keeps an exception edge to a decoded landing pad");
+    require(edges>0&&blocks>0,"exception edges and landing-pad blocks exist");
+    require(throwingCalls>0,"the protected range covers a call that can throw");
+    // The pad is a leader block of its own starting exactly at the pad address.
+    require(padBlock->landingPad&&padBlock->start!=protectedBlock->start&&padBlock->insnCount>0,
+        "landing pad is its own block with decoded instructions");
+    // Not folded into normal flow: an exception edge never appears in a static
+    // successor list, and a pad reached only by the unwinder has no static
+    // predecessor either.
+    size_t padOnly=0,staticTotal=0,exceptionTotal=0;
+    for(const auto& function:analyzer.functions())
+        for(const auto& block:function.cfg.blocks()){
+            staticTotal+=block.successors.size();
+            exceptionTotal+=block.exceptionSuccessors.size();
+            for(const auto& edge:block.successors)
+                require(std::find_if(block.exceptionSuccessors.begin(),
+                                     block.exceptionSuccessors.end(),
+                                     [&](const ExceptionCfgEdge& item){return item.target==edge.target;})==
+                        block.exceptionSuccessors.end(),
+                        "an edge is either static or exceptional, never both");
+        }
+    require(exceptionTotal>0&&staticTotal>0,"both relations are populated");
+    for(const auto& function:analyzer.functions()){
+        size_t staticHere=0;
+        for(const auto& block:function.cfg.blocks())staticHere+=block.successors.size();
+        require(function.cfg.edgeCount()==staticHere,"edgeCount stays the static count");
+    }
+    for(const auto& function:analyzer.functions())
+        for(const auto& block:function.cfg.blocks()){
+            if(!block.landingPad)continue;
+            bool staticallyReached=false;
+            for(const auto& other:function.cfg.blocks())
+                for(const auto& edge:other.successors)staticallyReached|=edge.target==block.id;
+            if(!staticallyReached&&!block.exceptionPredecessors.empty())++padOnly;
+        }
+    require(padOnly>0,"a landing pad is reached only by its exception edge");
+    require(!protectedBlock->exceptionSuccessors.empty(),"protected block keeps its exception edge");
+
+    // Absent support claims nothing: a body without an LSDA has no exception edge.
+    require(absentBodies>0,"fixture has bodies without an LSDA");
+    for(const auto& function:analyzer.functions())
+        if(function.exceptionSupport==ExceptionSupport::kAbsent&&!function.cfg.empty()){
+            size_t functionEdges=0;
+            for(const auto& block:function.cfg.blocks())functionEdges+=block.exceptionSuccessors.size();
+            require(functionEdges==0,"no-LSDA body gains no exception edge");
+            require(function.exceptionRegions.empty(),"no-LSDA body has no region");
+        }
+
+    // Negative: a plain sequential call gains no exception edge. A body with no
+    // LSDA at all calls and returns without ever producing one.
+    size_t plainCalls=0;
+    for(const auto& function:analyzer.functions()){
+        if(function.exceptionSupport!=ExceptionSupport::kAbsent)continue;
+        for(const auto& block:function.cfg.blocks()){
+            if(block.insnCount==0)continue;
+            const InsnRecord& tail=analyzer.code().instructions()[block.firstInsn+block.insnCount-1];
+            if(tail.flow!=FlowKind::kCall&&tail.flow!=FlowKind::kIndirectCall)continue;
+            ++plainCalls;
+            require(block.exceptionSuccessors.empty(),"an unprotected call gains no exception edge");
+        }
+    }
+    if(plainCalls!=0) ++filesWithPlainCalls;
+    else std::printf("%s: no no-LSDA block ends in a call\n",path);
+
+    // The structured text keeps the pad visible and marks both ends.
+    Lifter lifter;success(lifter.open(image.arch()),"lifter opens");
+    IrFunction ir;const Function& target=*protector;
+    success(lifter.liftFunction(target,image.memory(),&ir),"lift the function with an exception edge");
+    require(ir.verify().empty(),"IR keeps exception edges structurally valid");
+    DecompileResult decompiled;success(decompileIr(ir,&decompiled),"decompile the function with an exception edge");
+    require(decompiled.cSource.find("landing pad:")!=std::string::npos,"structured text marks the landing pad");
+    require(decompiled.cSource.find("may unwind to block_")!=std::string::npos,"structured text marks the exception edge at the source");
+    require(decompiled.cSource.find("try/catch not reconstructed")!=std::string::npos,
+        "structured text states that try/catch is not reconstructed");
+    require(decompiled.report.status==DecompileStatus::kPartial,"exception support keeps the verdict partial, not complete");
+    bool exceptionDiagnostic=false;
+    for(const auto& diagnostic:decompiled.report.diagnostics)
+        exceptionDiagnostic|=diagnostic.analysis=="exception"&&
+            diagnostic.reason.find("landing-pad edge")!=std::string::npos;
+    require(exceptionDiagnostic,"report carries the exception-edge diagnostic");
+    // The pad block body is emitted and is not merged with the protecting body.
+    require(decompiled.cSource.find("block_"+std::to_string(padBlock->id)+":;")!=std::string::npos,
+        "landing pad keeps its own labelled block in the output");
+
+    // A body without an LSDA says so in the text instead of looking complete.
+    for(const auto& function:analyzer.functions()){
+        if(function.exceptionSupport!=ExceptionSupport::kAbsent||function.cfg.empty())continue;
+        IrFunction absentIr;
+        if(!lifter.liftFunction(function,image.memory(),&absentIr).ok())continue;
+        DecompileResult absentText;
+        if(!decompileIr(absentIr,&absentText).ok())continue;
+        require(absentText.cSource.find("No LSDA for this body")!=std::string::npos,
+            "no-LSDA body states that no exception edge is claimed");
+        break;
+    }
+
+    // Snapshot/restore re-derives the same edges from the image, not from the
+    // snapshot, and never invents one for a body that has none.
+    size_t protectorEdges=0;
+    for(const auto& block:protector->cfg.blocks())protectorEdges+=block.exceptionSuccessors.size();
+    const auto saved=analyzer.snapshot();CodeAnalyzer restored;
+    success(restored.restore(image,options,saved),"restore with exception edges");
+    const Function* restoredProtector=restored.functionAt(protector->entry);
+    require(restoredProtector!=nullptr,"restore keeps the protecting function");
+    size_t restoredEdges=0;
+    for(const auto& block:restoredProtector->cfg.blocks())restoredEdges+=block.exceptionSuccessors.size();
+    require(restoredEdges==protectorEdges,"restore reproduces the same exception edge count");
+    for(const auto& block:restoredProtector->cfg.blocks())
+        for(const auto& edge:block.exceptionSuccessors)
+            require(restoredProtector->cfg.blocks()[edge.target].landingPad,
+                "restored exception target is still a landing pad");
+    // An LSDA that is present but unreadable keeps the boundary: no edge vanishes
+    // silently, the body says that dispatch is unproven, and the analysis warns.
+    {
+        const u8 broken=0x50; // Unsupported landing-pad base encoding.
+        require(image.applyPatch(
+            [&]() -> Address {
+                for(const auto& frame:collectUnwindFrames(image,200000,&warnings))
+                    if(frame.entry==protector->entry)return frame.lsda;
+                return kNoAddress;
+            }(),
+            ByteView(&broken,1)).ok(),"patch the protector LSDA encoding");
+        CodeAnalyzer brokenAnalyzer;
+        success(brokenAnalyzer.analyze(image,options),"analyze with an unreadable LSDA");
+        const Function* brokenFunction=brokenAnalyzer.functionAt(protector->entry);
+        require(brokenFunction!=nullptr,"unreadable LSDA keeps the function");
+        require(brokenFunction->exceptionSupport==ExceptionSupport::kUnreadable,
+            "unreadable LSDA is kUnreadable, not absent and not decoded");
+        require(brokenFunction->exceptionDiagnostic.find("landing-pad edge kept")!=std::string::npos,
+            "unreadable LSDA names the boundary and that the edge is kept");
+        require(brokenFunction->exceptionRegions.empty(),"unreadable LSDA invents no region");
+        size_t brokenEdges=0;
+        for(const auto& block:brokenFunction->cfg.blocks())brokenEdges+=block.exceptionSuccessors.size();
+        require(brokenEdges==0,"unreadable LSDA adds no edge, and loses no block");
+        bool warned=false;
+        for(const auto& warning:brokenAnalyzer.warnings())
+            warned|=warning.find("exception edge kept without decoded actions")!=std::string::npos;
+        require(warned,"unreadable LSDA is reported as an analysis warning");
+        IrFunction brokenIr;success(lifter.liftFunction(*brokenFunction,image.memory(),&brokenIr),
+            "lift the body with an unreadable LSDA");
+        DecompileResult brokenText;success(decompileIr(brokenIr,&brokenText),
+            "decompile the body with an unreadable LSDA");
+        require(brokenText.cSource.find("Exception support boundary")!=std::string::npos,
+            "structured text carries the support boundary");
+        require(brokenText.report.status==DecompileStatus::kPartial,
+            "an unreadable LSDA cannot be reported as complete");
+        // The body itself is still there: only the dispatch is unproven.
+        require(!brokenFunction->instructions.empty() &&
+            brokenFunction->instructions.size()<=protector->instructions.size() &&
+            std::binary_search(brokenFunction->instructions.begin(),
+                               brokenFunction->instructions.end(),protector->entry),
+            "unreadable LSDA keeps the decoded body, the undecodable pad aside");
+    }
+
+    std::printf("%s: %zu frames, %zu LSDAs, %zu landing pads, %zu cleanup actions, %zu exception edges\n",
+                path,frames.size(),report.functions.size(),landing,cleanup,edges);
 }
 } // namespace
-int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();for(int i=1;i<argc;++i)real(argv[i]);std::printf("exception metadata: %zu checks passed\n",checks);return 0;}
+int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();for(int i=1;i<argc;++i)real(argv[i]);
+    if(argc>1)require(filesWithPlainCalls>0,"at least one fixture has a plain call in a no-LSDA body");std::printf("exception metadata: %zu checks passed\n",checks);return 0;}

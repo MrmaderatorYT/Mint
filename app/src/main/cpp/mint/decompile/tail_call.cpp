@@ -28,7 +28,8 @@ Status buildTailCallContract(Arch arch,ByteOrder order,const UserPrototype& call
 bool validateTailCallInputs(const SsaFunction& function,const SsaInsn& instruction,const TailCallContract& contract,const MemoryAnalysis* memory){
     if(instruction.op!=MintOp::kTailCall||instruction.tailInputs.size()!=contract.calleeAbi.parameters.size()||instruction.tailInputs.size()>6)return false;
     if(memory&&!memory->matches(function))memory=nullptr;
-    // Intrinsics do not expose physical register clobbers in core SSA.
+    // Opaque instructions can change control, ordering or memory in ways the
+    // register-clobber representation alone cannot prove safe for a tail bind.
     if(std::any_of(function.insns.begin(),function.insns.end(),[](const auto& insn){return !insn.dead&&insn.op==MintOp::kIntrinsic;}))return false;
     std::map<std::pair<u64,u8>,u8> declared;
     for(const auto& parameter:contract.callerAbi.parameters){const auto& piece=parameter.pieces[0];declared[{piece.storage.offset,piece.storage.size}]=piece.width;}

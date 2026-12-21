@@ -6,18 +6,318 @@
     "version_code": 6
   },
   "status_contract": {
-    "production": "Qualified and accepted for the stated 1.0 contract. This baseline does not assign this status.",
-    "experimental": "Available within stated bounds. Shipping the operation in a preview does not establish production qualification.",
-    "unsupported": "The operation or the claimed ABI semantics are unavailable for this cell."
+    "production": "Required for 1.0 within the limits of the cell. The exact release candidate must pass the mapped tests and acceptance journeys.",
+    "experimental": "Available within the stated bounds. It is outside the required 1.0 operations for this format, ISA, data byte order and ABI.",
+    "unsupported": "The operation or named ABI semantics are unavailable for the cell. Unlisted combinations are unsupported by default."
+  },
+  "production_contract": {
+    "version": "1.0",
+    "qualification": "pending",
+    "release_evidence": null,
+    "gates": [
+      "now-to-production-roadmap.md#16-жорсткий-gate-для-10",
+      "docs/production/acceptance-journeys.md"
+    ],
+    "profile_groups": {
+      "elf64_core": {
+        "profiles": [
+          "elf64-a64-le",
+          "elf64-x64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage",
+          "assembler",
+          "patch_export",
+          "debug_import"
+        ],
+        "journeys": [
+          "J01",
+          "J02",
+          "J03",
+          "J04",
+          "J06",
+          "J08",
+          "J09"
+        ],
+        "limits": "Little-endian ELF64 AArch64/AAPCS64 and x86-64/SysV64 executables and shared libraries, including PIE and stripped/unstripped Android/Linux builds. The contract applies to the per-operation subsets below. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage."
+      },
+      "raw_core": {
+        "profiles": [
+          "raw-a64-le",
+          "raw-x64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile"
+        ],
+        "journeys": [
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "Explicit little-endian AArch64/AAPCS64 or x86-64/SysV64 entry and base in one executable mapping. No inferred loader metadata or runtime address mapping. The qualified raw mapping is the executable .text of a corpus program with a declared base and entry; it carries no sections, symbols or relocations."
+      },
+      "elf32_arm_core": {
+        "profiles": [
+          "elf32-arm-base"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF32 arm little-endian with aapcs32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "elf32_thumb_core": {
+        "profiles": [
+          "elf32-thumb-base"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF32 thumb little-endian with aapcs32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "elf32_x86_core": {
+        "profiles": [
+          "elf32-x86"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF32 x86-32 little-endian with cdecl32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "elf32_rv32_core": {
+        "profiles": [
+          "elf32-riscv32"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF32 riscv32 little-endian with riscv32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "elf64_rv64_core": {
+        "profiles": [
+          "elf64-riscv64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF64 riscv64 little-endian with riscv64 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "elf64_a64_be_core": {
+        "profiles": [
+          "elf64-a64-be"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "ELF64 arm64 big-endian with aapcs64 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "pe32_core": {
+        "profiles": [
+          "pe32-x86"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "PE32 x86-32 little-endian with cdecl32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "pe64_x64_core": {
+        "profiles": [
+          "pe32plus-x64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "PE32+ x86-64 little-endian with windows64 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "macho64_a64_core": {
+        "profiles": [
+          "macho64-aarch64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "Mach-O64 arm64 little-endian with aapcs64 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "macho64_x64_core": {
+        "profiles": [
+          "macho64-x86-64"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "Mach-O64 x86-64 little-endian with sysv64 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      },
+      "macho32_x86_core": {
+        "profiles": [
+          "macho32-x86-32"
+        ],
+        "required_operations": [
+          "load",
+          "listing",
+          "cfg",
+          "lift",
+          "decompile",
+          "typed_abi_storage"
+        ],
+        "journeys": [
+          "J01",
+          "J03",
+          "J04",
+          "J05",
+          "J06",
+          "J09"
+        ],
+        "limits": "Mach-O32 x86-32 little-endian with cdecl32 declarations. The contract covers load, listing, cfg, lift, decompile, typed_abi_storage only; assembler, patch export, debug import, interpreter and external debug stay experimental. Corpora are one repository-owned freestanding program per family, rebuilt and digest-compared per run."
+      }
+    }
   },
   "row_contract": {
-    "scope": "candidate_1_0 identifies a mandatory format/ISA/ABI tuple named by the roadmap. Operation-level acceptance is defined by the release journeys, and row scope does not qualify every operation. secondary is available for separate qualification. outside_1_0 remains out of the baseline 1.0 contract unless explicitly accepted.",
+    "scope": "production_1_0 identifies profiles with required operations in production_contract. Secondary profiles are experimental except where an operation is unsupported. outside_1_0 includes the legacy Dalvik paths.",
     "cell": "Apply row operations to every element of target_abis. Resolve each operation through its capability for the status, limits and evidence. A typed ABI rejection does not remove loader, listing or other applicable native features.",
     "byte_order": "Byte order refers to target data, not the Android host, the universal Mach-O outer table or A64 instruction bytes. A64 instructions are little-endian in both data orders.",
     "default": "Unlisted format/ISA/byte-order tuples and unlisted typed ABI semantics are unsupported. An accepted container or instruction stream does not imply its ABI is modeled.",
-    "evidence": "Suite names identify coverage and rerun entry points. A source or suite reference alone does not imply this combination was executed in the latest release; release_observation distinguishes known preview evidence from unverified qualification.",
+    "evidence": "Capability suites identify existing coverage and rerun entry points. Profile qualification_suites identify architecture-specific gates for the required scope. release_observation records documented observations; final release evidence is recorded separately for the candidate.",
     "debug": "External debug imports require a persistent compatible Program. An unverified acknowledgement never bypasses an actual mismatch.",
-    "explicit_prototypes": "Named ABIs describe the input program; explicit per-function prototypes can select another compatible convention independently of the default image ABI. For example, raw x86-64 accepts explicit Windows64 storage."
+    "explicit_prototypes": "Named ABIs describe the input program; explicit per-function prototypes can select another compatible convention independently of the default image ABI. For example, raw x86-64 accepts explicit Windows64 storage.",
+    "display": "Resolve status by operation. Container acceptance alone does not imply that debugging, editing or ABI semantics are available."
   },
   "android_host": {
     "application_id": "com.ccs.mint",
@@ -27,7 +327,7 @@
       "arm64-v8a",
       "x86_64"
     ],
-    "release_observation": "0.6 APK/AAB were verified with both host ABIs. Pixel 7a smoke used ARM64. Packaging x86_64 does not establish x86_64 Android device acceptance.",
+    "release_observation": "0.6 APK/AAB included both host ABIs. Pixel 7a instrumentation and workspace timing exercised the ARM64 Android runtime, including analysis of x86-64 inputs. Optimized 1.0 release acceptance on arm64-v8a and x86_64 Android hosts remains pending.",
     "source": "app/build.gradle"
   },
   "operations": {
@@ -46,14 +346,16 @@
   "capabilities": {
     "native_listing": {
       "status": "experimental",
-      "limits": "Seven built-in modes; Capstone output is limited by decoding coverage and listing budgets.",
+      "limits": "Seven built-in modes; Capstone output is limited by decoding coverage and listing budgets. A trusted native plugin decoder may replace the built-in decoder for its own architecture ID; a plugin is in-process native code, not a sandbox, and architecture hooks have no isolated command mode. Android 10+ adds an isolated command mode: one command, a separate isolated UID/PID, exactly one binary descriptor and one bounded 16 MiB read-only plugin copy, one Binder exchange, no project state and no edit grant. Cancellation, worker death and the caller deadline are reported as failures with a reason and the next call gets a fresh worker. The deadline bounds the wait only — there is no hard CPU or RAM limit at any boundary, the caps are input caps rather than allocation caps, termination relies on the process boundary and a late result is lost rather than merged.",
       "source": "app/src/main/cpp/mint/disasm/disassembler.cpp",
       "suites": [
         "native_isa",
         "native_compiler_corpus",
-        "PlatformDeviceTest"
+        "PlatformDeviceTest",
+        "NativePluginSandboxTest",
+        "SandboxProtocolParcelTest"
       ],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted. 2026-12-14: the isolated command contract is now enforced structurally (declared two-descriptor protocol, single-use worker, armed-before-bind deadline, handshake off the main thread) and covered by `SandboxCallTest` on the JVM, `SandboxProtocolParcelTest` on the wire and `NativePluginSandboxTest` on a device. All three layers passed on an API 33 arm64 emulator; a physical reference device, other vendor builds and the x86-64 host ABI remain unproven."
     },
     "native_cfg": {
       "status": "experimental",
@@ -68,14 +370,14 @@
     },
     "native_lift": {
       "status": "experimental",
-      "limits": "ISA families vary. Unsupported semantics remain explicit intrinsics.",
+      "limits": "ISA families vary. Unsupported semantics remain explicit intrinsics. Atomic and exclusive accesses keep an explicit atomic memory op or an intrinsic barrier instead of becoming a plain load/store; LOCK-prefixed x86 read-modify-write, implicit-LOCK XCHG, A64 exclusive/acquire-release/LSE forms and RISC-V AMO are covered, while the A64 exclusive monitor, RISC-V LR/SC pairs, wide x86 CMPXCHG and bit-test LOCK families stay intrinsic. No memory model: ordering strength is not stored and emission is never weaker than the instruction, so a relaxed access can print stronger. Thread-interleaving equivalence is not proven from sequential interpreter runs. A trusted native plugin decoder may replace the built-in decoder for its own architecture ID; a plugin is in-process native code, not a sandbox, and architecture hooks have no isolated command mode.",
       "source": "app/src/main/cpp/mint/ir",
       "suites": [
         "native_isa",
         "floating_atomic_semantics",
         "native_compiler_corpus"
       ],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted. 2026-12-14: `floating_atomic_semantics` asserts the lifted shape, not only final values, for every A64 exclusive form (LDXR/LDAXR/STXR/STLXR at 1/2/4/8 bytes plus a retry loop), for implicit-LOCK XCHG and LOCK-prefixed add/or/and/xor/inc/dec/not/cmpxchg/cmpxchg8b across 32/64-bit modes and all widths, and for the plain-form negatives that must stay non-atomic."
     },
     "native_c": {
       "status": "experimental",
@@ -90,7 +392,7 @@
     },
     "native_ir_execution": {
       "status": "experimental",
-      "limits": "Native host test harness for modeled IR semantics. No general Android workspace/headless emulation action, process emulation, or proof about unsupported intrinsics.",
+      "limits": "Native host test harness for modeled IR semantics. No general Android workspace/headless emulation action, process emulation, or proof about unsupported intrinsics. Atomic ops execute as one indivisible access and an executed intrinsic clears concrete memory; a reservation/acquire pair is still only exercised on one thread. An STXR status or an unsupported LOCK flag reads back unknown by design, so a `0` there is a decision not to claim the monitor left.",
       "source": "app/src/main/cpp/mint/interp/executor.cpp",
       "suites": [
         "native_isa",
@@ -110,19 +412,20 @@
     },
     "native_patch": {
       "status": "experimental",
-      "limits": "Validated file-backed writes to an overlay. Export creates a copy; no insertion, arbitrary metadata rebuild, or patch of virtual zero-fill.",
+      "limits": "Validated file-backed writes to an overlay. Export creates a copy; no insertion, no arbitrary metadata rebuild (a patch landing in a header or parsed table is marked stale and never re-read), or patch of virtual zero-fill.",
       "source": "app/src/main/cpp/mint/loader/image_patch.cpp",
       "suites": [
         "program_platform",
         "program_cache",
         "program_recovery",
+        "native_loaders",
         "ProjectArchiveDeviceTest"
       ],
       "release_observation": "0.6 verifies fault recovery and incremental-vs-full on controlled fixtures."
     },
     "native_debug": {
       "status": "experimental",
-      "limits": "Existing numeric endpoint and explicit map-image. Varies by advertised RSP/DAP capabilities and register layout; no guessed ASLR mapping and no portable RSP stack unwind. No comprehensive real-server qualification.",
+      "limits": "Existing numeric endpoint and explicit map-image. Varies by advertised RSP/DAP capabilities and register layout; no guessed ASLR mapping and no portable RSP stack unwind. Image mappings and register layouts belong to one target generation: process switch, exec/exit, reconnect and protocol failure drop them and report previously mapped addresses as stale. Raw runtime addresses are not translated. No comprehensive real-server qualification.",
       "source": "app/src/main/cpp/mint/debug/debugger.cpp",
       "suites": [
         "debugger_protocols",
@@ -141,9 +444,10 @@
     },
     "dwarf_import": {
       "status": "experimental",
-      "limits": "Supported DWARF 2–5, representable types/locations and identity-checked compatible external ELF, compressed and selected split forms. Unsupported records defer; unmatched identities fail.",
+      "limits": "Supported DWARF 2–5, representable types/locations and identity-checked compatible external ELF, compressed and selected split forms. Unsupported records defer; every available identity (build-ID, debuglink CRC, split-unit ID) is checked separately, so a mismatch or evidence present on one side only fails and an acknowledgement only covers a genuinely absent ID.",
       "source": "app/src/main/cpp/mint/external_debug_session.cpp",
       "suites": [
+        "debug_identity_contract",
         "dwarf",
         "external_debug",
         "external_debug_integration",
@@ -153,7 +457,7 @@
     },
     "dwarf_import_be": {
       "status": "experimental",
-      "limits": "AArch64 big-endian data with compatible external ELF. Available identity and byte-order mismatches fail. Support is bounded to implemented DWARF forms.",
+      "limits": "AArch64 big-endian data with compatible external ELF. Every available identity and any byte-order mismatch fails, including evidence present on one side only. Support is bounded to implemented DWARF forms.",
       "source": "app/src/main/cpp/mint/external_debug_session.cpp",
       "suites": [
         "dwarf",
@@ -164,9 +468,10 @@
     },
     "pdb_import": {
       "status": "experimental",
-      "limits": "Selected PDB7/CodeView and OMAPFROM evidence linked to the PE image. No general type servers or Windows debug layout parity.",
+      "limits": "Selected PDB7/CodeView and OMAPFROM evidence linked to the PE image. PE RSDS GUID and age are checked as separate evidence, so a mismatch fails even after an acknowledgement; only a PE with no RSDS record can be accepted as unverified. No general type servers or Windows debug layout parity.",
       "source": "app/src/main/cpp/mint/debug/pdb_reader.cpp",
       "suites": [
+        "debug_identity_contract",
         "pdb_program_integration",
         "pdb_omap_mapping",
         "codeview_source_lines"
@@ -175,10 +480,11 @@
     },
     "debug_raw": {
       "status": "experimental",
-      "limits": "No embedded sections or image identity. A compatible external debug object requires matching architecture, width and byte order, and explicit unverified acknowledgement when no identity evidence exists. No raw symbol/mapping relocation is inferred.",
+      "limits": "No embedded sections or image identity. A compatible external debug object requires matching architecture, width and byte order, and explicit unverified acknowledgement only when no identity evidence exists on either side; evidence present on one side only is rejected. No raw symbol/mapping relocation is inferred.",
       "source": "app/src/main/cpp/mint/external_debug_session.cpp",
       "suites": [
-        "external_debug"
+        "external_debug",
+        "debug_identity_contract"
       ],
       "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
@@ -187,30 +493,31 @@
       "limits": "No qualified Mach-O/dSYM UUID binding. The external reader accepts supported ELF debug objects and PE-bound PDB, not general dSYM imports.",
       "source": "app/src/main/cpp/mint/external_debug_session.cpp",
       "suites": [
-        "external_debug"
+        "external_debug",
+        "debug_identity_contract"
       ],
       "release_observation": "No release qualification."
     },
     "elf64_load": {
-      "status": "experimental",
-      "limits": "ELF64 executables and shared libraries, including stripped variants. Implemented relocation/PLT/unwind metadata, not a process loader.",
+      "status": "production",
+      "limits": "Little-endian ET_EXEC and ET_DYN, including stripped inputs. Analyze validated file-backed ranges and initialized or zero-filled mappings. ELF relocations, unwind and PLT inform analysis within implemented encodings. Full process loading, TLS setup and static linking are outside this operation. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
       "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
       "suites": [
         "native_loaders",
-        "native_compiler_corpus",
-        "production_elf64_corpus"
+        "production_elf64_corpus",
+        "production_upstream_elf64_aarch64",
+        "production_upstream_elf64_x86_64"
       ],
-      "release_observation": "0.6 compiler corpus validated 8 AArch64/x86-64 ELF64 across debug/stripped and shared/executable variants."
+      "release_observation": "2026-12-14: `production_elf64_corpus` compared ELF header type and machine, mapped entry and DWARF/symbol presence for 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned. Corrupted magic and an unmapped patch address are rejected explicitly."
     },
     "elf64_be_load": {
-      "status": "experimental",
-      "limits": "AArch64 big-endian ELF64 data, little-endian A64 instructions. Other big-endian ELF64 ISAs unsupported.",
+      "status": "production",
+      "limits": "Little-endian ELF64 arm64 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
       "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
       "suites": [
-        "big_endian",
-        "big_endian_compiler_corpus"
+        "scope04_elf64_aarch64_be_corpus"
       ],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
     "elf32_load": {
       "status": "experimental",
@@ -224,15 +531,13 @@
       "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "pe32_load": {
-      "status": "experimental",
-      "limits": "i386 PE32 only. Preferred image VAs, supported import/export/delay-import/relocation inventory. No general rebase.",
+      "status": "production",
+      "limits": "Little-endian PE32 x86-32 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
       "source": "app/src/main/cpp/mint/loader/pe_image.cpp",
       "suites": [
-        "native_loaders",
-        "pe32",
-        "loader_depth"
+        "scope04_pe32_x86_corpus"
       ],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
     "pe64_load": {
       "status": "experimental",
@@ -269,7 +574,7 @@
     },
     "macho_fat_patch": {
       "status": "experimental",
-      "limits": "Only selected-slice mapped bytes are patched. Whole-container export retains other slices unchanged.",
+      "limits": "Only selected-slice mapped bytes are patched. Whole-container export retains other slices unchanged. Slice load commands and symbol/linkedit tables are original-container metadata and stay marked stale when a patch lands in them.",
       "source": "app/src/main/cpp/mint/loader/image_patch.cpp",
       "suites": [
         "program_platform",
@@ -300,18 +605,19 @@
     },
     "aapcs64": {
       "status": "experimental",
-      "limits": "Authoritative GP/FP, documented stack spill/hidden return and bounded aggregate storage. No complete unnamed variadics or automatic aggregate recovery.",
+      "limits": "Authoritative GP/FP, documented stack spill/hidden return and bounded aggregate storage. No complete unnamed variadics or automatic aggregate recovery. Automatic call-graph binding counts an input only when its value, width and storage slot all agree; a matching register number alone stays unproven.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "analysis_depth",
         "aapcs_aggregate_storage",
-        "aapcs_aggregate_compiler_corpus"
+        "aapcs_aggregate_compiler_corpus",
+        "interprocedural_prototypes"
       ],
       "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "sysv64": {
       "status": "experimental",
-      "limits": "Supported declarations and bounded scalar call recovery. Typed tail-call emission needs compatible declarations and proven simple register arguments.",
+      "limits": "Supported declarations and bounded scalar call recovery. Typed tail-call emission needs compatible declarations and proven simple register arguments. Inferred bindings report proven/unproven per stored value; a 32-bit write never proves a 64-bit or stack slot on its own.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "analysis_depth",
@@ -335,7 +641,9 @@
       "status": "unsupported",
       "limits": "PE32+ loader accepts ARM64; the Windows64 ABI matcher is x86-64 only. Generic AAPCS64 storage does not establish a Windows ARM64 ABI.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
-      "suites": [],
+      "suites": [
+        "analysis_depth"
+      ],
       "release_observation": "No release qualification."
     },
     "cdecl_stdcall": {
@@ -420,15 +728,17 @@
       "release_observation": "0.6 production-corpus fixtures verify discovered functions, call targets and loop CFG."
     },
     "cfg_x64": {
-      "status": "experimental",
-      "limits": "Bounded ELF64 PIC signed-rel32 switches with proven guards/index, groups of labels, verified direct tail cases. Unproven bounds/targets and unsupported patterns fall back.",
+      "status": "production",
+      "limits": "Bounded ELF64 PIC signed-rel32 switches with proven guards and indices, groups of labels, and supported direct tail transfers. Unknown bounds, unresolved targets or undecodable sites leave incomplete edges. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
       "source": "app/src/main/cpp/mint/analysis/x86_switch_recovery.cpp",
       "suites": [
         "x86_pic_switch",
         "x86_pic_switch_copy_elided_corpus",
-        "x86_tail_call_compiler_corpus"
+        "x86_tail_call_compiler_corpus",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
       ],
-      "release_observation": "0.6 optimized Clang O2 fixture and negative index/upper-bit tests passed."
+      "release_observation": "2026-12-14: `production_elf64_corpus` checked block bounds, dangling targets and the source-shaped minimum block count over the x86-64 share of 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned, with one raw mapping."
     },
     "lift_arm": {
       "status": "experimental",
@@ -456,52 +766,51 @@
       "status": "experimental",
       "limits": "Legacy DEX with supported headers, tables and opcodes. No full multidex or native-app analysis through this route.",
       "source": "app/src/main/cpp/mint/loader/dex_image.cpp",
-      "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "suites": [
+        "headless_batch"
+      ],
+      "release_observation": "Host headless tests exercise minimal DEX/APK summary and explicit rejection of unsupported JSON export. There is no 1.0 Dalvik qualification."
     },
     "apk_load": {
       "status": "experimental",
       "limits": "Validates bounded ZIP and extracts classes.dex only; resources, manifest semantics and secondary DEX are outside this route.",
       "source": "app/src/main/cpp/mint/loader/zip_reader.cpp",
-      "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "suites": [
+        "headless_batch"
+      ],
+      "release_observation": "Host headless tests exercise minimal DEX/APK summary and explicit rejection of unsupported JSON export. There is no 1.0 Dalvik qualification."
     },
     "dalvik_list": {
       "status": "experimental",
       "limits": "List known method instructions. Native xref/search/ABI facilities do not qualify this legacy path.",
       "source": "app/src/main/cpp/mint/session.cpp",
       "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
+      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
     },
     "dalvik_flow": {
       "status": "experimental",
       "limits": "Bounded CFG and partial method lifting. Unsupported instructions stay explicit; this is not an ART execution model.",
       "source": "app/src/main/cpp/mint/ir/lifter_dalvik.cpp",
       "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
+      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
     },
     "dalvik_c": {
       "status": "experimental",
       "limits": "SSA/pseudo-C through the partial Dalvik lifter. Decompile report explicitly marks the Dalvik path partial.",
       "source": "app/src/main/cpp/mint/session.cpp",
       "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
+      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
     },
     "dalvik_none": {
       "status": "unsupported",
       "limits": "No supported DEX/APK interpreter, typed native ABI, assembler or patch export, native debug import, or mapped external debugger workflow.",
       "source": "app/src/main/cpp/mint/session.cpp",
       "suites": [],
-      "release_observation": "No release qualification."
-    },
-    "unsupported_tuple": {
-      "status": "unsupported",
-      "limits": "Unsupported format/ISA/byte-order combination. Refuse the input or require an explicitly supported loader/mapping.",
-      "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
-      "suites": [
-        "native_loaders"
-      ],
-      "release_observation": "No release qualification."
+      "release_observation": "No release qualification.",
+      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
     },
     "elf64_rv_load": {
       "status": "experimental",
@@ -513,6 +822,904 @@
         "riscv_abi_compiler_corpus"
       ],
       "release_observation": "Compiler corpus available; no per-cell 0.6 result asserted."
+    },
+    "elf64_listing": {
+      "status": "production",
+      "limits": "Link each listing row to its decoded instruction address or mapped data bytes. Rendering remains bounded by decoder and listing limits; gaps and unknown bytes carry their own meaning. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "source": "app/src/main/cpp/mint/disasm/disassembler.cpp",
+      "suites": [
+        "production_elf64_corpus",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64"
+      ],
+      "release_observation": "2026-12-14: every checked entry lists decoded byte/mnemonic rows starting at the entry address across 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned; `elf64_scalar_assembler` re-encodes the same rows."
+    },
+    "elf64_a64_cfg": {
+      "status": "production",
+      "limits": "Bounded traversal, AArch64 linear sweep fallback, supported PIC tables, and proven finite indirect targets. Unknown edges and exhausted analysis bounds leave an explicit incomplete result. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "indirect_flow",
+        "control_flow_ast",
+        "platform_extensions",
+        "production_elf64_corpus",
+        "elf64_reproducibility_aarch64"
+      ],
+      "release_observation": "2026-12-14: `production_elf64_corpus` checked block bounds, dangling targets and the source-shaped minimum block count over the AArch64 share of 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned, with one raw mapping."
+    },
+    "elf64_scalar_lift": {
+      "status": "production",
+      "limits": "Lift supported scalar integer and register, stack, branch and call idioms with their machine widths and effects. Unmodeled instructions retain an explicit intrinsic; every opcode carries an effect row (control, memory read/write/escape, implicit register and flag access, exception, ordering) whose unknown is a value, and an undescribed row counts as a side effect so no pass optimises on silence (docs/production/ir-effects.md). For x86 shifts with a nonzero effective count, carry, overflow and auxiliary flags remain unknown. FP, SIMD, privileged and atomic operations have separate instruction family and memory model limits. Atomic and exclusive accesses keep an explicit atomic op: A64 LDAR/STLR/LDXR/LDAXR/STXR/STLXR/CAS/SWP/LDADD-and-bitwise-LSE and LOCK-prefixed or implicitly LOCKed x86 read-modify-write never degrade to a plain load plus store. The A64 exclusive monitor is not modelled, so an STXR status is lifted as unknown data and a retry loop keeps its branch; exclusive pairs (LDXP/STXP/CASP), RISC-V LR/SC, LOCK ADC/SBB/NEG/bit tests/CMPXCHG8B/16B stay intrinsic barriers. Ordering strength is not a field: emission is acquire/release/seq_cst and never weaker. Multithread behaviour is asserted as lifted shape only, never proven by the sequential interpreter. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "source": "app/src/main/cpp/mint/ir",
+      "suites": [
+        "elf64_semantics_aarch64",
+        "elf64_semantics_x86_64",
+        "elf64_production_semantics_aarch64",
+        "elf64_production_semantics_x86_64",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: IR stayed per-instruction, kept value definitions and named unmodelled operations over 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned."
+    },
+    "elf64_scalar_decompile": {
+      "status": "production",
+      "limits": "Recover supported scalar functions and known flow through verified IR and SSA. Preserve modeled return values, memory writes and transfer effects. Incomplete, unsupported, out-of-budget and failed results have explicit outcomes. Unknown calls and memory effects limit simplification; an unmodeled instruction is never folded away or folded across, because its effect row is unknown rather than empty (docs/production/ir-effects.md). General alias, heap, variadic, aggregate, FP, exception and source reconstruction are outside the required subset. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage. Interprocedural call summaries are a may-write lattice that starts unknown, joins conservatively and widens on an escaped or unrootable write range; an empty intermediate footprint is not read-only (docs/production/memory-summary-contract.md).",
+      "source": "app/src/main/cpp/mint/decompile/decompiler.cpp",
+      "suites": [
+        "production_elf64_corpus",
+        "control_flow_ast",
+        "memory_phi_semantics",
+        "ssa_opaque_join",
+        "elf64_semantics_aarch64",
+        "elf64_semantics_x86_64",
+        "elf64_production_semantics_aarch64",
+        "elf64_production_semantics_x86_64",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64"
+      ],
+      "release_observation": "2026-12-14: every checked function carried a complete/partial status line, a Pseudo-C body, and a named reason when partial, across 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned."
+    },
+    "elf64_aapcs64_storage": {
+      "status": "production",
+      "limits": "Authoritative supported scalar integer and pointer declarations use AAPCS64 registers and stack; unsupported storage stays explicit. Automatic signatures are conservative. Implemented FP, aggregate and hidden-result cases outside this scalar contract retain their existing limits.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "analysis_depth",
+        "interprocedural_prototypes",
+        "elf64_semantics_aarch64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: authoritative scalar/pointer declarations map argument 0 to integer register 0 and further arguments to consecutive registers across the AArch64 share of the corpus; windows64 is rejected on the image."
+    },
+    "elf64_sysv64_storage": {
+      "status": "production",
+      "limits": "Authoritative supported scalar integer and pointer declarations use SysV64 registers and stack; unsupported storage stays explicit. Typed tail transfer needs compatible declaration and proven argument forwarding. FP, aggregate, unnamed variadic and automatic stack argument recovery are outside the required subset.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "analysis_depth",
+        "interprocedural_prototypes",
+        "x86_tail_calls",
+        "elf64_semantics_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: authoritative scalar/pointer declarations map argument 0 to the SysV64 integer register file across the x86-64 share of the corpus; an explicit windows64 prototype selects its own register/stack slots; aapcs64 is rejected on the image."
+    },
+    "elf64_scalar_assembler": {
+      "status": "production",
+      "limits": "Assemble and preview supported fixed-size scalar instruction replacements at an explicit address. Unsupported instructions, invalid encoding ranges and unsupported mapping are reported before the patch is applied. Arbitrary layout changes, relaxation and full ISA syntax are outside the required subset.",
+      "source": "app/src/main/cpp/mint/patch/assembler.cpp",
+      "suites": [
+        "assembler",
+        "PatchReviewDeviceTest",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: assembly previews re-encoded the decoded bytes of the checked instructions across 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned; an unknown mnemonic is rejected."
+    },
+    "elf64_patch_export": {
+      "status": "production",
+      "limits": "Apply bounded file-backed replacements to the current Program and export an independent copy. Preserve the source bytes and revalidate affected analysis. No insertion, virtual zero-fill write, arbitrary metadata rewrite (a header or table landing is reported as a stale-metadata boundary, never re-parsed) or guarantee of a runnable modified binary.",
+      "source": "app/src/main/cpp/mint/loader/image_patch.cpp",
+      "suites": [
+        "program_platform",
+        "program_cache",
+        "program_recovery",
+        "ProjectArchiveDeviceTest",
+        "elf64_semantics_aarch64",
+        "elf64_semantics_x86_64",
+        "elf64_production_semantics_aarch64",
+        "elf64_production_semantics_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: a four-byte patch exported to a fresh copy changed exactly those bytes with unchanged file size across the corpus; a patch outside the image is rejected."
+    },
+    "elf64_verified_dwarf": {
+      "status": "production",
+      "limits": "Read supported embedded DWARF types and source locations and explicitly selected compatible ELF debug sidecars with matching identity. Mismatched sidecars, and sidecars whose only identity is one-sided, are rejected. Unsupported expressions remain partial; broad split-DWARF and compiler-specific records are outside the required subset. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "source": "app/src/main/cpp/mint/external_debug_session.cpp",
+      "suites": [
+        "debug_identity_contract",
+        "dwarf",
+        "external_debug",
+        "external_debug_integration",
+        "ProjectArchiveDeviceTest",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: embedded DWARF types and source locations are read from every debug sample and reported absent for its stripped sibling across the corpus."
+    },
+    "raw_core_load": {
+      "status": "production",
+      "limits": "One explicitly chosen AArch64 or x86-64 little-endian executable mapping, with aligned in-range base and entry. Raw requires explicit selection and has no sections, relocation or imported system metadata.",
+      "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
+      "suites": [
+        "native_loaders",
+        "program_platform",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: both raw mappings need an explicit base and entry; an entry outside the mapping and an unaligned AArch64 entry are rejected."
+    },
+    "raw_core_listing": {
+      "status": "production",
+      "limits": "List mapped bytes and instructions at the configured base and entry. Symbols and source metadata are available only from applicable explicit evidence.",
+      "source": "app/src/main/cpp/mint/disasm/disassembler.cpp",
+      "suites": [
+        "headless_batch",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: both raw mappings list decoded rows from the declared entry."
+    },
+    "raw_core_cfg": {
+      "status": "production",
+      "limits": "Discover functions and control flow from the declared entry and mapped bytes under standard limits. Runtime targets and missing mappings remain explicitly incomplete.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "program_platform",
+        "headless_batch",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: both raw mappings discover the declared entry, its helper call and the helper loop under the declared mapping."
+    },
+    "raw_core_lift": {
+      "status": "production",
+      "limits": "Lift supported scalar operations in the declared mode using the observed code bytes. Retain unmodeled operations explicitly; container-dependent semantics and metadata are unavailable.",
+      "source": "app/src/main/cpp/mint/ir",
+      "suites": [
+        "headless_batch",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: both raw mappings lift per-instruction IR with explicit unmodelled operations."
+    },
+    "raw_core_decompile": {
+      "status": "production",
+      "limits": "Emit pseudo-C for supported scalar functions and report unresolved flow, instructions and prototype evidence. No inferred container metadata or external register observations.",
+      "source": "app/src/main/cpp/mint/decompile/decompiler.cpp",
+      "suites": [
+        "headless_batch",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_aarch64",
+        "elf64_reproducibility_x86_64",
+        "production_elf64_corpus"
+      ],
+      "release_observation": "2026-12-14: both raw mappings emit status-led Pseudo-C for the declared entry and helper."
+    },
+    "arm32_load": {
+      "status": "production",
+      "limits": "Little-endian ELF32 arm executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/elf32_image.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "arm32_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered arm functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "arm32_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "arm32_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "arm32_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "arm32_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the first AAPCS32 integer register. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_load": {
+      "status": "production",
+      "limits": "Little-endian ELF32 thumb executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/elf32_image.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered thumb functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "thumb32_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the first AAPCS32 integer register. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_load": {
+      "status": "production",
+      "limits": "Little-endian ELF32 x86-32 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/elf32_image.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered x86-32 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "x86_32_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the 32-bit cdecl stack slot at entry SP. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_load": {
+      "status": "production",
+      "limits": "Little-endian ELF32 riscv32 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/elf32_image.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered riscv32 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv32_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses RISC-V a0. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_load": {
+      "status": "production",
+      "limits": "Little-endian ELF64 riscv64 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered riscv64 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "rv64_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses RISC-V a0. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "a64_be_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered arm64 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "a64_be_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "a64_be_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "a64_be_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "a64_be_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the first AAPCS64 integer register. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ],
+      "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe32_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered x86-32 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe32_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe32_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe32_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe32_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the 32-bit cdecl stack slot at entry SP. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_load": {
+      "status": "production",
+      "limits": "Little-endian PE32+ x86-64 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/pe_image.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered x86-64 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "pe64_x64_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses RCX with the 32-byte shadow space. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_load": {
+      "status": "production",
+      "limits": "Little-endian Mach-O64 arm64 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/macho_image.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered arm64 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_a64_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the first AAPCS64 integer register. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_load": {
+      "status": "production",
+      "limits": "Little-endian Mach-O64 x86-64 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/macho_image.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered x86-64 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho64_x64_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the SysV64 RDI register. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_load": {
+      "status": "production",
+      "limits": "Little-endian Mach-O32 x86-32 executables of the qualified shape. Analysis reads a validated file image; process loading, startup and dynamic fixups are outside this operation.",
+      "source": "app/src/main/cpp/mint/loader/macho_image.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it compared the container magic, class/type and machine/CPU type, the mapped entry and the debug/stripped section presence, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_listing": {
+      "status": "production",
+      "limits": "Decoded byte/mnemonic rows for discovered x86-32 functions. Undecodable bytes stay in the listing as `db`/`(bad)` rows.",
+      "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required decoded byte rows from the entry of every checked function, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_cfg": {
+      "status": "production",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_lift": {
+      "status": "production",
+      "limits": "Per-instruction IR; an unsupported instruction stays an explicit intrinsic that is counted in the IR header.",
+      "source": "app/src/main/cpp/mint/ir/lifter_arm32.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked the per-instruction IR header and kept value definitions or intrinsics, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_decompile": {
+      "status": "production",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "macho32_x86_typed_abi_storage": {
+      "status": "production",
+      "limits": "Authoritative declarations only: argument 0 uses the 32-bit cdecl stack slot at entry SP. Inference stays a comment; no automatic prototype recovery.",
+      "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
+      "suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ],
+      "release_observation": "2026-12-14: `scope04_macho32_x86_32_corpus` checked every qualified Mach-O32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it declared an authoritative prototype and required argument 0 in the ABI slot, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
+    },
+    "unsupported_tuple": {
+      "status": "unsupported",
+      "limits": "Unsupported format/ISA/byte-order combination. Refuse the input or require an explicitly supported loader/mapping.",
+      "source": "app/src/main/cpp/mint/loader/elf_image.cpp",
+      "suites": [
+        "native_loaders"
+      ],
+      "release_observation": "No release qualification."
     }
   },
   "profiles": [
@@ -524,20 +1731,27 @@
       "target_abis": [
         "aapcs64"
       ],
-      "scope": "candidate_1_0",
+      "scope": "production_1_0",
       "operations": {
         "load": "elf64_load",
-        "listing": "native_listing",
-        "cfg": "cfg_a64",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "listing": "elf64_listing",
+        "cfg": "elf64_a64_cfg",
+        "lift": "elf64_scalar_lift",
+        "decompile": "elf64_scalar_decompile",
         "interpreter": "native_ir_execution",
-        "assembler": "native_assembler",
-        "patch_export": "native_patch",
+        "assembler": "elf64_scalar_assembler",
+        "patch_export": "elf64_patch_export",
         "external_debug": "native_debug",
-        "typed_abi_storage": "aapcs64",
-        "debug_import": "dwarf_import"
-      }
+        "typed_abi_storage": "elf64_aapcs64_storage",
+        "debug_import": "elf64_verified_dwarf"
+      },
+      "qualification_suites": [
+        "production_elf64_corpus",
+        "production_upstream_elf64_aarch64",
+        "elf64_semantics_aarch64",
+        "elf64_production_semantics_aarch64",
+        "elf64_reproducibility_aarch64"
+      ]
     },
     {
       "id": "elf64-x64",
@@ -547,20 +1761,27 @@
       "target_abis": [
         "sysv64"
       ],
-      "scope": "candidate_1_0",
+      "scope": "production_1_0",
       "operations": {
         "load": "elf64_load",
-        "listing": "native_listing",
+        "listing": "elf64_listing",
         "cfg": "cfg_x64",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "lift": "elf64_scalar_lift",
+        "decompile": "elf64_scalar_decompile",
         "interpreter": "native_ir_execution",
-        "assembler": "native_assembler",
-        "patch_export": "native_patch",
+        "assembler": "elf64_scalar_assembler",
+        "patch_export": "elf64_patch_export",
         "external_debug": "native_debug",
-        "typed_abi_storage": "sysv64",
-        "debug_import": "dwarf_import"
-      }
+        "typed_abi_storage": "elf64_sysv64_storage",
+        "debug_import": "elf64_verified_dwarf"
+      },
+      "qualification_suites": [
+        "production_elf64_corpus",
+        "production_upstream_elf64_x86_64",
+        "elf64_semantics_x86_64",
+        "elf64_production_semantics_x86_64",
+        "elf64_reproducibility_x86_64"
+      ]
     },
     {
       "id": "elf64-a64-be",
@@ -570,20 +1791,24 @@
       "target_abis": [
         "aapcs64"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
         "load": "elf64_be_load",
-        "listing": "native_listing",
-        "cfg": "cfg_a64",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "listing": "a64_be_listing",
+        "cfg": "a64_be_cfg",
+        "lift": "a64_be_lift",
+        "decompile": "a64_be_decompile",
+        "typed_abi_storage": "a64_be_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
-        "external_debug": "native_debug_be",
-        "typed_abi_storage": "aapcs64",
+        "external_debug": "native_debug",
         "debug_import": "dwarf_import_be"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf64_aarch64_be_corpus",
+        "big_endian_compiler_corpus"
+      ]
     },
     {
       "id": "elf32-arm-base",
@@ -593,20 +1818,26 @@
       "target_abis": [
         "aapcs32"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "elf32_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "lift_arm",
-        "decompile": "native_c",
+        "load": "arm32_load",
+        "listing": "arm32_listing",
+        "cfg": "arm32_cfg",
+        "lift": "arm32_lift",
+        "decompile": "arm32_decompile",
+        "typed_abi_storage": "arm32_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "aapcs32",
         "debug_import": "dwarf_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf32_arm_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ]
     },
     {
       "id": "elf32-arm-vfp",
@@ -639,20 +1870,26 @@
       "target_abis": [
         "aapcs32"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "elf32_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "lift_arm",
-        "decompile": "native_c",
+        "load": "thumb32_load",
+        "listing": "thumb32_listing",
+        "cfg": "thumb32_cfg",
+        "lift": "thumb32_lift",
+        "decompile": "thumb32_decompile",
+        "typed_abi_storage": "thumb32_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "aapcs32",
         "debug_import": "dwarf_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf32_thumb_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ]
     },
     {
       "id": "elf32-thumb-vfp",
@@ -685,20 +1922,26 @@
       "target_abis": [
         "cdecl32"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "elf32_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "x86_32_load",
+        "listing": "x86_32_listing",
+        "cfg": "x86_32_cfg",
+        "lift": "x86_32_lift",
+        "decompile": "x86_32_decompile",
+        "typed_abi_storage": "x86_32_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "cdecl_stdcall",
         "debug_import": "dwarf_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf32_x86_corpus",
+        "elf32",
+        "native_compiler_corpus",
+        "native_isa"
+      ]
     },
     {
       "id": "elf32-riscv32",
@@ -710,20 +1953,26 @@
         "riscv32f",
         "riscv32d"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "elf32_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "lift_rv",
-        "decompile": "native_c",
+        "load": "rv32_load",
+        "listing": "rv32_listing",
+        "cfg": "rv32_cfg",
+        "lift": "rv32_lift",
+        "decompile": "rv32_decompile",
+        "typed_abi_storage": "rv32_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "riscv_abi",
         "debug_import": "dwarf_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf32_riscv32_corpus",
+        "elf32",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ]
     },
     {
       "id": "elf32-riscv32-eq",
@@ -759,20 +2008,25 @@
         "riscv64f",
         "riscv64d"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "elf64_rv_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "lift_rv",
-        "decompile": "native_c",
+        "load": "rv64_load",
+        "listing": "rv64_listing",
+        "cfg": "rv64_cfg",
+        "lift": "rv64_lift",
+        "decompile": "rv64_decompile",
+        "typed_abi_storage": "rv64_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "riscv_abi",
         "debug_import": "dwarf_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_elf64_riscv64_corpus",
+        "riscv_calling_conventions",
+        "native_compiler_corpus"
+      ]
     },
     {
       "id": "elf64-riscv64-eq",
@@ -807,20 +2061,25 @@
         "cdecl32",
         "stdcall32"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
         "load": "pe32_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "listing": "pe32_listing",
+        "cfg": "pe32_cfg",
+        "lift": "pe32_lift",
+        "decompile": "pe32_decompile",
+        "typed_abi_storage": "pe32_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "cdecl_stdcall",
         "debug_import": "pdb_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_pe32_x86_corpus",
+        "pe32",
+        "native_loaders"
+      ]
     },
     {
       "id": "pe32plus-x64",
@@ -830,20 +2089,24 @@
       "target_abis": [
         "windows64"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "pe64_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "pe64_x64_load",
+        "listing": "pe64_x64_listing",
+        "cfg": "pe64_x64_cfg",
+        "lift": "pe64_x64_lift",
+        "decompile": "pe64_x64_decompile",
+        "typed_abi_storage": "pe64_x64_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "windows64",
         "debug_import": "pdb_import"
-      }
+      },
+      "qualification_suites": [
+        "scope04_pe32plus_x64_corpus",
+        "native_loaders"
+      ]
     },
     {
       "id": "pe32plus-a64",
@@ -866,7 +2129,8 @@
         "external_debug": "native_debug",
         "typed_abi_storage": "windows_arm64",
         "debug_import": "pdb_import"
-      }
+      },
+      "notes": "The Windows ARM64 convention is not in the ABI model, so no authoritative prototype can be placed (`windows_arm64` stays unsupported). Load, listing, CFG, lift and decompile are qualified by `scope04_pe32plus_a64_corpus`."
     },
     {
       "id": "macho64-aarch64",
@@ -876,20 +2140,24 @@
       "target_abis": [
         "darwin-arm64"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "macho_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "macho64_a64_load",
+        "listing": "macho64_a64_listing",
+        "cfg": "macho64_a64_cfg",
+        "lift": "macho64_a64_lift",
+        "decompile": "macho64_a64_decompile",
+        "typed_abi_storage": "macho64_a64_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "mach_arm_abi",
         "debug_import": "macho_debug"
-      }
+      },
+      "qualification_suites": [
+        "scope04_macho64_aarch64_corpus",
+        "native_loaders"
+      ]
     },
     {
       "id": "macho-fat-aarch64",
@@ -922,20 +2190,24 @@
       "target_abis": [
         "darwin-x86-64"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "macho_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "macho64_x64_load",
+        "listing": "macho64_x64_listing",
+        "cfg": "macho64_x64_cfg",
+        "lift": "macho64_x64_lift",
+        "decompile": "macho64_x64_decompile",
+        "typed_abi_storage": "macho64_x64_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "mach_x86_abi",
         "debug_import": "macho_debug"
-      }
+      },
+      "qualification_suites": [
+        "scope04_macho64_x86_64_corpus",
+        "native_loaders"
+      ]
     },
     {
       "id": "macho-fat-x86-64",
@@ -981,7 +2253,8 @@
         "external_debug": "native_debug",
         "typed_abi_storage": "mach_arm_abi",
         "debug_import": "macho_debug"
-      }
+      },
+      "notes": "ARMv7 Mach-O is qualified and complete after the Thumb-mode loader fix, but it has a single run behind it and keeps the experimental status for now."
     },
     {
       "id": "macho-fat-arm",
@@ -1014,20 +2287,24 @@
       "target_abis": [
         "darwin-x86-32"
       ],
-      "scope": "secondary",
+      "scope": "production_1_0",
       "operations": {
-        "load": "macho_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "macho32_x86_load",
+        "listing": "macho32_x86_listing",
+        "cfg": "macho32_x86_cfg",
+        "lift": "macho32_x86_lift",
+        "decompile": "macho32_x86_decompile",
+        "typed_abi_storage": "macho32_x86_typed_abi_storage",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
-        "typed_abi_storage": "mach_x86_abi",
         "debug_import": "macho_debug"
-      }
+      },
+      "qualification_suites": [
+        "scope04_macho32_x86_32_corpus",
+        "native_loaders"
+      ]
     },
     {
       "id": "macho-fat-x86-32",
@@ -1060,20 +2337,26 @@
       "target_abis": [
         "aapcs64"
       ],
-      "scope": "candidate_1_0",
+      "scope": "production_1_0",
       "operations": {
-        "load": "raw_load",
-        "listing": "native_listing",
-        "cfg": "cfg_a64",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "raw_core_load",
+        "listing": "raw_core_listing",
+        "cfg": "raw_core_cfg",
+        "lift": "raw_core_lift",
+        "decompile": "raw_core_decompile",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
         "typed_abi_storage": "aapcs64",
         "debug_import": "debug_raw"
-      }
+      },
+      "qualification_suites": [
+        "native_loaders",
+        "headless_batch",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_aarch64"
+      ]
     },
     {
       "id": "raw-a64-be",
@@ -1106,20 +2389,26 @@
       "target_abis": [
         "sysv64"
       ],
-      "scope": "candidate_1_0",
+      "scope": "production_1_0",
       "operations": {
-        "load": "raw_load",
-        "listing": "native_listing",
-        "cfg": "native_cfg",
-        "lift": "native_lift",
-        "decompile": "native_c",
+        "load": "raw_core_load",
+        "listing": "raw_core_listing",
+        "cfg": "raw_core_cfg",
+        "lift": "raw_core_lift",
+        "decompile": "raw_core_decompile",
         "interpreter": "native_ir_execution",
         "assembler": "native_assembler",
         "patch_export": "native_patch",
         "external_debug": "native_debug",
         "typed_abi_storage": "sysv64",
         "debug_import": "debug_raw"
-      }
+      },
+      "qualification_suites": [
+        "native_loaders",
+        "headless_batch",
+        "PlatformDeviceTest",
+        "elf64_reproducibility_x86_64"
+      ]
     },
     {
       "id": "raw-x64-win",
@@ -1395,6 +2684,12 @@
     "README.md",
     "app/hosttest/CMakeLists.txt",
     "quality/corpus/manifest.json",
-    "playstore/release-notes-0.6.md"
+    "playstore/release-notes-0.6.md",
+    "docs/production/acceptance-journeys.md",
+    "quality/corpus/README.md",
+    "quality/performance/pixel-7a.md",
+    "quality/releases/0.6-preview/report.md",
+    "docs/production/memory-summary-contract.md",
+    "docs/production/security-model.md"
   ]
 }

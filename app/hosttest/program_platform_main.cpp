@@ -1,4 +1,5 @@
 #include <cerrno>
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -125,7 +126,8 @@ bool constantReturnRegression() {
             !check(returnedConstant(session, 7), std::string(archName(fixture.architecture)) +
                    " implicit ABI return value survives pre-SSA simplification") ||
             !success(session.editAnnotation(fixture.patchAddress, "patch", fixture.patch), "patch constant return from7 to9") ||
-            !check(returnedConstant(session, 9), "patched return value reaches decompiler") ||
+            !check(returnedConstant(session, 9), "patched return value reaches decompiler [" +
+                   session.decompiledCFor(0x1000) + "]") ||
             !success(session.undoEdit(false), "undo constant-return patch") ||
             !check(returnedConstant(session, 7), "undo restores return semantics") ||
             !success(session.undoEdit(true), "redo constant-return patch") ||
@@ -346,8 +348,140 @@ bool tests() {
     return true;
 }
 
-bool cancelledAnalysis() {
+/// Completeness is per analysis and per contract cell: the scope names both, the
+/// export carries a discovery verdict that never borrows the decompiler's.
+bool completenessScope() {
     TemporaryFiles temporary;
+    const auto source = temporary.create({0x8d, 0x47, 0x07, 0xc3}); // lea eax,[rdi+7]; ret
+    Session session;
+    if (!success(session.openRawPath(source, Arch::kX86_64, 0x4000, 0x4000),
+                 "open completeness fixture")) return false;
+    if (!success(session.analyze(), "analyze completeness fixture")) return false;
+
+    const auto report = session.decompileReportFor(0x4000);
+    if (!check(report.status == DecompileStatus::kComplete &&
+               report.scope.analysis == "decompile" &&
+               report.scope.profile == "raw-x64" &&
+               report.scope.cell == "raw_core_decompile" &&
+               report.scope.contract == "production" &&
+               report.verdict().cell == "raw_core_decompile",
+               "a complete decompile names its analysis and production contract cell")) return false;
+
+    const auto text = report.text();
+    if (!check(text.rfind("/* Decompilation status: complete */\n", 0) == 0 &&
+               report.verdict().analysis == "decompile" &&
+               report.verdict().contract == "production",
+               "the status line stays first and the verdict carries its scope")) return false;
+
+    const auto json = session.completenessJsonText(0x4000);
+    if (!check(json.find("\"state\": \"complete\"") != std::string::npos &&
+               json.find("\"usable\": true") != std::string::npos &&
+               json.find("\"cell\": \"raw_core_decompile\"") != std::string::npos &&
+               json.find("\"contract\": \"production\"") != std::string::npos,
+               "the export of a complete verdict carries the same scope")) return false;
+
+    const auto missing = session.completenessJsonText(0xdead);
+    if (!check(missing.find("\"state\": \"error\"") != std::string::npos &&
+               missing.find("\"usable\": false") != std::string::npos &&
+               missing.find("\"cell\": \"raw_core_decompile\"") != std::string::npos,
+               "a missing function is an error verdict with the same contract cell")) return false;
+
+    const auto exported = session.exportJsonText();
+    if (!check(exported.find("\"completeness\": {\"state\": \"complete\", \"analysis\": "
+                             "\"discovery\", \"profile\": \"raw-x64\", \"cell\": "
+                             "\"raw_core_listing\", \"contract\": \"production\"") != std::string::npos &&
+               exported.find("\"completeness\": {\"state\": \"complete\", \"analysis\": "
+                             "\"discovery\"") != std::string::npos,
+               "the export labels its verdict as discovery, not as the decompiler's")) return false;
+    // The decompiler verdict and the export verdict are different cells.
+    if (!check(session.exportCompleteness().cell == "raw_core_listing" &&
+               session.exportCompleteness().analysis == "discovery" &&
+               report.scope.cell != session.exportCompleteness().cell,
+               "discovery and decompilation resolve to different cells")) return false;
+    return true;
+}
+
+/// A user override of imported debug metadata keeps both values, their ranks and
+/// the conflict across reopen and JSON export.
+bool typeProvenanceRetention() {
+    TemporaryFiles temporary;
+    const auto source = temporary.create(fixture());
+    const auto project = temporary.create({}, true);
+    if (source.empty() || project.empty()) return false;
+    // A version 2 library as a debug/loader import would hand it over: one
+    // supported debug fact and one unsupported encoding.
+    const std::string imported =
+        "MINT_TYPES 2 8\nD Packet=struct{tag:u8;value:u32}\nD2 Opaque\n";
+    Session session;
+    if (!success(session.openRawPath(source, Arch::kAArch64, 0x1000, 0x1000), "open provenance source") ||
+        !success(session.attachProject(project), "attach provenance project") ||
+        !success(session.analyze(), "analyze provenance source") ||
+        !success(session.editAnnotation(0, "type-library", imported), "persist imported debug facts")) return false;
+    DataTypeLayout layout;
+    if (!success(session.program().types().resolve("Packet", &layout), "resolve imported debug type") ||
+        !check(layout.size == 8, "an imported debug layout is usable before an override")) return false;
+    if (!success(session.defineType("Packet=struct{tag:u8}"), "user overrides the debug type")) return false;
+    if (!success(session.program().types().resolve("Packet", &layout), "resolve the override")) return false;
+    const auto& facts = session.program().types().provenance().facts();
+    const bool bothKept = std::any_of(facts.begin(), facts.end(), [](const auto& fact) {
+        return fact.rank == TypeProvenanceRank::kDebugFact && fact.expression == "struct{tag:u8;value:u32}";
+    });
+    const auto view = session.typesText();
+    if (!check(layout.size == 1 && facts.size() == 3 && bothKept,
+               "the user layout wins and the debug value stays retrievable with its rank") ||
+        !check(view.find("winner  user declaration: Packet=struct{tag:u8}") != std::string::npos &&
+               view.find("conflict  authoritative debug fact: Packet=struct{tag:u8;value:u32}") != std::string::npos,
+               "the conflict is the ordinary type view") ||
+        !check(view.find("  authoritative debug fact, unsupported encoding: Opaque=<unsupported>") != std::string::npos &&
+               session.program().types().declarationFor("Opaque").empty(),
+               "the unsupported debug encoding keeps its label and caveat without a guessed layout")) return false;
+    const auto json = session.exportJsonText();
+    if (!check(json.find("\"kind\": \"type-library\"") != std::string::npos &&
+               json.find("D Packet=struct{tag:u8;value:u32}") != std::string::npos &&
+               json.find("U Packet=struct{tag:u8}") != std::string::npos &&
+               json.find("D2 Opaque") != std::string::npos,
+               "ranks, caveats and the loser survive the JSON export")) return false;
+
+    Session reopened;
+    if (!success(reopened.openRawPath(source, Arch::kAArch64, 0x1000, 0x1000), "reopen provenance input") ||
+        !success(reopened.attachProject(project), "reopen provenance project") ||
+        !success(reopened.analyze(), "analyze restored provenance")) return false;
+    const auto reopenedView = reopened.typesText();
+    if (!success(reopened.program().types().resolve("Packet", &layout), "resolve after reopen") ||
+        !check(layout.size == 1, "the persisted user declaration still wins after reopen") ||
+        !check(reopenedView.find("conflict  authoritative debug fact: Packet=struct{tag:u8;value:u32}") != std::string::npos &&
+               reopenedView.find("Opaque=<unsupported>") != std::string::npos,
+               "the conflict and the caveat survive reopen")) return false;
+    std::string header;
+    if (!success(reopened.program().types().cHeader(&header), "export header from restored ranks") ||
+        !check(header.find("offsetof(Packet, tag)") != std::string::npos,
+               "the C header follows the winning rank")) return false;
+    // The override is one transaction, and its undo must expose the suppressed
+    // debug layout again rather than leaving an emptied library.
+    return success(session.undoEdit(false), "undo the type edit") &&
+           check(session.program().types().resolve("Packet", &layout).ok() && layout.size == 8,
+                 "undo returns the suppressed debug layout, not an empty library");
+}
+
+/// A secondary profile must report its experimental cell, never a production one.
+bool secondaryProfileScope() {
+    TemporaryFiles temporary;
+    const auto source = temporary.create({0x13, 0x05, 0x05, 0x00, 0x82, 0x80}); // riscv32: li a0,0; ret
+    Session session;
+    if (!success(session.openRawPath(source, Arch::kRiscV32, 0x4000, 0x4000),
+                 "open riscv32 completeness fixture")) return false;
+    if (!success(session.analyze(), "analyze riscv32 completeness fixture")) return false;
+    const auto report = session.decompileReportFor(0x4000);
+    if (!check(report.scope.profile == "raw-riscv32" &&
+               report.scope.cell == "native_c" &&
+               report.scope.contract == "experimental",
+               "a secondary profile resolves to its experimental cell")) return false;
+    return check(session.exportCompleteness().cell == "native_listing" &&
+                 session.exportCompleteness().contract == "experimental",
+                 "the export verdict follows the same secondary profile");
+}
+
+bool cancelledAnalysis() {    TemporaryFiles temporary;
     const auto source = temporary.create({0x00, 0x00, 0x80, 0xd2, 0xc0, 0x03, 0x5f, 0xd6});
     const auto project = temporary.create({}, true);
     Session session;
@@ -367,10 +501,91 @@ bool cancelledAnalysis() {
                  "explicit full retry clears cancellation");
 }
 
+/// CORE-05: a runtime observation is stored as a sampled fact naming the run and
+/// address it came from, ranks below analysis evidence, and survives undo, redo,
+/// reopen and JSON export instead of living only in memory.
+bool typeObservationProvenance() {
+    TemporaryFiles temporary;
+    const auto source = temporary.create(fixture());
+    const auto project = temporary.create({}, true);
+    if (source.empty() || project.empty()) return false;
+    Session session;
+    if (!success(session.openRawPath(source, Arch::kAArch64, 0x1000, 0x1000), "open observation source") ||
+        !success(session.attachProject(project), "attach observation project") ||
+        !success(session.analyze(), "analyze observation source")) return false;
+    // No debugger is attached. Opening still advanced the generation, so the
+    // observation records the live generation counter and address it was taken
+    // at — never only a value. It is asserted against the snapshot, not a literal.
+    const auto dependency = "run:" + std::to_string(session.debuggerSnapshot().targetGeneration) + "@1020";
+    if (!success(session.observeType(0x1020, "Snapshot=struct{magic:u32}", 80),
+                 "record a runtime observation")) return false;
+    const auto& provenance = session.program().types().provenance();
+    const auto* sample = provenance.effective("Snapshot");
+    if (!check(sample != nullptr && sample->rank == TypeProvenanceRank::kRuntimeObservation,
+               "the sample keeps the runtime-observation origin") ||
+        !check(sample->bound() == TypeProofBound::kSampled && !provenance.proven("Snapshot"),
+               "one observed run is sampled, not proof") ||
+        !check(sample->dependencies == std::vector<std::string>{dependency},
+               "the observation names its generation and address: " +
+                   (sample->dependencies.empty() ? std::string("<empty>") : sample->dependencies[0]) +
+                   " expected " + dependency)) return false;
+    DataTypeLayout layout;
+    if (!success(session.program().types().resolve("Snapshot", &layout), "resolve the observation") ||
+        !check(layout.size == 4, "the observed layout is usable")) return false;
+    const auto view = session.typesText();
+    if (!check(view.find("runtime observation: Snapshot=struct{magic:u32} [sampled]") != std::string::npos &&
+               view.find("depends on " + dependency) != std::string::npos,
+               "the observation is visible as sampled with its dependency") ||
+        !check(view.find("winner  user declaration: Snapshot") == std::string::npos,
+               "an observation is never rendered as a user declaration")) return false;
+
+    // Analysis evidence outranks the sample, and the sample stays retrievable.
+    if (!success(session.editAnnotation(0, "type-library",
+                                        "MINT_TYPES 3 8\nA Snapshot=struct{magic:u32;value:u64}\n"
+                                        "O;c80;d" + dependency + " Snapshot=struct{magic:u32}\n"),
+                 "analysis evidence over the observation")) return false;
+    if (!success(session.program().types().resolve("Snapshot", &layout), "resolve the winner")) return false;
+    const auto conflictView = session.typesText();
+    if (!check(layout.size == 16 && session.program().types().provenance().proven("Snapshot"),
+               "analysis evidence wins and reads as proven") ||
+        !check(conflictView.find("conflict  runtime observation: Snapshot=struct{magic:u32} [sampled] "
+                                 "(outranked by a stronger origin) confidence 80/100 depends on " + dependency) !=
+                   std::string::npos,
+               "the conflict records the reason and the sample's evidence")) return false;
+
+    // The observation is a persisted fact, not a session-local note.
+    if (!success(session.undoEdit(false), "undo the observation revision") ||
+        !check(session.program().types().provenance().effective("Snapshot") != nullptr &&
+               session.program().types().provenance().effective("Snapshot")->rank ==
+                   TypeProvenanceRank::kRuntimeObservation,
+               "undo returns to the observation, not an empty library")) return false;
+    if (!success(session.undoEdit(true), "redo the analysis revision")) return false;
+    if (!check(session.program().types().provenance().facts().size() == 2, "redo restores both facts")) return false;
+
+    Session reopened;
+    if (!success(reopened.openRawPath(source, Arch::kAArch64, 0x1000, 0x1000), "reopen observation input") ||
+        !success(reopened.attachProject(project), "reopen observation project") ||
+        !success(reopened.analyze(), "analyze restored observation")) return false;
+    const auto reopenedFacts = reopened.program().types().provenance().facts();
+    const bool sampleSurvived = std::any_of(reopenedFacts.begin(), reopenedFacts.end(), [](const auto& fact) {
+        return fact.rank == TypeProvenanceRank::kRuntimeObservation && fact.confidence == 80 &&
+               !fact.dependencies.empty() && fact.dependencies[0].rfind("run:", 0) == 0;
+    });
+    if (!check(sampleSurvived && reopenedFacts.size() == 2, "the sampled fact and its evidence survive reopen") ||
+        !check(reopened.typesText().find("conflict  runtime observation: Snapshot=struct{magic:u32} [sampled] "
+                                         "(outranked by a stronger origin)") != std::string::npos,
+               "the conflict reason survives reopen")) return false;
+    const auto json = reopened.exportJsonText();
+    return check(json.find("O;c80;drun:") != std::string::npos, "the observation, its confidence and dependency "
+                                                                "survive the JSON export");
+}
+
 }  // namespace
 
 int main() {
-    if (!constantReturnRegression() || !tests() || !cancelledAnalysis()) return 1;
+    if (!constantReturnRegression() || !tests() || !completenessScope() ||
+        !typeProvenanceRetention() || !typeObservationProvenance() || !secondaryProfileScope() ||
+        !cancelledAnalysis()) return 1;
     std::cout << "Program/Session/type/data/function/patch/reopen/export integration tests passed\n";
     return 0;
 }

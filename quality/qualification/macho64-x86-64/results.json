@@ -1,0 +1,17 @@
+{
+  "profile": "macho64-x86-64",
+  "operations": {
+    "load": 3,
+    "listing": 3,
+    "cfg": 3,
+    "lift": 3,
+    "decompile": 3,
+    "typed_abi_storage": 1,
+    "assembler": 1,
+    "patch_export": 1
+  },
+  "samples": 1,
+  "sha256": [
+    "562a07ac0288df52dcc473d2e6fc8ac15905b9a42ce3042f173d6b1f99ab19b4"
+  ]
+}

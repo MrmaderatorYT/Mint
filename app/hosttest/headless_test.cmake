@@ -9,7 +9,26 @@ file(MAKE_DIRECTORY "${test_directory}")
 file(SHA256 "${INPUT}" original_hash)
 execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/program.mint" --script "${SCRIPT}" export-patched "${test_directory}/patched binary.so" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
 if(NOT result EQUAL 0)
+    # A comparison Program is independent, and the flag that takes a preview-named
+# manual candidate must reach the plan. The same input on both sides makes the
+# pair proven, so this covers the flag plumbing and the apply path.
+string(JSON confirmed GET "${json}" functions 0 entry)
+execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/compare.mint" --allow-edits --accept-candidates
+    compare-open "${INPUT}" edit "${confirmed}" comment transfer-me compare-confirm "${confirmed}"
+    compare-preview compare-apply
+    RESULT_VARIABLE compare_exit OUTPUT_VARIABLE compare_output ERROR_VARIABLE compare_error)
+if(NOT compare_exit EQUAL 0)
     file(REMOVE_RECURSE "${test_directory}")
+    message(FATAL_ERROR "headless comparison transfer failed: ${compare_output}\n${compare_error}")
+endif()
+string(FIND "${compare_output}" "Manual candidates are accepted" accepted_offer)
+string(FIND "${compare_output}" "Applied: 1" applied_transfer)
+string(FIND "${compare_output}" "transfer-me" named_transfer)
+if(accepted_offer EQUAL -1 OR applied_transfer EQUAL -1 OR named_transfer EQUAL -1)
+    file(REMOVE_RECURSE "${test_directory}")
+    message(FATAL_ERROR "comparison acceptance contract failed: ${compare_output}")
+endif()
+file(REMOVE_RECURSE "${test_directory}")
     message(FATAL_ERROR "headless script/export failed: ${output}\n${errors}")
 endif()
 execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/program.mint" json RESULT_VARIABLE result OUTPUT_VARIABLE json ERROR_VARIABLE errors)
@@ -35,7 +54,6 @@ execute_process(COMMAND "${TOOL}" "${complete_input}" decompile 0xffffffffffffff
 file(WRITE "${test_directory}/bad-decompile.mint" "decompile 0xffffffffffffffff\nsummary\n")
 execute_process(COMMAND "${TOOL}" "${complete_input}" --script "${test_directory}/bad-decompile.mint"
     RESULT_VARIABLE script_exit OUTPUT_VARIABLE script_report ERROR_VARIABLE script_error)
-file(REMOVE_RECURSE "${test_directory}")
 if(NOT name STREQUAL "headless_entry" OR NOT origin STREQUAL "user" OR NOT original_hash STREQUAL after_hash OR NOT original_hash STREQUAL final_hash OR original_hash STREQUAL patched_hash OR overwrite EQUAL 0 OR invalid EQUAL 0)
     message(FATAL_ERROR "headless persist/export/fail-fast contract failed")
 endif()
@@ -51,3 +69,47 @@ if(NOT error_exit STREQUAL "1" OR NOT error_report MATCHES "^/\\* Decompilation 
     message(FATAL_ERROR "Decompile errors must fail fast and keep diagnostics: ${error_report}\n${error_error}\n${script_report}\n${script_error}")
 endif()
 message(STATUS "Headless scripts, cold reopen, JSON, spaced export path and source/overwrite guards passed")
+
+# An ordinary register-indirect jump has no proven static destination.
+string(ASCII 255 224 computed_jump)
+set(computed_input "${test_directory}/computed-jump.bin")
+file(WRITE "${computed_input}" "${computed_jump}")
+execute_process(COMMAND "${TOOL}" "${computed_input}" --raw x86-64 0x4000 0x4000 decompile 0x4000
+    RESULT_VARIABLE computed_exit OUTPUT_VARIABLE computed_report ERROR_VARIABLE computed_error)
+if(NOT computed_exit STREQUAL "0" OR NOT computed_report MATCHES
+   "Unresolved indirect transfer \\(0x4000\\) \\[analysis=cfg [^]]*action=inspect-cfg\\]")
+    message(FATAL_ERROR "Headless fallback reason, address, stage or action is missing: ${computed_report}\n${computed_error}")
+endif()
+
+# Derived-cache recovery. argv dispatches exactly one command per invocation, so a
+# chain that must run in order is a script: one command per line, which is the
+# documented DSL. The discard is repeated to prove it is idempotent and that its
+# diagnostic reaches the analysis log both times, and the next process must
+# rebuild from scratch with the persisted project byte-identical throughout.
+file(SHA256 "${test_directory}/program.mint" project_before_discard)
+file(WRITE "${test_directory}/discard.mint" "discard-cache\ndiscard-cache\nsummary\nsearch headless_entry\n")
+execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/program.mint" --script "${test_directory}/discard.mint"
+    RESULT_VARIABLE discard_exit OUTPUT_VARIABLE discard_output ERROR_VARIABLE discard_errors)
+if(NOT discard_exit EQUAL 0)
+    file(REMOVE_RECURSE "${test_directory}")
+    message(FATAL_ERROR "headless cache discard failed: ${discard_output}\n${discard_errors}")
+endif()
+file(SHA256 "${test_directory}/program.mint" project_after_discard)
+execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/program.mint" summary
+    RESULT_VARIABLE rebuild_exit OUTPUT_VARIABLE rebuild_output ERROR_VARIABLE rebuild_errors)
+file(SHA256 "${test_directory}/program.mint" project_after_rebuild)
+execute_process(COMMAND "${TOOL}" "${INPUT}" --project "${test_directory}/program.mint" json
+    RESULT_VARIABLE kept_exit OUTPUT_VARIABLE kept_output ERROR_VARIABLE kept_error)
+string(FIND "${discard_output}" "derived cache discarded" discard_note)
+string(FIND "${discard_output}" "headless_entry" discard_kept)
+string(FIND "${rebuild_output}" "analysis cache not found" discard_reason)
+string(FIND "${rebuild_output}" "mode=full" discard_rebuild)
+string(FIND "${kept_output}" "\"headless_entry\"" discard_persisted)
+file(REMOVE_RECURSE "${test_directory}")
+if(NOT rebuild_exit EQUAL 0 OR NOT kept_exit EQUAL 0 OR discard_note EQUAL -1 OR discard_kept EQUAL -1
+   OR discard_reason EQUAL -1 OR discard_rebuild EQUAL -1 OR discard_persisted EQUAL -1
+   OR NOT project_before_discard STREQUAL project_after_discard
+   OR NOT project_before_discard STREQUAL project_after_rebuild)
+    message(FATAL_ERROR "headless cache discard contract failed: ${discard_output}\n${rebuild_output}")
+endif()
+message(STATUS "Headless derived-cache discard, rebuild and kept user state passed")

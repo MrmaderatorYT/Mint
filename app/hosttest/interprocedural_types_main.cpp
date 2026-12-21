@@ -66,6 +66,16 @@ void conflictingObservations(){
     require(fieldsEqual(recover(caller,bodies),root,{{0,8},{8,8},{16,4},{24,4}}),"compatible observations through different direct calls accumulate on one input");
     bodies[0x3000]=layout(0x3000,{{0,4},{24,4}});auto types=recover(caller,bodies);
     require(conflict(types,root)&&!shape(types,root),"incompatible widths at the same offset suppress the entire inferred layout");
+    DecompileResult conflicted;
+    require(decompileSsa(caller, &conflicted, {}, {}, {}, {}, {}, {}, resolver(bodies)).ok(),
+            "decompile caller with conflicting inferred layouts");
+    require(std::any_of(conflicted.report.diagnostics.begin(), conflicted.report.diagnostics.end(), [&](const auto& item) {
+        return item.status == DecompileStatus::kPartial && item.analysis == "types" &&
+               item.action == DecompileAction::kReviewType && item.reason.find("Conflicting inferred type layouts") != std::string::npos &&
+               std::any_of(types.callEvidence.begin(), types.callEvidence.end(), [&](const auto& call) {
+                   return call.base == root && call.site == item.address;
+               });
+    }), "conflicting layout links to one contributing call and suggests reviewing the authoritative type");
     bodies[0x3000]=layout(0x3000,{{4,8},{24,4}});types=recover(caller,bodies);
     require(conflict(types,root)&&!shape(types,root),"overlapping fields do not become a fabricated exact structure");
     auto typed=[&](Address target,MintOp operation){Fixture body(target);body.block(0);const auto value=body.temp(4);body.op(operation,value,body.constant(1,4),body.constant(2,4));body.op(MintOp::kStore,{},body.arg(0),value);body.field(0,8,4);body.ret();return std::make_shared<SsaFunction>(body.finish());};
@@ -134,6 +144,63 @@ void limitsRetainLocalFacts(){
     require(hiddenCycle.interproceduralLimited&&!shape(hiddenCycle,imported)&&hiddenCycle.callEvidence.empty(),"depth-cutoff hidden cycle exports neither layout fields nor provisional call bindings");
     require(fieldsEqual(hiddenCycle,local,{{0,4},{8,4}}),"hidden-cycle cutoff preserves the caller's independent local layout");
 }
+void sccFixedPoint(){
+    // The same SCC shape is laid out twice with the member roles swapped. Tarjan
+    // order follows addresses, so a verdict that changes here is order-dependent.
+    Bodies bodies;std::vector<std::string> verdicts;
+    for(bool swapped:{false,true}) {
+        const Address wide=swapped?0x3000:0x2000,narrow=swapped?0x2000:0x3000;
+        bodies.clear();
+        bodies[wide]=recursive(wide,narrow,{{0,8}});
+        bodies[narrow]=recursive(narrow,wide,{{0,4}});
+        const auto caller=forwarding(wide);const auto root=entry(caller,2);
+        const auto types=recover(caller,bodies);
+        require(!types.interproceduralLimited,"a recorded conflict is a converged result, not an exhausted budget");
+        require(conflict(types,root)&&!shape(types,root),"a width disagreement between two members stays a recorded conflict");
+        require(types.conflictingLayouts.size()==1&&types.callEvidence.size()==1,"the conflict is published once per caller input with its provenance");
+        verdicts.push_back(std::to_string(types.structs.size())+","+std::to_string(types.conflictingLayouts.size()));
+    }
+    require(verdicts[0]==verdicts[1],"the conflict verdict is independent of the member iteration order");
+
+    // A converging union of disjoint member observations is order-independent.
+    verdicts.clear();
+    for(bool swapped:{false,true}) {
+        const Address first=swapped?0x3000:0x2000,second=swapped?0x2000:0x3000;
+        bodies.clear();
+        bodies[first]=recursive(first,second,{{0,8}});
+        bodies[second]=recursive(second,first,{{8,4}});
+        const auto caller=forwarding(first);const auto root=entry(caller,2);
+        const auto types=recover(caller,bodies);
+        require(!types.interproceduralLimited&&!conflict(types,root),"disjoint member observations converge without a conflict");
+        require(fieldsEqual(types,root,{{0,8},{8,4}}),"disjoint member observations union into one layout");
+        verdicts.push_back(std::to_string(types.structs.size()));
+    }
+    require(verdicts[0]==verdicts[1],"the converged union is independent of the iteration order");
+
+    // A displacement that keeps growing stops at the offset cap: the component
+    // publishes nothing and exports no provisional call binding. The growing
+    // member is the one whose binding is exact, so only the cap can stop it.
+    verdicts.clear();
+    for(bool swapped:{false,true}) {
+        const Address grower=swapped?0x3000:0x2000,quiet=swapped?0x2000:0x3000;
+        bodies.clear();
+        bodies[grower]=recursive(grower,quiet,{{0,8}},1<<20);
+        bodies[quiet]=recursive(quiet,grower,{{16,4}},0);
+        const auto caller=forwarding(grower);const auto root=entry(caller,2);
+        const auto types=recover(caller,bodies);
+        require(types.interproceduralLimited&&!shape(types,root),"an offset that keeps growing stops at the cap with no partial layout");
+        require(types.callEvidence.empty(),"a non-converged component exports no provisional call binding");
+        verdicts.push_back(std::to_string(types.structs.size())+","+std::to_string(types.interproceduralLimited));
+    }
+    require(verdicts[0]==verdicts[1],"the growth-cap verdict is independent of the iteration order");
+
+    // Shrinking iterations still converge when the component is stable, so the
+    // cap is a real bound and not a fixed truncation.
+    bodies.clear();bodies[0x2000]=recursive(0x2000,0x2000,{{0,8},{8,4}});
+    InterproceduralTypeOptions tight;tight.maxIterations=3;
+    const auto stable=forwarding(0x2000);const auto types=recover(stable,bodies,tight);
+    require(!types.interproceduralLimited&&fieldsEqual(types,entry(stable,2),{{0,8},{8,4}}),"a stable component converges inside three rounds");
+}
 void authoritativeAndAliasContracts(){
     Bodies bodies;bodies[0x2000]=layout(0x2000,{{16,8},{24,8}});
     Fixture scalar(0x1000);scalar.block(0);scalar.bind(0);scalar.call(0x2000);scalar.ret();const auto ssa=scalar.finish();UserPrototype declared;
@@ -164,4 +231,4 @@ void authoritativeAndAliasContracts(){
     require(memory.matches(aliasSsa)&&memory.toText(aliasSsa)==before,"layout hypotheses neither modify SSA nor strengthen memory/alias proofs");
 }
 }
-int main(){bindingAndOffsets();conflictingObservations();unknownBindings();recursiveEvidence();limitsRetainLocalFacts();authoritativeAndAliasContracts();std::cout<<checks<<" interprocedural type checks passed\n";}
+int main(){bindingAndOffsets();conflictingObservations();unknownBindings();recursiveEvidence();limitsRetainLocalFacts();sccFixedPoint();authoritativeAndAliasContracts();std::cout<<checks<<" interprocedural type checks passed\n";}

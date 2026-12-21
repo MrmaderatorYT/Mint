@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -74,9 +75,562 @@ IrFunction makeDiamond() {
     return function;
 }
 
+bool expectEffect(bool condition, const char* message) {
+    if (!condition) std::fprintf(stderr, "%s\n", message);
+    return condition;
+}
+
+IrFunction linearFunction(Arch arch = Arch::kX86_64) {
+    IrFunction function;
+    function.entry = 0x1000;
+    function.name = "effects";
+    function.arch = arch;
+    function.machineInsnCount = 8;
+    function.blocks.resize(1);
+    function.blocks[0].id = 0;
+    function.blocks[0].start = 0x1000;
+    function.blocks[0].end = 0x1100;
+    return function;
+}
+
+void emit(IrFunction* function, MintOp op, const Varnode& dest = Varnode::invalid(),
+          const Varnode& a = Varnode::invalid(), const Varnode& b = Varnode::invalid(),
+          const Varnode& c = Varnode::invalid()) {
+    IrInsn insn;
+    insn.op = op;
+    insn.dest = dest;
+    insn.a = a;
+    insn.b = b;
+    insn.c = c;
+    insn.address = 0x1000 + function->insns.size();
+    function->insns.push_back(insn);
+    ++function->blocks[0].insnCount;
+}
+
+/// Every opcode carries an effect row, the unknown rows are exactly the
+/// undescribed ones, and an undescribed row is never optimisable.
+///
+/// This is the rule the whole task exists for: a missing description may not be
+/// read as "nothing happens". If someone adds an opcode and forgets its row, this
+/// fails rather than letting the default silence pass as a proof.
+bool checkEffectTable() {
+    if (!expectEffect(opCount() == unsigned(MintOp::kTailCall) + 1,
+                      "effect table must stay in step with the opcode enum"))
+        return false;
+    for (unsigned index = 0; index < opCount(); ++index) {
+        const MintOp op = static_cast<MintOp>(index);
+        const OpEffects& effects = opEffects(op);
+        if (!expectEffect(opName(op) != nullptr && *opName(op) != '\0',
+                          "every opcode has a name"))
+            return false;
+        // Two rows are genuinely unknown; every other row must be described.
+        const bool undescribed = op == MintOp::kInvalid || op == MintOp::kIntrinsic;
+        if (effects.described() != !undescribed) {
+            std::fprintf(stderr, "only kInvalid and kIntrinsic may be undescribed; %s: %s\n",
+                         opName(op), undescribedEffects(op).c_str());
+            return false;
+        }
+        if (!expectEffect(undescribedEffects(op).empty() == effects.described(),
+                          "undescribedEffects names exactly the undescribed dimensions"))
+            return false;
+        // The fail-closed rule: no description, no optimisation.
+        if (!expectEffect(undescribed || hasSideEffect(op) ||
+                              (effects.memoryWrite == Effect::kNone &&
+                               effects.registerWrite == Effect::kNone &&
+                               effects.flagsWrite == Effect::kNone &&
+                               effects.ordering == Effect::kNone &&
+                               effects.control == ControlFlow::kFallsThrough),
+                          "a described op with no effect is the only one with no side effect"))
+            return false;
+        if (undescribed && !expectEffect(hasSideEffect(op),
+                                         "an undescribed opcode is always a side effect"))
+            return false;
+        if (!expectEffect(isTerminator(op) == (effects.control == ControlFlow::kTerminates),
+                          "terminator flag agrees with the control row"))
+            return false;
+    }
+
+    // The classifications the passes depend on, pinned so that a later edit to the
+    // table cannot quietly widen or narrow one of them.
+    const OpEffects& copy = opEffects(MintOp::kCopy);
+    const OpEffects& add = opEffects(MintOp::kAdd);
+    const OpEffects& load = opEffects(MintOp::kLoad);
+    const OpEffects& store = opEffects(MintOp::kStore);
+    const OpEffects& call = opEffects(MintOp::kCall);
+    const OpEffects& intrinsic = opEffects(MintOp::kIntrinsic);
+    const OpEffects& fence = opEffects(MintOp::kMemoryFence);
+    const OpEffects& atomicAdd = opEffects(MintOp::kAtomicAdd);
+    const OpEffects& divide = opEffects(MintOp::kDivU);
+    for (const OpEffects* pure : {&copy, &add}) {
+        if (!expectEffect(pure->described() && pure->control == ControlFlow::kFallsThrough &&
+                              pure->memoryRead == Effect::kNone &&
+                              pure->memoryWrite == Effect::kNone &&
+                              pure->registerRead == Effect::kNone &&
+                              pure->flagsWrite == Effect::kNone &&
+                              pure->ordering == Effect::kNone,
+                          "arithmetic has no memory, flag or ordering effect"))
+            return false;
+    }
+    if (!expectEffect(load.memoryRead == Effect::kMay && load.memoryWrite == Effect::kNone,
+                      "a load reads memory and writes none"))
+        return false;
+    if (!expectEffect(store.memoryWrite == Effect::kMay && store.memoryRead == Effect::kNone,
+                      "a store writes memory and reads none"))
+        return false;
+    if (!expectEffect(divide.mayTrap == Effect::kMay,
+                      "a division may fault, which is named rather than assumed absent"))
+        return false;
+    // An atomic access is ordered; a fence orders without touching memory.
+    if (!expectEffect(atomicAdd.memoryWrite == Effect::kMay && atomicAdd.ordering == Effect::kMay,
+                      "an atomic read-modify-write writes and orders"))
+        return false;
+    if (!expectEffect(fence.ordering == Effect::kMay && fence.memoryWrite == Effect::kNone &&
+                          fence.memoryRead == Effect::kNone,
+                      "a fence orders and neither reads nor writes"))
+        return false;
+    // A call is the described-but-unattributable case.
+    for (const Effect known :
+         {call.memoryRead, call.memoryWrite, call.registerRead, call.registerWrite,
+          call.flagsRead, call.flagsWrite}) {
+        if (!expectEffect(known == Effect::kMay,
+                          "a call names every unattributable access as a known may"))
+            return false;
+    }
+    // The intrinsic names nothing at all.
+    for (const Effect unknown :
+         {intrinsic.memoryRead, intrinsic.memoryWrite, intrinsic.registerRead,
+          intrinsic.registerWrite, intrinsic.flagsRead, intrinsic.flagsWrite,
+          intrinsic.ordering}) {
+        if (!expectEffect(unknown == Effect::kUnknown,
+                          "an intrinsic leaves every dimension unknown"))
+            return false;
+    }
+    // The intrinsic's control is unknown too: it may not return. So is a call's.
+    if (!expectEffect(intrinsic.control == ControlFlow::kUnknown &&
+                          intrinsic.mayTrap == Effect::kUnknown,
+                      "an intrinsic also leaves control and the exception unknown"))
+        return false;
+    if (!expectEffect(call.control == ControlFlow::kUnknown,
+                      "a call also leaves control unknown: it may not return"))
+        return false;
+    // Reading implicit state is what keeps a register write alive across an opaque op.
+    if (!expectEffect(readsImplicitState(MintOp::kIntrinsic) &&
+                          readsImplicitState(MintOp::kCall) &&
+                          !readsImplicitState(MintOp::kAdd),
+                      "implicit reads are reported for the unnamed accesses only"))
+        return false;
+    // Out-of-range opcodes fall back to the all-unknown row, not to silence.
+    const auto beyond = static_cast<MintOp>(opCount() + 3);
+    if (!expectEffect(opEffects(beyond) == opEffects(MintOp::kInvalid),
+                      "an opcode past the table reads the undescribed row"))
+        return false;
+    return true;
+}
+
+/// A load may not be folded across an op whose memory read is unknown, and a store
+/// may not be dropped behind one whose write is unknown.
+bool checkUnknownMemoryDoesNotFold() {
+    // Control: the bare sequence proves what the fold is worth when nothing is
+    // unknown in between.
+    {
+        IrFunction function = linearFunction();
+        const Varnode address = Varnode::constant(0x9000, 8);
+        emit(&function, MintOp::kStore, Varnode::invalid(), address, Varnode::constant(5, 4));
+        const Varnode loaded = Varnode::temp(0, 4);
+        function.tempCount = 1;
+        emit(&function, MintOp::kLoad, loaded, address);
+        emit(&function, MintOp::kZeroExt, Varnode::reg(x86::kRax, 8), loaded);
+        emit(&function, MintOp::kReturn, Varnode::invalid(), Varnode::reg(x86::kRax, 8));
+        SsaFunction ssa;
+        if (!buildSsa(function, &ssa).ok()) {
+            std::fprintf(stderr, "control memory SSA builds: %s\n",
+                         buildSsa(function, &ssa).toString().c_str());
+            return false;
+        }
+        MemoryAnalysis memory;
+        if (!expectEffect(analyzeMemory(ssa, &memory).ok(), "control memory analysis runs")) return false;
+        const MemoryAccess* load = nullptr;
+        for (const MemoryAccess& access : memory.accesses) {
+            if (!access.store) load = &access;
+        }
+        if (!expectEffect(load != nullptr, "control load is analysed")) return false;
+        if (!expectEffect(load->reachingValue == ssa.insns[0].use[1],
+                          "a described sequence folds the load onto the stored value"))
+            return false;
+    }
+
+    // Negative: the same sequence with an intrinsic between the store and the load.
+    IrFunction function = linearFunction();
+    const Varnode address = Varnode::constant(0x9000, 8);
+    emit(&function, MintOp::kStore, Varnode::invalid(), address, Varnode::constant(5, 4));
+    emit(&function, MintOp::kIntrinsic);
+    const Varnode loaded = Varnode::temp(0, 4);
+    function.tempCount = 1;
+    emit(&function, MintOp::kLoad, loaded, address);
+    emit(&function, MintOp::kZeroExt, Varnode::reg(x86::kRax, 8), loaded);
+    emit(&function, MintOp::kReturn, Varnode::invalid(), Varnode::reg(x86::kRax, 8));
+    SsaFunction ssa;
+    if (!expectEffect(buildSsa(function, &ssa).ok(), "memory SSA with an intrinsic builds")) return false;
+    MemoryAnalysis memory;
+    if (!expectEffect(analyzeMemory(ssa, &memory).ok(), "memory analysis with an intrinsic runs"))
+        return false;
+    const MemoryAccess* load = nullptr;
+    for (const MemoryAccess& access : memory.accesses) {
+        if (!access.store) load = &access;
+    }
+    if (!expectEffect(load != nullptr, "load after the intrinsic is analysed")) return false;
+    // The intrinsic's memory read is unknown, so the load may not reuse the store.
+    if (!expectEffect(load->reachingValue == kNoValue,
+                      "a load does not fold across an unknown memory read"))
+        return false;
+    if (!expectEffect(load->reachingStore == kNoValue || load->reachingValue == kNoValue,
+                      "an unknown read also loses the reaching store"))
+        return false;
+    return true;
+}
+
+/// A store before an op with an unknown memory write is not the answer for a load
+/// after it.
+bool checkUnknownWriteKillsStore() {
+    IrFunction function = linearFunction();
+    const Varnode address = Varnode::constant(0x9000, 8);
+    emit(&function, MintOp::kStore, Varnode::invalid(), address, Varnode::constant(5, 4));
+    emit(&function, MintOp::kCopy, Varnode::reg(x86::kRdi, 8), Varnode::constant(1, 8));
+    // An intrinsic may have written the slot: the first store is no longer reached.
+    emit(&function, MintOp::kIntrinsic);
+    emit(&function, MintOp::kStore, Varnode::invalid(), address, Varnode::constant(9, 4));
+    const Varnode loaded = Varnode::temp(0, 4);
+    function.tempCount = 1;
+    emit(&function, MintOp::kLoad, loaded, address);
+    emit(&function, MintOp::kZeroExt, Varnode::reg(x86::kRax, 8), loaded);
+    emit(&function, MintOp::kReturn, Varnode::invalid(), Varnode::reg(x86::kRax, 8));
+    SsaFunction ssa;
+    if (!expectEffect(buildSsa(function, &ssa).ok(), "write-kill SSA builds")) return false;
+    MemoryAnalysis memory;
+    if (!expectEffect(analyzeMemory(ssa, &memory).ok(), "write-kill memory analysis runs"))
+        return false;
+    const MemoryAccess* load = nullptr;
+    for (const MemoryAccess& access : memory.accesses) {
+        if (!access.store) load = &access;
+    }
+    if (!expectEffect(load != nullptr, "load after the second store is analysed")) return false;
+    const SsaId secondStoreValue = ssa.insns[3].use[1];
+    const SsaId firstStoreValue = ssa.insns[0].use[1];
+    if (!expectEffect(load->reachingValue == secondStoreValue,
+                      "a store after the unknown write is the reaching definition"))
+        return false;
+    if (!expectEffect(load->reachingValue != firstStoreValue,
+                      "the load does not receive the stale pre-intrinsic value"))
+        return false;
+    return true;
+}
+
+/// A flag written before an op that may write flags is unknown after it, so a read
+/// after the op must resolve to that op's definition rather than the earlier one.
+bool checkFlagsUnknownAfterOpaqueOp() {
+    IrFunction function = linearFunction();
+    const Varnode flag = Varnode::reg(x86::kFlagZf, 1);
+    emit(&function, MintOp::kCopy, flag, Varnode::constant(1, 1));
+    emit(&function, MintOp::kIntrinsic);
+    // The first read after the intrinsic is the one under test; the copy keeps the
+    // flag value used so dead-code elimination cannot hide the answer.
+    const Varnode read = Varnode::temp(0, 1);
+    function.tempCount = 1;
+    emit(&function, MintOp::kCopy, read, flag);
+    emit(&function, MintOp::kReturn, Varnode::invalid(), read);
+    SsaFunction ssa;
+    if (!buildSsa(function, &ssa).ok()) {
+        std::fprintf(stderr, "flag SSA builds: %s\n", buildSsa(function, &ssa).toString().c_str());
+        return false;
+    }
+    const u32 intrinsicIndex = 1;
+    if (!expectEffect(ssa.insns[intrinsicIndex].op == MintOp::kIntrinsic,
+                      "the flag fixture has an intrinsic at index 1"))
+        return false;
+    // The flag write before the intrinsic must not survive the intrinsic.
+    const u32 readIndex = 2;
+    const SsaValue& after = ssa.values[ssa.insns[readIndex].use[0]];
+    if (!expectEffect(after.storage.offset == x86::kFlagZf, "the read names the flag"))
+        return false;
+    // A flag definition after the intrinsic is the intrinsic's clobber, not the copy
+    // before it. Every clobber the builder creates points at the intrinsic.
+    const auto& clobbers = ssa.insns[intrinsicIndex].clobbers;
+    const bool fromIntrinsic = std::any_of(clobbers.begin(), clobbers.end(),
+        [&](SsaId id) { return id == ssa.insns[readIndex].use[0]; });
+    if (!expectEffect(fromIntrinsic, "a flag read after an intrinsic is defined by the intrinsic"))
+        return false;
+    if (!expectEffect(ssa.insns[0].dest != ssa.insns[readIndex].use[0],
+                      "the read is not the pre-intrinsic flag value"))
+        return false;
+    return true;
+}
+
+/// simplifyIr: an instruction with no description survives, a described pure one is
+/// folded, and the order of both is kept.
+bool checkSimplifyKeepsUnknownAndOrders() {
+    IrFunction function = linearFunction();
+    const Varnode rax = Varnode::reg(x86::kRax, 8);
+    emit(&function, MintOp::kAdd, rax, Varnode::constant(1, 8), Varnode::constant(2, 8));
+    emit(&function, MintOp::kIntrinsic);
+    emit(&function, MintOp::kAdd, Varnode::reg(x86::kRsi, 8), Varnode::constant(3, 8),
+         Varnode::constant(4, 8));
+    emit(&function, MintOp::kMemoryFence);
+    emit(&function, MintOp::kReturn, Varnode::invalid(), rax);
+    if (!expectEffect(simplifyIr(&function).ok(), "IR simplification succeeds")) return false;
+    if (!expectEffect(function.insns.size() == 5,
+                      "nothing with an effect, or ordering, is removed"))
+        return false;
+    if (!expectEffect(function.insns[0].op == MintOp::kCopy && function.insns[0].a == Varnode::constant(3, 8),
+                      "the fully described op is still folded to its constant"))
+        return false;
+    if (!expectEffect(function.insns[2].op == MintOp::kCopy && function.insns[2].a == Varnode::constant(7, 8),
+                      "the second described op folds on its own operands"))
+        return false;
+    if (!expectEffect(function.insns[3].op == MintOp::kMemoryFence,
+                      "the unknown and the ordering op keep their place"))
+        return false;
+
+    // And the unknown op is not deletable by the dead-write pass either.
+    IrFunction unused = linearFunction();
+    emit(&unused, MintOp::kIntrinsic);
+    emit(&unused, MintOp::kAdd, Varnode::reg(x86::kRax, 8), Varnode::constant(1, 8),
+         Varnode::constant(1, 8));
+    if (!expectEffect(simplifyIr(&unused).ok(), "unused IR simplification succeeds")) return false;
+    if (!expectEffect(unused.insns.size() == 2 && unused.insns[0].op == MintOp::kIntrinsic,
+                      "an unused chosen op keeps the unknown op and drops the described one"))
+        return false;
+    return true;
+}
+
+/// The same rule in SSA: a copy to a register is kept while something may read the
+/// register implicitly, and dropped when nothing does.
+bool checkImplicitRegisterRead() {
+    IrFunction withOpaque = linearFunction();
+    emit(&withOpaque, MintOp::kIntrinsic);
+    emit(&withOpaque, MintOp::kCopy, Varnode::reg(x86::kRdi, 8), Varnode::constant(1, 8));
+    emit(&withOpaque, MintOp::kReturn, Varnode::invalid(), Varnode::constant(0x9000, 8));
+    SsaFunction opaqueSsa;
+    if (!expectEffect(buildSsa(withOpaque, &opaqueSsa).ok(), "implicit-read SSA builds"))
+        return false;
+    // Index 1 is the register copy the simplification may not delete.
+    if (!expectEffect(opaqueSsa.insns[1].op == MintOp::kCopy, "the register copy is present"))
+        return false;
+    if (!expectEffect(simplifySsa(&opaqueSsa).ok(), "implicit-read SSA simplification succeeds"))
+        return false;
+    if (!expectEffect(!opaqueSsa.insns[1].dead,
+                      "a register copy stays live across an implicit register read"))
+        return false;
+
+    // Control: without the intrinsic, the same copy is dead.
+    IrFunction described = linearFunction();
+    emit(&described, MintOp::kCopy, Varnode::reg(x86::kRdi, 8), Varnode::constant(1, 8));
+    emit(&described, MintOp::kReturn, Varnode::invalid(), Varnode::constant(0x9000, 8));
+    SsaFunction describedSsa;
+    if (!expectEffect(buildSsa(described, &describedSsa).ok(), "control SSA builds")) return false;
+    if (!expectEffect(simplifySsa(&describedSsa).ok(), "control SSA simplification succeeds"))
+        return false;
+    if (!expectEffect(describedSsa.insns[0].dead,
+                      "without an implicit read the unused copy is removed"))
+        return false;
+    return true;
+}
+
+/// A clobber is a definition in the def-use chain even though no operand names it.
+bool checkDefUseContainsClobbers() {
+    IrFunction function = linearFunction();
+    emit(&function, MintOp::kCopy, Varnode::reg(x86::kRdi, 8), Varnode::constant(1, 8));
+    emit(&function, MintOp::kIntrinsic);
+    emit(&function, MintOp::kReturn, Varnode::invalid(), Varnode::reg(x86::kRdi, 8));
+    SsaFunction ssa;
+    if (!expectEffect(buildSsa(function, &ssa).ok(), "clobber SSA builds")) return false;
+    if (!expectEffect(!ssa.insns[1].clobbers.empty(), "the intrinsic defines clobbers")) return false;
+    SsaDefUse defUse;
+    if (!expectEffect(buildDefUse(ssa, &defUse).ok(), "def-use builds")) return false;
+    for (const SsaId clobber : ssa.insns[1].clobbers) {
+        const auto& definitions = defUse.defs[clobber];
+        if (!expectEffect(std::find(definitions.begin(), definitions.end(), 1u) != definitions.end(),
+                          "a clobber value records the intrinsic as its definition"))
+            return false;
+        // And it is not mistaken for a use.
+        if (!expectEffect(ssa.values[clobber].storage.isRegister(),
+                          "a clobber names a register"))
+            return false;
+    }
+    return true;
+}
+
+/// A landing pad is a real successor of its protected call, so it is also a real
+/// predecessor. Its phi argument is the machine state at the call — the callee's
+/// clobbers included — not the state at the end of the block and not the value from
+/// before the call.
+///
+/// The fixture is deliberately the shape that broke first: block 0 both falls
+/// through into the pad *and* protects a call with an exception edge there, so the
+/// pad has two edges from one block and the wrong edge ordinal silently overwrote
+/// the fallthrough argument.
+bool checkExceptionEdgeFillsPhi() {
+    IrFunction function;
+    function.entry = 0x1000;
+    function.name = "exception_pad";
+    function.arch = Arch::kX86_64;
+    function.machineInsnCount = 8;
+    function.blocks.resize(3);
+    for (u32 id = 0; id < function.blocks.size(); ++id) {
+        function.blocks[id].id = id;
+        function.blocks[id].start = 0x1000 + id * 0x10;
+        function.blocks[id].end = function.blocks[id].start + 0x10;
+    }
+    // Block 0 falls through to the pad and also protects a call with an edge to it,
+    // so it is the pad's predecessor twice. Block 2 reaches the pad by a call that
+    // does not fall through, which is the ordinary throw-only shape.
+    function.blocks[0].successors = {1, 2};
+    function.blocks[0].exceptionSuccessors = {{1, {}}};
+    function.blocks[2].successors = {1};
+    function.blocks[2].exceptionSuccessors = {{1, {}}};
+
+    const Varnode rax = Varnode::reg(x86::kRax, 8);
+    add(&function, 0, MintOp::kCopy, rax, Varnode::constant(0x11, 8));
+    add(&function, 0, MintOp::kCall, Varnode::invalid(), Varnode::constant(0x9000, 8));
+    // A definition after the call: the end-of-block value is *not* the edge value.
+    add(&function, 0, MintOp::kCopy, rax, Varnode::constant(0x33, 8));
+    const Varnode read = Varnode::temp(0, 8);
+    const Varnode condition = Varnode::temp(1, 1);
+    function.tempCount = 2;
+    add(&function, 0, MintOp::kCondBranch, Varnode::invalid(), condition,
+        Varnode::constant(0x1020, 8));
+    add(&function, 1, MintOp::kCopy, read, rax);
+    add(&function, 1, MintOp::kReturn, Varnode::invalid(), read);
+    add(&function, 2, MintOp::kCall, Varnode::invalid(), Varnode::constant(0x9100, 8));
+    add(&function, 2, MintOp::kBranch, Varnode::invalid(), Varnode::constant(0x1010, 8));
+    u32 cursor = 0;
+    for (IrBlock& block : function.blocks) {
+        block.firstInsn = cursor;
+        cursor += block.insnCount;
+    }
+    if (!expectEffect(function.verify().empty(), "the pad fixture satisfies the IR contract"))
+        return false;
+
+    SsaFunction ssa;
+    if (!expectEffect(buildSsa(function, &ssa).ok(), "a function with an exception edge builds"))
+        return false;
+    // The positive half: the edge is not merely tolerated, the argument is set.
+    if (!expectEffect(ssa.verify().empty(), "a filled exception edge verifies")) {
+        for (const std::string& problem : ssa.verify()) std::fprintf(stderr, "  %s\n", problem.c_str());
+        return false;
+    }
+
+    // The pad must own a phi for rax: two predecessors wrote it.
+    SsaPhi* phi = nullptr;
+    for (SsaPhi& candidate : ssa.phis) {
+        if (ssa.values[candidate.dest].storage == rax) phi = &candidate;
+    }
+    if (!expectEffect(phi != nullptr, "the pad joins rax from both predecessors")) {
+        std::fprintf(stderr, "%s\n", ssa.toText().c_str());
+        return false;
+    }
+    // Edges, in dominance order: 0's fallthrough, 0's exception edge, 2's
+    // fallthrough, 2's exception edge. Each edge carries its own state.
+    if (!expectEffect(phi->args.size() == 4, "the pad has one argument per incoming edge")) {
+        std::fprintf(stderr, "phi block=%u args=%zu\n%s\n", phi->block, phi->args.size(),
+                     ssa.toText().c_str());
+        return false;
+    }
+    const auto storageOf = [&](SsaId id) {
+        return id == kNoValue || id >= ssa.values.size() ? Varnode::invalid()
+                                                        : ssa.values[id].storage;
+    };
+    // SSA instruction order follows the renaming order, not block id order.
+    const SsaInsn& first = ssa.insns[ssa.blocks[0].firstInsn + 1];
+    const SsaInsn& second = ssa.insns[ssa.blocks[2].firstInsn];
+    // The fallthrough from block 0 sees the definition made after the call.
+    if (!expectEffect(storageOf(phi->args[0]) == Varnode::constant(0x33, 8),
+                      "the fallthrough argument carries the end-of-block value"))
+        return false;
+    // Both exception arguments are the clobber of their own call, not a neighbour.
+    if (!expectEffect(std::find(first.clobbers.begin(), first.clobbers.end(), phi->args[1]) !=
+                          first.clobbers.end(),
+                      "the exception argument is its call's clobber, not a neighbouring value"))
+        return false;
+    if (!expectEffect(storageOf(phi->args[1]) != Varnode::constant(0x11, 8) &&
+                          storageOf(phi->args[1]) != Varnode::constant(0x33, 8),
+                      "neither the pre-call nor the post-call value stands in for the edge"))
+        return false;
+    // The second call's edge keeps its own clobber too: the ordinal of one edge is
+    // not reused for its neighbour.
+    if (!expectEffect(std::find(second.clobbers.begin(), second.clobbers.end(), phi->args[3]) !=
+                          second.clobbers.end(),
+                      "the second call's exception edge carries its own clobber"))
+        return false;
+    if (!expectEffect(phi->args[1] != phi->args[3],
+                      "the two exception edges keep distinct arguments"))
+        return false;
+
+    // The negative half: unset the edge argument and the verifier must name it.
+    phi->args[1] = kNoValue;
+    bool named = false;
+    for (const std::string& problem : ssa.verify()) {
+        named = named || problem.find("unset argument") != std::string::npos;
+    }
+    if (!expectEffect(named, "an unfilled exception argument is rejected")) return false;
+    return true;
+}
+
+bool checkOpaqueJoin() {    IrFunction function = makeDiamond();
+    IrInsn& opaque = function.insns[function.blocks[1].firstInsn];
+    opaque.op = MintOp::kIntrinsic;
+    opaque.dest = Varnode::invalid();
+    opaque.a = Varnode::invalid();
+    opaque.intrinsicId = 42;
+    function.intrinsicCount = 1;
+    function.intrinsicNames.emplace(42, "opaque_fixture");
+
+    DecompileResult result;
+    if (!decompileIr(function, &result).ok() || !result.ssa.verify().empty() ||
+        result.report.status != DecompileStatus::kPartial ||
+        result.report.diagnostics.empty() || result.report.diagnostics.front().address != opaque.address ||
+        result.report.diagnostics.front().reason.find("opaque_fixture") == std::string::npos ||
+        result.cSource.find("op_undefined()") == std::string::npos) return false;
+
+    auto& ssa = result.ssa;
+    if (!simplifySsa(&ssa).ok() || !ssa.verify().empty()) return false;
+    SsaLiveness liveness;
+    if (!computeLiveness(ssa, &liveness).ok()) return false;
+    for (const auto& phi : ssa.phis) {
+        if (phi.dead || phi.args.size() != 2 || ssa.values[phi.dest].storage.offset != x86::kRax) continue;
+        const auto& unknown = ssa.values[phi.args[0]];
+        const auto& known = ssa.values[phi.args[1]];
+        if (unknown.def == SsaDef::kInsn && ssa.insns[unknown.defIndex].op == MintOp::kIntrinsic &&
+            known.def == SsaDef::kConstant && known.storage.offset == 2 &&
+            liveness.liveIn[1].count(phi.args[0]) == 0 && liveness.liveOut[1].count(phi.args[0]) == 1) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Every semantic check runs even when an earlier one fails, so one regression
+    // report lists all of them rather than only the first.
+    int failed = 0;
+    const auto run = [&failed](bool (*check)(), const char* name) {
+        if (!check()) {
+            std::fprintf(stderr, "FAILED %s\n", name);
+            ++failed;
+        }
+    };
+    run(checkEffectTable, "checkEffectTable");
+    run(checkUnknownMemoryDoesNotFold, "checkUnknownMemoryDoesNotFold");
+    run(checkUnknownWriteKillsStore, "checkUnknownWriteKillsStore");
+    run(checkFlagsUnknownAfterOpaqueOp, "checkFlagsUnknownAfterOpaqueOp");
+    run(checkSimplifyKeepsUnknownAndOrders, "checkSimplifyKeepsUnknownAndOrders");
+    run(checkImplicitRegisterRead, "checkImplicitRegisterRead");
+    run(checkDefUseContainsClobbers, "checkDefUseContainsClobbers");
+    run(checkExceptionEdgeFillsPhi, "checkExceptionEdgeFillsPhi");
+    run(checkOpaqueJoin, "checkOpaqueJoin");
+    if (failed != 0) {
+        std::fprintf(stderr, "%d effect checks failed\n", failed);
+        return 1;
+    }
     IrFunction function = makeDiamond();
     if (!function.verify().empty()) {
         std::fprintf(stderr, "raw IR verification failed\n");

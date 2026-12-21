@@ -1,6 +1,7 @@
 #include "mint/session.h"
 #include "mint/script/lua_runtime.h"
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <unistd.h>
 
@@ -10,9 +11,9 @@ unsigned checks=0;bool okay=true;
 void check(bool condition,const char* message){++checks;if(!condition){okay=false;std::cerr<<"FAIL Lua: "<<message<<'\n';}}
 struct Files {
     std::string source,project;
-    Files(){char input[]="/private/tmp/mint-lua-test-XXXXXX";int fd=mkstemp(input);source=input;
+    Files(){source=(std::filesystem::temp_directory_path()/"mint-lua-test-XXXXXX").string();int fd=mkstemp(source.data());
         const u8 code[]={0xb8,7,0,0,0,0xc3};check(fd>=0 && write(fd,code,sizeof(code))==sizeof(code),"fixture created");if(fd>=0)close(fd);
-        char overlay[]="/private/tmp/mint-lua-project-XXXXXX";fd=mkstemp(overlay);project=overlay;if(fd>=0){close(fd);unlink(overlay);}}
+        project=(std::filesystem::temp_directory_path()/"mint-lua-project-XXXXXX").string();fd=mkstemp(project.data());if(fd>=0){close(fd);unlink(project.c_str());}}
     ~Files(){unlink(source.c_str());unlink(project.c_str());unlink((project+".analysis").c_str());}
 };
 }
@@ -42,7 +43,13 @@ int main() {
     status=run("local a=string.rep('x',32*1024*1024)");check(!status.ok(),"Lua allocator memory limit");
     options.nativeCallLimit=1;check(!run("mint.functions();mint.functions()").ok(),"native-call budget");options.nativeCallLimit=1000;
     std::atomic_bool cancelled{true};options.cancel=&cancelled;
-    check(!run("mint.functions()").ok(),"cooperative cancellation");options.cancel=nullptr;
+    check(run("mint.functions()").code() == ErrorCode::kCancelled,"cooperative cancellation");options.cancel=nullptr;
+    unsigned cancellationPolls = 0;
+    options.cancellationRequested = [&] { return ++cancellationPolls == 8; };
+    check(run("while true do end").code() == ErrorCode::kCancelled && cancellationPolls == 8,
+          "an in-flight Lua loop cooperatively observes cancellation");
+    options.cancellationRequested = {};
+    check(run("print('ready')").ok(), "cancellation does not carry into the next invocation");
     options.allowEdits=true;
     check(run("mint.edit('0x8000000000001000','name','script_entry'); mint.define_type('Node=struct{value:u32;next:Node*}'); mint.edit('0x8000000000001000','comment','lua review'); print(mint.annotation('0x8000000000001000','name'))").ok(),"explicitly authorized symbol/type/comment transactions");
     check(session.nameAt(base)=="script_entry" && output.find("script_entry")!=std::string::npos,"mutations visible in same Program");

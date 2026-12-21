@@ -14,13 +14,57 @@
 
 namespace mint {
 
+/// Order is severity order: a later state always wins in a report, so an error
+/// recorded after a partial result stays an error.
 enum class DecompileStatus { kComplete, kPartial, kUnsupported, kBudgetExhausted, kError, kCancelled };
 const char* decompileStatusName(DecompileStatus status);
+/// complete and partial both publish text; the other four do not.
+constexpr bool decompileStatusUsable(DecompileStatus status) {
+    return status == DecompileStatus::kComplete || status == DecompileStatus::kPartial;
+}
+
+/// What a completeness verdict is *about*: one analysis measured against one
+/// contract cell of docs/production/support-matrix.json.
+///
+/// "Complete" is never a verdict on the binary. The same file is complete for
+/// listing, partial for decompilation and unsupported for an operation the
+/// matrix does not list for its profile, all at the same time. Every limitation
+/// therefore carries the analysis that produced it and the cell that bounds it,
+/// so a consumer can tell "the decompiler ran out of budget" from "this profile
+/// only promises native_c" without reading prose.
+///
+/// Unlisted values are the explicit fallback for an input without a matrix row.
+struct CompletenessScope {
+    std::string analysis = "decompile";
+    std::string profile = "unlisted";
+    std::string cell = "unlisted";
+    std::string contract = "unlisted"; // production | experimental | outside-1.0 | unlisted
+};
+
+enum class DecompileAction {
+    kNone, kInspectListing, kInspectCfg, kReviewPrototype, kReviewType, kUseListingOrIr,
+};
+const char* decompileActionName(DecompileAction action);
 
 struct DecompileDiagnostic {
     DecompileStatus status;
     std::string reason;
     Address address;
+    std::string analysis; // Empty means the report's own scope analysis.
+    std::string profile;
+    std::string cell;
+    std::string contract;
+    DecompileAction action = DecompileAction::kNone;
+};
+
+/// The verdict for one (analysis, cell) pair, after grouping the sites.
+struct Completeness {
+    DecompileStatus state = DecompileStatus::kComplete;
+    std::string analysis;
+    std::string profile;
+    std::string cell;
+    std::string contract;
+    std::string reason;
 };
 
 struct DecompileSourceRange {
@@ -30,13 +74,28 @@ struct DecompileSourceRange {
 
 struct DecompileReport {
     DecompileStatus status = DecompileStatus::kComplete;
+    CompletenessScope scope;
     std::vector<DecompileDiagnostic> diagnostics;
     std::string cSource;
     std::vector<DecompileSourceRange> sourceRanges;
     size_t sourcePrefixBytes = 0;
 
-    void note(DecompileStatus status, std::string reason, Address address = kNoAddress);
-    void noteFailure(const Status& failure, const char* stage);
+    /// Records one limitation. `analysis` overrides the report's scope analysis
+    /// when the limitation belongs to another stage (discovery, ABI).
+    void note(DecompileStatus status, std::string reason, Address address = kNoAddress,
+              std::string analysis = {}, DecompileAction action = DecompileAction::kNone);
+    void noteFailure(const Status& failure, const char* description,
+                     Address address = kNoAddress, std::string analysis = {});
+    /// Stamps the scope onto limitations recorded before the caller knew it. The
+    /// per-row analysis is preserved; profile, cell and contract are per report.
+    void stampScope(const CompletenessScope& next);
+    /// One entry per (analysis, cell) pair, worst state first. A later complete
+    /// sub-analysis cannot lower a partial state; a complete pair elsewhere in the
+    /// report does not erase it either.
+    std::vector<Completeness> completions() const;
+    /// The worst pair, which is the report status with its scope and reason.
+    Completeness verdict() const;
+    bool usable() const { return decompileStatusUsable(status); }
     // Optional tabular listing anchors for the UI. Line numbers are zero-based
     // in the formatted text, including the diagnostic and declaration headers.
     std::string text(std::string* listingAnchors = nullptr) const;

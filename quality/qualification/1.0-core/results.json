@@ -1,0 +1,15 @@
+{
+  "operations": {
+    "load": 66,
+    "listing": 66,
+    "cfg": 66,
+    "lift": 66,
+    "decompile": 66,
+    "typed_abi_storage": 24,
+    "assembler": 24,
+    "patch_export": 16,
+    "debug_import": 64
+  },
+  "elf_samples": 16,
+  "raw_samples": 2
+}

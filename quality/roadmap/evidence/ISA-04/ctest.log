@@ -1,0 +1,24 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+    Start 26: native_isa
+1/8 Test #26: native_isa .......................   Passed    0.30 sec
+    Start 42: floating_atomic_semantics
+2/8 Test #42: floating_atomic_semantics ........   Passed    2.71 sec
+    Start 49: arm_vfp_semantics
+3/8 Test #49: arm_vfp_semantics ................   Passed    0.44 sec
+    Start 52: arm_neon_semantics
+4/8 Test #52: arm_neon_semantics ...............   Passed    9.46 sec
+    Start 62: elf64_semantics_aarch64
+5/8 Test #62: elf64_semantics_aarch64 ..........   Passed    1.80 sec
+    Start 64: elf64_reproducibility_aarch64
+6/8 Test #64: elf64_reproducibility_aarch64 ....   Passed    5.87 sec
+    Start 65: elf64_semantics_x86_64
+7/8 Test #65: elf64_semantics_x86_64 ...........   Passed    1.65 sec
+    Start 67: elf64_reproducibility_x86_64
+8/8 Test #67: elf64_reproducibility_x86_64 .....   Passed   11.11 sec
+
+100% tests passed out of 8
+
+Label Time Summary:
+prod004    =  20.44 sec*proc (4 tests)
+
+Total Test time (real) =  33.37 sec

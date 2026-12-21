@@ -1,0 +1,62 @@
+CORE-02 red/green record
+========================
+
+Build dir: build/hosttest (ASan+UBSan host build). Note that other agents build
+in the same directory this wave; a `Library not loaded: @rpath/libmint_engine.dylib`
+failure means someone was relinking while the test started and is not a test
+result. Each run below is a sequential run with the dylib present.
+
+RED — the defect class: an undescribed effect row read as "nothing happens"
+----------------------------------------------------------------------------
+`opEffects(kIntrinsic)` forced to an all-kNone row (`pureEffects()`), everything
+else left as implemented. This is exactly "the intrinsic has no effect
+description and silence is treated as a default".
+
+$ ./mint_ssa_test
+only kInvalid and kIntrinsic may be undescribed; intrinsic:
+FAILED checkEffectTable
+nothing with an effect, or ordering, is removed
+FAILED checkSimplifyKeepsUnknownAndOrders
+a register copy stays live across an implicit register read
+FAILED checkImplicitRegisterRead
+3 effect checks failed
+
+So with silence allowed as a default, `simplifyIr` deletes the intrinsic and
+`simplifySsa` deletes a register copy that the intrinsic may read.
+
+GREEN — the implemented table
+-----------------------------
+$ ./mint_ssa_test
+SSA checks passed: 12 values, 1 phis, 1 entry values, 1 parameters
+exit 0
+
+$ ctest -R "ssa_opaque_join|control_flow_ast|analysis_depth|floating_atomic_semantics|stack_analysis|memory_phi_semantics|tail_call_ir|interprocedural_memory_effects|interprocedural_prototypes"
+1/9 Test #14: ssa_opaque_join ..................   Passed
+2/9 Test #20: stack_analysis ...................   Passed
+3/9 Test #32: interprocedural_prototypes .......   Passed
+4/9 Test #34: control_flow_ast .................   Passed
+5/9 Test #42: analysis_depth ...................   Passed
+6/9 Test #43: floating_atomic_semantics ........   Passed
+7/9 Test #48: memory_phi_semantics .............   Passed
+8/9 Test #56: interprocedural_memory_effects ...   Passed
+9/9 Test #61: tail_call_ir .....................   Passed
+100% tests passed out of 9
+
+Pre-existing failures, not from this task
+-----------------------------------------
+A simultaneous build removed the shared engine library mid-run, so these are
+listed with their own cause rather than as my result:
+
+- `program_recovery` — fails on "a failed import republication is reported as a
+  rolled-back import". `app/src/main/cpp/mint/program_session.cpp` is another
+  task's in-flight edit (three `:::write` typos in it also stopped the engine
+  compiling and are fixed here). Reproduced with the pre-CORE-02 predicates
+  restored, unchanged.
+- `real_exception_metadata` — fails on "a protected block keeps an exception edge
+  to a decoded landing pad"; the exception CFG (`SsaBlock::exceptionSuccessors`,
+  LSDA reading) is another task's in-flight work. Reproduced with the pre-CORE-02
+  predicates restored, unchanged.
+- `optimization_soundness_c` — wide division/remainder case mismatches and a
+  generated-C UBSan shift report; CORE-04's suite, not an IR effect consumer.
+- `production_upstream_elf64_{aarch64,x86_64}` — `corpus/upstream/manifest.json`
+  is absent (corpus checkout, not present in this build dir).

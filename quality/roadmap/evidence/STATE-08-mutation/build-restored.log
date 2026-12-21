@@ -1,0 +1,19 @@
+-- Could NOT find JNI (missing: JAVA_INCLUDE_PATH JAVA_INCLUDE_PATH2 AWT) 
+-- Configuring done (4.3s)
+-- Generating done (0.9s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/prod-003
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 34%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 37%] Linking CXX shared library libmint_engine.dylib
+[ 97%] Built target mint_engine
+[100%] Linking CXX executable mint_program_cache_test
+[100%] Built target mint_program_cache_test
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[ 16%] Built target mint_lua
+[ 35%] Built target capstone
+[100%] Built target mint_engine
+[100%] Linking CXX executable mint_headless
+[100%] Built target mint_headless

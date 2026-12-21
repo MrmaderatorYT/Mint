@@ -1,0 +1,39 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+      Start 17: program_platform
+ 1/15 Test #17: program_platform ....................   Passed    0.48 sec
+      Start 18: program_cache
+ 2/15 Test #18: program_cache .......................   Passed    4.08 sec
+      Start 19: program_recovery
+ 3/15 Test #19: program_recovery ....................   Passed    3.22 sec
+      Start 31: indirect_flow
+ 4/15 Test #31: indirect_flow .......................   Passed    0.22 sec
+      Start 55: interprocedural_session_memory
+ 5/15 Test #55: interprocedural_session_memory ......   Passed    4.19 sec
+      Start 56: interprocedural_memory_effects
+ 6/15 Test #56: interprocedural_memory_effects ......   Passed    8.84 sec
+      Start 57: interprocedural_type_evidence
+ 7/15 Test #57: interprocedural_type_evidence .......   Passed    0.53 sec
+      Start 58: x86_pic_switch
+ 8/15 Test #58: x86_pic_switch ......................   Passed    8.63 sec
+      Start 59: x86_tail_calls
+ 9/15 Test #59: x86_tail_calls ......................   Passed    8.27 sec
+      Start 60: tail_call_state
+10/15 Test #60: tail_call_state .....................   Passed    0.14 sec
+      Start 63: interprocedural_type_session
+11/15 Test #63: interprocedural_type_session ........   Passed    6.41 sec
+      Start 70: x86_pic_switch_compiler_corpus
+12/15 Test #70: x86_pic_switch_compiler_corpus ......   Passed    8.74 sec
+      Start 71: x86_pic_switch_copy_elided_corpus
+13/15 Test #71: x86_pic_switch_copy_elided_corpus ...   Passed    0.23 sec
+      Start 72: x86_tail_call_compiler_corpus
+14/15 Test #72: x86_tail_call_compiler_corpus .......   Passed    7.74 sec
+      Start 83: function_origin_probe
+15/15 Test #83: function_origin_probe ...............   Passed    0.17 sec
+
+100% tests passed out of 15
+
+Label Time Summary:
+prod003    =  61.89 sec*proc (15 tests)
+
+Total Test time (real) =  61.91 sec
+exit=0

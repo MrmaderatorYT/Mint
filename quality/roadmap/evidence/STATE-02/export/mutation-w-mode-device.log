@@ -1,0 +1,240 @@
+# MUTANT BUILD, not the shipped APK: ProjectTransfer.exportDocument opened with "w" instead of "wt".
+# Built with ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pandroid.injected.build.abi=arm64-v8a,
+# installed on emulator-5560, then the source was restored (cmp identical) and the final APKs rebuilt and reinstalled.
+# adb -s emulator-5560 shell am instrument -w -r -e class com.ccs.mint.ui.PatchedExportProviderFaultTest com.ccs.mint.test/androidx.test.runner.AndroidJUnitRunner
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+com.ccs.mint.ui.PatchedExportProviderFaultTest:
+INSTRUMENTATION_STATUS: test=replacingALongerExistingFileLeavesExactlyTheExport
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.export(PatchedExportProviderFaultTest.java:83)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.replacingALongerExistingFileLeavesExactlyTheExport(PatchedExportProviderFaultTest.java:198)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 39 more
+
+INSTRUMENTATION_STATUS: stream=
+Error in replacingALongerExistingFileLeavesExactlyTheExport(com.ccs.mint.ui.PatchedExportProviderFaultTest):
+com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.export(PatchedExportProviderFaultTest.java:83)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.replacingALongerExistingFileLeavesExactlyTheExport(PatchedExportProviderFaultTest.java:198)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 39 more
+
+INSTRUMENTATION_STATUS: test=replacingALongerExistingFileLeavesExactlyTheExport
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=fullDestinationRemovesTheNewPartialFile
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fullDestinationRemovesTheNewPartialFile
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=providerThatKeepsOnlyAPrefixFailsTheReadBack
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=providerThatKeepsOnlyAPrefixFailsTheReadBack
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=fullDestinationDuringAReplacementPutsThePreviousFileBack
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fullDestinationDuringAReplacementPutsThePreviousFileBack
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=patchedExportThroughTheProviderIsVerifiedAndExact
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=patchedExportThroughTheProviderIsVerifiedAndExact
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=providerRefusingWritesLeavesAnExistingFileIntact
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=providerRefusingWritesLeavesAnExistingFileIntact
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aPlainWriteKeepsTheOldTailOnThisPlatform
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aPlainWriteKeepsTheOldTailOnThisPlatform
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=revokedDestinationIsDeniedBeforeAnythingIsWritten
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=revokedDestinationIsDeniedBeforeAnythingIsWritten
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=replacementThatCannotBePutBackIsReportedAndNeverDeleted
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=replacementThatCannotBePutBackIsReportedAndNeverDeleted
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=providerFailureMidExportRemovesTheNewPartialFile
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=providerFailureMidExportRemovesTheNewPartialFile
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=textReportUsesTheSamePolicy
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ui.PatchedExportProviderFaultTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=11
+INSTRUMENTATION_STATUS: stack=com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.textReportUsesTheSamePolicy(PatchedExportProviderFaultTest.java:256)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 38 more
+
+INSTRUMENTATION_STATUS: stream=
+Error in textReportUsesTheSamePolicy(com.ccs.mint.ui.PatchedExportProviderFaultTest):
+com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.textReportUsesTheSamePolicy(PatchedExportProviderFaultTest.java:256)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 38 more
+
+INSTRUMENTATION_STATUS: test=textReportUsesTheSamePolicy
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 1.255
+There were 2 failures:
+1) replacingALongerExistingFileLeavesExactlyTheExport(com.ccs.mint.ui.PatchedExportProviderFaultTest)
+com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.export(PatchedExportProviderFaultTest.java:83)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.replacingALongerExistingFileLeavesExactlyTheExport(PatchedExportProviderFaultTest.java:198)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 262144 of 196616 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 39 more
+2) textReportUsesTheSamePolicy(com.ccs.mint.ui.PatchedExportProviderFaultTest)
+com.ccs.mint.ui.DocumentExport$Failed: Export failed, destination RESTORED: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:119)
+	at com.ccs.mint.ui.DocumentExport.export(DocumentExport.java:85)
+	at com.ccs.mint.ui.ProjectTransfer.export(ProjectTransfer.java:53)
+	at com.ccs.mint.ui.PatchedExportProviderFaultTest.textReportUsesTheSamePolicy(PatchedExportProviderFaultTest.java:256)
+	... 34 trimmed
+Caused by: com.ccs.mint.ui.ProjectArchive$DestinationMismatch: The destination holds 327680 of 266890 bytes or different content
+	at com.ccs.mint.ui.ProjectArchive.verifyDestination(ProjectArchive.java:290)
+	at com.ccs.mint.ui.DocumentExport.publish(DocumentExport.java:115)
+	... 38 more
+
+FAILURES!!!
+Tests run: 11,  Failures: 2
+
+
+INSTRUMENTATION_CODE: -1

@@ -1,0 +1,35 @@
+# 2026-12-21T18:25:32Z ANDROID_SERIAL=emulator-5560 sh app/src/androidTest/run_process_death.sh  (app-debug.apk 0e732a0baff56f7e7d7fca56985ec110f748ba0b2d04d96b7fdf7e781d38fac6, androidTest bcfef5a1b217ceaebe03ef0a33c1e5eb2f3dc2b1095501fd7f7a88c964d32811)
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ProgramProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+com.ccs.mint.ProgramProcessDeathTest:
+INSTRUMENTATION_STATUS: test=commitAndKill
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ProgramProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+com.ccs.mint.ProgramProcessDeathTest:
+INSTRUMENTATION_STATUS: test=reopenInNewProcess
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.ccs.mint.ProgramProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=reopenInNewProcess
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 0.026
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+# exit 0

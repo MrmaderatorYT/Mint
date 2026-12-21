@@ -36,6 +36,20 @@ u32 segmentFlagsToMemoryFlags(u32 pFlags) {
     return flags;
 }
 
+/// Product-safe table check: `offset` may point into the file and `count`
+/// records of `stride` bytes must fit after it. Written with a subtraction
+/// before the division so the product never wraps.
+bool tableFits(ByteView file, u64 offset, u64 stride, u64 count) {
+    return stride != 0 && offset <= file.size() &&
+           count <= (file.size() - offset) / stride;
+}
+
+std::string hexAddress(Address value) {
+    char buffer[32];
+    snprintf(buffer, sizeof(buffer), "%llx", static_cast<unsigned long long>(value));
+    return std::string(buffer);
+}
+
 }  // namespace
 
 void ElfImage::addWarning(std::string message) {
@@ -53,7 +67,9 @@ Status ElfImage::load(ByteView file) {
     originalFile_ = file;
 
     u32 magic = 0;
-    file.read(0, &magic);
+    if (!file.read(0, &magic)) {
+        return Status::error(ErrorCode::kTruncated, "file is shorter than a container signature");
+    }
     if ((magic & 0xffff) == 0x5a4d) return loadPe64(file);
     if (magic == 0xfeedfacf || magic == 0xfeedface) return loadMachO64(file);
     if (magic == 0xcafebabe || magic == 0xbebafeca || magic == 0xcafebabf || magic == 0xbfbafeca)
@@ -83,6 +99,20 @@ Status ElfImage::load(ByteView file) {
     // pointer in that table is a virtual address that we resolve through the map.
     memory_.finalize();
     imageBase_ = memory_.minAddress();
+
+    // An entry outside executable memory is a header that disagrees with its own
+    // segments. PE and Mach-O refuse the load; ELF64 keeps the image because
+    // zero is a legitimate entry for a shared library and the rest of the file
+    // is still analysable, but the caller must be able to see the discrepancy
+    // rather than discover that discovery started decoding data.
+    if (entry_ != 0) {
+        const MemorySegment* entrySegment = memory_.segmentAt(entry_);
+        if (entrySegment == nullptr) {
+            addWarning("entry point 0x" + hexAddress(entry_) + " is not mapped by any segment");
+        } else if (!entrySegment->executable()) {
+            addWarning("entry point 0x" + hexAddress(entry_) + " is in non-executable memory");
+        }
+    }
 
     // Order matters and is not obvious. Relocations need .dynsym to name their
     // symbols, and the pointer arrays need relocations because in a
@@ -257,16 +287,41 @@ void ElfImage::parseProgramHeaders(ByteView file) {
         return;
     }
     const u64 count = std::min<u64>(header.phnum, kMaxSegments);
+    // One check for the whole table keeps the per-entry reads simple: a table
+    // that does not fit is worth a warning, and whatever prefix does fit is
+    // still used.
+    if (!tableFits(file, header.phoff, header.phentsize, count)) {
+        addWarning("program header table is truncated");
+    }
 
-    for (u64 i = 0; i < count; ++i) {
-        const u64 offset = header.phoff + i * header.phentsize;
+    // Walk by incrementing the cursor instead of computing phoff + i * phentsize.
+    // A cursor that just satisfied a 56-byte read cannot wrap when advanced, so
+    // the only way to leave the table is the failed read below — a phoff near
+    // the end of the address space therefore costs the segment table, not a
+    // bogus offset into the file.
+    u64 offset = header.phoff;
+    for (u64 i = 0; i < count; ++i, offset += header.phentsize) {
         Phdr segment{};
-        if (!readElfRecord(file, offset, &segment)) {
-            addWarning("program header table is truncated");
-            break;
-        }
+        if (!readElfRecord(file, offset, &segment)) break;
         if (segment.type != kPtLoad) continue;
         if (segment.memsz == 0) continue;
+
+        // Everything below is a value the file claims about itself. Each is
+        // checked before it becomes part of the address space or a view; the
+        // checks mirror the ELF32 loader rather than trusting the header.
+        const std::string label = "load segment " + std::to_string(i);
+        if (segment.filesz > segment.memsz) {
+            addWarning(label + " claims more file bytes than memory; the excess is unreachable");
+        }
+        if (segment.vaddr + segment.memsz < segment.vaddr) {
+            addWarning(label + " has a virtual range wrapping the address space; omitted");
+            continue;
+        }
+        if (segment.align > 1 &&
+            (((segment.align & (segment.align - 1)) != 0) ||
+             (segment.vaddr % segment.align) != (segment.offset % segment.align))) {
+            addWarning(label + " has an invalid p_align congruence; mapped as declared");
+        }
 
         // filesz can exceed the real file when a header has been tampered with;
         // clamp so the segment's backing view never runs past the mapping.
@@ -274,12 +329,14 @@ void ElfImage::parseProgramHeaders(ByteView file) {
         if (data.size() != segment.filesz) {
             data = file.from(segment.offset);
             addWarning("segment at 0x" + std::to_string(segment.vaddr) +
-                       " claims more file bytes than the file contains");
+                       " claims more file bytes than the file contains; the mapped tail reads as zero");
         }
 
-        memory_.addSegment(segment.vaddr, segment.memsz, data,
-                           segmentFlagsToMemoryFlags(segment.flags),
-                           "seg" + std::to_string(i));
+        if (!memory_.addSegment(segment.vaddr, segment.memsz, data,
+                                segmentFlagsToMemoryFlags(segment.flags),
+                                "seg" + std::to_string(i))) {
+            addWarning(label + " was rejected by the address space; omitted");
+        }
     }
 }
 
@@ -296,15 +353,17 @@ void ElfImage::parseSectionHeaders(ByteView file) {
         return;
     }
     const u64 count = std::min<u64>(header.shnum, kMaxSections);
+    if (!tableFits(file, header.shoff, header.shentsize, count)) {
+        addWarning("section header table is truncated");
+    }
 
     std::vector<Shdr> raw;
     raw.reserve(static_cast<size_t>(count));
-    for (u64 i = 0; i < count; ++i) {
+    // Same incremental cursor as the segment table, for the same reason.
+    u64 offset = header.shoff;
+    for (u64 i = 0; i < count; ++i, offset += header.shentsize) {
         Shdr section{};
-        if (!readElfRecord(file, header.shoff + i * header.shentsize, &section)) {
-            addWarning("section header table is truncated");
-            break;
-        }
+        if (!readElfRecord(file, offset, &section)) break;
         raw.push_back(section);
     }
 
@@ -349,10 +408,18 @@ void ElfImage::parseSectionHeaders(ByteView file) {
     }
 
     // A library with no PT_LOAD but a usable section table is unusual but
-    // analysable: synthesise segments from the allocated sections.
+    // analysable: synthesise segments from the allocated sections. A section
+    // whose bytes fall short of its declared size is skipped rather than mapped
+    // as address space — a truncated header can otherwise claim gigabytes.
     if (memory_.empty()) {
         for (const ElfSection& section : sections_) {
             if (!section.allocated() || section.size == 0) continue;
+            if (section.type != kShtNoBits && section.data.size() != section.size) {
+                addWarning("truncated section " +
+                           (section.name.empty() ? std::string("<unnamed>") : section.name) +
+                           " is not used as memory layout");
+                continue;
+            }
             u32 flags = kMemRead;
             if ((section.flags & kShfWrite) != 0) flags |= kMemWrite;
             if ((section.flags & kShfExecInstr) != 0) flags |= kMemExec;
@@ -369,9 +436,10 @@ ByteView ElfImage::findDynamicView(ByteView file) const {
     if (readElfRecord(file, 0, &header) && header.phnum != 0 &&
         header.phentsize >= sizeof(Phdr)) {
         const u64 count = std::min<u64>(header.phnum, kMaxSegments);
-        for (u64 i = 0; i < count; ++i) {
+        u64 offset = header.phoff;
+        for (u64 i = 0; i < count; ++i, offset += header.phentsize) {
             Phdr segment{};
-            if (!readElfRecord(file, header.phoff + i * header.phentsize, &segment)) break;
+            if (!readElfRecord(file, offset, &segment)) break;
             if (segment.type != kPtDynamic) continue;
             ByteView view = file.subview(segment.offset, segment.filesz);
             if (!view.empty()) return view;
@@ -454,10 +522,15 @@ void ElfImage::readDynamicTable(ByteView file) {
 void ElfImage::indexRelocations() {
     relocationByOffset_.reserve(relocations_.size());
     for (size_t i = 0; i < relocations_.size(); ++i) {
-        // A slot can be named by more than one relocation in a malformed file;
-        // the first wins, matching what a linker applying them in order sees.
+        // Multiple records can name a slot. Keep the first recorded entry so
+        // every consumer applies the same precedence.
         relocationByOffset_.emplace(relocations_[i].offset, i);
     }
+}
+
+const ElfRelocation* ElfImage::relocationAt(Address address) const {
+    const auto found = relocationByOffset_.find(address);
+    return found == relocationByOffset_.end() ? nullptr : &relocations_[found->second];
 }
 
 bool ElfImage::resolvePointer(Address at, Address* out) const {
@@ -478,9 +551,8 @@ bool ElfImage::resolvePointer(Address at, Address* out) const {
             return true;
         }
     }
-    auto it = relocationByOffset_.find(at);
-    if (it != relocationByOffset_.end()) {
-        const ElfRelocation& reloc = relocations_[it->second];
+    if (const auto* record = relocationAt(at)) {
+        const ElfRelocation& reloc = *record;
 
         // Mach-O chain/rebase words are encodings, not native pointer bytes.
         // Unresolved imported binds never fall through to their encoded value.
@@ -827,6 +899,7 @@ void ElfImage::readRelrRelocations(ByteView data) {
     // the analyser tell a pointer table from data.
     const u64 count = data.size() / sizeof(u64);
     Address where = 0;
+    constexpr u64 kBitmapWords = 63;
 
     for (u64 i = 0; i < count; ++i) {
         u64 entry = 0;
@@ -840,10 +913,20 @@ void ElfImage::readRelrRelocations(ByteView data) {
             reloc.type = arch_ == Arch::kAArch64 ? kRAArch64Relative : (arch_ == Arch::kRiscV64 ? 3 : kRX86_64Relative);
             reloc.source = ElfRelocation::Source::kRelr;
             relocations_.push_back(std::move(reloc));
+            // A handle near the top of the address space makes every later slot
+            // wrap silently otherwise.
+            if (where > ~Address{0} - kBitmapWords * sizeof(u64)) {
+                addWarning("RELR handle runs past the address space; the remainder is unrepresentable");
+                return;
+            }
             where += sizeof(u64);
             continue;
         }
 
+        if (where > ~Address{0} - kBitmapWords * sizeof(u64)) {
+            addWarning("RELR bitmap runs past the address space; the remainder is unrepresentable");
+            return;
+        }
         Address bitmapBase = where;
         for (int bit = 1; bit < 64; ++bit) {
             if ((entry & (static_cast<u64>(1) << bit)) == 0) continue;

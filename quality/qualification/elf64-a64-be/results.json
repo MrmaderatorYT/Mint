@@ -1,0 +1,18 @@
+{
+  "profile": "elf64-a64-be",
+  "operations": {
+    "load": 6,
+    "listing": 6,
+    "cfg": 6,
+    "lift": 6,
+    "decompile": 6,
+    "typed_abi_storage": 2,
+    "assembler": 2,
+    "patch_export": 2
+  },
+  "samples": 2,
+  "sha256": [
+    "4d5f8d26466be1254ccf5b79e6e93925765c306683820b1a81509bcb3dcdb70e",
+    "f52016035d0485eb0c80a233d7db0a9ee8e2200539cc40cf0fcacbcb6893d338"
+  ]
+}

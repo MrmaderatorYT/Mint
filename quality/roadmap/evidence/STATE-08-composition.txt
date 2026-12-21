@@ -1,0 +1,9 @@
+$ mint_headless in.so --project p.mint functions search headless_entry   # argv: one command per invocation
+0x4760	headless_entry	user	proven
+0x4770	__emutls_unregister_key	symbol	proven
+0x4778	__on_dlclose_late	initializer	proven
+$ mint_headless in.so --project p.mint --script d.mint   # script: one command per line composes
+mode=restored functions=0 reason=validated source/model/version snapshot
+derived cache discarded; the next analysis is a full one
+4760	function headless_entry
+4760	name: headless_entry

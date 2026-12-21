@@ -1,0 +1,579 @@
+{
+ "schema_version": 1,
+ "description": "Levels for tools/mint_quality.py. A level is a command set with a tier, declared tools, scenario classes and artefacts. Tiers separate the merge gate from nightly work and release qualification: nothing above the pr tier can be required in the pr profile. A required level that skips, times out or outlives the profile budget fails the run; an optional level needs an external input (a device) and is reported as a gap.",
+ "profiles": {
+  "static": {
+   "description": "Checks that need no compiler: ledger, wiring and this tool's own tests. Usable on a machine without a C toolchain.",
+   "tiers": [
+    "pr"
+   ],
+   "levels": [
+    "ledger"
+   ],
+   "required": [
+    "ledger"
+   ],
+   "budget": 1200
+  },
+  "pr": {
+   "description": "Fast merge gate. Runs on every push and pull request and must finish inside its budget on a cold runner.",
+   "tiers": [
+    "pr"
+   ],
+   "levels": [
+    "ledger",
+    "host-acceptance"
+   ],
+   "required": [
+    "ledger",
+    "host-acceptance"
+   ],
+   "budget": 3000
+  },
+  "nightly": {
+   "description": "Corpus, sanitizer and fuzz tier on the scheduled run. Every level here is sanitized; a nightly timeout is a failure, never a deferred release item.",
+   "tiers": [
+    "nightly"
+   ],
+   "levels": [
+    "engine-probe",
+    "feature",
+    "corpus",
+    "fuzz"
+   ],
+   "required": [
+    "engine-probe",
+    "feature",
+    "corpus",
+    "fuzz"
+   ],
+   "budget": 7200
+  },
+  "release": {
+   "description": "Full host qualification: the pr and nightly tiers plus JNI, archive and the device level. Device and performance evidence are attached separately and are required for a release candidate (--fail-on-gaps).",
+   "tiers": [
+    "pr",
+    "nightly",
+    "release"
+   ],
+   "levels": [
+    "ledger",
+    "host-acceptance",
+    "engine-probe",
+    "feature",
+    "jni",
+    "archive",
+    "corpus",
+    "fuzz",
+    "device"
+   ],
+   "required": [
+    "ledger",
+    "host-acceptance",
+    "engine-probe",
+    "feature",
+    "jni",
+    "archive",
+    "corpus",
+    "fuzz"
+   ],
+   "budget": 17100
+  }
+ },
+ "platforms": {
+  "macos-arm64-host": {
+   "summary": "Apple silicon macOS workstation with clang, cmake and a JDK 17.",
+   "os": [
+    "darwin"
+   ],
+   "arch": [
+    "arm64"
+   ],
+   "tools": [
+    "python3",
+    "git",
+    "cmake",
+    "clang",
+    "java"
+   ],
+   "gate": "on-host"
+  },
+  "linux-x86_64-ci": {
+   "summary": "GitHub Actions ubuntu-24.04 runner with the NDK 28c toolchain and ninja.",
+   "os": [
+    "linux"
+   ],
+   "arch": [
+    "x86_64"
+   ],
+   "tools": [
+    "python3",
+    "git",
+    "cmake",
+    "clang",
+    "ninja",
+    "java"
+   ],
+   "gate": "on-host"
+  },
+  "android-arm64-device": {
+   "summary": "Attached ARM64 Android device or emulator for instrumentation and process-recovery journeys.",
+   "os": [
+    "linux",
+    "darwin"
+   ],
+   "arch": [],
+   "tools": [
+    "adb",
+    "cmake",
+    "java"
+   ],
+   "gate": "never"
+  },
+  "windows-x86_64-host": {
+   "summary": "Windows x64 workstation with MSVC or clang-cl and a JDK 17. Not wired to a runner yet.",
+   "os": [
+    "win32"
+   ],
+   "arch": [
+    "AMD64",
+    "x86_64"
+   ],
+   "tools": [
+    "python3",
+    "git",
+    "cmake",
+    "java"
+   ],
+   "gate": "never"
+  }
+ },
+ "levels": [
+  {
+   "id": "ledger",
+   "tier": "pr",
+   "summary": "Roadmap ledger consistency, OpenCode wiring and the tooling that guards the other levels.",
+   "required": true,
+   "timeout": 900,
+   "tools": [
+    "python3",
+    "git"
+   ],
+   "commands": [
+    [
+     "python3",
+     "tools/mint_roadmap.py",
+     "verify"
+    ],
+    [
+     "python3",
+     "tools/mint_roadmap.py",
+     "sync",
+     "--check"
+    ],
+    [
+     "python3",
+     "tools/mint_check_opencode.py"
+    ],
+    [
+     "python3",
+     "tools/mint_verify_dependencies.py"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_roadmap"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_check_opencode"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_verify_support_matrix"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_quality"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_build_guard"
+    ]
+   ],
+   "covers": [
+    "ledger-integrity",
+    "opencode-wiring",
+    "quality-entry-point-contract",
+    "quality-tier-split",
+    "build-input-stability"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "host-acceptance",
+   "tier": "pr",
+   "summary": "Required host gates: sanitized state suite with compiler fixtures, the seeded stateful Program schedule, headless and semantic ELF64 CTest selection, release-metadata guard, support-matrix verifier.",
+   "required": true,
+   "timeout": 1800,
+   "tools": [
+    "cmake",
+    "clang",
+    "python3",
+    "java"
+   ],
+   "sanitizers": true,
+   "env": {
+    "MINT_STATE_CORPUS": "ON",
+    "MINT_STATE_JOBS": "4"
+   },
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "ci",
+     "build/quality/host"
+    ]
+   ],
+   "covers": [
+    "state-edit-undo-redo",
+    "cache-corruption-recovery",
+    "resource-limit-faults",
+    "headless-outcome-contract",
+    "elf64-semantic-oracles",
+    "support-matrix-completeness",
+    "release-metadata-guard",
+    "stateful-program-schedule"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": [
+    "build/ci-logs/*.log",
+    "build/ci-logs/*.xml"
+   ]
+  },
+  {
+   "id": "engine-probe",
+   "tier": "nightly",
+   "summary": "Sanitized probe over a real NDK library with the function-origin tally oracle.",
+   "required": true,
+   "timeout": 1200,
+   "tools": [
+    "cmake",
+    "clang"
+   ],
+   "sanitizers": true,
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "engine",
+     "${MINT_QUALITY_NDK_LIB}"
+    ]
+   ],
+   "covers": [
+    "sanitizer-real-binary-load",
+    "function-origin-tally"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "feature",
+   "tier": "nightly",
+   "summary": "Feature contract suite and the real-library pass on the same binary.",
+   "required": true,
+   "timeout": 1200,
+   "tools": [
+    "cmake",
+    "clang"
+   ],
+   "sanitizers": true,
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "feature",
+     "${MINT_QUALITY_NDK_LIB}"
+    ]
+   ],
+   "covers": [
+    "feature-contracts"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "corpus",
+   "tier": "nightly",
+   "summary": "Native compiler corpus, including the big-endian and ISA corner fixtures.",
+   "required": true,
+   "timeout": 2400,
+   "tools": [
+    "cmake",
+    "clang"
+   ],
+   "sanitizers": true,
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "corpus"
+    ]
+   ],
+   "covers": [
+    "native-compiler-corpus"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "fuzz",
+   "tier": "nightly",
+   "summary": "Bounded ELF header and section-table mutation run against the sanitized probe.",
+   "required": true,
+   "timeout": 1800,
+   "tools": [
+    "cmake",
+    "clang",
+    "python3",
+    "bash"
+   ],
+   "sanitizers": true,
+   "commands": [
+    [
+     "bash",
+     "-o",
+     "pipefail",
+     "-c",
+     "app/hosttest/run.sh fuzz 300 | tee build/hosttest/fuzz.log"
+    ]
+   ],
+   "covers": [
+    "elf-header-mutation-robustness"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": [
+    "build/hosttest/fuzz.log"
+   ]
+  },
+  {
+   "id": "jni",
+   "tier": "release",
+   "summary": "JNI marshalling driven from a real JVM, including the platform loopback probe.",
+   "required": true,
+   "timeout": 1800,
+   "tools": [
+    "cmake",
+    "clang",
+    "java"
+   ],
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "jni",
+     "${MINT_QUALITY_NDK_LIB}"
+    ]
+   ],
+   "covers": [
+    "jni-marshalling",
+    "platform-jni-loopback"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "archive",
+   "tier": "release",
+   "summary": "Generated external DWARF/PDB import and archive restore through JNI.",
+   "required": true,
+   "timeout": 1800,
+   "tools": [
+    "cmake",
+    "clang",
+    "java"
+   ],
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "archive"
+    ]
+   ],
+   "covers": [
+    "external-dwarf-pdb-import",
+    "project-archive-restore"
+   ],
+   "platforms": [
+    "macos-arm64-host",
+    "linux-x86_64-ci"
+   ],
+   "artefacts": []
+  },
+  {
+   "id": "device",
+   "tier": "release",
+   "summary": "Android instrumentation and process-recovery journeys on an attached device or emulator.",
+   "required": false,
+   "timeout": 3600,
+   "tools": [
+    "cmake",
+    "clang",
+    "java",
+    "adb"
+   ],
+   "sanitizers": true,
+   "env": {
+    "MINT_STATE_DEVICE": "1",
+    "MINT_TEST_PACKAGE": "com.ccs.mint.test"
+   },
+   "commands": [
+    [
+     "app/hosttest/run.sh",
+     "state",
+     "build/quality/device"
+    ]
+   ],
+   "covers": [
+    "android-instrumentation",
+    "device-process-recovery"
+   ],
+   "platforms": [
+    "android-arm64-device"
+   ],
+   "artefacts": [
+    "build/quality/device/Testing/Temporary/LastTest.log"
+   ]
+  }
+ ],
+ "scenario_classes": {
+  "ledger-integrity": {
+   "summary": "Roadmap ledger and roadmap document stay consistent."
+  },
+  "opencode-wiring": {
+   "summary": "OpenCode agents, commands and skills validate."
+  },
+  "quality-entry-point-contract": {
+   "summary": "This tool keeps pass, fail and skip distinct."
+  },
+  "quality-tier-split": {
+   "summary": "pr, nightly and release tiers keep their own budgets and requiredness."
+  },
+  "build-input-stability": {
+   "summary": "A native build whose sources or headers change while it runs fails instead of linking objects from two revisions."
+  },
+  "state-edit-undo-redo": {
+   "summary": "Program edits, prototype changes, undo and redo keep the saved state coherent."
+  },
+  "cache-corruption-recovery": {
+   "summary": "Corrupt or stale derived caches fall back to full analysis without data loss."
+  },
+  "resource-limit-faults": {
+   "summary": "ENOSPC, short writes and SIGKILL during save keep the previous Program."
+  },
+  "headless-outcome-contract": {
+   "summary": "Headless script and batch distinguish analysis outcome from process success."
+  },
+  "elf64-semantic-oracles": {
+   "summary": "Recovered Pseudo-C compiles and matches an independent oracle on both production ISAs."
+  },
+  "support-matrix-completeness": {
+   "summary": "Every supported operation has a matrix cell with limits and test references."
+  },
+  "release-metadata-guard": {
+   "summary": "Release manifest, embedded revision and signer fingerprint are enforced."
+  },
+  "sanitizer-real-binary-load": {
+   "summary": "ASan/UBSan probe over a large real library with no report finding."
+  },
+  "function-origin-tally": {
+   "summary": "Every function origin category is counted without overflowing the tally."
+  },
+  "feature-contracts": {
+   "summary": "Feature contract suite and real-library feature pass."
+  },
+  "jni-marshalling": {
+   "summary": "JNI status, ranges and export marshalling from a real JVM."
+  },
+  "platform-jni-loopback": {
+   "summary": "Platform JNI probe over a permitted localhost loopback."
+  },
+  "external-dwarf-pdb-import": {
+   "summary": "External DWARF and PDB debug files attach to the stripped image."
+  },
+  "project-archive-restore": {
+   "summary": "Project archive export and restore through JNI."
+  },
+  "native-compiler-corpus": {
+   "summary": "Compiler-generated corpus across ISA, ABI, endianness and debug states."
+  },
+  "elf-header-mutation-robustness": {
+   "summary": "Mutated headers and tables fail an analysis rather than the process."
+  },
+  "android-instrumentation": {
+   "summary": "Instrumentation journeys on a real device or emulator."
+  },
+  "device-process-recovery": {
+   "summary": "Confirmed edits survive process death on a device."
+  },
+  "performance-comparison": {
+   "summary": "Probe samples compared against a baseline with medians per fixture and mode.",
+   "covered_by": [
+    "performance"
+   ]
+  },
+  "performance-regression-threshold": {
+   "summary": "A 20 percent median regression is named per metric instead of hidden in raw samples.",
+   "covered_by": [
+    "performance"
+   ]
+  },
+  "stateful-program-schedule": {
+   "summary": "One seeded schedule mixes edits, patches, undo/redo, reopens, cache damage, migration and archive round trips under fresh-full checkpoints."
+  }
+ },
+ "never_covered": {
+  "coverage-guided-campaigns": "The entry point runs a bounded mutation smoke (300); the 24 CPU-hour campaigns per parser group stay with SEC-02 and the nightly split.",
+  "stateful-fuzz-sequences": "Stateful parser sequences exist as an opt-in driver target and need a longer run than a release gate.",
+  "x86-64-android-runtime": "Host CI runs the x86_64 app ABI only when a device is attached; the emulator matrix is QA-08.",
+  "upgrade-from-supported-release": "Needs an installed previous supported app version and a matching signing identity; owned by REL-04.",
+  "signed-release-artifact": "tools/mint_release.py build/verify runs against a tag outside this entry point; the report only covers its metadata guard.",
+  "minified-release-build": "REL-03 needs an actual minified, resource-shrunk build; this entry point builds Debug host binaries.",
+  "windows-arm64-abi": "Modelled as experimental; no Windows ARM64 corpus in this run.",
+  "multi-device-matrix": "One attached device at most; the declared reference device matrix is not replayed here.",
+  "soak-endurance": "No multi-hour endurance run; the longest level is the corpus suite.",
+  "memory-pressure-on-device": "Needs an injected memory-pressure profile on device, not a host suite.",
+  "corpus-quota-programs": "The entry point proves coverage, not the 200-program quota of QA-04.",
+  "big-endian-stock-ndk-recipe": "BLK-04: the generated GNU-compressed big-endian fixture still needs a workaround with the stock NDK."
+ }
+}

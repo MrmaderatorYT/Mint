@@ -54,6 +54,21 @@ struct DwarfSourceRow {
     u32 line = 0, column = 0;
     bool endSequence = false;
 };
+// Identity evidence for one explicitly selected external debug object. A real
+// mismatch is fatal even when the user acknowledges a missing ID: evidence
+// present on one side only already counts as a mismatch, so an acknowledgement
+// never repairs a foreign object.
+struct DwarfIdentity {
+    enum class Kind { kDebuglinkCrc, kBuildId, kSplitUnitId, kPdbGuidAge };
+    enum class State { kMatched, kMismatched, kPrimaryOnly, kExternalOnly, kUnavailable };
+    Kind kind = Kind::kDebuglinkCrc;
+    State state = State::kUnavailable;
+    // Short, path-free evidence excerpt (name or hex ID), already bounded.
+    std::string detail;
+};
+const char* dwarfIdentityName(DwarfIdentity::Kind kind);
+const char* dwarfIdentityStateName(DwarfIdentity::State state);
+
 struct DwarfReport {
     std::string format = "DWARF";
     size_t units = 0, dies = 0;
@@ -69,6 +84,9 @@ struct DwarfReport {
     bool partial = false;
     std::vector<u64> splitIds;
     std::map<u64, u64> splitAddressBases;
+    // Empty for embedded-only reads. Present decisions, in evaluation order.
+    std::vector<DwarfIdentity> identities;
+    bool identityVerified = false;
 };
 
 // Section-view overload makes hostile-format tests independent of ELF parsing.
@@ -89,8 +107,11 @@ struct DwarfSections {
 // declarations require exact representable DataTypeManager storage layouts.
 // Fatal malformed input never mutates the caller's existing report.
 Status readDwarf(const ElfImage& image, DwarfReport* out);
-// Explicit user-selected debug object. Verifies GNU debuglink CRC, ELF build-ID
-// or split-unit identity before combining sections; never follows a host path.
+// Explicit user-selected debug object. Evaluates every available identity
+// (GNU debuglink CRC, ELF build-ID, split-unit ID) before combining sections and
+// rejects a real mismatch even under allowUnverified; one-sided evidence is a
+// mismatch. Never follows a host path. The decision is recorded in
+// DwarfReport::identities.
 Status readDwarf(const ElfImage& image, const ElfImage& externalDebug, DwarfReport* out, bool allowUnverified = false);
 Status readDwarf(const DwarfSections& sections, DwarfReport* out);
 std::string dwarfReportText(const DwarfReport& report);

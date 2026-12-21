@@ -1,0 +1,16 @@
+test_apk_needs_a_signature_that_covers_the_provenance_entry (test_mint_release.ApkSignatureTests.test_apk_needs_a_signature_that_covers_the_provenance_entry) ... ok
+test_detects_unsigned_entries_even_if_the_bundle_contains_a_valid_signature (test_mint_release.RealBundleSignatureTests.test_detects_unsigned_entries_even_if_the_bundle_contains_a_valid_signature) ... ok
+test_build_forces_fresh_gradle_tasks_and_writes_verified_manifest (test_mint_release.ReleaseGuardTests.test_build_forces_fresh_gradle_tasks_and_writes_verified_manifest) ... ok
+test_build_rejects_wrong_head_and_dirty_checkout_before_gradle (test_mint_release.ReleaseGuardTests.test_build_rejects_wrong_head_and_dirty_checkout_before_gradle) ... ok
+test_publish_uploads_only_verified_apk_and_checksum (test_mint_release.ReleaseGuardTests.test_publish_uploads_only_verified_apk_and_checksum) ... ok
+test_records_exact_tag_and_both_archive_digests (test_mint_release.ReleaseGuardTests.test_records_exact_tag_and_both_archive_digests) ... ok
+test_rejects_missing_duplicate_and_ambiguous_revision_metadata (test_mint_release.ReleaseGuardTests.test_rejects_missing_duplicate_and_ambiguous_revision_metadata) ... ok
+test_rejects_stale_revision_in_either_artifact (test_mint_release.ReleaseGuardTests.test_rejects_stale_revision_in_either_artifact) ... ok
+test_rejects_version_or_signer_mismatch_in_either_artifact (test_mint_release.ReleaseGuardTests.test_rejects_version_or_signer_mismatch_in_either_artifact) ... ok
+test_remote_tag_uses_peeled_commit_and_rejects_stale_remote_tag (test_mint_release.ReleaseGuardTests.test_remote_tag_uses_peeled_commit_and_rejects_stale_remote_tag) ... ok
+test_verify_rejects_artifact_changed_after_build (test_mint_release.ReleaseGuardTests.test_verify_rejects_artifact_changed_after_build) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 3.915s
+
+OK

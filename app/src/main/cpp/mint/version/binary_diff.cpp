@@ -234,6 +234,6 @@ std::string binaryDiffText(const BinaryDiff& diff){
     std::ostringstream out;out<<"Native binary diff (decoded scalar code + CFG; constants retained)\nSource: "<<diff.sourceIdentity<<"\nTarget: "<<diff.targetIdentity<<"\nMatches: "<<diff.matches.size()<<"; ambiguity groups: "<<diff.ambiguous.size()<<"; unmatched: "<<diff.unmatchedSource.size()<<" / "<<diff.unmatchedTarget.size()<<"\n";
     for(const auto& match:diff.matches)out<<hex(match.source)<<" -> "<<hex(match.target)<<" ["<<(match.kind==FunctionMatchKind::kExactCode?"exact":match.kind==FunctionMatchKind::kNormalizedCode?"normalized":"symbol-only changed candidate")<<"] "<<match.evidence<<'\n';
     for(const auto& group:diff.ambiguous){out<<"Ambiguous source {";for(Address address:group.sources)out<<hex(address)<<' ';out<<"} target {";for(Address address:group.targets)out<<hex(address)<<' ';out<<"}: "<<group.reason<<'\n';}
-    out<<"No annotations are transferred automatically. Confirm function pairs explicitly before transfer.\n";return out.str();
+    out<<"An annotation transfer preview names the binding pair and its evidence; a manual candidate is offered and only applied when accepted. Types and patches need exact proof, so an approximate match never moves them.\n";return out.str();
 }
 }  // namespace mint

@@ -44,7 +44,11 @@ public:
     ByteOrder byteOrder() const { return byteOrder_; }
     void setByteOrder(ByteOrder order) { byteOrder_=order; }
     /// Segments must be added before any lookup. `name` is for display only.
-    void addSegment(Address start, u64 size, ByteView data, u32 flags, std::string name);
+    ///
+    /// Returns false when the range cannot be represented and nothing was
+    /// added: a zero size, or `start + size` wrapping the address space. The
+    /// loaders warn on a false return so a dropping segment is never silent.
+    bool addSegment(Address start, u64 size, ByteView data, u32 flags, std::string name);
 
     /// Sorts and validates. Overlapping segments are kept but flagged, since
     /// overlap is a real signal — several packers map the same address range

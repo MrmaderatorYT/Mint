@@ -8,6 +8,7 @@ import math
 import os
 import re
 from pathlib import Path
+import selectors
 import signal
 import subprocess
 import sqlite3
@@ -15,7 +16,7 @@ import sys
 import threading
 import time
 import fcntl
-from mint_batch_checkpoint import Checkpoint, digest, attempt_id
+from mint_batch_checkpoint import Checkpoint, digest, input_snapshot, attempt_id
 
 READ_COMMANDS = ("json", "summary", "functions", "types", "types-c", "prototypes", "signatures", "cxx", "dwarf")
 ADDRESS_COMMANDS = ("listing", "decompile", "ir", "cfg", "refs", "provenance", "abi", "locals", "source")
@@ -48,16 +49,53 @@ def timeout_seconds(value):
     return number
 
 
+def stop_process_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def stop_process(process):
-    # Also stop descendants (for example a tool launched through a wrapper).
-    if os.name == "posix":
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    elif process.poll() is None:
-        process.kill()
+    stop_process_group(process)
     process.wait()
+
+
+def collect_output(process, stdout, stderr, deadline, limit, cancelled):
+    with process.stdout, process.stderr, selectors.DefaultSelector() as selector:
+        remaining = {}
+        for pipe, output in ((process.stdout, stdout), (process.stderr, stderr)):
+            selector.register(pipe, selectors.EVENT_READ, output)
+            remaining[pipe] = limit
+        exited = False
+        while True:
+            if not exited and process.poll() is not None:
+                stop_process_group(process)
+                exited = True
+            if cancelled.is_set():
+                return "cancelled"
+            if exited and not selector.get_map():
+                return "ok" if process.returncode == 0 else "failed"
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return "timeout"
+            interval = min(0.1, left)
+            if not selector.get_map():
+                cancelled.wait(interval)
+                continue
+            # Continue enforcing the deadline while draining output after the
+            # leader exits. An inherited pipe might stay open independently.
+            for key, _ in selector.select(interval):
+                data = os.read(key.fd, 65536)
+                if not data:
+                    selector.unregister(key.fileobj)
+                    continue
+                available = remaining[key.fileobj]
+                key.data.write(data[:available])
+                key.data.flush()
+                if len(data) > available:
+                    return "output_limit"
+                remaining[key.fileobj] = available - len(data)
 
 
 def classify_decompilation(result, output):
@@ -125,7 +163,10 @@ def main(argv=None):
         parser.error("--tool must be an executable file")
     if len(args.inputs) > 100000:
         parser.error("at most 100000 inputs are supported")
-    inputs = [str(source.resolve()) for source in args.inputs]
+    try:
+        inputs = [str(source.resolve()) for source in args.inputs]
+    except (OSError, RuntimeError, ValueError) as error:
+        parser.error(f"cannot resolve input paths: {error}")
     config = dict(command=args.command, raw=args.raw, macho=args.macho,
                   timeout=args.timeout, max_output_bytes=args.max_output_bytes,
                   tool=str(tool))
@@ -146,9 +187,12 @@ def main(argv=None):
         checkpoint = Checkpoint(args.output, config, inputs, args.resume)
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(f"cannot open batch checkpoint: {error}")
-    # Bind reuse to the executable, this runner, and the engine shared library
-    # in the executable directory when present. A changed engine reruns jobs.
+    # Bind reuse to the process inputs as well as the shipped engine. Store only
+    # the combined hash in the checkpoint, never the environment values.
+    environment = dict(os.environ)
+    cwd = os.getcwd()
     engine = hashlib.sha256()
+    engine.update(json.dumps([cwd, environment], sort_keys=True).encode('ascii'))
     for path in [tool, Path(__file__).resolve(), Path(__file__).with_name('mint_batch_checkpoint.py'),
                  tool.parent / 'libmint_engine.dylib', tool.parent / 'libmint_engine.so']:
         engine.update(os.fsencode(str(path)))
@@ -164,24 +208,20 @@ def main(argv=None):
         previous_handlers[sig] = signal.signal(sig, lambda *_: cancelled.set())
 
     def analyze(item):
-        index, source = item
-        result = dict(input=str(source), output=None, stderr=None, status="failed", exit_code=None)
+        index, source, snapshot = item
+        result = dict(input=source, output=None, stderr=None, status="failed", exit_code=None)
         if args.command == "decompile":
             result["analysis_status"] = None
-        try:
-            source = str(source.resolve())
-            if "\0" in source:
-                raise ValueError("input path contains a NUL byte")
-        except (OSError, RuntimeError, ValueError) as error:
-            result.update(elapsed_seconds=0, error=str(error))
+        if cancelled.is_set():
+            result.update(status="cancelled", elapsed_seconds=0)
+            return result
+        if snapshot is None:
+            result.update(elapsed_seconds=0, error="input unavailable, non-regular, or changed while hashing")
             return result
         identity = f"{index:06d}-" + hashlib.sha256(os.fsencode(source)).hexdigest()[:16] + "-" + attempt_id()
         output_name = identity + (".json" if args.command == "json" else ".txt")
         error_name = identity + ".stderr.txt"
         result.update(input=source, output=output_name, stderr=error_name, status="cancelled")
-        if cancelled.is_set():
-            result.update(output=None, stderr=None, elapsed_seconds=0)
-            return result
         command = [str(tool), source]
         if args.raw:
             command += ["--raw", *args.raw]
@@ -200,56 +240,23 @@ def main(argv=None):
             with temporary.open("xb") as stdout, (args.output / error_name).open("xb") as stderr:
                 process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           start_new_session=os.name == "posix")
-                exceeded = threading.Event()
-                stream_errors = []
-                def drain(source, destination):
-                    remaining = args.max_output_bytes
-                    try:
-                        while True:
-                            data = os.read(source.fileno(), 65536)
-                            if not data:
-                                break
-                            destination.write(data[:remaining])
-                            destination.flush()
-                            if len(data) > remaining:
-                                exceeded.set()
-                            remaining = max(0, remaining - len(data))
-                    except OSError as error:
-                        stream_errors.append(str(error))
-                    finally:
-                        source.close()
-                readers = [threading.Thread(target=drain, args=(source, destination))
-                           for source, destination in ((process.stdout, stdout), (process.stderr, stderr))]
-                for reader in readers:
-                    reader.start()
-                while True:
-                    if stream_errors or exceeded.is_set() or cancelled.is_set() or time.monotonic() - start >= args.timeout:
-                        result["status"] = "failed" if stream_errors else "output_limit" if exceeded.is_set() else "cancelled" if cancelled.is_set() else "timeout"
+                                           cwd=cwd, env=environment,
+                                           start_new_session=True)
+                try:
+                    result["status"] = collect_output(process, stdout, stderr, start + args.timeout,
+                                                      args.max_output_bytes, cancelled)
+                finally:
+                    if process.returncode is None:
                         stop_process(process)
-                        break
-                    try:
-                        code = process.wait(timeout=0.1)
-                        result["status"] = "ok" if code == 0 else "failed"
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-                # A descendant retaining an inherited pipe must not hang the runner.
-                if os.name == "posix":
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                for reader in readers:
-                    reader.join()
-                if stream_errors:
-                    result.update(status="failed", error=stream_errors[0])
-                elif exceeded.is_set():
-                    result["status"] = "output_limit"
                 result["exit_code"] = process.returncode
-            diagnostic = (args.command == "decompile" and not stream_errors
+            diagnostic = (args.command == "decompile"
                           and result["status"] in ("ok", "failed")
                           and result["exit_code"] >= 0 and classify_decompilation(result, temporary))
+            if (result["status"] == "ok" or diagnostic) and snapshot != input_snapshot(source):
+                result.update(status="failed", error="input changed during analysis")
+                if args.command == "decompile":
+                    result["analysis_status"] = None
+                diagnostic = False
             if diagnostic:
                 result["output"] = identity + ".diagnostic.txt"
             if result["status"] == "ok" or diagnostic:
@@ -258,7 +265,7 @@ def main(argv=None):
                 # Failed/truncated output must never look like a complete JSON.
                 result["output"] = temporary.name
         except OSError as error:
-            if process is not None:
+            if process is not None and process.returncode is None:
                 stop_process(process)
             result.update(status="failed", error=str(error), output=temporary.name)
         result["elapsed_seconds"] = round(time.monotonic() - start, 6)
@@ -271,12 +278,13 @@ def main(argv=None):
             input_hashes = [None] * len(inputs)
             todo = []
             for index, source in enumerate(inputs):
-                old = checkpoint.reusable(index, source, engine_hash) if args.resume else None
+                snapshot = input_snapshot(source) if not cancelled.is_set() else None
+                input_hashes[index] = snapshot[0] if snapshot else None
+                old = checkpoint.reusable(index, source, input_hashes[index], engine_hash) if args.resume else None
                 if old is not None:
                     results[index] = old
                 else:
-                    input_hashes[index] = digest(source)
-                    todo.append((index, Path(source)))
+                    todo.append((index, source, snapshot))
             remaining = iter(todo)
             pending = {}
             for item in remaining:
@@ -288,14 +296,6 @@ def main(argv=None):
                 for future in done:
                     index = pending.pop(future)
                     result = future.result()
-                    if result['status'] == 'ok' and input_hashes[index] != digest(inputs[index]):
-                        result['status'] = 'failed'
-                        result['error'] = 'input changed during analysis'
-                        if result.get('output'):
-                            final_path = args.output / result['output']
-                            partial = final_path.with_name(final_path.name + '.partial')
-                            final_path.replace(partial)
-                            result['output'] = partial.name
                     results[index] = result
                     checkpoint.save(index, input_hashes[index], engine_hash, result)
                     item = next(remaining, None)

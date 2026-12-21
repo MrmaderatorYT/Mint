@@ -1,0 +1,405 @@
+{
+  "schema": 1,
+  "program": {
+    "id": "scope-program",
+    "source": "quality/corpus/scope04/scope_program.c",
+    "origin": "Mint qualification program written for the secondary container/ISA profiles",
+    "license": "GPL-3.0-only",
+    "expect": {
+      "functions": [
+        "scope_classify",
+        "scope_accumulate",
+        "scope_roundtrip"
+      ],
+      "multi_block": [
+        "scope_accumulate"
+      ],
+      "abi": [
+        "scope_accumulate"
+      ]
+    }
+  },
+  "limits": {
+    "max_file_bytes": 262144,
+    "analysis_command_seconds": 60
+  },
+  "compiler_flags": [
+    "-std=c11",
+    "-O1",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-inline",
+    "-fno-stack-protector",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables"
+  ],
+  "strip_flags": [
+    "--strip-all"
+  ],
+  "families": {
+    "elf32-arm": {
+      "container": "ELF32",
+      "mint_arch": "arm",
+      "triple": "armv7a-linux-androideabi28",
+      "link": "elf",
+      "byte_order": "little",
+      "abi": "aapcs32",
+      "profile": "elf32-arm-base",
+      "elf_class": 1,
+      "elf_machine": 40,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-marm",
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "armv7a Android 28 toolchain, ARM encodings",
+      "patch": "00 00 a0 e1"
+    },
+    "elf32-thumb": {
+      "container": "ELF32",
+      "mint_arch": "arm",
+      "triple": "armv7a-linux-androideabi28",
+      "link": "elf",
+      "byte_order": "little",
+      "abi": "aapcs32",
+      "profile": "elf32-thumb-base",
+      "elf_class": 1,
+      "elf_machine": 40,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-mthumb",
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "armv7a Android 28 toolchain, Thumb encodings",
+      "patch": "00 bf 00 bf"
+    },
+    "elf32-x86": {
+      "container": "ELF32",
+      "mint_arch": "x86-32",
+      "triple": "i686-linux-android28",
+      "link": "elf",
+      "byte_order": "little",
+      "abi": "cdecl32",
+      "profile": "elf32-x86",
+      "elf_class": 1,
+      "elf_machine": 3,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "i686 Android 28 toolchain",
+      "patch": "90 90 90 90"
+    },
+    "elf32-riscv32": {
+      "container": "ELF32",
+      "mint_arch": "riscv32",
+      "triple": "riscv32-unknown-elf",
+      "link": "elf",
+      "byte_order": "little",
+      "abi": "riscv32",
+      "profile": "elf32-riscv32",
+      "elf_class": 1,
+      "elf_machine": 243,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-march=rv32imac",
+        "-mabi=ilp32",
+        "-mno-relax",
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--no-relax",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "riscv32 bare-metal mode, rv32imac, ilp32",
+      "patch": "13 00 00 00"
+    },
+    "elf64-riscv64": {
+      "container": "ELF64",
+      "mint_arch": "riscv64",
+      "triple": "riscv64-unknown-elf",
+      "link": "elf",
+      "byte_order": "little",
+      "abi": "riscv64",
+      "profile": "elf64-riscv64",
+      "elf_class": 2,
+      "elf_machine": 243,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-march=rv64imac",
+        "-mabi=lp64",
+        "-mno-relax",
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--no-relax",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "riscv64 bare-metal mode, rv64imac, lp64",
+      "patch": "13 00 00 00"
+    },
+    "elf64-aarch64-be": {
+      "container": "ELF64",
+      "mint_arch": "arm64",
+      "triple": "aarch64_be-linux-gnu",
+      "link": "elf",
+      "byte_order": "big",
+      "abi": "aapcs64",
+      "profile": "elf64-a64-be",
+      "elf_class": 2,
+      "elf_machine": 183,
+      "elf_type": 2,
+      "variants": [
+        "debug",
+        "stripped"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4",
+        "-fno-pic",
+        "-fno-pie",
+        "-nostdlib",
+        "-static",
+        "-Wl,--image-base=0x10000",
+        "-Wl,--build-id=none"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "AArch64 big-endian ELF data with little-endian A64 instruction words",
+      "patch": "1f 20 03 d5"
+    },
+    "pe32-x86": {
+      "container": "PE32",
+      "mint_arch": "x86-32",
+      "triple": "i686-pc-windows-msvc",
+      "link": "pe",
+      "byte_order": "little",
+      "abi": "cdecl32",
+      "profile": "pe32-x86",
+      "pe_machine": 332,
+      "variants": [
+        "release"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4"
+      ],
+      "link_flags": [
+        "/entry:scope_entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/fixed",
+        "/timestamp:0"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "i686 COFF image from lld-link, fixed image base, no import fixes",
+      "patch": "90 90 90 90"
+    },
+    "pe32plus-x64": {
+      "container": "PE32+",
+      "mint_arch": "x86-64",
+      "triple": "x86_64-pc-windows-msvc",
+      "link": "pe",
+      "byte_order": "little",
+      "abi": "windows64",
+      "profile": "pe32plus-x64",
+      "pe_machine": 34404,
+      "variants": [
+        "release"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4"
+      ],
+      "link_flags": [
+        "/entry:scope_entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/fixed",
+        "/timestamp:0"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "AMD64 COFF image from lld-link, fixed image base, Windows64 ABI",
+      "patch": "90 90 90 90"
+    },
+    "pe32plus-a64": {
+      "container": "PE32+",
+      "mint_arch": "arm64",
+      "triple": "aarch64-pc-windows-msvc",
+      "link": "pe",
+      "byte_order": "little",
+      "abi": "windows-arm64",
+      "profile": "pe32plus-a64",
+      "pe_machine": 43620,
+      "variants": [
+        "release"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4"
+      ],
+      "link_flags": [
+        "/entry:scope_entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/timestamp:0"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "ARM64 COFF image from lld-link; arm64 rejects /fixed",
+      "patch": "1f 20 03 d5",
+      "abi_supported": false
+    },
+    "macho64-aarch64": {
+      "container": "Mach-O64",
+      "mint_arch": "arm64",
+      "triple": "arm64-apple-macos11",
+      "link": "macho",
+      "byte_order": "little",
+      "abi": "aapcs64",
+      "profile": "macho64-aarch64",
+      "macho_cputype": 16777228,
+      "macho_filetype": 2,
+      "variants": [
+        "release"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4"
+      ],
+      "link_flags": [
+        "-platform_version",
+        "macos",
+        "11.0",
+        "11.0"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "arm64 Mach-O executable from ld64.lld, no libSystem",
+      "ld_arch": "arm64",
+      "patch": "1f 20 03 d5"
+    },
+    "macho64-x86-64": {
+      "container": "Mach-O64",
+      "mint_arch": "x86-64",
+      "triple": "x86_64-apple-macos11",
+      "link": "macho",
+      "byte_order": "little",
+      "abi": "sysv64",
+      "profile": "macho64-x86-64",
+      "macho_cputype": 16777223,
+      "macho_filetype": 2,
+      "variants": [
+        "release"
+      ],
+      "flags": [
+        "-g",
+        "-gdwarf-4"
+      ],
+      "link_flags": [
+        "-platform_version",
+        "macos",
+        "11.0",
+        "11.0"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "x86-64 Mach-O executable from ld64.lld, SysV64 ABI, no libSystem",
+      "ld_arch": "x86_64",
+      "patch": "90 90 90 90"
+    },
+    "macho32-arm": {
+      "container": "Mach-O32",
+      "mint_arch": "arm",
+      "triple": "armv7-apple-ios9",
+      "link": "macho-system-ld",
+      "byte_order": "little",
+      "abi": "aapcs32",
+      "profile": "macho32-arm",
+      "macho_cputype": 12,
+      "macho_filetype": 2,
+      "variants": [
+        "release"
+      ],
+      "flags": [],
+      "link_flags": [
+        "-static"
+      ],
+      "entry": "scope_entry",
+      "provenance_note": "armv7 Mach-O from the host ld, which is the only linker with armv7 support",
+      "ld_arch": "armv7",
+      "patch": "00 00 a0 e1",
+      "strict_completeness": false
+    },
+    "macho32-x86-32": {
+      "container": "Mach-O32",
+      "mint_arch": "x86-32",
+      "triple": "i386-apple-macos10.6",
+      "link": "macho-system-ld",
+      "byte_order": "little",
+      "abi": "cdecl32",
+      "profile": "macho32-x86-32",
+      "macho_cputype": 7,
+      "macho_filetype": 2,
+      "variants": [
+        "release"
+      ],
+      "flags": [],
+      "link_flags": [],
+      "entry": "scope_entry",
+      "provenance_note": "i386 Mach-O from the host ld, which is the only linker with i386 support",
+      "ld_arch": "i386",
+      "patch": "90 90 90 90"
+    }
+  }
+}

@@ -65,15 +65,16 @@ bool fold(const IrInsn& input, Varnode* result) {
         case MintOp::kXor: value = av ^ bv; break;
         case MintOp::kNeg: value = 0 - av; break;
         case MintOp::kNot: value = ~av; break;
-        case MintOp::kShl: value = bv >= unsigned(input.dest.size) * 8 ? 0 : av << bv; break;
-        case MintOp::kShrU: value = bv >= unsigned(input.dest.size) * 8 ? 0 : av >> bv; break;
+        // The count is reduced modulo the operand bit width first, exactly like
+        // the interpreter and the C emitter. Lifters already hand in a masked
+        // count, but raw IR and plugins may not, and a count above the width is
+        // where the three implementations used to drift apart (and where the C
+        // shift itself is undefined).
+        case MintOp::kShl: value = av << (bv & (unsigned(input.dest.size) * 8 - 1)); break;
+        case MintOp::kShrU: value = av >> (bv & (unsigned(input.dest.size) * 8 - 1)); break;
         case MintOp::kShrS:
-            {
-                const i64 signedValue = static_cast<i64>(signExtend(av, input.dest.size));
-                value = bv >= unsigned(input.dest.size) * 8
-                            ? (signedValue < 0 ? widthMask : 0)
-                            : static_cast<u64>(signedValue >> bv);
-            }
+            value = static_cast<u64>(static_cast<i64>(signExtend(av, input.dest.size)) >>
+                                     (bv & (unsigned(input.dest.size) * 8 - 1)));
             break;
         case MintOp::kEqual: value = av == bv; break;
         case MintOp::kNotEqual: value = av != bv; break;
@@ -99,6 +100,16 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
         return Status::error(ErrorCode::kInternalError, "no IR to simplify");
     }
     if (stats != nullptr) *stats = {};
+    {
+        // Revalidating the input keeps the pass self-contained for direct callers,
+        // and the output revalidation below is what makes an optimizer defect the
+        // optimizer's failure instead of the SSA builder's.
+        const auto problems = function->verify();
+        if (!problems.empty()) {
+            return Status::error(ErrorCode::kBadFormat,
+                                 "cannot simplify invalid IR: " + problems.front());
+        }
+    }
 
     for (IrInsn& insn : function->insns) {
         Varnode folded;
@@ -133,13 +144,20 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
     // observe those registers later. Keep their definitions until those hidden
     // uses can be represented explicitly; a plain operand may-use scan cannot
     // prove such writes dead, even if a register is overwritten after the call.
-    const bool hasCall = std::any_of(function->insns.begin(), function->insns.end(),
-        [](const IrInsn& insn) { return insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kTailCall; });
+    // An intrinsic can also read a register even though the lifter cannot
+    // name that read. Preserve physical register writes around it.
+    //
+    // The question asked is the opcode's `registerRead`, not "is it an
+    // intrinsic": an opcode whose row says it reads registers implicitly gets the
+    // same treatment, and one with an undescribed row is read as unknown by
+    // hasSideEffect() anyway (see readsImplicitState, ir_op.h).
+    const bool hasImplicitRegisterRead = std::any_of(function->insns.begin(), function->insns.end(),
+        [](const IrInsn& insn) { return readsImplicitState(insn.op); });
     std::vector<u8> removed(function->insns.size(), 0);
     for (size_t i = 0; i < function->insns.size(); ++i) {
         IrInsn& insn = function->insns[i];
         if (!insn.dest.valid() || hasSideEffect(insn.op)) continue;
-        bool used=(hasCall && insn.dest.isRegister()) ||
+        bool used=(hasImplicitRegisterRead && insn.dest.isRegister()) ||
             (hasNativeReturn && std::any_of(nativeResults.begin(),nativeResults.end(),[&](const auto& result){return insn.dest.overlaps(result);}));
         for (size_t j = 0; j < function->insns.size() && !used; ++j) {
             if (i == j) continue;
@@ -183,6 +201,13 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
         }
         function->insns = std::move(simplified);
     }
+    {
+        const auto problems = function->verify();
+        if (!problems.empty()) {
+            return Status::error(ErrorCode::kBadFormat,
+                                 "IR simplification produced invalid IR: " + problems.front());
+        }
+    }
     return Status::success();
 }
 
@@ -199,6 +224,12 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
 
     std::vector<SsaId> parent(function->values.size());
     for (SsaId i = 0; i < parent.size(); ++i) parent[i] = i;
+    // A register write is not always visible through an operand scan when an
+    // opaque instruction can read the register itself. Which opcodes those are is
+    // read from the effect table rather than listed here: an undescribed opcode
+    // also counts, because `readsImplicitState` treats unknown as may.
+    const bool hasOpaqueRegisterRead = std::any_of(function->insns.begin(), function->insns.end(),
+        [](const SsaInsn& insn) { return !insn.dead && readsImplicitState(insn.op); });
     auto find = [&](SsaId id) {
         if (id == kNoValue || id >= parent.size()) return id;
         SsaId root = id;
@@ -214,7 +245,7 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     for (SsaInsn& insn : function->insns) {
         if (insn.op == MintOp::kCopy && insn.dest != kNoValue && insn.use[0] != kNoValue) {
             parent[insn.dest] = find(insn.use[0]);
-            insn.dead = true;
+            insn.dead = !hasOpaqueRegisterRead || !function->values[insn.dest].storage.isRegister();
             if (stats != nullptr) ++stats->copiesPropagated;
         }
     }
@@ -249,8 +280,7 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     // return values are operands too, in every sense that matters, so they have to
     // follow. And a returned value counts as used even though no instruction names
     // it — the caller reads it — or elimination would delete the one definition the
-    // function exists to produce.
-    for (auto& entry : function->returnValues) entry.second = find(entry.second);
+    // function exists to produce.    for (auto& entry : function->returnValues) entry.second = find(entry.second);
     for(auto& entry:function->abiReturnValues)entry.value=find(entry.value);
 
     std::vector<u32> uses(function->values.size(), 0);
@@ -272,6 +302,7 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     for (SsaId id = 0; id < function->values.size(); ++id) {
         function->values[id].uses = uses[id];
         if (uses[id] == 0 && function->values[id].def == SsaDef::kInsn) {
+            if (hasOpaqueRegisterRead && function->values[id].storage.isRegister()) continue;
             const u32 index = function->values[id].defIndex;
             if (index < function->insns.size() && !hasSideEffect(function->insns[index].op)) {
                 if (!function->insns[index].dead) {
@@ -279,6 +310,16 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
                     if (stats != nullptr) ++stats->deadInstructionsRemoved;
                 }
             }
+        }
+    }
+    // Copy propagation rewrites operands, so the dominance invariant has to be
+    // re-proved rather than assumed: a folded alias that lands in a sibling block
+    // is exactly the kind of defect that only shows up much later, in emission.
+    {
+        const std::vector<std::string> problems = function->verify();
+        if (!problems.empty()) {
+            return Status::error(ErrorCode::kBadFormat,
+                                 "SSA simplification produced invalid SSA: " + problems.front());
         }
     }
     return Status::success();

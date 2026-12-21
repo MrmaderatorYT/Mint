@@ -436,6 +436,13 @@ std::vector<std::string> IrFunction::verify() const {
                                    std::to_string(successor));
             }
         }
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+            if (edge.target >= blocks.size()) {
+                problems.push_back("block " + std::to_string(bi) +
+                                   " has out-of-range exception successor " +
+                                   std::to_string(edge.target));
+            }
+        }
         if(block.insnCount&&insns[block.firstInsn+block.insnCount-1].op==MintOp::kTailCall&&!block.successors.empty())problems.push_back("tail transfer has local CFG successors");
         if(block.insnCount && !insns[block.firstInsn+block.insnCount-1].switchCases.empty()) {
             std::set<Address> expectedTargets,caseTargets;
@@ -478,6 +485,8 @@ std::string IrFunction::toText() const {
         }
         if (insn.op == MintOp::kIntrinsic) {
             line += " #" + std::to_string(insn.intrinsicId);
+            const auto name = intrinsicNames.find(insn.intrinsicId);
+            if (name != intrinsicNames.end()) line += " " + name->second;
         }
         if(!insn.tailInputs.empty()){line+=" [inputs";for(const auto& input:insn.tailInputs)line+=" "+describeVarnode(input,arch);line+="]";}
         return line;

@@ -9,6 +9,9 @@ set_target_properties(capstone PROPERTIES POSITION_INDEPENDENT_CODE ON)
 include(${CORE_DIR}/third_party/lua.cmake)
 find_library(MINT_ZLIB_LIBRARY NAMES z REQUIRED)
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS ${CORE_DIR}/src/main/cpp/mint/*.cpp)
+# Same sources relative to the engine root, for the fuzz targets below that
+# prepend their own prefix.
+file(GLOB_RECURSE ENGINE_SOURCES_RELATIVE CONFIGURE_DEPENDS RELATIVE ${CORE_DIR}/src/main/cpp/mint ${CORE_DIR}/src/main/cpp/mint/*.cpp)
 set(MINT_ENGINE_ID_ROOT ${CORE_DIR})
 include(${CORE_DIR}/cmake/analysis_engine_id.cmake)
 
@@ -23,6 +26,70 @@ if(MINT_HOST_SANITIZE)
     target_compile_options(mint_engine PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(mint_engine PUBLIC -fsanitize=address,undefined)
 endif()
+option(MINT_HOST_FUZZ_CONTAINERS "Build every coverage-guided parser and stateful fuzz target" OFF)
+option(MINT_HOST_FUZZ_PARSERS "Build every coverage-guided parser and stateful fuzz target" OFF)
+# The older name predates the other targets, so a cached fuzz build keeps working.
+if(MINT_HOST_FUZZ_CONTAINERS)
+    set(MINT_HOST_FUZZ_PARSERS ON)
+endif()
+if(MINT_HOST_FUZZ_PARSERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT MINT_HOST_SANITIZE)
+        message(FATAL_ERROR "Parser fuzzing requires Clang with ASan and UBSan")
+    endif()
+    # Each target links only the parser sources it reaches. A single engine-wide
+    # archive trips an Apple-linker relocation bug on the sanitizer coverage
+    # records ("invalid r_symbolnum"), so the sources stay per target, exactly as
+    # the original container target did.
+    set(_fuzz_base base/status.cpp)
+    find_program(MINT_FUZZ_LLD ld64.lld)
+    set(_fuzz_loader loader/elf32_image.cpp loader/elf_image.cpp loader/macho_image.cpp loader/memory_map.cpp loader/pe_image.cpp)
+    set(_fuzz_debug_parse debug/dwarf_reader.cpp)
+    set(_fuzz_types types/data_type_manager.cpp types/type_provenance.cpp)
+    # The Program edit path validates every candidate state through the type and
+    # ABI model plus stack/type recovery, and the loader it validates against is
+    # the whole native one. Both stateful targets therefore take the engine
+    # source list rather than a hand-kept subset that drifts.
+    set(_fuzz_program ${ENGINE_SOURCES_RELATIVE})
+    function(mint_fuzz_target name source)
+        set(_extra ${ARGN})
+        list(TRANSFORM _extra PREPEND "${CORE_DIR}/src/main/cpp/mint/")
+        add_executable(${name} ${source} ${_extra})
+        target_include_directories(${name} PRIVATE ${CORE_DIR}/src/main/cpp ${CMAKE_CURRENT_LIST_DIR}/shim
+            ${CMAKE_CURRENT_LIST_DIR}/fuzz ${MINT_ENGINE_GENERATED_DIR})
+        target_link_libraries(${name} PRIVATE capstone mint_lua ${MINT_ZLIB_LIBRARY} ${CMAKE_DL_LIBS})
+        # -O1 is not a taste: it keeps fuzz throughput reasonable and the object
+        # shapes small enough to link.
+        target_compile_options(${name} PRIVATE -O1 -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -Wno-unused-parameter)
+        target_link_options(${name} PRIVATE -fsanitize=fuzzer,address,undefined)
+        # Apple ld 1167 mis-reports sanitizer-handler relocations as invalid
+        # r_symbolnum on these objects, and ld_classic asserts on the larger
+        # links. lld accepts them; fall back to the system linker when absent.
+        if(MINT_FUZZ_LLD)
+            target_link_options(${name} PRIVATE -fuse-ld=lld)
+        endif()
+        set_property(GLOBAL APPEND PROPERTY MINT_FUZZ_TARGETS ${name})
+    endfunction()
+    # One target per parser family the security section names, plus the stateful
+    # edit sequence run. See docs/production/fuzzing.md for the input contracts
+    # and fuzz/driver.py for the declared time and memory limits.
+    mint_fuzz_target(mint_container_fuzz ${CMAKE_CURRENT_LIST_DIR}/container_fuzz.cpp
+        ${_fuzz_base} analysis/user_prototype.cpp ${_fuzz_debug_parse} disasm/disassembler.cpp
+        loader/dex_image.cpp ${_fuzz_loader} loader/zip_reader.cpp ${_fuzz_types})
+    mint_fuzz_target(mint_debug_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/debug_fuzz.cpp
+        ${_fuzz_base} analysis/user_prototype.cpp ${_fuzz_debug_parse} disasm/disassembler.cpp
+        ${_fuzz_loader} ${_fuzz_types})
+    mint_fuzz_target(mint_pdb_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/pdb_fuzz.cpp
+        ${_fuzz_base} analysis/user_prototype.cpp debug/codeview_lines.cpp debug/pdb_omap.cpp
+        debug/pdb_reader.cpp disasm/disassembler.cpp ${_fuzz_loader} ${_fuzz_types})
+    mint_fuzz_target(mint_archive_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/archive_fuzz.cpp
+        ${_fuzz_base} loader/dex_image.cpp loader/zip_reader.cpp)
+    mint_fuzz_target(mint_project_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/project_fuzz.cpp
+        ${_fuzz_base} ${_fuzz_program})
+    mint_fuzz_target(mint_protocol_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/protocol_fuzz.cpp
+        ${_fuzz_base} debug/debugger.cpp debug/rsp_modules.cpp debug/rsp_target_description.cpp)
+    mint_fuzz_target(mint_stateful_fuzz ${CMAKE_CURRENT_LIST_DIR}/fuzz/stateful_fuzz.cpp
+        ${_fuzz_base} ${_fuzz_program})
+endif()
 function(mint_tool target source)
     add_executable(${target} ${CMAKE_CURRENT_LIST_DIR}/${source})
     target_link_libraries(${target} PRIVATE mint_engine)
@@ -30,6 +97,7 @@ function(mint_tool target source)
     set_property(GLOBAL APPEND PROPERTY MINT_HOST_TOOLS ${target})
 endfunction()
 mint_tool(mint_probe probe_main.cpp)
+mint_tool(mint_function_origin_test function_origin_main.cpp)
 mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_perf_test perf_main.cpp)
 mint_tool(mint_feature_test feature_main.cpp)
@@ -40,7 +108,18 @@ mint_tool(mint_cxx_metadata_test cxx_metadata_main.cpp)
 mint_tool(mint_program_platform_test program_platform_main.cpp)
 mint_tool(mint_program_cache_test program_cache_main.cpp)
 mint_tool(mint_program_recovery_test program_recovery_main.cpp)
+mint_tool(mint_invalidation_test invalidation_main.cpp)
+mint_tool(mint_program_migration_test program_migration_main.cpp)
+mint_tool(mint_program_state_test program_state_main.cpp)
 set_property(SOURCE ${CORE_DIR}/src/main/cpp/mint/analysis/program.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS MINT_HOST_TEST_PROGRAM_SAVE)
+# The edit transaction's second half (derived publication) only has an injection
+# point in host tests; the Android build compiles the same source without it.
+set_property(SOURCE ${CORE_DIR}/src/main/cpp/mint/program_session.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS MINT_HOST_TEST_SESSION_EDIT MINT_HOST_TEST_PROJECT_IO)
+# The process-death driver stops the headless child on a save boundary by
+# signal, so that tool needs the same injection points the engine is built with.
+set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/headless_main.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS MINT_HOST_TEST_PROGRAM_SAVE)
 mint_tool(mint_stack_analysis_test stack_analysis_main.cpp)
 mint_tool(mint_elf32_test elf32_main.cpp)
@@ -62,12 +141,14 @@ mint_tool(mint_pe32_test pe32_main.cpp)
 mint_tool(mint_external_debug_test external_debug_main.cpp)
 mint_tool(mint_analysis_depth_tests analysis_depth_main.cpp)
 mint_tool(mint_pdb_test pdb_main.cpp)
+mint_tool(mint_debug_identity_test debug_identity_main.cpp)
 mint_tool(mint_floating_atomic_tests floating_atomic_main.cpp)
 mint_tool(mint_type_recovery_tests type_recovery_main.cpp)
 mint_tool(mint_codeview_lines_tests codeview_lines_main.cpp)
 mint_tool(mint_riscv_abi_tests riscv_abi_main.cpp)
 mint_tool(mint_aapcs_aggregate_tests aapcs_aggregate_main.cpp)
 mint_tool(mint_memory_phi_tests memory_phi_main.cpp)
+mint_tool(mint_optimization_soundness_test optimization_soundness_main.cpp)
 mint_tool(mint_pdb_omap_test pdb_omap_main.cpp)
 mint_tool(mint_arm_vfp_tests arm_vfp_main.cpp)
 mint_tool(mint_debugger_portability_tests debugger_portability_main.cpp)
@@ -82,6 +163,8 @@ mint_tool(mint_tail_call_state_test tail_call_state_main.cpp)
 mint_tool(mint_tail_call_ir_test tail_call_ir_main.cpp)
 mint_tool(mint_interprocedural_type_session_test interprocedural_type_session_main.cpp)
 mint_tool(mint_loader_depth_test loader_depth_main.cpp)
+mint_tool(mint_security_open_test security_open_main.cpp)
+mint_tool(mint_determinism_test determinism_main.cpp)
 option(MINT_HOST_CORPUS "Generate a reproducible seven-mode native compiler corpus" OFF)
 if(MINT_HOST_CORPUS)
     include(${CMAKE_CURRENT_LIST_DIR}/corpus.cmake)
@@ -94,6 +177,7 @@ if(MINT_HOST_CORPUS)
     include(${CMAKE_CURRENT_LIST_DIR}/x86_switch_corpus.cmake)
     add_dependencies(mint_x86_switch_test mint_x86_switch_corpus_files)
     add_dependencies(mint_x86_tail_call_test mint_x86_tail_corpus_files)
+    add_dependencies(mint_determinism_test mint_native_corpus_files)
     add_dependencies(mint_msvc_rtti_test mint_msvc_rtti_corpus_files)
     add_dependencies(mint_aapcs_aggregate_tests mint_aapcs_aggregate_corpus_files)
     add_dependencies(mint_riscv_abi_tests mint_riscv_abi_corpus_files)
@@ -129,6 +213,8 @@ endif()
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME production_support_matrix COMMAND "${Python3_EXECUTABLE}"
+        "${CORE_DIR}/../tools/mint_verify_support_matrix.py")
     add_test(NAME annotation_merge COMMAND ${CMAKE_COMMAND} -E env
         MINT_MERGE_TOOL=$<TARGET_FILE:mint_headless>
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/merge_test.py)
@@ -137,12 +223,28 @@ if(Python3_Interpreter_FOUND)
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/batch_test.py)
 endif()
 add_test(NAME types COMMAND mint_types_test)
+add_test(NAME ssa_opaque_join COMMAND mint_ssa_test)
 add_test(NAME unwind COMMAND mint_unwind_test)
 add_test(NAME native_loaders COMMAND mint_native_loader_test)
 add_test(NAME program_platform COMMAND mint_program_platform_test)
 add_test(NAME program_cache COMMAND mint_program_cache_test)
-add_test(NAME program_recovery COMMAND mint_program_recovery_test)
-set_tests_properties(program_recovery PROPERTIES TIMEOUT 30)
+# Three architectures, nine edits each and a per-class substitution block; ~2 min
+# under ASan.
+set_tests_properties(program_cache PROPERTIES TIMEOUT 300)
+add_test(NAME program_recovery COMMAND mint_program_recovery_test $<TARGET_FILE:mint_headless>)
+# One row of the derived-artifact invalidation table per case, plus row-removal
+# mutations that must fail their own check.
+add_test(NAME invalidation COMMAND mint_invalidation_test)
+set_tests_properties(invalidation PROPERTIES TIMEOUT 120 LABELS prod003)
+set_tests_properties(program_recovery PROPERTIES TIMEOUT 300)
+add_test(NAME program_migration COMMAND mint_program_migration_test)
+set_tests_properties(program_migration PROPERTIES TIMEOUT 120)
+# One seeded schedule per run: edits, prototype/type changes, code and table
+# patches, undo/redo, reopens, cache damage, a MINTPR01 migration and an archive
+# round trip, with a fresh-full comparison every fifth step. MINT_STATE_STEPS
+# shortens it for CI; the default is the long run.
+add_test(NAME program_state COMMAND mint_program_state_test)
+set_tests_properties(program_state PROPERTIES TIMEOUT 600)
 add_test(NAME stack_analysis COMMAND mint_stack_analysis_test)
 add_test(NAME elf32 COMMAND mint_elf32_test)
 add_test(NAME dwarf COMMAND mint_dwarf_test)
@@ -158,10 +260,19 @@ add_test(NAME indirect_flow COMMAND mint_indirect_flow_test)
 add_test(NAME interprocedural_prototypes COMMAND mint_interprocedural_test)
 add_test(NAME exception_metadata COMMAND mint_exception_metadata_test)
 add_test(NAME control_flow_ast COMMAND mint_control_flow_ast_test)
+add_test(NAME stage_boundary_generated_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_control_flow_ast_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -P ${CMAKE_CURRENT_LIST_DIR}/stage_boundary_c_test.cmake)
+set_tests_properties(stage_boundary_generated_c PROPERTIES TIMEOUT 60)
+add_test(NAME function_origin COMMAND mint_function_origin_test $<TARGET_FILE:mint_headless>)
+add_dependencies(mint_function_origin_test mint_headless)
 add_test(NAME signature_libraries COMMAND mint_signature_library_test)
 add_test(NAME platform_extensions COMMAND mint_platform_extensions_test)
 add_test(NAME pe32 COMMAND mint_pe32_test)
 add_test(NAME external_debug COMMAND mint_external_debug_test)
+add_test(NAME debug_identity_contract COMMAND mint_debug_identity_test)
 add_test(NAME analysis_depth COMMAND mint_analysis_depth_tests)
 add_test(NAME floating_atomic_semantics COMMAND mint_floating_atomic_tests)
 add_test(NAME type_recovery_semantics COMMAND mint_type_recovery_tests)
@@ -169,6 +280,12 @@ add_test(NAME codeview_source_lines COMMAND mint_codeview_lines_tests)
 add_test(NAME riscv_calling_conventions COMMAND mint_riscv_abi_tests)
 add_test(NAME aapcs_aggregate_storage COMMAND mint_aapcs_aggregate_tests)
 add_test(NAME memory_phi_semantics COMMAND mint_memory_phi_tests)
+add_test(NAME optimization_soundness_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_optimization_soundness_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -P ${CMAKE_CURRENT_LIST_DIR}/optimization_soundness_c_test.cmake)
+set_tests_properties(optimization_soundness_c PROPERTIES TIMEOUT 180 LABELS prod006)
 add_test(NAME pdb_omap_mapping COMMAND mint_pdb_omap_test)
 add_test(NAME arm_vfp_semantics COMMAND mint_arm_vfp_tests)
 add_test(NAME debugger_portability COMMAND mint_debugger_portability_tests)
@@ -189,22 +306,34 @@ add_test(NAME tail_call_generated_c COMMAND ${CMAKE_COMMAND}
 set_tests_properties(tail_call_generated_c PROPERTIES TIMEOUT 60)
 add_test(NAME interprocedural_type_session COMMAND mint_interprocedural_type_session_test)
 set_tests_properties(
-    program_platform program_cache program_recovery
+    program_platform program_cache program_recovery invalidation program_migration
+    program_state
     interprocedural_session_memory interprocedural_memory_effects
     interprocedural_type_evidence interprocedural_type_session
-    x86_pic_switch x86_tail_calls tail_call_state
+    indirect_flow x86_pic_switch x86_tail_calls tail_call_state
     PROPERTIES LABELS prod003)
 add_custom_target(mint_state_tests DEPENDS
-    mint_program_platform_test mint_program_cache_test mint_program_recovery_test
+    mint_headless mint_program_platform_test mint_program_cache_test mint_program_recovery_test
+    mint_invalidation_test
+    mint_program_migration_test mint_program_state_test
     mint_interprocedural_session_test mint_interprocedural_memory_tests
     mint_interprocedural_types_test mint_interprocedural_type_session_test
-    mint_x86_switch_test mint_x86_tail_call_test mint_tail_call_state_test)
+    mint_indirect_flow_test mint_x86_switch_test mint_x86_tail_call_test mint_tail_call_state_test)
 if(MINT_HOST_CORPUS)
+    add_dependencies(mint_state_tests mint_debug_loader_corpus_files)
     foreach(_arch IN ITEMS aarch64 x86_64)
         add_test(NAME elf64_semantics_${_arch} COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_LIST_DIR}/elf64_semantics_test.py" $<TARGET_FILE:mint_headless>
             "${CMAKE_C_COMPILER}" "${_arch}" "${CMAKE_CURRENT_BINARY_DIR}/corpus/semantic-score-${_arch}.elf")
         set_tests_properties(elf64_semantics_${_arch} PROPERTIES TIMEOUT 120 LABELS prod004)
+        add_test(NAME elf64_production_semantics_${_arch} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/elf64_production_semantics_test.py" $<TARGET_FILE:mint_headless>
+            "${CMAKE_C_COMPILER}" "${_arch}" "${CMAKE_CURRENT_BINARY_DIR}/corpus/production-semantics-${_arch}.elf")
+        add_test(NAME elf64_reproducibility_${_arch} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/elf64_reproducibility_test.py" $<TARGET_FILE:mint_headless>
+            "${_arch}" "${CMAKE_CURRENT_BINARY_DIR}/corpus/production")
+        set_tests_properties(elf64_production_semantics_${_arch} elf64_reproducibility_${_arch}
+            PROPERTIES TIMEOUT 120 LABELS prod004)
     endforeach()
     add_test(NAME x86_pic_switch_compiler_corpus COMMAND mint_x86_switch_test ${MINT_X86_SWITCH_BINARIES})
     add_test(NAME x86_pic_switch_copy_elided_corpus COMMAND mint_x86_switch_test --copy-elided ${MINT_X86_COPY_ELIDED_BINARY})
@@ -214,10 +343,20 @@ if(MINT_HOST_CORPUS)
     add_test(NAME microsoft_rtti_compiler_corpus COMMAND mint_msvc_rtti_test ${MINT_MSVC_RTTI_BINARIES})
     add_test(NAME aapcs_aggregate_compiler_corpus COMMAND mint_aapcs_aggregate_tests ${MINT_AAPCS_AGGREGATE_BINARIES})
     add_test(NAME riscv_abi_compiler_corpus COMMAND mint_riscv_abi_tests ${MINT_RISCV_ABI_ARGUMENTS})
+    # Same bytes, permuted root order: one debug fixture per ISA that exercises a
+    # different decoder, so an order-sensitive pass cannot hide in one of them.
+    set(MINT_DETERMINISM_BINARIES ${MINT_CORPUS_BINARIES})
+    list(FILTER MINT_DETERMINISM_BINARIES INCLUDE REGEX "/(aarch64|arm|thumb|x86_64)-O2\\.elf$")
+    add_test(NAME determinism_compiler_corpus COMMAND mint_determinism_test ${MINT_DETERMINISM_BINARIES})
+    set_tests_properties(determinism_compiler_corpus PROPERTIES LABELS prod006 TIMEOUT 180)
 endif()
 add_test(NAME loader_depth COMMAND mint_loader_depth_test)
+add_test(NAME security_open_contract COMMAND mint_security_open_test)
+add_test(NAME determinism COMMAND mint_determinism_test ${CORE_DIR}/src/main/assets/libmintdemo.so)
+set_tests_properties(determinism PROPERTIES LABELS prod006 TIMEOUT 120)
 if(MINT_HOST_CORPUS)
     include(${CMAKE_CURRENT_LIST_DIR}/production_corpus.cmake)
+    include(${CMAKE_CURRENT_LIST_DIR}/scope04_corpus.cmake)
     add_test(NAME native_compiler_corpus COMMAND mint_corpus_test ${MINT_CORPUS_BINARIES} ${MINT_CORPUS_LIBRARIES})
     set_tests_properties(native_compiler_corpus PROPERTIES TIMEOUT 300)
     add_test(NAME big_endian_cxx COMMAND mint_cxx_metadata_test ${MINT_BIG_ENDIAN_CXX})
@@ -226,6 +365,12 @@ if(MINT_HOST_CORPUS)
     add_test(NAME dwarf_program_integration COMMAND mint_platform_extensions_test ${MINT_DWARF_BINARIES})
     add_test(NAME real_exception_metadata COMMAND mint_exception_metadata_test ${MINT_EXCEPTION_BINARIES})
     add_test(NAME external_debug_integration COMMAND mint_external_debug_test ${MINT_DEBUG_LOADER_BINARIES})
+    # The debug-binding payload class needs a real external object; it is the
+    # `--only-keep-debug` sidecar of that fixture list.
+    list(GET MINT_DEBUG_LOADER_BINARIES 1 MINT_DEBUG_SIDECAR)
+    add_test(NAME program_migration_debug COMMAND mint_program_migration_test
+        "${MINT_DEBUG_SIDECAR}")
+    set_tests_properties(program_migration_debug PROPERTIES TIMEOUT 120 LABELS prod003)
     add_test(NAME cxx_group_reconstruction COMMAND mint_cxx_metadata_test ${MINT_CXX_GROUP_FIXTURE})
     add_test(NAME pdb_program_integration COMMAND mint_pdb_test ${MINT_PDB_BINARIES})
 endif()
@@ -237,6 +382,24 @@ add_test(NAME headless_script COMMAND ${CMAKE_COMMAND}
     -DSCRIPT=${CMAKE_CURRENT_LIST_DIR}/fixtures/codebrowser.mint
     -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_LIST_DIR}/headless_test.cmake)
+add_test(NAME support_matrix_mirror COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_LIST_DIR}/contract_mirror_test.py $<TARGET_FILE:mint_headless>
+    ${CORE_DIR}/../docs/production/support-matrix.json
+    ${CORE_DIR}/src/main/assets/libmintdemo.so)
+set_tests_properties(support_matrix_mirror PROPERTIES TIMEOUT 120)
+# Process death and cold start. A child is SIGSTOPped on a save boundary, killed
+# there and reopened by a fresh process; the confirmed edits must survive, the
+# unfinished operation must be reported and ignored, and the reopened views must
+# equal an independent full analysis. See project_process_death_test.py.
+add_test(NAME project_process_death COMMAND "${Python3_EXECUTABLE}"
+    ${CMAKE_CURRENT_LIST_DIR}/project_process_death_test.py $<TARGET_FILE:mint_headless>)
+set_tests_properties(project_process_death PROPERTIES TIMEOUT 300)
+# The stale read a user would see: `decompile`/`ir` after a patch. Enabled, the
+# second rendering differs; with the table off, the first rendering is printed
+# again byte for byte and `derived-status` names the invalidated artifact.
+add_test(NAME invalidation_headless COMMAND "${Python3_EXECUTABLE}"
+    ${CMAKE_CURRENT_LIST_DIR}/invalidation_headless_test.py $<TARGET_FILE:mint_headless>)
+set_tests_properties(invalidation_headless PROPERTIES TIMEOUT 120)
 
 # JNI stays unsanitized: the system JVM has no preloaded ASan runtime.
 find_package(JNI)
@@ -248,4 +411,18 @@ if(JNI_FOUND)
     target_link_libraries(mintcore PRIVATE capstone mint_lua ${MINT_ZLIB_LIBRARY} ${CMAKE_DL_LIBS})
     target_compile_options(mintcore PRIVATE -Wall -Wextra -Wno-unused-parameter)
     set_target_properties(mintcore PROPERTIES SUFFIX ".dylib")
+endif()
+
+# Fuzz targets are opt-in, so only the fuzz build carries a smoke test and the
+# regression replay. Both fail on a crash or a violated harness invariant.
+if(MINT_HOST_FUZZ_PARSERS AND Python3_Interpreter_FOUND)
+    add_test(NAME fuzz_wiring COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/fuzz/wiring_test.py
+        --build ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(fuzz_wiring PROPERTIES TIMEOUT 600 LABELS fuzz)
+    add_test(NAME fuzz_smoke COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/fuzz/driver.py smoke
+        --build ${CMAKE_CURRENT_BINARY_DIR} --report ${CMAKE_CURRENT_BINARY_DIR}/fuzz-smoke.json)
+    set_tests_properties(fuzz_smoke PROPERTIES TIMEOUT 1200 LABELS fuzz)
+    add_test(NAME fuzz_regressions COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/fuzz/driver.py regress
+        --build ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(fuzz_regressions PROPERTIES TIMEOUT 600 LABELS fuzz)
 endif()

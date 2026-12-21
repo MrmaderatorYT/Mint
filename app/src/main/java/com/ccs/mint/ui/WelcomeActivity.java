@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.format.DateUtils;
+import android.text.format.Formatter;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -29,6 +30,7 @@ import com.ccs.mint.R;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.io.IOException;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -145,10 +147,7 @@ public final class WelcomeActivity extends MintActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        String project = WorkspaceViewModel.lastProjectName(this);
-        resumeProject.setVisibility(project == null ? View.GONE : View.VISIBLE);
-        if (project != null)
-            resumeProject.setText(getString(R.string.welcome_resume, project));
+        refreshContinueProject();
         SharedPreferences progress = LearnLesson.progress(this);
         int completed = 0;
         for (Map.Entry<LearnLesson, TextView> status : lessonStatus.entrySet()) {
@@ -158,6 +157,13 @@ public final class WelcomeActivity extends MintActivity {
         }
         TextView total = findViewById(R.id.learn_catalog_progress);
         total.setText(getString(R.string.lesson_catalog_progress, completed, lessonStatus.size()));
+    }
+
+    private void refreshContinueProject() {
+        String project = WorkspaceViewModel.lastProjectName(this);
+        resumeProject.setVisibility(project == null ? View.GONE : View.VISIBLE);
+        if (project != null)
+            resumeProject.setText(getString(R.string.welcome_resume, project));
     }
 
     @Override
@@ -232,14 +238,73 @@ public final class WelcomeActivity extends MintActivity {
                     CharSequence[] labels = new CharSequence[projects.size()];
                     for (int i = 0; i < projects.size(); i++) {
                         ProjectStore.SavedProject project = projects.get(i);
-                        String date = DateUtils.formatDateTime(this, project.modifiedAt,
-                                DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
-                        labels[i] = getString(R.string.welcome_saved_entry, project.name, date);
+                        labels[i] = getString(R.string.welcome_saved_entry, projectName(project), projectDetails(project));
                     }
-                    dialog.setItems(labels, (ignored, selected) -> startActivity(
-                            WorkspaceActivity.openProjectIntent(this, projects.get(selected).id)));
+                    dialog.setItems(labels, (ignored, selected) -> showProjectActions(projects.get(selected)));
                 }
                 dialog.show();
+            });
+        });
+    }
+
+    private String projectName(ProjectStore.SavedProject project) {
+        if (project.name != null && !project.name.trim().isEmpty()) return project.name;
+        return getString(R.string.welcome_saved_unnamed,
+                project.id.substring(0, Math.min(project.id.length(), 12)));
+    }
+
+    private String projectDetails(ProjectStore.SavedProject project) {
+        String size = Formatter.formatShortFileSize(this, project.details.bytes);
+        String saved = project.details.savedAt <= 0 ? getString(R.string.welcome_saved_no_date)
+                : getString(R.string.welcome_saved_date, DateUtils.formatDateTime(this, project.details.savedAt,
+                        DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME));
+        int state = !project.canOpen ? R.string.welcome_saved_unavailable
+                : project.open ? R.string.welcome_saved_active
+                : project.details.savedAt > 0 ? R.string.welcome_saved_ready : R.string.welcome_saved_input_only;
+        return getString(R.string.welcome_saved_details, getString(state), size, saved);
+    }
+
+    private void showProjectActions(ProjectStore.SavedProject project) {
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(projectName(project))
+                .setMessage(projectDetails(project))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (project.canOpen) dialog.setPositiveButton(R.string.welcome_project_open, (ignored, button) ->
+                startActivity(WorkspaceActivity.openProjectIntent(this, project.id)));
+        if (!project.open) dialog.setNeutralButton(R.string.welcome_project_delete,
+                (ignored, button) -> confirmProjectDeletion(project));
+        dialog.show();
+    }
+
+    private void confirmProjectDeletion(ProjectStore.SavedProject project) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.welcome_project_delete)
+                .setMessage(getString(R.string.welcome_project_delete_confirmation, projectName(project)))
+                .setPositiveButton(R.string.welcome_project_delete, (ignored, button) -> deleteProject(project))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void deleteProject(ProjectStore.SavedProject project) {
+        savedProjects.setEnabled(false);
+        projectsReader.execute(() -> {
+            String message;
+            try {
+                message = getString(ProjectStore.deleteProject(this, project.id)
+                        ? R.string.welcome_project_deleted : R.string.welcome_project_delete_cleanup);
+            } catch (IOException failure) {
+                message = getString(R.string.welcome_project_delete_failed, failure.getLocalizedMessage());
+            }
+            String result = message;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                savedProjects.setEnabled(true);
+                refreshContinueProject();
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+                if (welcomePage.getVisibility() == View.VISIBLE
+                        && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                    showSavedProjects();
+                }
             });
         });
     }

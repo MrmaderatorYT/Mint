@@ -16,6 +16,7 @@ struct Context {
     Session* session;const ScriptOptions* options;std::string* output;
     size_t memory=0;u64 instructions=0;u32 calls=0;
     std::chrono::steady_clock::time_point deadline;
+    bool cancelled = false;
 };
 Context* context(lua_State* state) {return *static_cast<Context**>(lua_getextraspace(state));}
 void* allocate(void* opaque,void* pointer,size_t oldSize,size_t newSize) {
@@ -29,8 +30,13 @@ void* allocate(void* opaque,void* pointer,size_t oldSize,size_t newSize) {
     return result;
 }
 void checkBudget(lua_State* state) {
-    const auto* ctx=context(state);
-    if(ctx->options->cancel && ctx->options->cancel->load())luaL_error(state,"script cancelled");
+    auto* ctx=context(state);
+    const auto& options = *ctx->options;
+    if ((options.cancel && options.cancel->load()) ||
+        (options.cancellationRequested && options.cancellationRequested())) {
+        ctx->cancelled = true;
+        luaL_error(state, "script cancelled");
+    }
     if(std::chrono::steady_clock::now()>ctx->deadline)luaL_error(state,"script time limit exceeded");
 }
 void hook(lua_State* state,lua_Debug*) {
@@ -175,6 +181,9 @@ Status runLuaScript(Session& session,const std::string& source,const ScriptOptio
        options.outputBytes>4*1024*1024 || !options.instructionLimit || options.instructionLimit>20000000 ||
        !options.nativeCallLimit || options.nativeCallLimit>10000)return Status::error(ErrorCode::kTooLarge,"script/resource options exceed limits");
     output->clear();Context ctx{&session,&options,output,0,0,0,std::chrono::steady_clock::now()+std::chrono::seconds(30)};
+    if ((options.cancel && options.cancel->load()) ||
+        (options.cancellationRequested && options.cancellationRequested()))
+        return Status::error(ErrorCode::kCancelled, "script cancelled");
     lua_State* state=lua_newstate(allocate,&ctx,static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
     if(!state)return Status::error(ErrorCode::kTooLarge,"cannot allocate Lua state");
     *static_cast<Context**>(lua_getextraspace(state))=&ctx;
@@ -185,6 +194,7 @@ Status runLuaScript(Session& session,const std::string& source,const ScriptOptio
     std::string error;
     if(code!=LUA_OK){const char* message=lua_tostring(state,-1);error=message?message:"Lua execution failed";}
     lua_close(state);
+    if (ctx.cancelled) return Status::error(ErrorCode::kCancelled, "script cancelled");
     if(!error.empty())return Status::error(code==LUA_ERRMEM?ErrorCode::kTooLarge:ErrorCode::kBadFormat,error);
     return Status::success();
 }

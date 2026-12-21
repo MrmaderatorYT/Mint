@@ -366,6 +366,338 @@ void rawTests() {
     expect(!image.loadRaw({}, Arch::kX86_64, 0, 0).ok(), "empty raw import rejected");
 }
 
+// The address space is the last gate every size, offset and virtual range passes
+// through, so its own limits are exercised directly instead of only through a
+// container that happens to be malformed.
+void memoryMapTests() {
+    const u8 four[] = {0x11, 0x22, 0x33, 0x44};
+    MemoryMap map;
+    expect(map.addSegment(0x1000, 0x10, ByteView(four, sizeof(four)), kMemRead | kMemExec, "code"),
+           "file-backed range is accepted");
+    expect(!map.addSegment(0x1000, 0, ByteView{}, kMemRead, "empty"), "zero size is rejected");
+    expect(!map.addSegment(std::numeric_limits<Address>::max() - 3, 0x10, ByteView{}, kMemRead, "wrap"),
+           "wrapping range is rejected");
+    expect(!map.addSegment(0x1000, std::numeric_limits<Address>::max(), ByteView{}, kMemRead, "huge"),
+           "range wrapping past the top is rejected");
+    map.addSegment(0x2000, 0x10, ByteView{}, kMemRead | kMemWrite, "bss");
+    map.finalize();
+    expect(map.segments().size() == 2 && !map.hasOverlaps() && map.minAddress() == 0x1000 &&
+           map.maxAddress() == 0x2010, "rejected ranges leave the map ordered and bounded");
+
+    // File-backed prefix, zero-filled tail, and a hard stop at the end.
+    u64 word = ~u64{0};
+    expect(map.read(0x1000, &word, sizeof(word)) && word == 0x44332211, "file bytes are read verbatim");
+    u32 tail = ~u32{0};
+    expect(map.read(0x100c, &tail, sizeof(tail)) && tail == 0, "mapped but unbacked bytes read as zero");
+    expect(!map.read(0x100e, &word, sizeof(word)), "a read that leaves the segment fails");
+    expect(map.viewAt(0x1000, 0x10).size() == sizeof(four), "view is clipped to file-backed content");
+    std::string name;
+    expect(map.viewAt(0x100e, 0x10).empty() && !map.readCString(0x100e, &name),
+           "zero-fill exposes no view and no string");
+    expect(!map.read(0x1010, &word, 1) && map.viewAt(0x1010, 1).empty(), "reads stop at the segment end");
+    expect(map.isExecutable(0x1000) && !map.isExecutable(0x2000), "exec is per segment, not per map");
+    expect(map.segments().back().writable() && !map.segments().back().executable(),
+           "data segment carries write but not exec");
+
+    // Overlap is a signal: kept, flagged, and still resolvable.
+    MemoryMap overlapped;
+    overlapped.addSegment(0x1000, 0x20, ByteView(four, sizeof(four)), kMemRead, "first");
+    overlapped.addSegment(0x1008, 0x10, ByteView(four, sizeof(four)), kMemRead | kMemExec, "second");
+    overlapped.finalize();
+    expect(overlapped.hasOverlaps() && overlapped.segmentAt(0x1008) != nullptr,
+           "overlapping segments are kept and flagged");
+
+    // Short backing keeps the declared size but not the bytes.
+    MemoryMap sparse;
+    sparse.addSegment(0x3000, 0x100, ByteView(four, sizeof(four)), kMemRead, "short");
+    sparse.finalize();
+    expect(sparse.segments().size() == 1 && sparse.segments()[0].data.size() == sizeof(four) &&
+           sparse.segments()[0].size == 0x100, "short backing is clipped to the smaller of the two");
+}
+
+std::vector<u8> elf64Base() {
+    std::vector<u8> bytes(0x800, 0);
+    elf::Ehdr header{};
+    std::memcpy(header.ident, elf::kMagic, sizeof(elf::kMagic));
+    header.ident[elf::kEiClass] = elf::kElfClass64;
+    header.ident[elf::kEiData] = elf::kElfData2Lsb;
+    header.ident[elf::kEiVersion] = 1;
+    header.type = elf::kEtDyn;
+    header.machine = elf::kEmX86_64;
+    header.version = 1;
+    header.entry = 0x1080;
+    header.phoff = sizeof(elf::Ehdr);
+    header.phentsize = sizeof(elf::Phdr);
+    header.phnum = 2;
+    header.shoff = 0x500;
+    header.shentsize = sizeof(elf::Shdr);
+    header.shnum = 3;
+    header.shstrndx = 0;
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    auto segment = [&](u64 index, u32 flags, u64 offset, Address address, u64 fileSize, u64 memorySize) {
+        elf::Phdr record{};
+        record.type = elf::kPtLoad;
+        record.flags = flags;
+        record.offset = offset;
+        record.vaddr = address;
+        record.filesz = fileSize;
+        record.memsz = memorySize;
+        record.align = 0x100;
+        std::memcpy(bytes.data() + header.phoff + index * sizeof(record), &record, sizeof(record));
+    };
+    // Code with an 0x80-byte zero-fill tail, then data with no tail at all.
+    segment(0, elf::kPfR | elf::kPfX, 0x200, 0x1000, 0x100, 0x180);
+    segment(1, elf::kPfR | elf::kPfW, 0x300, 0x2000, 0x80, 0x80);
+    bytes[0x280] = 0xc3;
+    auto section = [&](u64 index, u32 name, u32 type, u64 flags, u64 address, u64 offset, u64 size) {
+        elf::Shdr record{};
+        record.name = name;
+        record.type = type;
+        record.flags = flags;
+        record.addr = address;
+        record.offset = offset;
+        record.size = size;
+        std::memcpy(bytes.data() + header.shoff + index * sizeof(record), &record, sizeof(record));
+    };
+    section(0, 1, elf::kShtStrTab, 0, 0, 0x700, 16);
+    section(1, 7, elf::kShtProgBits, elf::kShfAlloc | elf::kShfExecInstr, 0x1000, 0x200, 0x100);
+    section(2, 14, elf::kShtProgBits, elf::kShfAlloc | elf::kShfWrite, 0x2000, 0x300, 0x80);
+    text(bytes, 0x700, "\0.text\0.data");
+    return bytes;
+}
+
+bool warned(const ElfImage& image, const std::string& needle) {
+    for (const std::string& message : image.warnings()) {
+        if (message.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+// Every size, offset and virtual range the ELF64 loader takes from the header is
+// checked before use. These cases prove the checks fire and that what survives
+// stays inside the file, the address space and its own permissions.
+void elfFormatTests() {
+    auto base = elf64Base();
+    ElfImage image;
+    Status status = image.load(view(base));
+    expect(status.ok(), status.toString().c_str());
+    expect(image.loaded() && image.memory().segments().size() == 2 && !image.memory().hasOverlaps(),
+           "ELF64 base fixture maps two segments");
+    expect(image.memory().isExecutable(0x1000) && !image.memory().isExecutable(0x2000),
+           "code segment is executable, data segment is not");
+    expect(image.memory().segments()[1].writable() && !image.memory().segments()[0].writable(),
+           "segment flags carry write from p_flags only");
+    u32 zero = 1;
+    expect(image.memory().readInt(0x1100, &zero) && zero == 0, "zero-fill tail reads as zero");
+    expect(image.memory().viewAt(0x1100, 4).empty(), "zero-fill tail exposes no file view");
+    u64 fileOffset = 0;
+    expect(!image.fileOffsetAt(0x1100, 1, &fileOffset), "zero-fill tail has no file offset");
+    expect(image.memory().read(0x117f, &zero, 1) && !image.memory().read(0x1180, &zero, 1),
+           "zero-fill still stops at the declared end of memory");
+    const u8 replacement[] = {0x90};
+    expect(image.applyPatch(0x1080, ByteView(replacement, 1)).ok(), "code bytes are patchable");
+    expect(!image.applyPatch(0x1100, ByteView(replacement, 1)).ok(), "zero-fill tail is not patchable");
+    expect(image.fileOffsetAt(0x1080, 1, &fileOffset) && fileOffset == 0x280, "entry keeps its file offset");
+    image.resetPatches();
+
+    // Truncated header and truncated tables.
+    expect(!image.load(ByteView(base.data(), sizeof(elf::Ehdr) - 1)).ok() && !image.loaded(),
+           "header shorter than an ELF64 header is a truncation");
+    expect(image.load(ByteView(base.data(), 0)).code() == ErrorCode::kTruncated, "empty input is a truncation");
+    auto headerOf = [](std::vector<u8>* bytes, elf::Ehdr* header) {
+        std::memcpy(header, bytes->data(), sizeof(*header));
+    };
+    auto storeHeader = [](std::vector<u8>* bytes, const elf::Ehdr& header) {
+        std::memcpy(bytes->data(), &header, sizeof(header));
+    };
+    auto segmentOf = [](std::vector<u8>* bytes, u64 index, elf::Phdr* record) {
+        std::memcpy(record, bytes->data() + sizeof(elf::Ehdr) + index * sizeof(*record), sizeof(*record));
+    };
+    auto storeSegment = [](std::vector<u8>* bytes, u64 index, const elf::Phdr& record) {
+        std::memcpy(bytes->data() + sizeof(elf::Ehdr) + index * sizeof(record), &record, sizeof(record));
+    };
+    auto sectionOf = [](std::vector<u8>* bytes, u64 index, elf::Shdr* record) {
+        std::memcpy(record, bytes->data() + 0x500 + index * sizeof(*record), sizeof(*record));
+    };
+    auto storeSection = [](std::vector<u8>* bytes, u64 index, const elf::Shdr& record) {
+        std::memcpy(bytes->data() + 0x500 + index * sizeof(record), &record, sizeof(record));
+    };
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.phnum = 0xffff;
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && warned(image, "program header table is truncated"),
+               "declared segment count past the file warns once and keeps the readable prefix");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.phoff = std::numeric_limits<u64>::max() - 0xf;
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && warned(image, "program header table is truncated") &&
+               image.memory().segments().size() == 2, "phoff past the file falls back to sections");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.phoff = std::numeric_limits<u64>::max() - 0xf;
+        header.shnum = 0;
+        storeHeader(&bytes, header);
+        expect(!image.load(view(bytes)).ok() && !image.loaded(),
+               "no readable segment or section table cannot publish an image");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.shoff = std::numeric_limits<u64>::max() - 0xf;
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && warned(image, "section header table is truncated"),
+               "shoff past the file costs the section table, not the segments");
+    }
+
+    // Overflowing p_filesz and oversized p_memsz.
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.filesz = 0x1000;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "claims more file bytes than the file contains"),
+               "p_filesz past the file warns and clamps the backing view");
+        expect(image.memory().segments().size() == 2 && image.memory().viewAt(0x1000, 4).size() == 4,
+               "clamped segment still maps the bytes that exist");
+    }
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.filesz = 0x200;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "claims more file bytes than memory"),
+               "p_filesz larger than p_memsz is reported");
+        expect(image.memory().segments()[0].data.size() == 0x180, "memory size bounds the backing view");
+    }
+
+    // Virtual ranges that leave the address space or the file.
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.vaddr = std::numeric_limits<Address>::max() - 0x10;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "wrapping the address space") &&
+               image.memory().segments().size() == 1, "wrapping p_vaddr+p_memsz drops the segment");
+    }
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.offset = 0x900;              // Past the end of the file.
+        record.vaddr = 0x1800;
+        record.filesz = 0x40;
+        record.memsz = 0x40;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "claims more file bytes than the file contains"),
+               "segment wholly past the file warns");
+        expect(image.memory().isExecutable(0x1800) && image.memory().viewAt(0x1800, 4).empty() &&
+               image.memory().read(0x1800, &zero, 1) && zero == 0,
+               "an unbacked executable segment stays mapped and reads as zero");
+    }
+
+    // Alignment congruence and permissions of the entry point.
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.align = 0x30;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "p_align"), "non power-of-two p_align is reported");
+    }
+    {
+        auto bytes = base;
+        elf::Phdr record{};
+        segmentOf(&bytes, 0, &record);
+        record.offset = 0x210;
+        storeSegment(&bytes, 0, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "p_align"), "p_vaddr/p_offset congruence is reported");
+        expect(image.memory().isExecutable(0x1000), "an incongruent segment is mapped as declared");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.entry = 0x2000;              // Data segment: mapped, not executable.
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && warned(image, "non-executable memory") &&
+               !image.memory().isExecutable(image.entryPoint()),
+               "entry in data memory is reported and kept");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.entry = 0x9000;              // Past every segment.
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && warned(image, "not mapped by any segment"),
+               "unmapped entry is reported");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.entry = 0;
+        storeHeader(&bytes, header);
+        expect(image.load(view(bytes)).ok() && !warned(image, "entry point"),
+               "a zero entry (shared library) is not a complaint");
+    }
+
+    // Section-table fallback: only file-backed sections may become memory.
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.phnum = 0;
+        storeHeader(&bytes, header);
+        elf::Shdr record{};
+        sectionOf(&bytes, 1, &record);
+        record.offset = 0x7f0;
+        record.size = 0x100;                // Runs past the end of the file.
+        storeSection(&bytes, 1, record);
+        expect(image.load(view(bytes)).ok() && warned(image, "is not used as memory layout"),
+               "truncated section does not become address space");
+        expect(image.memory().segments().size() == 1, "the intact section still provides layout");
+    }
+    {
+        auto bytes = base;
+        elf::Ehdr header{};
+        headerOf(&bytes, &header);
+        header.phnum = 0;
+        storeHeader(&bytes, header);
+        for (u64 index : {u64{1}, u64{2}}) {
+            elf::Shdr record{};
+            sectionOf(&bytes, index, &record);
+            record.offset = 0x7f0;
+            record.size = 0x100;
+            storeSection(&bytes, index, record);
+        }
+        expect(!image.load(view(bytes)).ok() && !image.loaded(),
+               "an image whose only sections are truncated is rejected");
+    }
+
+    // Truncation sweep: no prefix may publish a half-parsed image.
+    for (size_t length = 0; length < base.size(); ++length) {
+        ElfImage prefix;
+        const Status ignored = prefix.load(ByteView(base.data(), length));
+        (void)ignored;
+        expect(!ignored.ok() || prefix.loaded(), "ELF64 prefix never publishes incomplete success");
+    }
+}
+
 void elfPatchTests() {
     std::vector<u8> bytes(0x500, 0);
     elf::Ehdr header{};
@@ -421,6 +753,193 @@ void elfPatchTests() {
     const u8 one[] = {0x90};
     expect(!image.applyPatch(0x1100, ByteView(one, 1)).ok(), "ambiguous overlapping mapping cannot be patched");
 }
+// The first segment covers file offset 0, so the header, its table-of-tables
+// and the parsed tables are all reachable by a patch — the layout of every real
+// library, and the layout in which "patched bytes" and "parsed metadata" can be
+// confused.
+std::vector<u8> mappedHeaderFixture() {
+    std::vector<u8> bytes(0x600, 0);
+    elf::Ehdr header{};
+    std::memcpy(header.ident, elf::kMagic, sizeof(elf::kMagic));
+    header.ident[elf::kEiClass] = elf::kElfClass64;
+    header.ident[elf::kEiData] = elf::kElfData2Lsb;
+    header.machine = elf::kEmX86_64;
+    header.type = elf::kEtDyn;
+    header.entry = 0x1100;
+    header.phoff = sizeof(header);
+    header.phentsize = sizeof(elf::Phdr);
+    header.phnum = 1;
+    header.shoff = 0x400;
+    header.shentsize = sizeof(elf::Shdr);
+    header.shnum = 3;
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    elf::Phdr segment{};
+    segment.type = elf::kPtLoad;
+    segment.flags = elf::kPfR | elf::kPfX;
+    segment.vaddr = 0x1000;
+    segment.filesz = bytes.size();
+    segment.memsz = 0x700;
+    std::memcpy(bytes.data() + header.phoff, &segment, sizeof(segment));
+    auto section = [&](u64 index, u32 type, u64 flags, u64 address, u64 offset, u64 size) {
+        elf::Shdr record{};
+        record.type = type;
+        record.flags = flags;
+        record.addr = address;
+        record.offset = offset;
+        record.size = size;
+        record.entsize = type == elf::kShtRela ? sizeof(elf::Rela) : 0;
+        std::memcpy(bytes.data() + header.shoff + index * sizeof(record), &record, sizeof(record));
+    };
+    section(1, elf::kShtProgBits, elf::kShfAlloc | elf::kShfExecInstr, 0x1100, 0x100, 0x40);
+    section(2, elf::kShtRela, elf::kShfAlloc, 0x1140, 0x140, sizeof(elf::Rela));
+    elf::Rela relocation{};
+    relocation.offset = 0x1200;
+    relocation.info = elf::kRX86_64Relative;
+    relocation.addend = 0x1100;
+    std::memcpy(bytes.data() + 0x140, &relocation, sizeof(relocation));
+    bytes[0x100] = 0xc3;
+    return bytes;
+}
+
+bool marksRegion(const ElfImage& image, const std::string& needle) {
+    for (const std::string& region : image.patchedMetadata()) {
+        if (region.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+bool coveredByMetadata(const std::vector<ContainerRegion>& regions, Address address) {
+    for (const ContainerRegion& region : regions) {
+        if (address >= region.start && address < region.end) return true;
+    }
+    return false;
+}
+
+// A patch changes mapped bytes. The parsed metadata of the original container is
+// never re-read from those bytes, so the boundary has to be named instead of
+// letting the loader state pose as a freshly parsed file.
+void patchBoundaryTests() {
+    auto bytes = mappedHeaderFixture();
+    ElfImage image;
+    expect(image.load(view(bytes)).ok(), "boundary fixture loads");
+    const auto& regions = image.metadataRegions();
+    expect(!regions.empty(), "container metadata regions are captured from the original file");
+    bool sorted = true;
+    for (size_t i = 1; i < regions.size(); ++i) {
+        if (regions[i].start < regions[i - 1].start) sorted = false;
+    }
+    expect(sorted, "metadata regions are sorted for classification");
+    bool headerRegion = false, tableRegion = false;
+    for (const ContainerRegion& region : regions) {
+        if (region.header && region.name == "ELF64 header") headerRegion = true;
+        if (!region.header && region.name.rfind("relocation table", 0) == 0) tableRegion = true;
+    }
+    expect(headerRegion, "the ELF header is a header region");
+    expect(tableRegion, "the relocation table is a table region");
+    expect(!coveredByMetadata(regions, 0x1120) && !coveredByMetadata(regions, 0x1200),
+           "code and data bytes are not metadata");
+
+    const u8 one[] = {0xaa};
+    // Negative pair 1: a code patch carries no metadata claim at all.
+    expect(image.applyPatch(0x1120, ByteView(one, 1)).ok(), "code patch applies");
+    expect(image.patchedMetadata().empty() && !image.patchedHeader(),
+           "code patch marks no metadata stale");
+
+    // Negative pair 2: a header patch is accepted, marked, and still not reported
+    // as a re-parsed file — the loader values stay the original file's.
+    expect(image.applyPatch(0x1018, ByteView(one, 1)).ok(), "header patch applies");
+    expect(image.patchedHeader() && marksRegion(image, "ELF64 header"),
+           "header patch is marked as a boundary");
+    u8 entryByte = 0;
+    expect(image.memory().read(0x1018, &entryByte, 1) && entryByte == 0xaa,
+           "header overlay is visible in the mapped bytes");
+    expect(image.entryPoint() == 0x1100, "loader entry point is still the original file's");
+
+    // A section header entry is a table-of-tables patch and stays a header mark.
+    ElfImage sectionTable;
+    expect(sectionTable.load(view(bytes)).ok(), "boundary fixture reloads for a section header patch");
+    expect(sectionTable.applyPatch(0x1404, ByteView(one, 1)).ok(), "section header patch applies");
+    expect(sectionTable.patchedHeader() && marksRegion(sectionTable, "section header table"),
+           "section header table patch names the stale table");
+
+    // A table patch names the table and is not a header patch by itself.
+    ElfImage table;
+    expect(table.load(view(bytes)).ok(), "boundary fixture reloads for a table patch");
+    expect(table.applyPatch(0x1148, ByteView(one, 1)).ok(), "table patch applies");
+    expect(marksRegion(table, "relocation table") && !table.patchedHeader(),
+           "table patch names the stale table without claiming a header change");
+
+    // Boundary: one byte of a code/table seam is enough to stale the table.
+    ElfImage edge;
+    expect(edge.load(view(bytes)).ok(), "boundary fixture reloads for the seam case");
+    const u8 two[] = {0xaa, 0xbb};
+    expect(edge.applyPatch(0x113f, ByteView(two, 2)).ok(), "patch spanning the code/table seam applies");
+    expect(marksRegion(edge, "relocation table"), "a patch touching one table byte marks the table");
+    edge.resetPatches();
+    expect(edge.patchedMetadata().empty() && !edge.patchedHeader(), "reset clears the boundary marks");
+}
+
+// The mark must be recomputed from the persisted patch list on reopen, and it
+// must reach the surface a user reads load results from.
+void patchBoundarySessionTests() {
+    struct OwnedFiles {
+        std::vector<std::string> paths;
+        ~OwnedFiles(){for(const auto& path:paths){unlink(path.c_str());unlink((path+".analysis").c_str());}}
+        std::string fresh(bool absent=false){std::string path="/private/tmp/mint-patch-boundary-XXXXXX";const int fd=mkstemp(path.data());expect(fd>=0,"create owned patch-boundary fixture");if(fd<0)return {};close(fd);paths.push_back(path);if(absent)unlink(path.c_str());return path;}
+    } files;
+    const auto fixture = mappedHeaderFixture();
+    const auto input = files.fresh(), tableProject = files.fresh(true), codeProject = files.fresh(true);
+    const auto headerProject = files.fresh(true);
+    if (input.empty() || tableProject.empty() || codeProject.empty() || headerProject.empty()) return;
+    {
+        std::ofstream output(input, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(fixture.data()), fixture.size());
+        expect(output.good(), "write owned patch-boundary fixture");
+    }
+    {
+        Session session;
+        const auto opened = session.openPath(input);
+        expect(opened.ok(), opened.toString().c_str());
+        if (!opened.ok()) return;
+        expect(session.attachProject(tableProject).ok() && session.analyze().ok(),
+               "attach and analyze patch-boundary project");
+        expect(session.editAnnotation(0x1148, "patch", "aa").ok(), "table patch is recorded");
+        const auto summary = session.memoryBlocksText();
+        expect(summary.find("not re-read") != std::string::npos &&
+               summary.find("relocation table") != std::string::npos,
+               "load results name the stale table");
+    }
+    {
+        Session reopened;
+        expect(reopened.openPath(input).ok() && reopened.attachProject(tableProject).ok(),
+               "reopen patch-boundary project");
+        expect(reopened.memoryBlocksText().find("relocation table") != std::string::npos,
+               "stale-table marking survives reopen");
+    }
+    {
+        // Negative pair: a code-only overlay keeps load results clean.
+        Session session;
+        expect(session.openPath(input).ok() && session.attachProject(codeProject).ok() &&
+               session.analyze().ok(), "attach code-only overlay project");
+        expect(session.editAnnotation(0x1120, "patch", "aa").ok(), "code patch is recorded");
+        expect(session.memoryBlocksText().find("not re-read") == std::string::npos,
+               "code-only patch leaves load results unmarked");
+    }
+    {
+        // A header patch arrives in load results as a boundary, not as a new
+        // entry point or segment layout.
+        Session session;
+        expect(session.openPath(input).ok() && session.attachProject(headerProject).ok() &&
+               session.analyze().ok(), "attach header overlay project");
+        expect(session.editAnnotation(0x1018, "patch", "aa").ok(), "header patch is recorded");
+        const auto summary = session.memoryBlocksText();
+        expect(summary.find("Header patch:") != std::string::npos &&
+               summary.find("ELF64 header") != std::string::npos,
+               "load results mark the header as a boundary");
+        expect(session.image().entryPoint() == 0x1100,
+               "patched header never rewrites the parsed entry point");
+    }
+}
 void selectedMachOSessionTests() {
     struct OwnedFiles {
         std::vector<std::string> paths;
@@ -453,7 +972,11 @@ int main(int argc, char** argv) {
     peTests();
     machoTests();
     rawTests();
+    memoryMapTests();
+    elfFormatTests();
     elfPatchTests();
+    patchBoundaryTests();
+    patchBoundarySessionTests();
     selectedMachOSessionTests();
     if (argc > 1) {
         std::ifstream input(argv[1], std::ios::binary | std::ios::ate);

@@ -17,3 +17,12 @@ extern "C" __attribute__((noinline, visibility("default"))) int exception_fixtur
     catch (int error) { return error + 5; }
     catch (...) { return 6; }
 }
+
+// `noexcept` with `-funwind-tables`: the function gets an EH frame but no LSDA.
+// It calls sequentially and must gain no exception edge, while still not being
+// reported as "cannot throw".
+extern "C" __attribute__((noinline, visibility("default"))) int
+exception_fixture_noexcept(int value) noexcept {
+    exception_fixture_sink(value);
+    return value * 2;
+}

@@ -1,0 +1,19 @@
+# 2026-12-21 STATE-02 mutation checks on app/src/main/java/com/ccs/mint/ui/ProjectArchive.java
+# Each mutant was applied to a copy of the STATE-02 source, then
+#   ./gradlew --no-daemon --offline :app:testDebugUnitTest --tests com.ccs.mint.ui.ProjectArchiveTest
+# was run, and the source was restored (cmp against the saved STATE-02 copy: identical).
+#
+# mutant         change                                                   result
+# no_end_check   requireEnd(tail, members) call removed from restore      44 tests completed, 3 failed
+#                  failing: everyTornPrefixOfABackupIsRefusedAsIncomplete,
+#                           bytesAfterTheEndRecordAreRefused,
+#                           endRecordsThatDisagreeWithTheMembersAreRefused
+# no_readback    verifyDestination(...) call removed from transfer        44 tests completed, 1 failed
+#                  failing: aProviderThatSilentlyDropsBytesFailsTheReadBack
+# visible_stage  RESTORE_STAGING_PREFIX ".import-project-" -> "import-project-"
+#                                                                         44 tests completed, 1 failed
+#                  failing: sweepRemovesWhatADeadRestoreLeftAndNothingElse
+#                  (ProjectStore.listable still hides the stage as a second layer)
+#
+# Unmutated source: ProjectArchiveTest 44 tests, 0 failures, 0 errors
+#   (full suite: regression/jvm-unit.log, 112 tests, 0 failures).

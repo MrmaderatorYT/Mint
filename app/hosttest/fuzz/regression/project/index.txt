@@ -1,0 +1,2 @@
+project-split-table-truncated.bin	36 -> 36 bytes	project
+project-type-binding-cut.bin	112 -> 112 bytes	project

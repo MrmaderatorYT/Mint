@@ -15,6 +15,7 @@ if(MINT_SANDBOX_TEST_PLUGIN)
     target_link_options(mint_sandbox_probe PRIVATE -Wl,-z,max-page-size=16384)
 endif()
 option(MINT_COMPACT_DEBUG "Keep line-table debug data without full type graphs for disk-limited builds" OFF)
+option(MINT_OPTIMIZE_DEBUG "Use release optimization for native code in debug performance tests" OFF)
 if(MINT_COMPACT_DEBUG)
     add_compile_options($<$<CONFIG:Debug>:-g1>)
     target_compile_options(capstone PRIVATE $<$<CONFIG:Debug>:-g1>)
@@ -58,9 +59,13 @@ target_compile_options(mintcore PRIVATE
         -D_FORTIFY_SOURCE=2
 )
 
+set(MINT_DEBUG_OPTIMIZATION -O0)
+if(MINT_OPTIMIZE_DEBUG)
+    set(MINT_DEBUG_OPTIMIZATION -O2)
+endif()
 target_compile_options(mintcore PRIVATE
         $<$<CONFIG:Release>:-O2>
-        $<$<CONFIG:Debug>:-O0>
+        $<$<CONFIG:Debug>:${MINT_DEBUG_OPTIMIZATION}>
 )
 
 target_link_options(mintcore PRIVATE

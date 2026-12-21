@@ -1,0 +1,134 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- Configuring done (2.1s)
+-- Generating done (0.7s)
+-- Build files have been written to: <repo>/build/quality/host
+[  0%] Built target mint_x86_switch_corpus_files
+[  0%] Built target mint_production_corpus_files
+[  2%] Built target mint_x86_tail_corpus_files
+[ 17%] Built target mint_lua
+[ 35%] Built target capstone
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/c_emitter.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug_session.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/decompiler.cpp.o
+[ 38%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/tail_call.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/external_debug_session.cpp.o
+[ 41%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interp/executor.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interprocedural_memory_session.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/interprocedural_types.cpp.o
+[ 43%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/memory_analysis.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/tail_call_analysis.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/type_recovery.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/elf32_image.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/macho_image.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/local_session.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/plugin/plugin_runtime.cpp.o
+[ 46%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/power_session.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/program_session.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/prototype_session.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/script/lua_runtime.cpp.o
+[ 48%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/script_session.cpp.o
+[ 51%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/session.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 53%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/version/version_tracking.cpp.o
+[ 53%] Linking CXX shared library libmint_engine.dylib
+[ 89%] Built target mint_engine
+[ 89%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+[ 89%] Building CXX object CMakeFiles/mint_probe.dir/probe_main.cpp.o
+[ 89%] Building CXX object CMakeFiles/mint_program_platform_test.dir/program_platform_main.cpp.o
+[ 92%] Building CXX object CMakeFiles/mint_program_recovery_test.dir/program_recovery_main.cpp.o
+<repo>/app/hosttest/probe_main.cpp:27:13: warning: enumeration values 'kContainerRebase' and 'kContainerBind' not handled in switch [-Wswitch]
+   27 |     switch (source) {
+      |             ^~~~~~
+<repo>/app/hosttest/probe_main.cpp:27:13: note: add missing switch cases
+   27 |     switch (source) {
+      |             ^
+   28 |         case mint::ElfRelocation::Source::kRela: return "rela";
+   29 |         case mint::ElfRelocation::Source::kRel: return "rel";
+   30 |         case mint::ElfRelocation::Source::kAndroidPacked: return "android-packed";
+   31 |         case mint::ElfRelocation::Source::kRelr: return "relr";
+   32 |     }
+1 warning generated.
+[ 92%] Linking CXX executable mint_probe
+[ 92%] Built target mint_probe
+[ 92%] Building CXX object CMakeFiles/mint_indirect_flow_test.dir/indirect_flow_main.cpp.o
+[ 92%] Linking CXX executable mint_program_platform_test
+[ 92%] Built target mint_program_platform_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_session_test.dir/interprocedural_session_main.cpp.o
+[ 92%] Linking CXX executable mint_program_recovery_test
+[ 92%] Built target mint_program_recovery_test
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_memory_tests.dir/interprocedural_memory_main.cpp.o
+[ 94%] Linking CXX executable mint_program_cache_test
+[ 94%] Built target mint_program_cache_test
+[ 94%] Building CXX object CMakeFiles/mint_interprocedural_types_test.dir/interprocedural_types_main.cpp.o
+<repo>/app/hosttest/interprocedural_memory_main.cpp:61:51: error: called object type 'bool' is not a function or function pointer
+   61 |     require(m.calls.size()==1&&m.calls[0].complete()&&m.calls[0].writes.size()==(x86?1u:0u)&&m.matches(f),"read-only call evidence bound to caller and body snapshot");
+      |                                ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:104:51: error: called object type 'bool' is not a function or function pointer
+  104 |     require(m.calls.size()==1&&m.calls[0].complete()==!x86,"recursive proof is published only after its complete bounded fixed point");
+      |                                ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:123:76: error: called object type 'bool' is not a function or function pointer
+  123 |         require(m.selectiveCalls==1&&m.callBarriers==0&&m.calls[0].complete()&&m.calls[0].writes.size()==1,"stable recursive argument-relative writes converge without duplicate effects");
+      |                                                         ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:135:53: error: called object type 'bool' is not a function or function pointer
+  135 |     require(m.selectiveCalls==1&&m.calls[0].complete()&&lastLoad(m).reachingStore==kNoValue,"distinct recursive symbolic argument roots remain potentially aliased");
+      |                                  ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:142:57: error: called object type 'bool' is not a function or function pointer
+  142 |         require(m.selectiveCalls==1&&m.calls[0].complete()&&m.calls[0].writes.size()==1&&(lastLoad(m).reachingStore!=kNoValue)==(offset==16),"recursive fixed point includes absolute writes after the recursive call");
+      |                                      ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:149:57: error: called object type 'bool' is not a function or function pointer
+  149 |         require(m.selectiveCalls==1&&m.calls[0].complete()&&m.calls[0].writes.size()==1&&(lastLoad(m).reachingStore!=kNoValue)==(offset==16),"writes through an unchanged ABI-preserved register after recursion retain exact alias behavior");
+      |                                      ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:159:70: error: called object type 'bool' is not a function or function pointer
+  159 |             require(result.calls.size()==2&&!result.calls[0].complete()&&!result.calls[1].complete()&&result.callBarriers==2&&lastLoad(result).reachingStore==kNoValue,"outer callers to either poisoned SCC member never observe a provisional successful summary");
+      |                                              ~~~~~~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:159:99: error: called object type 'bool' is not a function or function pointer
+  159 |             require(result.calls.size()==2&&!result.calls[0].complete()&&!result.calls[1].complete()&&result.callBarriers==2&&lastLoad(result).reachingStore==kNoValue,"outer callers to either poisoned SCC member never observe a provisional successful summary");
+      |                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:175:56: error: called object type 'bool' is not a function or function pointer
+  175 |         require(m.callBarriers==1&&!m.calls[0].complete()&&lastLoad(m).reachingStore==kNoValue,"unknown external/indirect/intrinsic effect poisons every member of a recursive SCC");
+      |                                     ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:254:24: error: no member named 'state' in 'mint::MemoryCallEffect'
+  254 |     require(m.calls[0].state==(x86?MemorySummaryState::kWrites:MemorySummaryState::kClean)&&
+      |             ~~~~~~~~~~ ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:254:36: error: use of undeclared identifier 'MemorySummaryState'
+  254 |     require(m.calls[0].state==(x86?MemorySummaryState::kWrites:MemorySummaryState::kClean)&&
+      |                                    ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:254:64: error: use of undeclared identifier 'MemorySummaryState'
+  254 |     require(m.calls[0].state==(x86?MemorySummaryState::kWrites:MemorySummaryState::kClean)&&
+      |                                                                ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:255:20: error: no member named 'reason' in 'mint::MemoryCallEffect'
+  255 |         m.calls[0].reason==MemorySummaryReason::kNone,"a validated leaf publishes an explicit known state");
+      |         ~~~~~~~~~~ ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:255:28: error: use of undeclared identifier 'MemorySummaryReason'
+  255 |         m.calls[0].reason==MemorySummaryReason::kNone,"a validated leaf publishes an explicit known state");
+      |                            ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:256:25: error: no member named 'state' in 'mint::MemoryCallEffect'
+  256 |     require((m.calls[0].state!=MemorySummaryState::kUnknown)==m.calls[0].complete(),"complete() is exactly the known lattice value");
+      |              ~~~~~~~~~~ ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:256:32: error: use of undeclared identifier 'MemorySummaryState'
+  256 |     require((m.calls[0].state!=MemorySummaryState::kUnknown)==m.calls[0].complete(),"complete() is exactly the known lattice value");
+      |                                ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:256:82: error: called object type 'bool' is not a function or function pointer
+  256 |     require((m.calls[0].state!=MemorySummaryState::kUnknown)==m.calls[0].complete(),"complete() is exactly the known lattice value");
+      |                                                               ~~~~~~~~~~~~~~~~~~~^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:261:57: error: no member named 'reason' in 'mint::MemoryCallEffect'
+  261 |     require(m.matches(f)&&analyze(f,functions).calls[0].reason==MemorySummaryReason::kUnrootedWrite,"the sidecar stays bound to its snapshot while recomputation against the edited body widens");
+      |                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^
+<repo>/app/hosttest/interprocedural_memory_main.cpp:261:65: error: use of undeclared identifier 'MemorySummaryReason'
+  261 |     require(m.matches(f)&&analyze(f,functions).calls[0].reason==MemorySummaryReason::kUnrootedWrite,"the sidecar stays bound to its snapshot while recomputation against the edited body widens");
+      |                                                                 ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+make[3]: *** [CMakeFiles/mint_interprocedural_memory_tests.dir/interprocedural_memory_main.cpp.o] Error 1
+make[2]: *** [CMakeFiles/mint_interprocedural_memory_tests.dir/all] Error 2
+make[2]: *** Waiting for unfinished jobs....
+[ 94%] Linking CXX executable mint_indirect_flow_test
+[ 94%] Built target mint_indirect_flow_test
+[ 94%] Linking CXX executable mint_interprocedural_session_test
+[ 94%] Built target mint_interprocedural_session_test
+[ 97%] Linking CXX executable mint_interprocedural_types_test
+[ 97%] Built target mint_interprocedural_types_test
+make[1]: *** [CMakeFiles/mint_state_tests.dir/rule] Error 2
+make: *** [mint_state_tests] Error 2

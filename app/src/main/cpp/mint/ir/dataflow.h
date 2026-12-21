@@ -19,6 +19,11 @@ struct SsaUseSite {
 
 struct SsaDefUse {
     std::vector<std::vector<SsaUseSite>> uses;
+    /// Instruction indices that define each value. Copy and phi destinations are
+    /// one of these; so are the clobber values a call or an intrinsic creates,
+    /// whose definition no operand names. Without that entry a consumer walking
+    /// the chains could not tell where to find the def of an unusable value.
+    std::vector<std::vector<u32>> defs;
 };
 
 /// Builds the use list for every SSA value. `SsaValue::uses` is only a count;

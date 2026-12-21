@@ -1,0 +1,7 @@
+driver-consistent-prepared: exit 0 (expected pass)
+driver-consistent-supplied: exit 0 (expected pass)
+driver-mixed-prepared: exit 134 (expected fail)
+driver-mixed-supplied: exit 134 (expected fail)
+headless-consistent: exit 0 (expected pass)
+headless-mixed: exit 134 (expected fail)
+verdict: reproduced

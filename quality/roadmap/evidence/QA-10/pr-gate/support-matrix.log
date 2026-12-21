@@ -1,0 +1,9 @@
+test_committed_matrix_passes (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_committed_matrix_passes) ... ok
+test_duplicate_key_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_duplicate_key_fails) ... ok
+test_production_cell_without_qualification_suite_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_production_cell_without_qualification_suite_fails) ... ok
+test_unknown_status_fails (tools.tests.test_mint_verify_support_matrix.SupportMatrixTest.test_unknown_status_fails) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.559s
+
+OK

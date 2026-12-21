@@ -13,6 +13,24 @@ unsigned checks=0;
 void require(bool value,const std::string& label){++checks;if(!value){std::cerr<<"AAPCS aggregate: "<<label<<'\n';std::exit(1);}}
 UserPrototype parsed(const std::string& text,ByteOrder order){UserPrototype p;require(parseUserPrototype(text,&p).ok(),"parse "+text);p.byteOrder=order;return p;}
 void define(DataTypeManager& types){for(const auto* declaration:{"B3=packed{a:u8;b:u8;c:u8}","B9=packed{a:u64;b:u8}","P12=struct{a:u32;b:u32;c:u32}","Large=struct{a:u64;b:u64;c:u64}","FloatPair=f32[2]","HFA=struct{values:FloatPair}","UnionH=union{pair:FloatPair;one:f32}","PackedH=packed{a:f32;b:f32}","OneH=struct{value:f32}"})require(types.define(declaration).ok(),declaration);}
+void slotTests(){
+    std::vector<AbiSlotLayout> slots;
+    require(abiArgumentSlots(Arch::kAArch64,"",&slots).ok() && slots.size()==16,"AAPCS64 slot table is bounded");
+    for(unsigned n=0;n<8;++n)require(slots[n].kind==AbiStorageKind::kRegister && slots[n].offset==arm64::kXn(n) && slots[n].width==8,"AAPCS64 register slot "+std::to_string(n));
+    require(slots[8].kind==AbiStorageKind::kStack && slots[8].offset==0 && slots[8].width==8,"AAPCS64 stack positions follow the register wall");
+    require(abiArgumentSlots(Arch::kX86_64,"sysv64",&slots).ok() && slots[0].offset==x86::kRdi && slots[5].offset==x86::kGpr(9),"SysV64 integer order is the declared one");
+    require(slots[6].kind==AbiStorageKind::kStack && slots[6].offset==8,"SysV64 stack slots start past the return address");
+    require(abiArgumentSlots(Arch::kX86_64,"windows64",&slots).ok() && slots[0].offset==x86::kRcx && slots[4].kind==AbiStorageKind::kStack && slots[4].offset==40,"Windows64 starts at rcx and reserves the shadow space");
+    require(abiArgumentSlots(Arch::kX86_32,"cdecl32",&slots).ok() && slots.front().kind==AbiStorageKind::kStack && slots[0].offset==4,"cdecl arguments are all stack positions above the return address");
+    require(abiArgumentSlots(Arch::kRiscV32,"riscv32",&slots).ok() && slots[0].offset==riscv::kXn(10) && slots[0].width==4,"RISC-V32 positions start at a0 with XLEN width");
+    require(!abiArgumentSlots(Arch::kAArch64,"sysv64",&slots).ok() && slots.empty(),"a convention for the wrong architecture fails and leaves the table empty");
+    // A proof checked against a slot the placement never uses would still look
+    // green, so the table and the placement model have to name the same storage.
+    DataTypeManager types;const AbiTypeResolver resolver=[&](const auto& type,auto* out){return types.resolve(type,out);};
+    AbiModel model;require(buildAbiModel(Arch::kX86_64,parsed("void(u64 a,u64 b)",ByteOrder::kLittle),&model,resolver).ok(),"SysV64 placement for slot agreement");
+    require(abiArgumentSlots(Arch::kX86_64,"sysv64",&slots).ok(),"SysV64 table for slot agreement");
+    for(size_t n=0;n<model.parameters.size();++n)require(model.parameters[n].pieces[0].storage.offset==slots[n].offset,"placement and slot table agree at "+std::to_string(n));
+}
 void modelTests(){
     DataTypeManager types;define(types);const AbiTypeResolver resolver=[&](const auto& type,auto* out){return types.resolve(type,out);};
     for(auto order:{ByteOrder::kLittle,ByteOrder::kBig})for(const auto* name:{"B3","B9","P12","HFA","UnionH","PackedH","Large"}) {
@@ -74,4 +92,4 @@ void real(const char* path){
     }
 }
 }
-int main(int argc,char** argv){modelTests();for(int n=1;n<argc;++n)real(argv[n]);std::cout<<checks<<" AAPCS aggregate checks passed\n";}
+int main(int argc,char** argv){slotTests();modelTests();for(int n=1;n<argc;++n)real(argv[n]);std::cout<<checks<<" AAPCS aggregate checks passed\n";}

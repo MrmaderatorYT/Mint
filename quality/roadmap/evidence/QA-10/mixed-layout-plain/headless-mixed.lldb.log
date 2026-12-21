@@ -1,0 +1,33 @@
+(lldb) target create "<repo>/build/qa10-b-mixed-plain/headless-mixed"
+Current executable set to '<repo>/build/qa10-b-mixed-plain/headless-mixed' (arm64).
+(lldb) settings set -- target.run-args  "<repo>/build/qa10-b-mixed-plain/raw-x86-64.bin" "--raw" "x86-64" "0x3000" "0x3000" "decompile" "0x3000"
+(lldb) run
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+Process 16671 launched: '<repo>/build/qa10-b-mixed-plain/headless-mixed' (arm64)
+Process 16671 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = EXC_BAD_ACCESS (code=1, address=0x8)
+    frame #0: 0x00000001003e8104 headless-mixed`mint::(anonymous namespace)::fieldBase(function=0x000000016fdf6260, loadSources=size=0, memory=0x000000016fdf4a68, address=2, base=0x000000016fdf1bd8, offset=0x000000016fdf1bd0) at type_recovery.cpp:102:57
+   99  	    __int128 displacement=0;
+   100 	    for(unsigned depth=0;depth<512 && valid(function,address);++depth) {
+   101 	        const auto& value=function.values[address];
+-> 102 	        if(address<loadSources.size() && valid(function,loadSources[address]) && function.values[loadSources[address]].storage.size==value.storage.size) {
+    	                                                        ^
+   103 	            address=loadSources[address];continue;
+   104 	        }
+   105 	        if(memory && address<memory->values.size()) {
+Target 0: (headless-mixed) stopped.
+(lldb) bt 4
+* thread #1, queue = 'com.apple.main-thread', stop reason = EXC_BAD_ACCESS (code=1, address=0x8)
+  * frame #0: 0x00000001003e8104 headless-mixed`mint::(anonymous namespace)::fieldBase(function=0x000000016fdf6260, loadSources=size=0, memory=0x000000016fdf4a68, address=2, base=0x000000016fdf1bd8, offset=0x000000016fdf1bd0) at type_recovery.cpp:102:57
+    frame #1: 0x00000001003e68c0 headless-mixed`mint::recoverTypes(function=0x000000016fdf6260, out=0x000000016fdf46e8, suppliedMemory=0x000000016fdf4a68) at type_recovery.cpp:283:35
+    frame #2: 0x0000000100343298 headless-mixed`mint::recoverInterproceduralTypes(function=0x000000016fdf6260, output=0x000000016fdf46e8, memory=0x000000016fdf4a68, functions= Lambda in File interprocedural_memory_session.cpp at Line 15, options=0x000000016fdf5080) at interprocedural_types.cpp:241:17
+    frame #3: 0x0000000100293640 headless-mixed`mint::emitC(function=0x000000016fdf6260, structure=0x000000016fdf6358, options=0x000000016fdf5390, report=0x000000016fdf6460) at c_emitter.cpp:264:31
+(lldb) register read x8
+      x8 = 0x0000000000000008
+(lldb) disassemble --pc --count 1
+headless-mixed`mint::(anonymous namespace)::fieldBase:
+->  0x1003e8104 <+208>: ldr    w1, [x8]
+(lldb) process kill
+Process 16671 exited with status = 9 (0x00000009) killed
+(lldb) quit

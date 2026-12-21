@@ -38,6 +38,46 @@ struct CfgEdge {
     EdgeKind kind = EdgeKind::kFallthrough;
 };
 
+/// Which ordered LSDA actions a protected region dispatches to. The three facts
+/// are independent: a region can run cleanups and then catch a type.
+struct ExceptionActions {
+    bool cleanup = false;
+    bool catchType = false;
+    bool catchAll = false;
+    bool exceptionSpecification = false;
+    bool any() const { return cleanup || catchType || catchAll || exceptionSpecification; }
+};
+
+/// One validated LSDA call site: the unwinder may leave `[start, end)` for
+/// `landingPad`. A landing pad is entered by the runtime, not by a branch, so the
+/// edge is kept in its own relation instead of `successors`.
+struct ExceptionRegion {
+    Address start = 0, end = 0;
+    Address landingPad = kNoAddress;
+    ExceptionActions actions;
+};
+
+/// How far exception control flow for one body is proved. Shared by analysis, IR
+/// and the emitted text so all three describe the same boundary.
+enum class ExceptionSupport : u8 {
+    /// The body has no LSDA pointer at all (no EH frame, or a frame without `zL`).
+    /// Typical for `noexcept`/C code. Nothing is claimed about it, and absence
+    /// never proves absence of `throw`.
+    kAbsent = 0,
+    /// LSDA parsed. The regions and pads are low-level evidence, not a
+    /// reconstructed `try`/`catch`.
+    kDecoded,
+    /// A frame carries an LSDA pointer but it could not be decoded. The support
+    /// boundary is kept with a diagnostic instead of a silently dropped edge.
+    kUnreadable,
+};
+
+/// A resolved exception edge, `from` being the block that owns the protected code.
+struct ExceptionCfgEdge {
+    u32 target = kNoBlock;
+    ExceptionActions actions;
+};
+
 /// Targets recovered while recursive descent was still building the function.
 /// Keeping the branch address lets CFG construction mark every target as a leader
 /// and attach the edges after block IDs are known.
@@ -58,6 +98,29 @@ struct ResolvedIndirectJump {
     Address table=kNoAddress;
 };
 
+/// Drops every instruction that is only reachable through one of `cut`.
+///
+/// `cut` holds entries of *other* functions that a linear walk of this body ran
+/// into. They must be present in `addresses` and must not be branch targets: an
+/// entry something jumps to is shared code and stays. Everything reachable from
+/// `entry` without passing through a cut is kept, in the original address order.
+/// `exits` receives the cuts a kept instruction actually falls off its end into,
+/// ascending — the evidence that this body ends at a neighbour rather than a gap.
+///
+/// `exceptionRoots` are walked as additional roots. Landing pads are entered by
+/// the unwinder rather than by a branch, so without them every exception handler
+/// would look unreachable here and be cut out of its own function.
+///
+/// The result is a membership list; the caller rebuilds the graph from it. Block
+/// boundaries fall out of it for free, because the next kept instruction is no
+/// longer contiguous with the last one before a cut.
+std::vector<Address> detachEntryCuts(const CodeMap& code,
+                                     const std::vector<Address>& addresses, Address entry,
+                                     const std::vector<Address>& cut,
+                                     const std::vector<ResolvedIndirectJump>& resolvedIndirects,
+                                     std::vector<Address>* exits,
+                                     const std::vector<Address>& exceptionRoots = {});
+
 struct BasicBlock {
     u32 id = kNoBlock;
     Address start = 0;
@@ -73,6 +136,21 @@ struct BasicBlock {
 
     std::vector<CfgEdge> successors;
     std::vector<u32> predecessors;
+
+    /// Exception edges out of this block, from validated LSDA call sites.
+    ///
+    /// Deliberately not folded into `successors`. Static flow and exception flow
+    /// are different questions: the unwinder reaches a landing pad from a call
+    /// that also returns normally, so an exception edge is neither a fallthrough
+    /// nor a jump and the structurer must not treat it as one. Keeping them apart
+    /// means dominance, phi placement and `Successors` based structuring keep
+    /// their existing meaning while the edge stays visible and cannot be dropped.
+    std::vector<ExceptionCfgEdge> exceptionSuccessors;
+    /// Blocks whose protected code can unwind into this one. The reverse of
+    /// `exceptionSuccessors`; the normal predecessor list is unaffected.
+    std::vector<u32> exceptionPredecessors;
+    /// True when this block starts a validated landing pad.
+    bool landingPad = false;
 
     bool contains(Address addr) const { return addr >= start && addr < end; }
 };
@@ -103,15 +181,32 @@ public:
     ///
     /// `addresses` is taken by value and sorted: a function's instruction list
     /// arrives in discovery order, which is depth-first and not useful here.
+    ///
+    /// `exceptionRegions` are validated LSDA call sites. Each landing pad address
+    /// becomes a leader so the pad is never absorbed into the block before it, and
+    /// each region whose protected start and pad both resolve to blocks adds an
+    /// exception edge. A region that resolves to nothing is counted in
+    /// `unresolvedExceptionEdges()` rather than dropped silently.
     static ControlFlowGraph build(const CodeMap& code, std::vector<Address> addresses,
                                   Address entryAddress,
                                   const std::vector<ResolvedIndirectJump>&
-                                      resolvedIndirects = {});
+                                      resolvedIndirects = {},
+                                  const std::vector<ExceptionRegion>& exceptionRegions = {});
 
     /// Number of edges, for reporting and for the flattening heuristic — an
     /// OLLVM-flattened function has an unusually high edge-to-block ratio
-    /// concentrated on one dispatcher block.
+    /// concentrated on one dispatcher block. Exception edges are not included:
+    /// the heuristic is about static structure.
     size_t edgeCount() const;
+
+    /// Exception edges across the function.
+    size_t exceptionEdgeCount() const;
+    /// Validated regions whose protected start or landing pad had no block.
+    u32 unresolvedExceptionEdges() const { return unresolvedExceptionEdges_; }
+    /// Edges whose protected range lies past the block its body ended in. The
+    /// LSDA belongs to the unwind frame, so the range can outlive the analysis
+    /// cut; these are kept rather than dropped, but flagged.
+    u32 fallbackExceptionEdges() const { return fallbackExceptionEdges_; }
 
     /// Blocks with no successors. A function with none is either an infinite loop
     /// or a failed analysis.
@@ -124,6 +219,8 @@ private:
     std::vector<BasicBlock> blocks_;
     std::unordered_map<Address, u32> blockByStart_;
     u32 entry_ = kNoBlock;
+    u32 unresolvedExceptionEdges_ = 0;
+    u32 fallbackExceptionEdges_ = 0;
 };
 
 }  // namespace mint

@@ -10,6 +10,7 @@
 
 #include "mint/session.h"
 #include "mint/version/version_tracking.h"
+#include "session_edit_test_hook.h"
 
 using namespace mint;
 namespace {
@@ -105,7 +106,9 @@ void tests(Arch arch) {
 
     TransferPlan plan;
     success(planAnnotationTransfer(source,target,state,&plan), "plan explicitly confirmed annotation transfer");
-    require(plan.edits.size()==3 && plan.skipped.size()==2, "only mapped nonconflicting comment/bookmark/prototype transferred");
+    require(plan.edits.size()==3 && plan.skipped.empty() && plan.conflicts.size()==2, "only mapped nonconflicting rows apply");
+    require(plan.conflicts[0].kind=="name" && plan.conflicts[0].reasonKind==TransferConflictKind::kOccupiedTarget && plan.conflicts[0].existing=="target_keeps_name", "the target name is an occupied conflict that keeps its value");
+    require(plan.conflicts[1].source==0x1024 && plan.conflicts[1].reasonKind==TransferConflictKind::kUnprovenIdentity, "an unowned address is an unproven identity, not a guess");
     auto forged=plan; forged.edits[0].target=0x2024; TransferResult result;
     require(!applyAnnotationTransfer(source,&target,forged,&result).ok() && target.annotation(0x2000,"comment").empty(), "crafted transfer cannot escape confirmed instruction mapping");
     auto duplicate=plan; duplicate.edits.push_back(duplicate.edits.front());
@@ -114,13 +117,196 @@ void tests(Arch arch) {
     require(result.applied==3 && target.annotation(0x2000,"name")=="target_keeps_name" && target.annotation(0x2000,"comment")=="function comment" && target.annotation(0x2001,"bookmark")=="inside instruction" && target.annotation(0x2010,"prototype")=="uint64_t(void)", "annotations remap and target name survives");
     require(target.annotation(0x2024,"comment").empty() && target.annotation(0x2000,"patch").empty(), "gaps and patches not transferred");
     require(!validateTracking(source,target,state).ok(), "prototype configuration change invalidates old pins");
-    require(binaryDiffText(diff).find("ambiguity")!=std::string::npos && trackingText(state).find("manual")!=std::string::npos && transferPlanText(plan).find("Patches/types")!=std::string::npos, "usable reports explain confidence and exclusions");
+    const auto report=transferPlanText(plan);
+    require(binaryDiffText(diff).find("ambiguity")!=std::string::npos && trackingText(state).find("manual")!=std::string::npos, "usable reports explain confidence");
+    require(report.find("identity: 0x1000 -> 0x2000 [proven]")!=std::string::npos && report.find("occupied target")!=std::string::npos && report.find("never do")!=std::string::npos, "transfer preview names the binding, the conflict and the type/patch rule");
 
     Session stale; open(&stale,&files,arch,0x6000,7,11); TrackingState staleState;
     success(confirmFunctionMatch(source,stale,0x1000,0x6000,&staleState), "confirm stale-plan fixture");
     success(planAnnotationTransfer(source,stale,staleState,&plan), "prepare plan before target edit");
     success(stale.editAnnotation(0x6000,"comment","later target edit"), "target edits after planning");
     require(!applyAnnotationTransfer(source,&stale,plan,&result).ok() && stale.annotation(0x6000,"comment")=="later target edit", "target changes are preserved and stale plan rejected atomically");
+}
+std::string annotationSet(const Session& session) {
+    std::string text;
+    for (const auto& entry : session.program().annotations()) text += std::to_string(entry.address) + " " + entry.kind + " = " + entry.value + "\n";
+    return text;
+}
+// One function per 16-byte slot: `mov eax, value` then `ret`, padded with nops.
+std::vector<u8> blocks(const std::vector<unsigned>& values) {
+    std::vector<u8> bytes(values.size() * 16, 0x90);
+    for (size_t i = 0; i < values.size(); ++i) {
+        const size_t at = i * 16;
+        bytes[at] = 0xb8; bytes[at + 1] = static_cast<u8>(values[i]); bytes[at + 5] = 0xc3;
+    }
+    return bytes;
+}
+void raw(Session* session, Files* files, Address base, const std::vector<u8>& bytes) {
+    success(session->openRawPath(files->make(bytes), Arch::kX86_64, base, base), "open raw fixture");
+    success(session->attachProject(files->make({}, true)), "attach raw project");
+    success(session->analyze(), "analyze raw fixture");
+}
+void roots(Session* session, Address base, size_t count) {
+    for (size_t i = 1; i < count; ++i) success(session->editAnnotation(base + i * 16, "function", "code"), "seed function root");
+}
+const AnnotationTransfer* find(const TransferPlan& plan, const std::string& kind) {
+    for (const auto& edit : plan.edits) if (edit.kind == kind) return &edit;
+    return nullptr;
+}
+// DIFF-02: preview, identity binding, conflicts and atomic apply/undo, and the
+// per-class contract that keeps types and patches off an approximate match.
+void transferContract() {
+    Files files; TransferResult result;
+    // ---- approximate pair: a name is offered, the type on the same pair is not
+    Session fuzzySource, fuzzyTarget;
+    raw(&fuzzySource, &files, 0x1000, {0xb8, 7, 0, 0, 0, 0xc3});
+    raw(&fuzzyTarget, &files, 0x2000, {0xb8, 9, 0, 0, 0, 0xc3});
+    success(fuzzySource.editAnnotation(0x1000, "name", "moved_name"), "approximate source name");
+    success(fuzzySource.editAnnotation(0, "type-library", fuzzySource.program().types().serialize()), "approximate source types");
+    success(fuzzySource.editAnnotation(0x1000, "patch", "b8 2a 00 00 00"), "approximate source patch");
+    TrackingState fuzzy; success(confirmFunctionMatch(fuzzySource, fuzzyTarget, 0x1000, 0x2000, &fuzzy), "confirm approximate pair");
+    TransferPlan offer; success(planAnnotationTransfer(fuzzySource, fuzzyTarget, fuzzy, &offer), "preview approximate pair");
+    require(offer.edits.empty() && offer.candidates.size() == 1, "an approximate pair offers, never applies");
+    require(offer.candidates[0].kind == "name" && offer.candidates[0].binding == TransferBinding::kManualCandidate &&
+                offer.candidates[0].sourceMatch == 0x1000 && offer.candidates[0].targetMatch == 0x2000,
+            "the offer keeps its identity binding");
+    require(offer.conflicts.size() == 2 && offer.conflicts[0].kind == "type-library" && offer.conflicts[0].reasonKind == TransferConflictKind::kUnprovenIdentity &&
+                offer.conflicts[1].kind == "patch" && offer.conflicts[1].reasonKind == TransferConflictKind::kUnprovenIdentity,
+            "the type and the patch on the same approximate pair are conflicts, not offers");
+    const auto offerText = transferPlanText(offer);
+    require(offerText.find("offered as") != std::string::npos && offerText.find("manual candidate") != std::string::npos &&
+                offerText.find("unproven identity") != std::string::npos,
+            "the preview explains the offer and the type conflict");
+    success(applyAnnotationTransfer(fuzzySource, &fuzzyTarget, offer, &result), "apply an offer-only plan");
+    require(result.applied == 0 && fuzzyTarget.annotation(0x2000, "name").empty() && fuzzyTarget.annotation(0, "type-library").empty(),
+            "an unaccepted offer moves nothing");
+    TransferPlan accepted; accepted.acceptCandidates = true;
+    success(planAnnotationTransfer(fuzzySource, fuzzyTarget, fuzzy, &accepted), "accept the name candidate");
+    require(accepted.edits.size() == 1 && accepted.edits[0].binding == TransferBinding::kManualCandidate && accepted.candidates.size() == 1,
+            "an accepted candidate becomes an applicable row");
+    require(accepted.conflicts.size() == 2 && accepted.conflicts[0].kind == "type-library" && accepted.conflicts[1].kind == "patch", "neither the type nor the patch follows the approximate pair");
+    auto unreconciled = accepted; unreconciled.acceptCandidates = false; unreconciled.edits = accepted.candidates;
+    require(!applyAnnotationTransfer(fuzzySource, &fuzzyTarget, unreconciled, &result).ok(), "a candidate row without acceptance is refused");
+    success(applyAnnotationTransfer(fuzzySource, &fuzzyTarget, accepted, &result), "apply the accepted candidate");
+    require(result.applied == 1 && fuzzyTarget.annotation(0x2000, "name") == "moved_name" &&
+                fuzzyTarget.annotation(0, "type-library").empty() && fuzzyTarget.annotation(0x2000, "comment").empty(),
+            "the name follows the manual pair while the type and the patch stay behind");
+    require(fuzzyTarget.annotation(0x2000, "patch").empty(), "the refused patch leaves the target instruction untouched");
+    require(transferReceiptText(result.receipt).find("manual candidate") != std::string::npos, "the receipt records the binding class");
+    success(undoAnnotationTransfer(&fuzzyTarget, result.receipt), "undo the candidate transfer");
+    require(fuzzyTarget.annotation(0x2000, "name").empty(), "undo removes the transferred name");
+
+    // ---- exact identity: every class applies, an occupied target stays a conflict
+    Session source, target;
+    raw(&source, &files, 0x1000, {0xb8, 7, 0, 0, 0, 0xc3});
+    raw(&target, &files, 0x2000, {0xb8, 7, 0, 0, 0, 0xc3});
+    const auto types = source.program().types().serialize();
+    success(source.editAnnotation(0x1000, "name", "proven_name"), "exact source name");
+    success(source.editAnnotation(0x1000, "prototype", "uint64_t(void)"), "exact source prototype");
+    success(source.editAnnotation(0x1001, "comment", "exact comment"), "exact source comment");
+    success(source.editAnnotation(0, "type-library", types), "exact source types");
+    success(target.editAnnotation(0x2000, "name", "target_name"), "occupied target name");
+    TrackingState state; success(confirmFunctionMatch(source, target, 0x1000, 0x2000, &state), "confirm exact pair");
+    TransferPlan plan; success(planAnnotationTransfer(source, target, state, &plan), "preview exact pair");
+    require(plan.candidates.empty() && plan.edits.size() == 3, "exact proof needs no candidate");
+    for (const auto& edit : plan.edits) require(edit.binding == TransferBinding::kProvenIdentity && edit.evidence.size() > 10, "every applicable row is proven and explained");
+    const auto* typeRow = find(plan, "type-library"); const auto* commentRow = find(plan, "comment");
+    require(typeRow && typeRow->sourceMatch == kNoAddress && typeRow->evidence.find("project-level") != std::string::npos, "the project-level type row names its whole-plan binding");
+    require(commentRow && commentRow->targetMatch == 0x2000 && commentRow->evidence.find("exact") != std::string::npos, "the comment row names its instruction anchor");
+    require(plan.conflicts.size() == 1 && plan.conflicts[0].reasonKind == TransferConflictKind::kOccupiedTarget &&
+                plan.conflicts[0].existing == "target_name" && plan.conflicts[0].incoming == "proven_name",
+            "the occupied target keeps both the existing and the incoming value");
+    const auto beforeExact = annotationSet(target);
+    success(applyAnnotationTransfer(source, &target, plan, &result), "apply the proven transfer");
+    require(result.applied == 3 && target.annotation(0x2000, "name") == "target_name", "the target name survives and all rows applied");
+    require(target.annotation(0x2001, "comment") == "exact comment" && target.annotation(0x2000, "prototype") == "uint64_t(void)" &&
+                !target.annotation(0, "type-library").empty(),
+            "comment, prototype and types land on their proven targets");
+    const auto applied = annotationSet(target);
+    success(undoAnnotationTransfer(&target, result.receipt), "undo the proven transfer");
+    require(annotationSet(target) == beforeExact, "undo restores exactly the pre-apply annotation set");
+    require(target.annotation(0x2001, "comment").empty() && target.annotation(0, "type-library").empty(), "every transferred row is gone");
+    success(applyAnnotationTransfer(source, &target, plan, &result), "re-apply for the staleness check");
+    success(target.editAnnotation(0x2001, "comment", "later user change"), "user edits a transferred row");
+    require(!undoAnnotationTransfer(&target, result.receipt).ok() && target.annotation(0x2001, "comment") == "later user change",
+            "undo refuses after the target changed and leaves it untouched");
+
+    // ---- one transaction: an injected failure mid-apply rolls every row back
+    Session atomicSource, atomicTarget;
+    raw(&atomicSource, &files, 0x1000, {0xb8, 7, 0, 0, 0, 0xc3});
+    raw(&atomicTarget, &files, 0x2000, {0xb8, 7, 0, 0, 0, 0xc3});
+    const auto atomicTypes = atomicSource.program().types().serialize();
+    success(atomicSource.editAnnotation(0x1001, "comment", "atomic comment"), "atomic source comment");
+    success(atomicSource.editAnnotation(0x1000, "prototype", "uint64_t(void)"), "atomic source prototype");
+    success(atomicSource.editAnnotation(0, "type-library", atomicTypes), "atomic source types");
+    TrackingState atomicState; success(confirmFunctionMatch(atomicSource, atomicTarget, 0x1000, 0x2000, &atomicState), "confirm atomic pair");
+    TransferPlan atomic; success(planAnnotationTransfer(atomicSource, atomicTarget, atomicState, &atomic), "preview atomic transfer");
+    require(atomic.edits.size() == 3, "three rows to interrupt");
+    const auto beforeAtomic = annotationSet(atomicTarget);
+    size_t edits = 0;
+    testing::setSessionEditHooks({[&](const std::string& stage) { return stage != "edit" || ++edits != 2; }});
+    const Status failed = applyAnnotationTransfer(atomicSource, &atomicTarget, atomic, &result);
+    testing::setSessionEditHooks({});
+    require(!failed.ok() && result.rolledBack && result.applied == 0, "a mid-apply failure reports a rolled-back transfer");
+    require(annotationSet(atomicTarget) == beforeAtomic, "the rollback restores exactly the pre-apply annotation set");
+    require(atomicTarget.analyzed() && atomicTarget.annotation(0x2000, "prototype").empty(), "the target stays analyzed and free of partial rows");
+    success(applyAnnotationTransfer(atomicSource, &atomicTarget, atomic, &result), "retry after the injected failure");
+    require(result.applied == 3, "the retried transfer applies");
+    success(undoAnnotationTransfer(&atomicTarget, result.receipt), "undo the retried transfer");
+    require(annotationSet(atomicTarget) == beforeAtomic, "undo after a retry restores the pre-apply set");
+
+    // ---- a patch needs its own proof: an anchored neighbour and the same original bytes
+    // Two blocks, so the patched block keeps a proved anchor in the other one.
+    const std::vector<u8> branchy = {0xb8, 7, 0, 0, 0, 0x85, 0xc0, 0x74, 1, 0xc3, 0xc3};
+    Session patchSource, patchTarget;
+    raw(&patchSource, &files, 0x1000, branchy);
+    raw(&patchTarget, &files, 0x2000, branchy);
+    require(patchSource.editAnnotation(0x1000, "patch", "b8 2a 00 00 00").ok(), "source patch");
+    TrackingState patchState; success(confirmFunctionMatch(patchSource, patchTarget, 0x1000, 0x2000, &patchState), "confirm the patched pair");
+    TransferPlan patchPlan; success(planAnnotationTransfer(patchSource, patchTarget, patchState, &patchPlan), "preview the patched pair");
+    const auto* patchRow = find(patchPlan, "patch");
+    require(patchRow && patchRow->target == 0x2000 && patchRow->binding == TransferBinding::kProvenIdentity &&
+                patchRow->evidence.find("identical original file bytes") != std::string::npos,
+            "the patch is proven by its neighbour and the identical original bytes");
+    success(applyAnnotationTransfer(patchSource, &patchTarget, patchPlan, &result), "apply the proven patch");
+    require(patchTarget.annotation(0x2000, "patch") == "b8 2a 00 00 00", "the patch lands on the proved address");
+    require(patchTarget.programListing(0x2000, 1).front().text.find("0x2a") != std::string::npos, "the patched instruction is the effective one");
+    success(undoAnnotationTransfer(&patchTarget, result.receipt), "undo the proven patch");
+    require(patchTarget.annotation(0x2000, "patch").empty() && patchTarget.programListing(0x2000, 1).front().text.find("0x2a") == std::string::npos,
+            "undo restores the original instruction");
+
+    // ---- ambiguity and an empty preview
+    Session ambiguousSource, ambiguousTarget, spareTarget;
+    raw(&ambiguousSource, &files, 0x1000, blocks({7, 7, 11, 13}));
+    roots(&ambiguousSource, 0x1000, 4);
+    raw(&ambiguousTarget, &files, 0x2000, blocks({7, 7, 11, 13}));
+    roots(&ambiguousTarget, 0x2000, 4);
+    raw(&spareTarget, &files, 0x2000, blocks({7, 7, 11}));
+    roots(&spareTarget, 0x2000, 3);
+    success(ambiguousSource.editAnnotation(0x1000, "name", "duplicate_name"), "ambiguous source name");
+    success(ambiguousSource.editAnnotation(0x1030, "name", "nowhere"), "unmatched source name");
+    TrackingState ambiguousState; success(confirmFunctionMatch(ambiguousSource, ambiguousTarget, 0x1020, 0x2020, &ambiguousState), "confirm the distinct pair");
+    TransferPlan ambiguous; success(planAnnotationTransfer(ambiguousSource, ambiguousTarget, ambiguousState, &ambiguous), "preview ambiguous pair");
+    require(ambiguous.edits.empty() && ambiguous.candidates.empty(), "an unconfirmed duplicate pair moves nothing");
+    require(ambiguous.ambiguous.size() == 1 && ambiguous.ambiguous[0].sources.size() == 2 && ambiguous.ambiguous[0].targets.size() == 2,
+            "the ambiguity is reported instead of guessed");
+    std::vector<Address> listed = ambiguous.ambiguous[0].targets;
+    require(std::find(listed.begin(), listed.end(), 0x2000) != listed.end() && std::find(listed.begin(), listed.end(), 0x2010) != listed.end(),
+            "the ambiguity lists both candidate targets");
+    const auto ambiguousText = transferPlanText(ambiguous);
+    require(ambiguousText.find("Ambiguous pair group") != std::string::npos && ambiguousText.find("0x2000") != std::string::npos &&
+                ambiguousText.find("0x2010") != std::string::npos,
+            "the preview shows both ambiguous candidates");
+    for (const auto& issue : ambiguous.skipped) require(issue.kind != "name" || issue.reason.find("no confirmed pair") != std::string::npos, "an unmatched name is skipped with its reason");
+    Session unmatchedSource;
+    raw(&unmatchedSource, &files, 0x1000, blocks({7, 7, 11, 13}));
+    roots(&unmatchedSource, 0x1000, 4);
+    success(unmatchedSource.editAnnotation(0x1030, "name", "nowhere"), "unmatched name");
+    TrackingState unmatchedState; success(confirmFunctionMatch(unmatchedSource, spareTarget, 0x1020, 0x2020, &unmatchedState), "confirm the only overlapping pair");
+    TransferPlan empty; success(planAnnotationTransfer(unmatchedSource, spareTarget, unmatchedState, &empty), "preview without a match");
+    require(empty.edits.empty() && empty.candidates.empty() && empty.skipped.empty(), "no match gives an empty applicable preview");
+    require(empty.conflicts.size() == 1 && empty.conflicts[0].reasonKind == TransferConflictKind::kUnprovenIdentity, "the unmatched name is explained instead of guessed");
+    require(transferPlanText(empty).find("0 applicable") != std::string::npos, "the empty preview says so");
 }
 void insertedInstructions(){
     Files files;Session source,target;const std::vector<u8> a={0xb8,7,0,0,0,0xc3},b={0x90,0xb8,7,0,0,0,0xc3};
@@ -145,4 +331,4 @@ void movedBlocks(){
     bool changedTakenMapped=false,changedBranchMapped=false;for(const auto& pair:pairs){if(pair.source==0x100f)changedTakenMapped=true;if(pair.source==0x1007)changedBranchMapped=true;}require(!changedTakenMapped&&!changedBranchMapped,"changed arithmetic block and branch-to-unproven target remain untransferable");
 }
 } // namespace
-int main() { tests(Arch::kAArch64); tests(Arch::kX86_64);insertedInstructions();movedBlocks(); std::printf("version tracking: %zu checks passed\n",checks); return 0; }
+int main() { tests(Arch::kAArch64); tests(Arch::kX86_64);insertedInstructions();movedBlocks();transferContract(); std::printf("version tracking: %zu checks passed\n",checks); return 0; }

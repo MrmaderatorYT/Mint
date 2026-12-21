@@ -48,27 +48,6 @@ bool dominatesValue(const SsaFunction& function, const Dominance& dominance,
 
 }  // namespace
 
-bool hasSideEffect(MintOp op) {
-    if (isAtomicMemory(op)) return true;
-    switch (op) {
-        case MintOp::kMemoryFence:
-        case MintOp::kAtomicLoad:case MintOp::kAtomicStore:case MintOp::kAtomicExchange:case MintOp::kAtomicAdd:case MintOp::kAtomicCompareExchange:
-        case MintOp::kVectorStore:
-        case MintOp::kStore:
-        case MintOp::kBranch:
-        case MintOp::kCondBranch:
-        case MintOp::kBranchInd:
-        case MintOp::kCall:
-        case MintOp::kCallInd:
-        case MintOp::kTailCall:
-        case MintOp::kReturn:
-        case MintOp::kIntrinsic:
-            return true;
-        default:
-            return false;
-    }
-}
-
 u32 SsaFunction::liveInsnCount() const {
     u32 count = 0;
     for (const SsaInsn& insn : insns) {
@@ -94,6 +73,10 @@ std::vector<std::string> SsaFunction::verify() const {
     std::vector<std::vector<u32>> successors(blocks.size());
     for (size_t i = 0; i < blocks.size(); ++i) {
         successors[i] = blocks[i].successors;
+        // Exception targets are predecessors too: a pad is entered from the
+        // protected call, so dominance and phi arity must see that edge.
+        for (const ExceptionCfgEdge& edge : blocks[i].exceptionSuccessors)
+            successors[i].push_back(edge.target);
         for (u32 successor : blocks[i].successors) {
             if (successor >= blocks.size()) {
                 report("block " + std::to_string(i) +
@@ -123,6 +106,12 @@ std::vector<std::string> SsaFunction::verify() const {
         }
         if (block.predecessors.size() != dominance.predecessors[bi].size()) {
             report("block " + std::to_string(bi) + " predecessor list disagrees with CFG");
+        }
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+            if (edge.target >= blocks.size()) {
+                report("block " + std::to_string(bi) + " has out-of-range exception successor " +
+                       std::to_string(edge.target));
+            }
         }
         for (u32 phiIndex : block.phis) {
             if (phiIndex >= phis.size()) {
@@ -207,6 +196,17 @@ std::vector<std::string> SsaFunction::verify() const {
                        " destination does not point back to its definition");
             }
         }
+        if (!insn.clobbers.empty() && insn.op != MintOp::kCall &&
+            insn.op != MintOp::kCallInd && insn.op != MintOp::kIntrinsic) {
+            report("instruction " + std::to_string(index) + " cannot define register clobbers");
+        }
+        for (SsaId clobber : insn.clobbers) {
+            if (clobber >= values.size() || clobber == insn.dest ||
+                !values[clobber].storage.isRegister() || values[clobber].def != SsaDef::kInsn ||
+                values[clobber].defIndex != index) {
+                report("instruction " + std::to_string(index) + " has an invalid register clobber");
+            }
+        }
         for (unsigned slot = 0; slot < 3; ++slot) {
             const SsaId use = insn.use[slot];
             if (use == kNoValue) continue;
@@ -242,7 +242,10 @@ std::vector<std::string> SsaFunction::verify() const {
         for (size_t edge = 0; edge < count; ++edge) {
             const SsaId arg = phi.args[edge];
             if (arg == kNoValue) {
-                report("phi " + std::to_string(pi) + " has an unset argument");
+                // Naming the edge and its source says which relation is missing: the
+                // phi exists but one predecessor never filled it.
+                report("phi " + std::to_string(pi) + " has an unset argument on the edge from block " +
+                       std::to_string(predecessors[edge]));
                 continue;
             }
             if (arg >= values.size()) {
@@ -329,6 +332,13 @@ std::string SsaFunction::toText() const {
             }
             if (insn.op == MintOp::kIntrinsic) {
                 out += " #" + std::to_string(insn.intrinsicId);
+                const auto name = intrinsicNames.find(insn.intrinsicId);
+                if (name != intrinsicNames.end()) out += " " + name->second;
+                if (!insn.clobbers.empty()) {
+                    out += " [unknown outputs";
+                    for (SsaId clobber : insn.clobbers) out += " " + defText(clobber);
+                    out += "]";
+                }
             }
             if(!insn.tailInputs.empty()){out+=" [inputs";for(auto input:insn.tailInputs)out+=" "+valueText(input);out+="]";}
             out += "\n";

@@ -6,14 +6,14 @@
 
 namespace mint {
 
-void MemoryMap::addSegment(Address start, u64 size, ByteView data, u32 flags,
+bool MemoryMap::addSegment(Address start, u64 size, ByteView data, u32 flags,
                            std::string name) {
-    if (size == 0) return;
+    if (size == 0) return false;
 
     // Refuse a segment whose address range wraps. A wrapped range would make
     // contains() nonsense and every bound check above it unsound, and it only
     // ever appears in hand-crafted files.
-    if (start + size < start) return;
+    if (start + size < start) return false;
 
     MemorySegment segment;
     segment.start = start;
@@ -23,6 +23,7 @@ void MemoryMap::addSegment(Address start, u64 size, ByteView data, u32 flags,
     segment.name = std::move(name);
     segments_.push_back(std::move(segment));
     finalized_ = false;
+    return true;
 }
 
 void MemoryMap::finalize() {

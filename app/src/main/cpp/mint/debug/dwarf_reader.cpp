@@ -7,6 +7,7 @@
 #include <set>
 #include <sstream>
 #include <utility>
+#include <cstdio>
 #include <cstring>
 #include <zlib.h>
 
@@ -1322,7 +1323,41 @@ std::vector<u8> buildId(const ElfImage& image) {
     }
     return {};
 }
+std::string hexEvidence(ByteView bytes) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string text; text.reserve(std::min<u64>(bytes.size(), 32) * 2);
+    for (u64 at = 0; at < bytes.size() && at < 32; ++at) { text += kHex[bytes.data()[at] >> 4]; text += kHex[bytes.data()[at] & 15]; }
+    if (bytes.size() > 32) text += "..";
+    return text;
+}
+// A debuglink name is untrusted text: keep it path-free-safe and bounded so the
+// diagnostic stays one line.
+std::string evidenceName(const std::string& name) {
+    std::string text; text.reserve(std::min<size_t>(name.size(), 128));
+    for (const char c : name) { if (text.size() >= 128) { text += ".."; break; } text += (c >= 0x20 && c < 0x7f) ? c : '?'; }
+    return text;
+}
 } // namespace
+
+const char* dwarfIdentityName(DwarfIdentity::Kind kind) {
+    switch (kind) {
+        case DwarfIdentity::Kind::kDebuglinkCrc: return "debuglink CRC";
+        case DwarfIdentity::Kind::kBuildId: return "build-ID";
+        case DwarfIdentity::Kind::kSplitUnitId: return "split-unit ID";
+        case DwarfIdentity::Kind::kPdbGuidAge: return "PE RSDS GUID/age";
+    }
+    return "unknown identity";
+}
+const char* dwarfIdentityStateName(DwarfIdentity::State state) {
+    switch (state) {
+        case DwarfIdentity::State::kMatched: return "matched";
+        case DwarfIdentity::State::kMismatched: return "mismatched";
+        case DwarfIdentity::State::kPrimaryOnly: return "present only in the image";
+        case DwarfIdentity::State::kExternalOnly: return "present only in the debug object";
+        case DwarfIdentity::State::kUnavailable: return "unavailable";
+    }
+    return "unknown";
+}
 
 Status readDwarf(const ElfImage& image, DwarfReport* out) {
     OwnedDwarfSections owned; Status status = dwarfSections(image, &owned);
@@ -1335,7 +1370,14 @@ Status readDwarf(const ElfImage& image, const ElfImage& externalDebug, DwarfRepo
     OwnedDwarfSections primary, external;
     Status status = dwarfSections(image, &primary); if (!status.ok()) return status;
     status = dwarfSections(externalDebug, &external); if (!status.ok()) return status;
-    bool verified = false; std::string evidence;
+    // Every available identity is evaluated, not just the first that answers.
+    // A mismatch on any of them is fatal; an acknowledgement only covers a
+    // genuinely absent ID.
+    std::vector<DwarfIdentity> identities; std::string evidence;
+    const auto note = [&](DwarfIdentity::Kind kind, DwarfIdentity::State state, std::string detail) {
+        identities.push_back({kind, state, std::move(detail)});
+    };
+    bool verified = false;
     if (const auto* link = !external.sections.split ? image.findSection(".gnu_debuglink") : nullptr) {
         std::string name;
         if (!link->data.cString(0, &name, 4096) || name.empty() || name.size() >= link->data.size() || link->data.data()[name.size()] != 0) return malformed("invalid GNU debuglink name");
@@ -1343,31 +1385,73 @@ Status readDwarf(const ElfImage& image, const ElfImage& externalDebug, DwarfRepo
         if (!link->data.read(offset, &expected)) return malformed("missing GNU debuglink checksum");
         const ByteView bytes = externalDebug.originalFile(); uLong actual = crc32(0, Z_NULL, 0);
         for (u64 at = 0; at < bytes.size();) { const uInt count = static_cast<uInt>(std::min<u64>(bytes.size() - at, 1024 * 1024)); actual = crc32(actual, bytes.data() + at, count); at += count; }
-        if (static_cast<u32>(actual) != expected) return malformed("external debug object fails GNU debuglink CRC");
+        const std::string label = evidenceName(name);
+        if (static_cast<u32>(actual) != expected) {
+            char text[40]; std::snprintf(text, sizeof(text), "expected %08x, file is %08x", expected, static_cast<u32>(actual));
+            note(DwarfIdentity::Kind::kDebuglinkCrc, DwarfIdentity::State::kMismatched, label + " (" + text + ")");
+            return malformed("external debug object identity mismatch: GNU debuglink CRC of '" + label + "' does not match (" + text + ")");
+        }
+        note(DwarfIdentity::Kind::kDebuglinkCrc, DwarfIdentity::State::kMatched, label);
         verified = true; evidence = "GNU debuglink CRC";
     }
     const auto firstId = buildId(image), secondId = buildId(externalDebug);
-    if (!external.sections.split && !firstId.empty() && !secondId.empty()) {
-        if (firstId != secondId) return malformed("external debug object build-ID mismatch");
+    const auto firstText = hexEvidence(ByteView(firstId.data(), firstId.size()));
+    const auto secondText = hexEvidence(ByteView(secondId.data(), secondId.size()));
+    if (!firstId.empty() && !secondId.empty()) {
+        if (firstId != secondId) {
+            note(DwarfIdentity::Kind::kBuildId, DwarfIdentity::State::kMismatched, firstText + " != " + secondText);
+            return malformed("external debug object identity mismatch: build-ID " + firstText + " in the image, " + secondText + " in the debug object");
+        }
+        note(DwarfIdentity::Kind::kBuildId, DwarfIdentity::State::kMatched, firstText);
         verified = true; evidence = "ELF build-ID";
+    } else if (!firstId.empty() || !secondId.empty()) {
+        // A split unit legitimately lacks the link-time note, so build-ID is
+        // recorded there but the skeleton/split-unit ID decides. Everywhere
+        // else one-sided evidence means the object came from another link.
+        if (firstId.empty()) {
+            note(DwarfIdentity::Kind::kBuildId, DwarfIdentity::State::kExternalOnly, secondText);
+            if (!external.sections.split)
+                return malformed("external debug object identity mismatch: build-ID " + secondText + " is present only in the debug object, the image has none");
+        } else {
+            note(DwarfIdentity::Kind::kBuildId, DwarfIdentity::State::kPrimaryOnly, firstText);
+            if (!external.sections.split)
+                return malformed("external debug object identity mismatch: build-ID " + firstText + " is present only in the image, the debug object has none");
+        }
     }
     DwarfReport skeletonReport;
     if (external.sections.split) {
         status = readDwarf(primary.sections, &skeletonReport); if (!status.ok()) return status;
         DwarfReport dwoReport; status = Reader(external.sections,&dwoReport).run(true); if (!status.ok()) return status;
         const auto skeleton = skeletonReport.splitIds, dwo = dwoReport.splitIds;
-        if (skeleton.empty() || skeleton != dwo) return malformed("split DWARF unit identity mismatch or unavailable");
+        const auto idText = [](u64 id) { std::string text(16, '0'); for (unsigned i = 0; i < 16; ++i) text[i] = "0123456789abcdef"[(id >> ((15 - i) * 4)) & 15]; return text; };
+        if (skeleton.empty() && dwo.empty()) {
+            note(DwarfIdentity::Kind::kSplitUnitId, DwarfIdentity::State::kUnavailable, "neither side carries a unit ID");
+            return malformed("split DWARF unit identity is unavailable: neither the skeleton nor the split unit carries a unit ID");
+        }
+        if (skeleton.empty() || dwo.empty()) {
+            const bool primaryOnly = !skeleton.empty();
+            const std::string text = idText(primaryOnly ? skeleton.front() : dwo.front());
+            note(DwarfIdentity::Kind::kSplitUnitId, primaryOnly ? DwarfIdentity::State::kPrimaryOnly : DwarfIdentity::State::kExternalOnly, text);
+            return malformed(std::string("split DWARF unit identity mismatch: unit ID ") + text + " is present only in the " + (primaryOnly ? "skeleton" : "split unit"));
+        }
+        if (skeleton != dwo) {
+            note(DwarfIdentity::Kind::kSplitUnitId, DwarfIdentity::State::kMismatched, idText(skeleton.front()) + " != " + idText(dwo.front()));
+            return malformed("split DWARF unit identity mismatch: skeleton unit ID " + idText(skeleton.front()) + " and split unit ID " + idText(dwo.front()) + " differ");
+        }
         // Skeleton owns .debug_addr and its base. Split-unit DIEs own the rest.
         external.sections.addresses = primary.sections.addresses;
         external.sections.splitAddressBases = skeletonReport.splitAddressBases;
+        note(DwarfIdentity::Kind::kSplitUnitId, DwarfIdentity::State::kMatched, idText(skeleton.front()));
         verified = true; evidence = "DWARF skeleton/split unit ID";
     }
-    if (!verified && !allowUnverified) return malformed("external debug object has no matching debuglink, build-ID or split-unit identity; explicit unverified acknowledgement required");
+    if (!verified && !allowUnverified)
+        return malformed("external debug object identity is unproven: no build-ID, debuglink CRC or split-unit ID is available on both sides (checked: build-ID, debuglink, split-unit); an explicit unverified acknowledgement is required");
     DwarfReport candidate; status = readDwarf(external.sections, &candidate);
     if (!status.ok()) return status;
     if(external.sections.split && candidate.sources.empty())candidate.sources=std::move(skeletonReport.sources);
     candidate.warnings.push_back(verified ? "External debug object explicitly selected and verified by " + evidence + "; no filesystem path was followed automatically." :
         "UNVERIFIED external debug object: explicit user acknowledgement; no target identity is available and metadata must not be treated as proven.");
+    candidate.identities = std::move(identities); candidate.identityVerified = verified;
     if (!verified) candidate.partial = true;
     *out = std::move(candidate); return Status::success();
 }
@@ -1379,6 +1463,11 @@ std::string dwarfReportText(const DwarfReport& report) {
         out << "Data byte order: " << (report.byteOrder==ByteOrder::kBig?"big-endian":"little-endian") << "; versions:";
         for(auto version:report.versions)out << ' ' << version;
         out << "; offset formats:";for(auto width:report.offsetSizes)out << " DWARF" << unsigned(width)*8;out << '\n';
+    }
+    if (!report.identities.empty()) {
+        out << "Identity: " << (report.identityVerified ? "verified" : "unverified") << '\n';
+        for (const auto& identity : report.identities) out << "  identity " << dwarfIdentityName(identity.kind) << ": " << dwarfIdentityStateName(identity.state)
+            << (identity.detail.empty() ? "" : " [" + identity.detail + "]") << '\n';
     }
     for (const auto& function : report.functions) {
         out << "\nfunction " << function.name;

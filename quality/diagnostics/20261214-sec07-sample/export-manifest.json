@@ -1,0 +1,319 @@
+{
+  "artifacts": [
+    "bundle.json",
+    "bundle.md",
+    "export-manifest.json",
+    "log-window.txt"
+  ],
+  "default": "structural only",
+  "fields": [
+    {
+      "class": "always",
+      "description": "bundle format version",
+      "path": "schema_version"
+    },
+    {
+      "class": "always",
+      "description": "UTC collection time",
+      "path": "generated_at"
+    },
+    {
+      "class": "always",
+      "description": "the collector that wrote the bundle",
+      "path": "tool"
+    },
+    {
+      "class": "always",
+      "description": "fixed marker name for the checkout",
+      "path": "root_marker"
+    },
+    {
+      "class": "always",
+      "description": "git HEAD; a 40 or 64 hex digest",
+      "path": "revision.revision"
+    },
+    {
+      "class": "always",
+      "description": "branch name, not a path",
+      "path": "revision.branch"
+    },
+    {
+      "class": "always",
+      "description": "count of changed paths",
+      "path": "revision.dirty_files"
+    },
+    {
+      "class": "opt-in:--dirty-sample",
+      "description": "up to 20 changed path names, markers only",
+      "path": "revision.dirty_sample"
+    },
+    {
+      "class": "always",
+      "description": "build version name",
+      "path": "app.version_name"
+    },
+    {
+      "class": "always",
+      "description": "build version code",
+      "path": "app.version_code"
+    },
+    {
+      "class": "always",
+      "description": "package id",
+      "path": "app.application_id"
+    },
+    {
+      "class": "always",
+      "description": "engine identity digest",
+      "path": "engine.sha256"
+    },
+    {
+      "class": "always",
+      "description": "identity recipe text",
+      "path": "engine.recipe"
+    },
+    {
+      "class": "always",
+      "description": "source glob list, repository relative",
+      "path": "engine.inputs"
+    },
+    {
+      "class": "always",
+      "description": "identity compiled into a build tree",
+      "path": "engine.built"
+    },
+    {
+      "class": "always",
+      "description": "generated header path, repository relative",
+      "path": "engine.built_header"
+    },
+    {
+      "class": "always",
+      "description": "OS family",
+      "path": "host.system"
+    },
+    {
+      "class": "always",
+      "description": "kernel release",
+      "path": "host.release"
+    },
+    {
+      "class": "always",
+      "description": "CPU architecture",
+      "path": "host.machine"
+    },
+    {
+      "class": "always",
+      "description": "collector Python version",
+      "path": "host.python"
+    },
+    {
+      "class": "always",
+      "description": "core count",
+      "path": "host.cpu_count"
+    },
+    {
+      "class": "always",
+      "description": "working directory, markers only",
+      "path": "host.cwd"
+    },
+    {
+      "class": "opt-in:--device",
+      "description": "typed KEY=VALUE facts the reporter supplied",
+      "path": "device.*"
+    },
+    {
+      "class": "always",
+      "description": "tool version banner",
+      "path": "toolchains.*.version"
+    },
+    {
+      "class": "always",
+      "description": "whether the tool was found, never where",
+      "path": "toolchains.*.path"
+    },
+    {
+      "class": "opt-in:--input",
+      "description": "basename of the analysed file",
+      "path": "input.name"
+    },
+    {
+      "class": "opt-in:--input",
+      "description": "input size",
+      "path": "input.bytes"
+    },
+    {
+      "class": "opt-in:--input",
+      "description": "input digest",
+      "path": "input.sha256"
+    },
+    {
+      "class": "opt-in:--input",
+      "description": "container label from 16 magic bytes",
+      "path": "input.container"
+    },
+    {
+      "class": "opt-in:--settings",
+      "description": "scalar settings values, redacted",
+      "path": "settings"
+    },
+    {
+      "class": "opt-in:--environment/--env",
+      "description": "named variables, redacted",
+      "path": "environment.*"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "window length",
+      "path": "log.kept_lines"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "lines cut by the window",
+      "path": "log.dropped_lines"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "lines the source log had",
+      "path": "log.total_lines"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "window size after the byte cap",
+      "path": "log.kept_bytes"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "bytes cut by the byte cap",
+      "path": "log.dropped_bytes"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "redaction counts by kind",
+      "path": "log.redactions"
+    },
+    {
+      "class": "opt-in:--log",
+      "description": "window text in log-window.txt",
+      "path": "log_text"
+    },
+    {
+      "class": "opt-in:--notes",
+      "description": "notes file basename",
+      "path": "notes.file"
+    },
+    {
+      "class": "opt-in:--notes",
+      "description": "kept note size after the cap",
+      "path": "notes.kept_bytes"
+    },
+    {
+      "class": "opt-in:--notes",
+      "description": "note text cut by the cap",
+      "path": "notes.dropped_bytes"
+    },
+    {
+      "class": "opt-in:--notes",
+      "description": "redaction counts in the note",
+      "path": "notes.redactions"
+    },
+    {
+      "class": "opt-in:--notes",
+      "description": "note text in notes.md",
+      "path": "notes_text"
+    },
+    {
+      "class": "always",
+      "description": "applied rules, written in markers",
+      "path": "redaction_rules"
+    },
+    {
+      "class": "always",
+      "description": "the promise list repeated for the reader",
+      "path": "never_included"
+    },
+    {
+      "class": "never",
+      "description": "the digest identifies the file; a copy is requested per item",
+      "path": "input bytes"
+    },
+    {
+      "class": "never",
+      "description": "structure only, never the analysed project",
+      "path": "project / Program / cache files"
+    },
+    {
+      "class": "never",
+      "description": "they can quote the customer's binary",
+      "path": "annotations and comments in the Program"
+    },
+    {
+      "class": "never",
+      "description": "reduced to <repo>, <home>, <tmp> or <abs>/<basename>",
+      "path": "raw absolute paths"
+    },
+    {
+      "class": "never",
+      "description": "only named variables, and only when asked",
+      "path": "environment dump"
+    },
+    {
+      "class": "never",
+      "description": "replaced by <token> when a rule recognises the shape",
+      "path": "credentials and tokens"
+    }
+  ],
+  "never": [
+    "input bytes",
+    "project / Program / cache files",
+    "annotations and comments in the Program",
+    "raw absolute paths",
+    "environment dump",
+    "credentials and tokens"
+  ],
+  "opt_in_contract": "a flag writes its own artifact; nothing on by default",
+  "opt_ins": {
+    "--device": {
+      "given": true,
+      "leaves": "one device fact you type as KEY=VALUE"
+    },
+    "--dirty-sample": {
+      "given": false,
+      "leaves": "names of up to 20 changed files"
+    },
+    "--env": {
+      "given": false,
+      "leaves": "one further named environment variable, redacted"
+    },
+    "--environment": {
+      "given": false,
+      "leaves": "allowlisted environment variables, redacted"
+    },
+    "--input": {
+      "given": true,
+      "leaves": "the analysed file's basename, size, SHA-256 and container label \u2014 never its bytes"
+    },
+    "--log": {
+      "given": true,
+      "leaves": "the redacted tail of one log, at most --window lines and --max-bytes bytes"
+    },
+    "--notes": {
+      "given": false,
+      "leaves": "your notes/comments text, redacted and capped, in notes.md"
+    },
+    "--settings": {
+      "given": true,
+      "leaves": "scalar workspace settings, redacted"
+    }
+  },
+  "redaction_rules": [
+    "<tmp>",
+    "<repo>",
+    "<home>",
+    "<abs>/<last component> for any other absolute path",
+    "<token>",
+    "<email>"
+  ],
+  "schema_version": 2,
+  "tool": "tools/mint_diagnostic.py"
+}

@@ -1,0 +1,76 @@
+-- Could NOT find JNI (missing: JAVA_INCLUDE_PATH JAVA_INCLUDE_PATH2 AWT) 
+-- Configuring done (2.7s)
+-- Generating done (0.6s)
+-- Build files have been written to: <repo>/build/qa10-b
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[  1%] Built target mint_debug_loader_corpus_files
+[  3%] Built target mint_x86_switch_corpus_files
+[  5%] Built target mint_x86_tail_corpus_files
+[ 20%] Built target capstone
+[ 33%] Built target mint_lua
+[ 83%] Built target mint_engine
+[ 85%] Built target mint_probe
+[ 85%] Built target mint_headless
+[ 87%] Built target mint_program_platform_test
+[ 88%] Built target mint_program_cache_test
+[ 88%] Built target mint_program_recovery_test
+[ 90%] Built target mint_invalidation_test
+[ 92%] Built target mint_program_state_test
+[ 92%] Built target mint_program_migration_test
+[ 94%] Built target mint_indirect_flow_test
+[ 96%] Built target mint_interprocedural_session_test
+[ 96%] Built target mint_interprocedural_types_test
+[ 96%] Built target mint_interprocedural_memory_tests
+[ 96%] Built target mint_x86_switch_test
+[ 98%] Built target mint_x86_tail_call_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Built target mint_tail_call_state_test
+[100%] Built target mint_state_tests
+build guard: 592 build inputs stable during the build
+Test project <repo>/build/qa10-b
+      Start  17: program_platform
+      Start  18: program_cache
+      Start  19: program_recovery
+      Start  20: invalidation
+ 1/19 Test  #17: program_platform ....................   Passed    2.64 sec
+      Start  21: program_migration
+ 2/19 Test  #20: invalidation ........................   Passed    3.00 sec
+      Start  22: program_state
+ 3/19 Test  #22: program_state .......................   Passed    2.60 sec
+      Start  34: indirect_flow
+ 4/19 Test  #19: program_recovery ....................   Passed    5.62 sec
+      Start  58: interprocedural_session_memory
+ 5/19 Test  #21: program_migration ...................   Passed    3.13 sec
+      Start  59: interprocedural_memory_effects
+ 6/19 Test  #34: indirect_flow .......................   Passed    0.40 sec
+      Start  60: interprocedural_type_evidence
+ 7/19 Test  #60: interprocedural_type_evidence .......   Passed    0.67 sec
+      Start  61: x86_pic_switch
+ 8/19 Test  #58: interprocedural_session_memory ......   Passed    1.98 sec
+      Start  62: x86_tail_calls
+ 9/19 Test  #59: interprocedural_memory_effects ......   Passed    3.55 sec
+      Start  63: tail_call_state
+10/19 Test  #63: tail_call_state .....................   Passed    0.32 sec
+      Start  66: interprocedural_type_session
+11/19 Test  #61: x86_pic_switch ......................   Passed    3.09 sec
+      Start  73: x86_pic_switch_compiler_corpus
+12/19 Test  #62: x86_tail_calls ......................   Passed    2.81 sec
+      Start  74: x86_pic_switch_copy_elided_corpus
+13/19 Test  #74: x86_pic_switch_copy_elided_corpus ...   Passed    0.14 sec
+      Start  75: x86_tail_call_compiler_corpus
+14/19 Test  #66: interprocedural_type_session ........   Passed    2.67 sec
+      Start  86: function_origin_probe
+15/19 Test  #73: x86_pic_switch_compiler_corpus ......   Passed    2.73 sec
+      Start 109: program_migration_debug
+16/19 Test  #86: function_origin_probe ...............   Passed    0.44 sec
+17/19 Test  #75: x86_tail_call_compiler_corpus .......   Passed    3.36 sec
+18/19 Test  #18: program_cache .......................   Passed   14.57 sec
+19/19 Test #109: program_migration_debug .............   Passed    2.53 sec
+
+100% tests passed out of 19
+
+Label Time Summary:
+prod003    =  56.25 sec*proc (19 tests)
+
+Total Test time (real) =  15.03 sec

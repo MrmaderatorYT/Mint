@@ -34,6 +34,10 @@ int main(int argc, char** argv) {
     require(image.peCodeViewRecords().size() == 1 && image.peCodeViewRecords()[0].age != 0 && image.peCodeViewRecords()[0].path.find(".pdb") != std::string::npos, "actual RSDS GUID/age/path metadata");
     require(!image.runtimeFunctions().empty() && image.runtimeFunctions()[0].unwindValidated, "actual x64 UNWIND_INFO validated");
     DwarfReport report; okay(readPdb(image, file.view(), &report), "MSF7/DBI/TPI import");
+    require(report.identityVerified && report.identities.size() == 1 &&
+        report.identities.front().kind == DwarfIdentity::Kind::kPdbGuidAge && report.identities.front().state == DwarfIdentity::State::kMatched,
+        "PE RSDS GUID/age is the recorded, verified evidence");
+    require(dwarfReportText(report).find("Identity: verified") != std::string::npos, "identity state is rendered for the user");
     require(report.format == "PDB7/CodeView", "PDB provenance label, not DWARF");
     require(std::any_of(report.functions.begin(), report.functions.end(), [](const auto& function) { return function.name == "mint_debug_entry" && function.entry != kNoAddress; }), "real CodeView public/procedure function");
     require(std::any_of(report.functions.begin(), report.functions.end(), [](const auto& function) { return function.name == "mint_debug_entry" && !function.prototype.empty(); }), "real TPI procedure prototype");
@@ -49,7 +53,8 @@ int main(int argc, char** argv) {
     for (size_t at = 0; at + 24 < mutated.size(); ++at) if (!std::memcmp(mutated.data() + at, "RSDS", 4)) { mutated[at + 4] ^= 1; changed = true; break; }
     require(changed, "RSDS mutation target"); ElfImage foreign; okay(foreign.load(ByteView(mutated.data(), mutated.size())), "mutated identity PE");
     DwarfReport unchanged; unchanged.units = 99;
-    require(!readPdb(foreign, file.view(), &unchanged, true).ok() && unchanged.units == 99, "provided GUID mismatch cannot be bypassed by unverified opt-in");
+    const auto mismatch = readPdb(foreign, file.view(), &unchanged, true);
+    require(!mismatch.ok() && mismatch.message().find("GUID differs") != std::string::npos && unchanged.units == 99, "provided GUID mismatch cannot be bypassed by unverified opt-in");
     for (size_t length : {size_t{0}, size_t{31}, size_t{55}, file.size() / 2, file.size() - 1}) {
         unchanged.units = 99; const auto status = readPdb(image, file.view().subview(0, length), &unchanged);
         require(!status.ok() && unchanged.units == 99, "truncated MSF directory/import failure atomic");

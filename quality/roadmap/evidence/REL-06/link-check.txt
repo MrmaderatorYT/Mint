@@ -1,0 +1,26 @@
+# REL-06 link evidence — recorded 2026-12-14T01:39:36Z on 4dcfdf3 + working tree changes
+
+## 1. python3 docs/user/check_links.py (exit 0 required)
+scanned docs/user/backup-and-recovery.md
+scanned docs/user/changelog.md
+scanned docs/user/headless-and-sdk.md
+scanned docs/user/index.md
+scanned docs/user/installation.md
+scanned docs/user/known-issues.md
+scanned docs/user/patch-limitations.md
+scanned docs/user/quick-start.md
+scanned docs/user/support-matrix.md
+scanned docs/user/tutorials.md
+scanned docs/user/unknown-and-fallback.md
+checked 47 relative links, 0 external skipped, 0 broken
+
+## 2. python3 -m unittest docs.user.tests.test_check_links -v (exit 0 required)
+test_cli_exit_status_follows_problems (docs.user.tests.test_check_links.CheckLinksTest.test_cli_exit_status_follows_problems) ... ok
+test_external_and_fenced_links_are_skipped (docs.user.tests.test_check_links.CheckLinksTest.test_external_and_fenced_links_are_skipped) ... ok
+test_missing_path_and_anchor_are_reported (docs.user.tests.test_check_links.CheckLinksTest.test_missing_path_and_anchor_are_reported) ... ok
+test_resolving_relative_link_and_anchor_pass (docs.user.tests.test_check_links.CheckLinksTest.test_resolving_relative_link_and_anchor_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.008s
+
+OK

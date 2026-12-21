@@ -1,0 +1,39 @@
+# QA-03 validator evidence
+
+## Unit tests
+$ python3 -m unittest tools.tests.test_mint_corpus_manifest
+.......................
+----------------------------------------------------------------------
+Ran 23 tests in 1.751s
+
+OK
+
+## Committed manifest, spec mode
+$ python3 quality/corpus/manifest_check.py
+manifest /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/quality/corpus/manifest.json is complete: 7 entries
+exit=0
+
+## Built files, digest mode
+$ python3 quality/corpus/manifest_check.py build/hosttest/corpus/production/manifest.json --base build/hosttest/corpus/production
+manifest build/hosttest/corpus/production/manifest.json is complete: 18 entries
+exit=0
+
+## CTest manifest entries
+$ ctest --test-dir build/hosttest -R "^production_corpus_manifest" --output-on-failure
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+    Start 77: production_corpus_manifest
+1/2 Test #77: production_corpus_manifest .........   Passed    0.05 sec
+    Start 78: production_corpus_manifest_files
+2/2 Test #78: production_corpus_manifest_files ...   Passed    0.04 sec
+
+100% tests passed out of 2
+
+Total Test time (real) =   0.09 sec
+
+## Full corpus qualification (includes the manifest gate)
+$ ctest --test-dir build/hosttest -R "^production_elf64_corpus$" --output-on-failure
+Passed 221.06 sec
+
+## Ledger
+$ python3 tools/mint_roadmap.py verify
+ledger: 118 tasks, 10 hard gates, ok

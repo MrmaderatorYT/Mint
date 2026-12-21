@@ -1,0 +1,26 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- Configuring done (11.8s)
+-- Generating done (1.9s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/quality/host
+[  2%] Built target mint_x86_tail_corpus_files
+[  2%] Built target mint_x86_switch_corpus_files
+[  2%] Built target mint_production_corpus_files
+[ 15%] Built target mint_lua
+[ 32%] Built target capstone
+[ 32%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/abi_model.cpp.o
+[ 32%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/class_hierarchy.cpp.o
+[ 32%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/cfg.cpp.o
+[ 32%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+In file included from /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp:1:
+In file included from /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../src/main/cpp/mint/analysis/code_analyzer.h:10:
+/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/../src/main/cpp/mint/analysis/cfg.h:51:56: error: use of undeclared identifier 'ResolvedIndirectJump'
+   51 |                                      const std::vector<ResolvedIndirectJump>& resolvedIndirects,
+      |                                                        ^
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer_state.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_map.cpp.o
+1 error generated.
+make[3]: *** [CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o] Error 1
+make[3]: *** Waiting for unfinished jobs....
+make[2]: *** [CMakeFiles/mint_engine.dir/all] Error 2
+make[1]: *** [CMakeFiles/mint_state_tests.dir/rule] Error 2
+make: *** [mint_state_tests] Error 2

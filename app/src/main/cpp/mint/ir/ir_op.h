@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "mint/base/types.h"
 
 namespace mint {
@@ -23,6 +25,9 @@ namespace mint {
 ///   becomes kIntrinsic, never nothing. Silently dropping an instruction would
 ///   make the emulator and the decompiler confidently wrong, which is far worse
 ///   than a listing that admits a gap.
+///
+/// Both properties are stated per opcode by its OpEffects row. An opcode with a
+/// missing effect row is not "harmless" by default: see opEffects().
 enum class MintOp : u8 {
     /// Placeholder; never emitted.
     kInvalid = 0,
@@ -197,9 +202,13 @@ enum class MintOp : u8 {
     /// as "may read and write anything", which costs precision but never
     /// correctness. Counting these is how we measure how complete the lifter
     /// actually is, rather than guessing.
+    ///
+    /// Its OpEffects row is the only one that is entirely `kUnknown`: every other
+    /// opcode says which dimensions it touches, and the intrinsic says that nobody
+    /// knows, so any pass that folds or deletes one is guessing.
     kIntrinsic,
 
-    /// dest holds a value that is architecturally undefined.
+    /// The named output is architecturally undefined or has no modeled value.
     ///
     /// Real instruction sets leave flags undefined after some operations, and
     /// saying so lets the decompiler drop a comparison it would otherwise have to
@@ -236,6 +245,16 @@ enum class MintOp : u8 {
     kFloatToIntU, ///< IEEE scalar -> unsigned integer, truncate toward zero.
     kFloatConvert, ///< IEEE32 <-> IEEE64 representation conversion, not a copy.
     kMemoryFence, ///< Ordering barrier; no single-thread value effect.
+    // Atomic memory: one indivisible access, never a load/store pair.
+    //
+    // These carry the access, not a memory model. Ordering strength is not a
+    // field, so emission is one of `__ATOMIC_ACQUIRE`/`RELEASE`/`SEQ_CST`, which
+    // is never weaker than the lifted instruction but can be stronger (a relaxed
+    // A64 LDXR prints as an acquire load). Exclusive reservation state — the
+    // A64 monitor, x86's bus lock against competitors, RISC-V LR/SC pairs — is
+    // not modelled: the reservation itself stays a barrier, and a program is
+    // only proven sequentially. A thread-interleaving claim needs more than a
+    // single-threaded interpreter run; see docs/production/known-issues.md.
     kAtomicLoad,
     kAtomicStore,
     kAtomicExchange,
@@ -254,6 +273,102 @@ enum class MintOp : u8 {
     kTailCall, ///< Direct terminal transfer; no CALL push, RET pop or result def.
 };
 
+/// How much is known about one dimension of an opcode's effect.
+///
+/// The distinction between `kMay` and `kUnknown` is the whole point of this enum.
+/// `kNone` is a *proof* that the effect does not happen, so a pass may rely on it.
+/// `kMay` is a known possibility, so a pass must stay conservative. `kUnknown`
+/// means nobody wrote the effect down: the description is missing, not the
+/// effect, and a pass that treats it like `kNone` is claiming knowledge it does
+/// not have. Every consumer is expected to give `kUnknown` the same conservative
+/// answer as `kMay` *and* to keep the gap visible.
+enum class Effect : u8 {
+    kNone,     ///< proved to happen never
+    kMay,      ///< known to be possible
+    kUnknown,  ///< no description; consumers must assume it may happen
+};
+
+/// Where control reaches after the instruction.
+///
+/// Derived from the same three-valued rule: `kFallsThrough` is a proof, and an
+/// op whose control is `kUnknown` may or may not have a successor.
+enum class ControlFlow : u8 {
+    kFallsThrough,  ///< execution continues at the next instruction
+    kTerminates,    ///< no machine successor (branch, return, trap)
+    kUnknown,       ///< not described; assume it may not fall through
+};
+
+/// Everything an opcode may do to state other than writing its destination.
+///
+/// One field per dimension the roadmap names. `registerRead`/`registerWrite` are
+/// the *implicit* accesses, i.e. those the operand list does not name: an
+/// intrinsic reads registers the lifter could not attribute, a call writes
+/// caller-saved units. `memoryEscape` says the accessed address is not a provable
+/// root, so the fact computed from it cannot be relied on later.
+struct OpEffects {
+    ControlFlow control = ControlFlow::kUnknown;
+    Effect memoryRead = Effect::kUnknown;
+    Effect memoryWrite = Effect::kUnknown;
+    Effect memoryEscape = Effect::kUnknown;
+    Effect registerRead = Effect::kUnknown;
+    Effect registerWrite = Effect::kUnknown;
+    Effect flagsRead = Effect::kUnknown;
+    Effect flagsWrite = Effect::kUnknown;
+    /// May throw, fault or otherwise not return normally. Independent of
+    /// `control`: an op can both fault and fall through.
+    Effect mayTrap = Effect::kUnknown;
+    /// Must not be reordered with the surrounding accesses.
+    Effect ordering = Effect::kUnknown;
+
+    /// True when every *effect dimension* has a description. Control is separate:
+    /// a call legitimately answers `kUnknown` there — a callee may not return — so
+    /// that is not a gap in the row. False here means a consumer would be guessing;
+    /// `undescribedEffects` names the dimensions, for diagnostics and tests.
+    bool described() const {
+        return memoryRead != Effect::kUnknown &&
+               memoryWrite != Effect::kUnknown && memoryEscape != Effect::kUnknown &&
+               registerRead != Effect::kUnknown && registerWrite != Effect::kUnknown &&
+               flagsRead != Effect::kUnknown && flagsWrite != Effect::kUnknown &&
+               mayTrap != Effect::kUnknown && ordering != Effect::kUnknown;
+    }
+
+    /// Field-wise equality; the table is compared in tests and audits.
+    bool operator==(const OpEffects& other) const {
+        return control == other.control && memoryRead == other.memoryRead &&
+               memoryWrite == other.memoryWrite && memoryEscape == other.memoryEscape &&
+               registerRead == other.registerRead && registerWrite == other.registerWrite &&
+               flagsRead == other.flagsRead && flagsWrite == other.flagsWrite &&
+               mayTrap == other.mayTrap && ordering == other.ordering;
+    }
+};
+
+const OpEffects& opEffects(MintOp op);
+
+/// True for operations that may not be deleted and whose destination may not be
+/// assumed to be their whole effect.
+///
+/// Fail-closed by construction: an opcode with an undescribed dimension, or one
+/// that does not provably fall through, returns true. That is the rule the
+/// intrinsic relies on — it has no description, so no pass may optimise on the
+/// silence.
+inline bool hasSideEffect(MintOp op) {
+    const OpEffects& effects = opEffects(op);
+    return !effects.described() || effects.control != ControlFlow::kFallsThrough ||
+           effects.memoryWrite != Effect::kNone || effects.registerWrite != Effect::kNone ||
+           effects.flagsWrite != Effect::kNone || effects.ordering != Effect::kNone;
+}
+
+/// True when the op reads storage its operands do not name (registers or flags),
+/// so a definition of such storage is still observed after the op.
+inline bool readsImplicitState(MintOp op) {
+    const OpEffects& effects = opEffects(op);
+    return effects.registerRead != Effect::kNone || effects.flagsRead != Effect::kNone;
+}
+
+/// One line per undescribed dimension, for diagnostics and test failure text.
+/// Returns an empty string when the op is fully described.
+std::string undescribedEffects(MintOp op);
+
 /// Static facts about an opcode, for the printer, the verifier and the emulator.
 struct OpInfo {
     const char* name;
@@ -262,6 +377,8 @@ struct OpInfo {
     bool hasDest;
     /// True when the op ends a basic block.
     bool terminator;
+    /// What the op does beyond writing its destination. See OpEffects.
+    OpEffects effects;
 };
 
 /// How many opcodes exist. Callers that enumerate them — a printer, a test that

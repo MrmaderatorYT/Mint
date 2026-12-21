@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "limits": {
+    "max_file_bytes": 16777216,
+    "analysis_command_seconds": 300
+  },
+  "projects": [
+    {
+      "id": "llvm-libcxx",
+      "origin": "LLVM libc++ and libc++abi shared Android runtime shipped by the NDK",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "license_file": "toolchain:NOTICE",
+      "artifact": "toolchain:sysroot/usr/lib/{arch}-linux-android/libc++_shared.so",
+      "exports": ["__cxa_demangle", "_ZSt9terminatev"]
+    },
+    {
+      "id": "llvm-openmp",
+      "origin": "LLVM OpenMP host runtime for Android shipped by the NDK",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "license_file": "toolchain:NOTICE",
+      "artifact": "resource:lib/linux/{arch}/libomp.so",
+      "exports": ["omp_get_num_threads", "omp_get_max_threads"]
+    },
+    {
+      "id": "llvm-compiler-rt",
+      "origin": "LLVM compiler-rt minimal UBSan runtime for Android shipped by the NDK",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "license_file": "toolchain:NOTICE",
+      "artifact": "resource:lib/linux/libclang_rt.ubsan_minimal-{arch}-android.so",
+      "exports": ["__ubsan_handle_add_overflow_minimal", "__ubsan_handle_divrem_overflow_minimal"]
+    },
+    {
+      "id": "lua",
+      "origin": "Upstream Lua 5.5.1 interpreter, built from the archive vendored by Mint",
+      "license": "MIT",
+      "license_file": "repo:app/third_party/lua-5.5.1/src/lua.h",
+      "source_root": "repo:app/third_party/lua-5.5.1/src",
+      "compile": ["*.c"],
+      "exclude": ["luac.c"],
+      "source_inputs": ["*.h"],
+      "compiler_flags": ["-std=c11", "-D_POSIX_C_SOURCE=200809L", "-DLUA_USE_POSIX", "-DLUA_USE_DLOPEN"],
+      "link_flags": ["-ldl", "-lm"],
+      "exports": ["main", "lua_gettop", "lua_type", "lua_rawlen"]
+    },
+    {
+      "id": "googletest",
+      "origin": "GoogleTest framework, sample1 and its unit tests from the Android NDK's upstream snapshot",
+      "license": "BSD-3-Clause",
+      "license_file": "ndk:sources/third_party/googletest/LICENSE",
+      "source_root": "ndk:sources/third_party/googletest",
+      "driver": "cxx",
+      "compile": ["src/gtest-all.cc", "src/gtest_main.cc", "samples/sample1.cc", "samples/sample1_unittest.cc"],
+      "source_inputs": ["include/**/*.h", "src/*.h", "src/*.cc", "samples/sample1.h"],
+      "compiler_flags": ["-std=c++17", "-I.", "-Iinclude"],
+      "link_flags": [],
+      "exports": ["main", "_Z9Factoriali", "_Z7IsPrimei", "_ZN7testing8UnitTest3RunEv"]
+    }
+  ]
+}

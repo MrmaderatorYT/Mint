@@ -24,22 +24,50 @@ std::vector<u8> rawCode(){std::vector<u8> bytes(32);u32 instructions[]={0xd28000
 std::vector<u8> symbolicCode(){
     // A real linkage name, not a generated sub_ADDRESS label, is required for
     // signature matching. Raw input deliberately has no linkage symbol table.
-    std::vector<u8> bytes(0x400);auto put=[&](size_t offset,const auto& value){std::memcpy(bytes.data()+offset,&value,sizeof(value));};
+    std::vector<u8> bytes(0x1500);auto put=[&](size_t offset,const auto& value){std::memcpy(bytes.data()+offset,&value,sizeof(value));};
     elf::Ehdr header{};std::memcpy(header.ident,elf::kMagic,4);header.ident[elf::kEiClass]=2;header.ident[elf::kEiData]=1;header.ident[elf::kEiVersion]=1;
-    header.type=elf::kEtExec;header.machine=elf::kEmAArch64;header.version=1;header.entry=0x1000;header.phoff=sizeof(header);header.ehsize=sizeof(header);header.phentsize=sizeof(elf::Phdr);header.phnum=1;header.shoff=0x280;header.shentsize=sizeof(elf::Shdr);header.shnum=4;put(0,header);
+    header.type=elf::kEtExec;header.machine=elf::kEmAArch64;header.version=1;header.entry=0x1000;header.phoff=sizeof(header);header.ehsize=sizeof(header);header.phentsize=sizeof(elf::Phdr);header.phnum=1;header.shoff=0x280;header.shentsize=sizeof(elf::Shdr);header.shnum=5;put(0,header);
     elf::Phdr mapping{};mapping.type=elf::kPtLoad;mapping.flags=elf::kPfR|elf::kPfX;mapping.offset=0x100;mapping.vaddr=0x1000;mapping.filesz=mapping.memsz=32;mapping.align=4;put(header.phoff,mapping);
     const auto code=rawCode();std::memcpy(bytes.data()+0x100,code.data(),code.size());
-    const char symbols[]="\0fixture_entry\0fixture_other\0";std::memcpy(bytes.data()+0x180,symbols,sizeof(symbols));
-    elf::Sym entry{};entry.name=1;entry.info=(elf::kStbGlobal<<4)|elf::kSttFunc;entry.shndx=1;entry.value=0x1000;entry.size=8;put(0x1c0+sizeof(entry),entry);
-    entry.name=15;entry.value=0x1010;put(0x1c0+2*sizeof(entry),entry);
+    const char symbols[]="\0fixture_entry\0fixture_other\0$d.0\0$x.1\0$d.2";std::memcpy(bytes.data()+0x180,symbols,sizeof(symbols));
+    // Local mapping symbols precede the global function symbols. The last
+    // $d has a debug section offset numerically inside executable .text.
+    const u32 inlineDataName = sizeof("\0fixture_entry\0fixture_other");
+    elf::Sym marker{};
+    marker.name = inlineDataName;
+    marker.shndx = 1;
+    marker.value = 0x1008;
+    put(0x1c0 + sizeof(marker), marker);
+    marker.name += sizeof("$d.0");
+    marker.value = 0x100c;
+    put(0x1c0 + 2 * sizeof(marker), marker);
+    marker.name += sizeof("$x.1");
+    marker.shndx = 4;
+    marker.value = 0x100e;
+    put(0x1c0 + 3 * sizeof(marker), marker);
+    elf::Sym entry{};entry.name=1;entry.info=(elf::kStbGlobal<<4)|elf::kSttFunc;entry.shndx=1;entry.value=0x1000;entry.size=8;put(0x1c0+4*sizeof(entry),entry);
+    entry.name=15;entry.value=0x1010;put(0x1c0+5*sizeof(entry),entry);
     elf::Shdr text{};text.type=elf::kShtProgBits;text.flags=elf::kShfAlloc|elf::kShfExecInstr;text.addr=0x1000;text.offset=0x100;text.size=32;text.addralign=4;put(0x280+sizeof(text),text);
     elf::Shdr strings{};strings.type=elf::kShtStrTab;strings.offset=0x180;strings.size=sizeof(symbols);strings.addralign=1;put(0x280+2*sizeof(strings),strings);
-    elf::Shdr table{};table.type=elf::kShtSymTab;table.offset=0x1c0;table.size=3*sizeof(elf::Sym);table.entsize=sizeof(elf::Sym);table.link=2;table.info=1;table.addralign=8;put(0x280+3*sizeof(table),table);
+    elf::Shdr table{};table.type=elf::kShtSymTab;table.offset=0x1c0;table.size=6*sizeof(elf::Sym);table.entsize=sizeof(elf::Sym);table.link=2;table.info=4;table.addralign=8;put(0x280+3*sizeof(table),table);
+    elf::Shdr debug{};
+    debug.type = elf::kShtProgBits;
+    debug.offset = 0x400;
+    debug.size = 0x1100;
+    debug.addralign = 1;
+    put(0x280 + 4 * sizeof(debug), debug);
     return bytes;
 }
 void rawWorkflow() {
     Files files;const auto input=files.make(symbolicCode()),project=files.make({},true),otherInput=files.make(rawCode()),otherProject=files.make({},true);
     Session source;okay(source.openPath(input),"symbolic native open");okay(source.attachProject(project),"persistent Program");okay(source.analyze(),"analyze");
+    require(source.analyzer().functionAt(0x1010) != nullptr,
+            "a non-executable debug mapping symbol cannot hide an overlapping executable function");
+    CodeAnalyzer analyzer;
+    CodeAnalyzer::Options inlineData;
+    inlineData.userFunctionEntries = {0x1008};
+    require(!analyzer.analyze(source.image(), inlineData).ok(),
+            "an executable section's inline data remains excluded");
     okay(source.importLibrary("MINT_TYPES 1 8\nNode=struct{value:i32;next:Node*}\nAlias=Node*\n",false),"mutually linked type import");
     require(source.typesText().find("Node=struct")!=std::string::npos && source.typesCHeaderText().find("offsetof(Node, next)")!=std::string::npos,"type import reaches C header");
     auto before=source.typesText();require(!source.importLibrary("MINT_TYPES 1 4\nWrong=u32\n",false).ok() && source.typesText()==before,"ABI mismatch import atomic");
@@ -72,6 +100,22 @@ void rawWorkflow() {
     okay(source.comparisonCommand("apply",0,0,"",&output),"confirmed transfer apply");
     require(source.annotation(0x1000,"comment")=="transfer me","source remains unchanged");
     Session target;okay(target.openRawPath(otherInput,Arch::kAArch64,0x2000,0x2000),"target reopen");okay(target.attachProject(otherProject),"target persisted project");okay(target.analyze(),"target reanalysis");require(target.annotation(0x2000,"comment")=="transfer me","transfer survives target reopen");
+    // An approximate pair only offers: the facade must keep an unaccepted
+    // candidate out of the target and apply it once --accept-candidates says so.
+    std::vector<u8> changed=rawCode();const u32 otherImmediate=0xd2800120;std::memcpy(changed.data(),&otherImmediate,sizeof(otherImmediate));
+    const auto approximate=files.make(changed),approximateProject=files.make({},true);
+    Session offered;okay(offered.openPath(input),"approximate source open");okay(offered.attachProject(files.make({},true)),"approximate source project");okay(offered.analyze(),"approximate source analysis");
+    okay(offered.editAnnotation(0x1000,"name","offered_name"),"approximate source name");
+    okay(offered.openComparison(approximate,approximateProject,Arch::kAArch64,0x2000,0x2000),"approximate comparison");
+    okay(offered.comparisonCommand("confirm",0x1000,0x2000,"",&output),"approximate pair confirmed by hand");
+    okay(offered.comparisonCommand("preview",0,0,"",&output),"approximate offer preview");
+    require(output.find("manual candidate")!=std::string::npos && output.find("offered as")!=std::string::npos,"preview offers the approximate name and names the binding class");
+    okay(offered.comparisonCommand("apply",0,0,"",&output),"apply without candidate acceptance");
+    require(output.find("Applied: 0")!=std::string::npos,"an unaccepted candidate moves nothing");
+    okay(offered.comparisonCommand("apply",0,0,"",&output,true),"apply with candidate acceptance");
+    require(output.find("Applied: 1")!=std::string::npos,"the accepted candidate applies");
+    Session approximateTarget;okay(approximateTarget.openRawPath(approximate,Arch::kAArch64,0x2000,0x2000),"approximate target reopen");okay(approximateTarget.attachProject(approximateProject),"approximate target project");okay(approximateTarget.analyze(),"approximate target analysis");
+    require(approximateTarget.annotation(0x2000,"name")=="offered_name","only the accepted name crossed the Programs");
     Session reopened;okay(reopened.openPath(input),"source reopen");okay(reopened.attachProject(project),"source persisted project");okay(reopened.analyze(),"source analysis reopen");
     require(reopened.signatureLibraryText()==library && reopened.prototypeAt(0x1000).returnType=="uint32_t","signature library and linkage binding survive reopen");
 }

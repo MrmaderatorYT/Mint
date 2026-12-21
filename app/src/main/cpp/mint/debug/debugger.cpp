@@ -221,6 +221,8 @@ Status tcp(const DebuggerEndpoint& endpoint, u64 deadline, std::unique_ptr<Debug
 }  // namespace
 
 struct DebuggerClient::Impl {
+    struct StaleMapping { DebuggerImageMapping mapping; u64 generation = 0, processId = 0; std::string imageId; };
+    static constexpr size_t kMaxStaleMappings = 64;
     DebuggerSnapshot state;
     DebuggerOptions options;
     std::unique_ptr<DebuggerTransport> transport;
@@ -233,9 +235,32 @@ struct DebuggerClient::Impl {
     std::set<Address> breakpoints;
     std::map<u64,std::set<Address>> rspBreakpoints;
     std::vector<DebuggerImageMapping> mappings;
+    std::vector<StaleMapping> staleMappings;
     ~Impl() { if (transport) transport->close(); }
     u64 deadline() const { return debuggerMonotonicMs() + options.timeoutMs; }
-    Status fail(Status status) { if (transport) transport->close(); transport.reset(); mappings.clear(); rspBreakpoints.clear(); state.processId=0; state.threadId=0; state.state = DebuggerState::kDisconnected; state.reason = safeText(status.message()); return status; }
+    // Move the active mapping set into the bounded stale archive so its
+    // addresses keep answering "stale" instead of looking unmapped or, worse,
+    // resolving against the new target.
+    void archiveMappings() {
+        for (const auto& mapping : mappings) {
+            ++state.staleMappings;
+            if (staleMappings.size() < kMaxStaleMappings) staleMappings.push_back({mapping, state.targetGeneration, state.processId, state.imageId});
+        }
+        mappings.clear(); state.activeMappings = 0; state.imageId.clear();
+        state.mappingImageBase = state.mappingRuntimeBase = kNoAddress;
+    }
+    // Process switch, exec/exit, reconnect and connection failure all reach
+    // here: mappings and the exact register layout belong to one generation.
+    void dropIdentity(const std::string& why) {
+        const bool established = state.identityEstablished;
+        archiveMappings();
+        if (established) {
+            options.registerLayout.clear(); state.registerLayoutEntries = 0;
+            if (state.notes.size() < 32) state.notes.push_back("Target identity changed (" + why + "): image mappings and the register layout were dropped; previously mapped addresses are stale until re-mapped.");
+        }
+        state.identityEstablished = false; state.processId = 0; ++state.targetGeneration;
+    }
+    Status fail(Status status) { if (transport) transport->close(); transport.reset(); rspBreakpoints.clear(); breakpoints.clear(); dropIdentity("connection failure"); state.threadId=0; state.supportsMultiprocess=false; state.supportsMemory=false; state.supportsInstructionBreakpoints=false; state.state = DebuggerState::kDisconnected; state.reason = safeText(status.message()); return status; }
     Status stopped() const { return transport && attached && state.state == DebuggerState::kStopped ? Status::success() : unsupported("Operation requires a connected stopped target"); }
     Status read(u8* out, size_t size, u64 limit) {
         while (size) {
@@ -291,13 +316,7 @@ struct DebuggerClient::Impl {
     }
     void changeProcess(u64 process) {
         if(!state.supportsMultiprocess)return;
-        if(state.processId!=process || !process) {
-            mappings.clear();
-            if(attached && (state.processId!=process || !process)) {
-                options.registerLayout.clear();
-                if(state.notes.size()<32)state.notes.push_back("Process changed: explicit image mapping and register layout must be established again.");
-            }
-        }
+        if(state.identityEstablished&&state.processId!=process)dropIdentity("process switch");
     }
     Status selectRspGeneral(u64 limit) {
         if(!state.supportsMultiprocess)return Status::success();
@@ -309,10 +328,10 @@ struct DebuggerClient::Impl {
     Status stopReply(const std::string& reply) {
         if (reply.size() < 3 || digit(reply[1]) < 0 || digit(reply[2]) < 0) return fail(bad("invalid GDB stop reply"));
         if (reply[0] == 'W' || reply[0] == 'X') {
-            if(reply.size()==3){changeProcess(0);state.processId=0;state.threadId=0;state.state=DebuggerState::kExited;state.reason=reply[0]=='W'?"Target exited":"Target terminated by signal";++stoppedEpoch;return Status::success();}
+            if(reply.size()==3){rspBreakpoints.erase(state.processId);dropIdentity("target exit");state.processId=0;state.threadId=0;state.state=DebuggerState::kExited;state.reason=reply[0]=='W'?"Target exited":"Target terminated by signal";++stoppedEpoch;return Status::success();}
             const std::string prefix=";process:";u64 exited=0;
             if(!state.supportsMultiprocess || reply.compare(3,prefix.size(),prefix)!=0 || !integer(reply.substr(3+prefix.size()),16,&exited) || !exited)return fail(bad("invalid GDB process exit reply"));
-            rspBreakpoints.erase(exited);changeProcess(0);state.processId=0;state.threadId=0;
+            rspBreakpoints.erase(exited);dropIdentity("process exit");state.processId=0;state.threadId=0;
             state.state=DebuggerState::kStopped;state.reason="Process 0x"+hex(exited)+(reply[0]=='W'?" exited":" terminated by signal")+"; select a remaining thread";++stoppedEpoch;return Status::success();
         }
         if (reply[0] != 'T' && reply[0] != 'S') return fail(bad("GDB stop reply expected"));
@@ -325,6 +344,7 @@ struct DebuggerClient::Impl {
             pos = finish + 1;
         }
         changeProcess(process);
+        state.identityEstablished = true;
         state.state = DebuggerState::kStopped; state.signal = static_cast<u32>(digit(reply[1]) * 16 + digit(reply[2])); state.threadId = thread;state.processId=process;
         state.reason = "GDB stop signal " + std::to_string(state.signal); ++stoppedEpoch; return Status::success();
     }
@@ -369,8 +389,19 @@ struct DebuggerClient::Impl {
             u64 thread = 0; if (body->get("threadId") && (!body->uint("threadId", &thread) || !thread || thread > INT_MAX)) return fail(bad("invalid DAP thread ID"));
             state.state = DebuggerState::kStopped; state.threadId = thread; state.reason = safeText(body->string("reason")); ++stoppedEpoch;
         } else if (event == "continued") { state.state = DebuggerState::kRunning; state.reason = "Target running"; }
-        else if (event == "exited") { state.state = DebuggerState::kExited; state.reason = "Target exited"; }
-        else if (event == "terminated") { state.state = DebuggerState::kConnected; attached = false; state.reason = "Debug session terminated (target exit not implied)"; }
+        else if (event == "process") {
+            // systemProcessId is the only adapter-reported process identity. A
+            // string or missing value leaves the current identity explicit but
+            // unchanged; it is never guessed.
+            u64 process = 0; const bool known = body && body->kind == Json::Object && body->uint("systemProcessId", &process) && process;
+            if (known && (!state.identityEstablished || state.processId != process)) {
+                dropIdentity("process");
+                state.processId = process; state.identityEstablished = true;
+                state.reason = "Attached process changed to " + std::to_string(process);
+            }
+        }
+        else if (event == "exited") { dropIdentity("target exit"); state.state = DebuggerState::kExited; state.reason = "Target exited"; }
+        else if (event == "terminated") { dropIdentity("debug session terminated"); state.state = DebuggerState::kConnected; attached = false; state.reason = "Debug session terminated (target exit not implied)"; }
         // Output, telemetry, hyperlinks and other untrusted adapter data are not
         // interpreted or executed. Only the state events above affect control.
         return Status::success();
@@ -395,7 +426,20 @@ struct DebuggerClient::Impl {
 
 DebuggerClient::DebuggerClient() : impl_(new Impl) {}
 DebuggerClient::~DebuggerClient() = default;
-void DebuggerClient::disconnect() { impl_.reset(new Impl); }
+void DebuggerClient::disconnect() {
+    auto& p = *impl_;
+    // Keep the archive across a disconnect so a reconnected target can report
+    // the pre-disconnect addresses as stale rather than merely unknown.
+    p.dropIdentity("disconnect");
+    if (p.transport) { p.transport->close(); p.transport.reset(); }
+    p.attached = false; p.breakpoints.clear(); p.rspBreakpoints.clear(); p.requests.clear(); p.responses.clear();
+    p.seq = 0; p.incomingSeq = 0; p.cursor = p.end = 0;
+    p.noAck = p.vContinue = p.vStep = p.initialized = p.configurationDone = p.instructionStep = false;
+    p.svr4Libraries = p.genericLibraries = false; p.packetSize = kMaxRsp;
+    p.state.state = DebuggerState::kDisconnected; p.state.reason = "Disconnected";
+    p.state.threadId = 0; p.state.signal = 0; p.state.supportsMultiprocess = false;
+    p.state.supportsMemory = false; p.state.supportsInstructionBreakpoints = false;
+}
 const DebuggerSnapshot& DebuggerClient::snapshot() const { return impl_->state; }
 Status DebuggerClient::connectTcp(const DebuggerEndpoint& endpoint, DebuggerBackend backend, const DebuggerOptions& options) {
     if (backend != DebuggerBackend::kGdbRemote && backend != DebuggerBackend::kLldbDap) return bad("invalid explicit backend");
@@ -417,7 +461,13 @@ Status DebuggerClient::connect(std::unique_ptr<DebuggerTransport> transport, Deb
         if (reg.name.empty() || reg.name.size() > 128 || !utf8(reg.name) || !reg.bits || reg.bits % 8 || reg.bits > 4096 || !names.insert(reg.name).second || !numbers.insert(reg.number).second || reg.bits / 8 > kMaxRsp / 2 - bytes) { transport->close(); return bad("invalid exact RSP register layout"); }
         bytes += reg.bits / 8;
     }
+    // A new connection is a new target generation: the old mappings become
+    // stale records, and only the caller-supplied layout survives.
+    impl_->dropIdentity("new connection");
     std::unique_ptr<Impl> candidate(new Impl); candidate->transport = std::move(transport); candidate->options = options; candidate->state.backend = backend; candidate->state.state = DebuggerState::kConnected;
+    candidate->state.notes = impl_->state.notes; candidate->state.targetGeneration = impl_->state.targetGeneration;
+    candidate->state.staleMappings = impl_->state.staleMappings; candidate->staleMappings = std::move(impl_->staleMappings);
+    candidate->state.registerLayoutEntries = static_cast<u32>(options.registerLayout.size());
     std::sort(candidate->options.registerLayout.begin(), candidate->options.registerLayout.end(), [](const auto& a, const auto& b) { return a.number < b.number; });
     const auto limit = candidate->deadline(); Status status;
     if (backend == DebuggerBackend::kGdbRemote) {
@@ -451,6 +501,10 @@ Status DebuggerClient::connect(std::unique_ptr<DebuggerTransport> transport, Deb
 Status DebuggerClient::attachProcess(u64 pid, const std::string& executable) {
     auto& p = *impl_; if (!p.transport || p.state.backend != DebuggerBackend::kLldbDap || p.attached) return unsupported("Explicit PID attach requires an initialized, unattached LLDB-DAP adapter");
     if (!pid || pid > INT_MAX || executable.size() > 4096 || executable.find('\0') != std::string::npos || !utf8(executable)) return bad("invalid explicit process ID/executable");
+    if (!p.state.identityEstablished || p.state.processId != pid) {
+        p.dropIdentity("attach");
+        p.state.processId = pid; p.state.identityEstablished = true;
+    }
     const auto limit = p.deadline(); u32 id = 0; const auto args = "{\"pid\":" + std::to_string(pid) + ",\"stopOnEntry\":true" + (executable.empty() ? "" : ",\"program\":" + quote(executable)) + '}';
     auto status = p.dapSend("attach", args, &id, limit); if (!status.ok()) return status;
     for (unsigned events = 0; !p.initialized && events < 128; ++events) { status = p.dapMessage(limit); if (!status.ok()) return status; }
@@ -546,6 +600,7 @@ Status DebuggerClient::selectThread(u64 id,u64 processId){
     if(std::none_of(inventory.begin(),inventory.end(),[&](const DebuggerThread& thread){return thread.id==id&&thread.processId==processId;}))return unsupported("Thread no longer exists in current inventory");
     if(p.state.backend==DebuggerBackend::kGdbRemote){std::string reply;status=p.rsp("Hg"+rspThreadText(processId,id),&reply,p.deadline());if(!status.ok())return status;if(reply.empty())return unsupported("RSP server cannot select that thread");if(reply!="OK")return p.fail(bad("invalid RSP thread-selection acknowledgement"));}
     p.changeProcess(processId);
+    p.state.identityEstablished = true;
     p.state.threadId=id;p.state.processId=processId;return Status::success();
 }
 Status DebuggerClient::stackFrames(size_t maximum,std::vector<DebuggerFrame>* out){
@@ -605,14 +660,32 @@ Status DebuggerClient::discoverRegisterLayout(){
     std::vector<DebuggerRegisterSpec> layout;status=readRspTargetDescription(fetch,&layout);
     if(!status.ok())return status.code()==ErrorCode::kBadFormat?p.fail(status):status;
     if(p.state.state!=DebuggerState::kStopped||p.stoppedEpoch!=epoch)return unsupported("Target changed during target XML read");
-    p.options.registerLayout=std::move(layout);return Status::success();
+    p.options.registerLayout=std::move(layout);p.state.registerLayoutEntries=static_cast<u32>(p.options.registerLayout.size());return Status::success();
 }
-Status DebuggerClient::setImageMappings(const std::vector<DebuggerImageMapping>& mappings){
-    if(!mappings.empty()&&impl_->state.supportsMultiprocess&&!impl_->state.processId)return unsupported("Select a process-qualified thread before mapping an image");
-    if(mappings.size()>4096)return bad("image mapping limit exceeded");for(size_t i=0;i<mappings.size();++i){const auto& a=mappings[i];if(!a.size||a.imageStart>kNoAddress-a.size||a.runtimeStart>kNoAddress-a.size||a.module.size()>4096)return bad("invalid image mapping extent");for(size_t j=0;j<i;++j){const auto& b=mappings[j];if((a.imageStart<b.imageStart+b.size&&b.imageStart<a.imageStart+a.size)||(a.runtimeStart<b.runtimeStart+b.size&&b.runtimeStart<a.runtimeStart+a.size))return bad("ambiguous overlapping image mapping");}}impl_->mappings=mappings;return Status::success();
+Status DebuggerClient::setImageMappings(const std::vector<DebuggerImageMapping>& mappings,const std::string& imageId){
+    auto& p=*impl_;
+    if(!mappings.empty()&&p.state.supportsMultiprocess&&!p.state.processId)return unsupported("Select a process-qualified thread before mapping an image");
+    if(mappings.size()>4096)return bad("image mapping limit exceeded");if(imageId.size()>4096||!utf8(imageId))return bad("invalid image identity");
+    for(size_t i=0;i<mappings.size();++i){const auto& a=mappings[i];if(!a.size||a.imageStart>kNoAddress-a.size||a.runtimeStart>kNoAddress-a.size||a.module.size()>4096)return bad("invalid image mapping extent");for(size_t j=0;j<i;++j){const auto& b=mappings[j];if((a.imageStart<b.imageStart+b.size&&b.imageStart<a.imageStart+a.size)||(a.runtimeStart<b.runtimeStart+b.size&&b.runtimeStart<a.runtimeStart+a.size))return bad("ambiguous overlapping image mapping");}}
+    p.archiveMappings();p.mappings=mappings;p.state.activeMappings=mappings.size();p.state.imageId=imageId;
+    for(const auto& mapping:mappings){if(p.state.mappingImageBase==kNoAddress||mapping.imageStart<p.state.mappingImageBase)p.state.mappingImageBase=mapping.imageStart;if(p.state.mappingRuntimeBase==kNoAddress||mapping.runtimeStart<p.state.mappingRuntimeBase)p.state.mappingRuntimeBase=mapping.runtimeStart;}
+    return Status::success();
 }
-Status DebuggerClient::imageToRuntime(Address image,Address* runtime)const{if(!runtime)return bad("missing runtime address output");for(const auto& mapping:impl_->mappings)if(image>=mapping.imageStart&&image-mapping.imageStart<mapping.size){*runtime=mapping.runtimeStart+(image-mapping.imageStart);return Status::success();}return unsupported("Image address has no confirmed runtime mapping");}
-Status DebuggerClient::runtimeToImage(Address runtime,Address* image)const{if(!image)return bad("missing image address output");for(const auto& mapping:impl_->mappings)if(runtime>=mapping.runtimeStart&&runtime-mapping.runtimeStart<mapping.size){*image=mapping.imageStart+(runtime-mapping.runtimeStart);return Status::success();}return unsupported("Runtime address has no confirmed Program mapping");}
+DebuggerAddressMappingState DebuggerClient::addressMappingState(Address image)const{
+    for(const auto& mapping:impl_->mappings)if(image>=mapping.imageStart&&image-mapping.imageStart<mapping.size)return DebuggerAddressMappingState::kActive;
+    for(const auto& stale:impl_->staleMappings)if(image>=stale.mapping.imageStart&&image-stale.mapping.imageStart<stale.mapping.size)return DebuggerAddressMappingState::kStale;
+    return DebuggerAddressMappingState::kUnmapped;
+}
+DebuggerAddressMappingState DebuggerClient::runtimeMappingState(Address runtime)const{
+    for(const auto& mapping:impl_->mappings)if(runtime>=mapping.runtimeStart&&runtime-mapping.runtimeStart<mapping.size)return DebuggerAddressMappingState::kActive;
+    for(const auto& stale:impl_->staleMappings)if(runtime>=stale.mapping.runtimeStart&&runtime-stale.mapping.runtimeStart<stale.mapping.size)return DebuggerAddressMappingState::kStale;
+    return DebuggerAddressMappingState::kUnmapped;
+}
+namespace {
+std::string staleText(const char* kind,const void* generation,const void* processId,const std::string& imageId){std::ostringstream out;out<<"stale "<<kind<<" address: mapped in target generation "<<*static_cast<const u64*>(generation);if(*static_cast<const u64*>(processId))out<<" for process 0x"<<hex(*static_cast<const u64*>(processId));out<<(imageId.empty()?"":" image "+imageId)<<"; re-map after process switch, exec or reconnect";return out.str();}
+}
+Status DebuggerClient::imageToRuntime(Address image,Address* runtime)const{if(!runtime)return bad("missing runtime address output");for(const auto& mapping:impl_->mappings)if(image>=mapping.imageStart&&image-mapping.imageStart<mapping.size){*runtime=mapping.runtimeStart+(image-mapping.imageStart);return Status::success();}for(const auto& stale:impl_->staleMappings)if(image>=stale.mapping.imageStart&&image-stale.mapping.imageStart<stale.mapping.size)return Status::error(ErrorCode::kNotFound,staleText("image",&stale.generation,&stale.processId,stale.imageId));return unsupported("Image address has no confirmed runtime mapping");}
+Status DebuggerClient::runtimeToImage(Address runtime,Address* image)const{if(!image)return bad("missing image address output");for(const auto& mapping:impl_->mappings)if(runtime>=mapping.runtimeStart&&runtime-mapping.runtimeStart<mapping.size){*image=mapping.imageStart+(runtime-mapping.runtimeStart);return Status::success();}for(const auto& stale:impl_->staleMappings)if(runtime>=stale.mapping.runtimeStart&&runtime-stale.mapping.runtimeStart<stale.mapping.size)return Status::error(ErrorCode::kNotFound,staleText("runtime",&stale.generation,&stale.processId,stale.imageId));return unsupported("Runtime address has no confirmed Program mapping");}
 Status DebuggerClient::setBreakpoint(Address address, bool enabled, u32 instructionSize) {
     auto& p = *impl_; auto status = p.stopped(); if (!status.ok()) return status;
     if (!instructionSize || instructionSize > 16) return bad("breakpoint instruction kind must be 1..16 bytes");
@@ -679,7 +752,17 @@ std::string debuggerSnapshotText(const DebuggerSnapshot& snapshot) {
     const char* names[] = {"disconnected", "connected", "stopped", "running", "exited"}; const auto index = static_cast<unsigned>(snapshot.state);
     std::ostringstream out; out << (snapshot.backend == DebuggerBackend::kGdbRemote ? "GDB Remote" : "LLDB-DAP") << ": " << (index < 5 ? names[index] : "unknown") << '\n';
     if (snapshot.threadId && snapshot.processId) out << "process 0x" << std::hex << snapshot.processId << " thread 0x" << snapshot.threadId << std::dec << '\n';
-    else if (snapshot.threadId) out << "thread " << snapshot.threadId << '\n'; if (!snapshot.reason.empty()) out << snapshot.reason << '\n';
+    else if (snapshot.threadId) out << "thread " << snapshot.threadId << '\n';
+    out << "target generation " << snapshot.targetGeneration << (snapshot.identityEstablished ? " established" : " not established") << '\n';
+    if (!snapshot.imageId.empty()) out << "mapped image " << snapshot.imageId << '\n';
+    out << "address mappings: " << snapshot.activeMappings << " active, " << snapshot.staleMappings << " stale";
+    if (snapshot.mappingImageBase != kNoAddress && snapshot.mappingRuntimeBase != kNoAddress)
+        out << "; image base 0x" << std::hex << snapshot.mappingImageBase << " runtime base 0x" << snapshot.mappingRuntimeBase
+            << " aslr slide 0x" << Address(snapshot.mappingRuntimeBase - snapshot.mappingImageBase) << std::dec;
+    out << '\n';
+    if (snapshot.registerLayoutEntries) out << "exact register layout: " << snapshot.registerLayoutEntries << " entries\n";
+    else out << "exact register layout: not established\n";
+    if (!snapshot.reason.empty()) out << snapshot.reason << '\n';
     for (const auto& note : snapshot.notes) out << "note: " << note << '\n'; return out.str();
 }
 }  // namespace mint

@@ -17,6 +17,7 @@
 #include "jni/jni_util.h"
 #include "mint/base/log.h"
 #include "mint/session.h"
+#include "mint/script/lua_runtime.h"
 #include "mint/analysis/cxx_metadata.h"
 #include "mint/plugin/architecture_bridge.h"
 
@@ -207,6 +208,12 @@ Java_com_ccs_mint_core_MintSession_nativeProgress(JNIEnv*, jclass, jlong handle)
     return session == nullptr ? 0 : session->progress();
 }
 
+JNIEXPORT jint JNICALL
+Java_com_ccs_mint_core_MintSession_nativeAnalysisPhase(JNIEnv*, jclass, jlong handle) {
+    Session* session = asSession(handle);
+    return session == nullptr ? 0 : static_cast<jint>(session->analysisPhase());
+}
+
 /// File and image metadata, as a single formatted description. Cheap enough to
 /// build eagerly and it saves a dozen tiny accessors.
 JNIEXPORT jstring JNICALL
@@ -243,7 +250,7 @@ Java_com_ccs_mint_core_MintSession_nativeImageSummary(JNIEnv* env, jclass, jlong
 }
 
 /// Analysis counters, written into a caller-provided array to avoid inventing a
-/// Java class for eight numbers.
+/// Java class for a dozen numbers.
 JNIEXPORT jint JNICALL
 Java_com_ccs_mint_core_MintSession_nativeStats(JNIEnv* env, jclass, jlong handle,
                                                jlongArray out) {
@@ -251,7 +258,7 @@ Java_com_ccs_mint_core_MintSession_nativeStats(JNIEnv* env, jclass, jlong handle
     if (session == nullptr) return 0;
 
     auto values = mint::jni::longArray(env, out);
-    if (!values.valid() || values.length() < 8) return 0;
+    if (!values.valid() || values.length() < 13) return 0;
 
     if (session->isDexLike()) {
         size_t instructions = 0;
@@ -264,7 +271,12 @@ Java_com_ccs_mint_core_MintSession_nativeStats(JNIEnv* env, jclass, jlong handle
         values.data()[5] = 0;
         values.data()[6] = 0;
         values.data()[7] = 0;
-        return 8;
+        values.data()[8] = 0;
+        values.data()[9] = 0;
+        values.data()[10] = 0;
+        values.data()[11] = 0;
+        values.data()[12] = 0;
+        return 13;
     }
     const mint::CodeAnalyzer::Stats& stats = session->analyzer().stats();
     values.data()[0] = static_cast<jlong>(stats.instructions);
@@ -275,7 +287,12 @@ Java_com_ccs_mint_core_MintSession_nativeStats(JNIEnv* env, jclass, jlong handle
     values.data()[5] = static_cast<jlong>(stats.undecodableSites);
     values.data()[6] = static_cast<jlong>(stats.incompleteFunctions);
     values.data()[7] = static_cast<jlong>(stats.functionsFromSweep);
-    return 8;
+    values.data()[8] = static_cast<jlong>(stats.provenEntries);
+    values.data()[9] = static_cast<jlong>(stats.candidateEntries);
+    values.data()[10] = static_cast<jlong>(stats.sharedEntries);
+    values.data()[11] = static_cast<jlong>(stats.tailExitEntries);
+    values.data()[12] = static_cast<jlong>(stats.dataEntries);
+    return 13;
 }
 
 JNIEXPORT jint JNICALL
@@ -487,6 +504,16 @@ Java_com_ccs_mint_core_MintSession_nativeWarnings(JNIEnv* env, jclass, jlong han
     return mint::jni::toJava(env, out);
 }
 
+/// The recovery policy line: which unfinished files of a dead process are
+/// ignored and that history does not survive a process. Empty when closed, the
+/// same convention as `nativeWarnings`.
+JNIEXPORT jstring JNICALL
+Java_com_ccs_mint_core_MintSession_nativeRecoveryText(JNIEnv* env, jclass, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr) return mint::jni::toJava(env, "");
+    return mint::jni::toJava(env, session->recoveryText());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeDecompiledC(JNIEnv* env, jclass, jlong handle,
                                                      jlong address) {
@@ -508,18 +535,25 @@ Java_com_ccs_mint_core_MintSession_nativeDecompileView(JNIEnv* env, jclass, jlon
     auto body = report.text(&anchors);
     const auto diagnostic = std::find_if(report.diagnostics.begin(), report.diagnostics.end(),
         [&report](const auto& entry) { return entry.status == report.status; });
+    // Header: [report, anchors, state, reason, analysis, profile, cell, contract].
+    // The scope travels with the state, so Java never has to read the comment text
+    // or guess which analysis and contract cell a verdict belongs to.
     std::vector<std::string> values{std::move(body), std::move(anchors),
         mint::decompileStatusName(report.status),
-        diagnostic == report.diagnostics.end() ? std::string{} : diagnostic->reason};
-    values.reserve(values.size() + 4 * report.diagnostics.size());
+        diagnostic == report.diagnostics.end() ? std::string{} : diagnostic->reason,
+        report.scope.analysis, report.scope.profile, report.scope.cell, report.scope.contract};
     const auto addressText = [](Address at) {
         char buffer[17];
         std::snprintf(buffer, sizeof(buffer), "%llx", static_cast<unsigned long long>(at));
         return std::string(buffer);
     };
     const auto& code = session->analyzer().code();
+    // Then seven fields per limitation: state, analysis, cell, reason, address, end, action.
+    values.reserve(values.size() + 7 * report.diagnostics.size());
     for (const auto& item : report.diagnostics) {
         values.emplace_back(mint::decompileStatusName(item.status));
+        values.push_back(item.analysis);
+        values.push_back(item.cell);
         values.push_back(item.reason);
         values.push_back(item.address == kNoAddress ? std::string{} : addressText(item.address));
         // A report can point to an undecodable site, a function boundary, or an
@@ -530,6 +564,7 @@ Java_com_ccs_mint_core_MintSession_nativeDecompileView(JNIEnv* env, jclass, jlon
             values.push_back(addressText(item.address + instruction->size));
         else
             values.emplace_back();
+        values.emplace_back(mint::decompileActionName(item.action));
     }
     jclass stringClass = env->FindClass("java/lang/String");
     if (!stringClass) return nullptr;
@@ -629,6 +664,19 @@ Java_com_ccs_mint_core_MintSession_nativeEdit(JNIEnv* env,jclass,jlong handle,jl
     if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
 }
 JNIEXPORT void JNICALL
+Java_com_ccs_mint_core_MintSession_nativeEditBatch(JNIEnv* env,jclass,jlong handle,jstring spec) {
+    auto* session=asSession(handle);
+    if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
+    auto status=session->editBatchText(mint::jni::fromJava(env,spec));
+    if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
+}
+JNIEXPORT jint JNICALL
+Java_com_ccs_mint_core_MintSession_nativeHistoryDepth(JNIEnv* env,jclass,jlong handle,jboolean redo) {
+    auto* session=asSession(handle);
+    if (!session) {mint::jni::throwIllegalState(env,"session is closed");return 0;}
+    return static_cast<jint>(redo?session->redoDepth():session->undoDepth());
+}
+JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeUndo(JNIEnv* env,jclass,jlong handle,jboolean redo) {
     auto* session=asSession(handle);
     if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
@@ -703,9 +751,26 @@ Java_com_ccs_mint_core_MintSession_nativeProgramInfo(JNIEnv* env,jclass,jlong ha
     return mint::jni::toJava(env,kind==0?session->typesText():kind==1?session->memoryBlocksText():kind==2?session->provenanceText(static_cast<Address>(address)):kind==4?session->debugInfoText():kind==5?session->sourceLocationText(static_cast<Address>(address)):kind==6?session->typesCHeaderText():kind==7?session->interproceduralText():mint::cxxMetadataText(session->image()));
 }
 JNIEXPORT jstring JNICALL
-Java_com_ccs_mint_core_MintSession_nativeScript(JNIEnv* env,jclass,jlong handle,jstring source,jboolean allowEdits) {
+Java_com_ccs_mint_core_MintSession_nativeScript(JNIEnv* env,jclass,jlong handle,jstring source,jboolean allowEdits,jobject cancelToken) {
     auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return nullptr;}
-    std::string output;const auto status=session->runScript(mint::jni::fromJava(env,source),allowEdits,&output);
+    mint::ScriptOptions options;
+    options.allowEdits = allowEdits;
+    if (cancelToken != nullptr) {
+        jclass type = env->GetObjectClass(cancelToken);
+        if (type == nullptr) return nullptr;
+        jmethodID get = env->GetMethodID(type, "get", "()Z");
+        env->DeleteLocalRef(type);
+        if (get == nullptr) return nullptr;
+        options.cancellationRequested = [env, cancelToken, get] {
+            return env->CallBooleanMethod(cancelToken, get) == JNI_TRUE || env->ExceptionCheck();
+        };
+    }
+    const auto script = mint::jni::fromJava(env, source);
+    if (env->ExceptionCheck()) return nullptr;
+    std::string output;
+    const auto status = cancelToken == nullptr ? session->runScript(script, allowEdits, &output)
+                                               : mint::runLuaScript(*session, script, options, &output);
+    if (env->ExceptionCheck()) return nullptr;
     if(!status.ok())output+="\n[Script stopped: "+status.toString()+"]\n";
     return mint::jni::toJava(env,output);
 }
@@ -736,6 +801,7 @@ Java_com_ccs_mint_core_MintSession_nativePower(JNIEnv* env,jclass,jlong handle,j
         else status=session->editLocalVariable(static_cast<Address>(address),first,second.substr(0,split),second.substr(split+1));
     }
     else if(op=="plugin-list")output=session->pluginCommandsText();
+    else if(op=="plugin-unload"){status=session->unloadPlugin(first);if(status.ok())output=session->pluginCommandsText();}
     else if(op=="library-import") {status=session->importLibrary(first,flag);if(status.ok())output=flag?session->signatureLibraryText():session->typesText();}
     else if(op=="library-signatures")output=session->signatureLibraryText();
     else if(op=="plugin-run")status=session->runPlugin(first,second,flag,&output);
@@ -752,7 +818,12 @@ Java_com_ccs_mint_core_MintSession_nativePower(JNIEnv* env,jclass,jlong handle,j
     } else if(op=="compare-open-macho") {
         status=session->openComparison(first,second,session->image().arch(),0,0,true);
         if(status.ok())status=session->comparisonCommand("diff",0,0,"",&output);
-    } else if(op=="compare")status=session->comparisonCommand(first,static_cast<Address>(address),static_cast<Address>(value),second,&output);
+    } else if(op=="compare") {
+        // `apply-candidates` is the explicit acceptance of previewed manual
+        // candidates; plain `apply` keeps proven rows only.
+        const bool accept=first=="apply-candidates";
+        status=session->comparisonCommand(accept?"apply":first,static_cast<Address>(address),static_cast<Address>(value),second,&output,accept);
+    }
     else status=mint::Status::error(mint::ErrorCode::kBadFormat,"unknown power-user operation");
     if(!status.ok()){mint::jni::throwIllegalState(env,status.toString());return nullptr;}
     return mint::jni::toJava(env,output);
@@ -767,6 +838,12 @@ JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeReanalyze(JNIEnv* env,jclass,jlong handle) {
     auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return;}
     auto status=session->reanalyze();if(!status.ok())throwAnalysisFailure(env,status);
+}
+JNIEXPORT void JNICALL
+Java_com_ccs_mint_core_MintSession_nativeDiscardDerivedCache(JNIEnv* env,jclass,jlong handle) {
+    auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return;}
+    auto status=session->discardDerivedCache();
+    if(!status.ok())mint::jni::throwIllegalState(env,status.toString());
 }
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeExportPatched(JNIEnv* env,jclass,jlong handle,jstring path) {

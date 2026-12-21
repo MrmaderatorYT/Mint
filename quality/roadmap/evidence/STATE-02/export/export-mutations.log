@@ -1,0 +1,31 @@
+# 2026-12-21 STATE-02 export mutation checks. Each mutant was applied to the final source,
+# the tests below were run, and the source was restored (cmp against the saved final copy: identical).
+#
+# JVM: ./gradlew --no-daemon --offline :app:testDebugUnitTest --tests com.ccs.mint.ui.DocumentExportTest
+# mutant            change in DocumentExport.java                          result (15 tests)
+# no_put_back       a failed overwrite never writes the previous content    3 failed:
+#                   back (always Left.OVERWRITTEN)                            aFailedOverwritePutsThePreviousContentBack,
+#                                                                             anOverwriteThatTheProviderDropsIsPutBackAndVerified,
+#                                                                             anOverwriteWhosePutBackFailsIsReportedAndNeverRemoved
+# no_previous_copy  every document is treated as new (keepPrevious         6 failed:
+#                   returns null), so a failed overwrite removes it           anOccupiedDocumentIsReplacedExactlyWhenTheExportSucceeds,
+#                                                                             aFailedOverwritePutsThePreviousContentBack,
+#                                                                             anOverwriteWhosePutBackFailsIsReportedAndNeverRemoved,
+#                                                                             anOverwriteThatTheProviderDropsIsPutBackAndVerified,
+#                                                                             aPutBackThatTheProviderDropsIsNotReportedAsRestored,
+#                                                                             notEnoughPrivateSpaceForThePreviousCopyTouchesNothing
+# no_read_back      verifyDestination after the export write removed        3 failed:
+#                                                                             silentlyDroppedBytesFailTheReadBackAndTheDocumentIsRemoved,
+#                                                                             anOverwriteThatTheProviderDropsIsPutBackAndVerified,
+#                                                                             aPutBackThatTheProviderDropsIsNotReportedAsRestored
+#
+# Device (emulator-5560, Android 33 arm64), mutant APK, PatchedExportProviderFaultTest:
+# w_mode            ProjectTransfer.exportDocument opens "w", not "wt"      Tests run: 11, Failures: 2
+#                                                                             replacingALongerExistingFileLeavesExactlyTheExport,
+#                                                                             textReportUsesTheSamePolicy
+#                   The read-back still caught the old tail ("The destination holds 262144 of 196616 bytes
+#                   or different content") and the previous file was put back (Left.RESTORED), so the
+#                   failure was reported, not shipped: mutation-w-mode-device.log.
+#
+# Unmutated source: DocumentExportTest 15/15, full JVM suite 127 tests 0 failures (jvm-unit.log);
+# PatchedExportProviderFaultTest 11/11 on the final APK (archive-device/provider-faults.log).

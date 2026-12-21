@@ -1,0 +1,29 @@
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[ 97%] Built target mint_headless
+[100%] Built target mint_elf64_semantics_fixtures
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_control_flow_ast_test
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_feature_test
+[ 27%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_ssa_test
+[  0%] Built target mint_dwarf_corpus_files
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_platform_extensions_test
+[ 16%] Built target mint_lua
+[ 34%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_lua_test
+build guard: 592 build inputs stable during the build

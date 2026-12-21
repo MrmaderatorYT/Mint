@@ -127,6 +127,7 @@ public final class WorkspaceActivity extends MintActivity {
     private com.ccs.mint.plugin.SandboxPluginClient sandboxPlugin;
     private boolean sandboxPreparing;
     private java.util.concurrent.atomic.AtomicBoolean sandboxCopyCancelled;
+    private java.util.concurrent.atomic.AtomicBoolean scriptCancel;
     private RawImportConfig pendingRawImport;
     private long viewGeneration;
 
@@ -155,13 +156,22 @@ public final class WorkspaceActivity extends MintActivity {
     /// Functions the user has open, in the order they were opened. `selected` is
     /// always one of these, or null when none are.
     private final List<FunctionRow> openFunctions = new ArrayList<>();
+    /// The Log pane text. Bounded: a long session must not grow this without limit.
+    private final LogRing logRing = new LogRing();
     private String log = "";
 
     private View empty;
     private View content;
     private LinearProgressIndicator progress;
+    private View openingStatus;
+    private TextView openingPhase;
+    private int openingPhaseLabel;
+    private boolean paneBusy;
     private TextView title;
     private TextView subtitle;
+    private TextView supportStatus;
+    /** Full cell text behind {@link #supportStatus}; null when no cell was resolved. */
+    private String supportDetails;
     private EditText filter;
     private RecyclerView list;
     private TextView text;
@@ -183,6 +193,7 @@ public final class WorkspaceActivity extends MintActivity {
     private Highlighter highlighter;
     private PatchDialogCode patchDialogCode;
     private androidx.appcompat.app.AlertDialog betaNotice;
+    private boolean betaNoticeConsidered;
     private int dimColour;
     private int pane = Pane.FUNCTIONS;
     private long listingAddress;
@@ -224,9 +235,14 @@ public final class WorkspaceActivity extends MintActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable progressPoll = new Runnable() {
         @Override public void run() {
-            if (progress.getVisibility() != View.VISIBLE) return;
-            progress.setProgress(model == null ? 0 : model.progress());
-            main.postDelayed(this, 200);
+            if (!model.isOpening() || isFinishing() || isDestroyed()
+                    || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
+            int label = model.openingPhaseLabel();
+            if (label != openingPhaseLabel) {
+                openingPhase.setText(label);
+                openingPhaseLabel = label;
+            }
+            main.postDelayed(this, 120);
         }
     };
 
@@ -248,6 +264,10 @@ public final class WorkspaceActivity extends MintActivity {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
+                if (model.isOpening()) {
+                    model.cancel();
+                    return;
+                }
                 if (navigateBack()) return;
                 setEnabled(false);
                 try {
@@ -264,10 +284,13 @@ public final class WorkspaceActivity extends MintActivity {
         pendingAddress = model.selectedAddress();
         listingAddress = model.listingAddress();
         if (state != null) {
-            pane = state.getInt("pane", pane);
-            pendingAddress = state.getLong("selected", pendingAddress);
-            listingAddress = state.getLong("listing", listingAddress);
-            model.rememberWorkspace(pendingAddress, listingAddress, pane);
+            // A replacement may have completed after this Activity saved its prior project.
+            if (model.openedProjectId() == null) {
+                pane = state.getInt("pane", pane);
+                pendingAddress = state.getLong("selected", pendingAddress);
+                listingAddress = state.getLong("listing", listingAddress);
+                model.rememberWorkspace(pendingAddress, listingAddress, pane);
+            }
             String rawArch = state.getString("pendingRawArch");
             if (rawArch != null) {
                 try{pendingRawImport = new RawImportConfig(rawArch,state.getLong("pendingRawBase"),state.getLong("pendingRawEntry"));}
@@ -286,8 +309,12 @@ public final class WorkspaceActivity extends MintActivity {
         empty = findViewById(R.id.empty);
         content = findViewById(R.id.content);
         progress = findViewById(R.id.progress);
+        openingStatus = findViewById(R.id.opening_status);
+        openingPhase = findViewById(R.id.opening_phase);
         title = findViewById(R.id.title);
         subtitle = findViewById(R.id.subtitle);
+        supportStatus = findViewById(R.id.support_status);
+        supportStatus.setOnClickListener(view -> showSupportDetails());
         filter = findViewById(R.id.filter);
         list = findViewById(R.id.list);
         text = findViewById(R.id.text);
@@ -320,15 +347,14 @@ public final class WorkspaceActivity extends MintActivity {
         findViewById(R.id.help).setOnClickListener(v -> WorkspaceHelp.show(this));
         findViewById(R.id.about).setOnClickListener(v -> showLicences());
         findViewById(R.id.project_actions).setOnClickListener(v -> showProjectActions());
-        showBetaNoticeOnce();
-        if (betaNotice != null) {
-            betaNotice.setOnDismissListener(dialog -> main.post(this::showInitialLessonGuide));
-        }
         findViewById(R.id.try_example).setOnClickListener(v -> returnToWelcome(true));
         cancel.setOnClickListener(v -> {
-            if(sandboxPlugin!=null)sandboxPlugin.close();
+            if (scriptCancel != null) {
+                scriptCancel.set(true);
+                cancel.setEnabled(false);
+            } else if (model.isOpening()) model.cancel();
+            else if(sandboxPlugin!=null)sandboxPlugin.close();
             else if(sandboxPreparing && sandboxCopyCancelled!=null)sandboxCopyCancelled.set(true);
-            else model.cancel();
         });
 
         filter.addTextChangedListener(new TextWatcher() {
@@ -358,21 +384,39 @@ public final class WorkspaceActivity extends MintActivity {
         });
 
         model.state().observe(this, current -> {
-            busy(current.phase == WorkspaceViewModel.Phase.OPENING);
-            if (current.phase != WorkspaceViewModel.Phase.EMPTY) {
-                // Restore the shell for a pending open, results, or a failure log.
+            MintSession active = model.session();
+            if (active != null && !model.isOpening() && !betaNoticeConsidered) {
+                // Let the opening phase and Stop remain accessible on the first open.
+                betaNoticeConsidered = true;
+                showBetaNoticeOnce();
+            }
+            if (active != null && session != active) {
+                if (session != null) resetReplacedWorkspace();
+                onOpened(model.name());
+                // An unfinished save or a lost history is never silent: the
+                // recovery policy line of this project goes into the log.
+                String recovery = active.recoveryText().trim();
+                if (!recovery.startsWith("recovery: no unfinished")) appendLog(recovery);
+            }
+            updateBusy();
+            if (active == null && current.phase == WorkspaceViewModel.Phase.OPENING) {
+                empty.setVisibility(View.GONE);
+                content.setVisibility(View.GONE);
+                supportStatus.setVisibility(View.GONE);
+                supportDetails = null;
+            } else if (current.phase == WorkspaceViewModel.Phase.FAILED) {
+                String error = getString(R.string.ws_open_failed, current.message);
+                appendLog(error);
+                if (active != null) {
+                    showProjectError(error);
+                    return;
+                }
                 empty.setVisibility(View.GONE);
                 content.setVisibility(View.VISIBLE);
-            }
-            if (current.phase == WorkspaceViewModel.Phase.READY) {
-                session = model.session();
-                onOpened(current.name);
-            } else if (current.phase == WorkspaceViewModel.Phase.FAILED) {
-                appendLog(getString(R.string.ws_open_failed, current.message));
                 selectPane(Pane.LOG);
             } else if (current.phase == WorkspaceViewModel.Phase.CANCELED) {
-                appendLog(current.message == null ? getString(R.string.ws_analysis_cancelled) : current.message);
-                if (session == null) selectPane(Pane.LOG);
+                if (active == null) returnToWelcome(false);
+                else appendLog(getString(R.string.ws_open_cancelled));
             }
         });
 
@@ -391,10 +435,8 @@ public final class WorkspaceActivity extends MintActivity {
                 Uri uri = intent.getData();
                 if (uri == null) uri = IntentCompat.getParcelableExtra(intent, EXTRA_INPUT, Uri.class);
                 if (uri == null) return;
-                if (ACTION_CLONE.equals(intent.getAction())) {
-                    resetOpeningView(uri);
-                    model.openClone(this, uri);
-                } else open(uri, null);
+                if (ACTION_CLONE.equals(intent.getAction())) model.openClone(this, uri);
+                else open(uri, null);
                 break;
             case ACTION_PROJECT:
                 String id = intent.getStringExtra(EXTRA_ID);
@@ -412,7 +454,20 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        updateBusy();
+    }
+
+    @Override
+    protected void onStop() {
+        main.removeCallbacks(progressPoll);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        main.removeCallbacks(progressPoll);
         if (pseudoDiagnosticsDialog != null) pseudoDiagnosticsDialog.dismiss();
         showGuideOnOpen = false;
         if (learnGuide != null) learnGuide.dismiss();
@@ -420,6 +475,7 @@ public final class WorkspaceActivity extends MintActivity {
         betaNotice = null;
         super.onDestroy();
         if(sandboxCopyCancelled!=null)sandboxCopyCancelled.set(true);
+        if (scriptCancel != null) scriptCancel.set(true);
         if(sandboxPlugin!=null){sandboxPlugin.close();sandboxPlugin=null;}
         // The ViewModel owns both the worker and native handle. onDestroy is also
         // the normal rotation callback, so closing either here loses the analysis.
@@ -427,12 +483,11 @@ public final class WorkspaceActivity extends MintActivity {
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle out) {
-        out.putInt("pane", pane);
-        out.putLong("selected", selected == null ? -1 : selected.entry);
-        out.putLong("listing", listingAddress);
+        out.putInt("pane", model.pane());
+        out.putLong("selected", model.selectedAddress());
+        out.putLong("listing", model.listingAddress());
         out.putString(STATE_PROJECT, model.openedProjectId());
         if(pendingRawImport!=null){out.putString("pendingRawArch",pendingRawImport.architecture);out.putLong("pendingRawBase",pendingRawImport.baseAddress);out.putLong("pendingRawEntry",pendingRawImport.entryAddress);}
-        model.rememberWorkspace(selected == null ? -1 : selected.entry, listingAddress, pane);
         super.onSaveInstanceState(out);
     }
 
@@ -556,6 +611,7 @@ public final class WorkspaceActivity extends MintActivity {
                 })
                 .setOnCancelListener(d -> remember.run())
                 .show();
+        betaNotice.setOnDismissListener(dialog -> main.post(this::showInitialLessonGuide));
     }
 
     /**
@@ -697,27 +753,22 @@ public final class WorkspaceActivity extends MintActivity {
         if(request==TRACKING_LOAD_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null)trackingDocument(data.getData(),false);
         if(request==PROJECT_SAVE_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null)exportProjectTo(data.getData());
         if(request==PROJECT_OPEN_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null) {
-            resetOpeningView(data.getData()); model.importProjectArchive(this, data.getData());
+            model.importProjectArchive(this, data.getData());
         }
         if(request==DEBUG_IMPORT_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null)importExternalDebug(data.getData());
     }
 
     private void open(@NonNull Uri uri,@Nullable RawImportConfig config) {
-        resetOpeningView(uri);
         model.open(this, uri,config);
     }
 
-    private void resetOpeningView(@NonNull Uri uri) {
+    private void resetReplacedWorkspace() {
         advanceViewGeneration();
         learnGuideButton.setVisibility(View.GONE);
         sourceListing = null;
         restoreSourceScroll = null;
         reverseListing = null;
         restoreListingScroll = null;
-        session = null;
-        empty.setVisibility(View.GONE);
-        content.setVisibility(View.VISIBLE);
-        appendLog(getString(R.string.ws_opening, uri.getLastPathSegment()));
         selected = null;
         pendingAddress = -1;
         functions.clear();
@@ -725,7 +776,6 @@ public final class WorkspaceActivity extends MintActivity {
         adapter.submit(new ArrayList<>());
         graph.setNodes(new ArrayList<>());
         openFunctions.clear();
-        history.clear();
         updateSelectionChip();
     }
 
@@ -743,6 +793,79 @@ public final class WorkspaceActivity extends MintActivity {
         appendLog(session.imageSummary());
         appendLog(session.warnings());
         loadFunctions();
+        loadSupport(session);
+    }
+
+    /**
+     * The matrix cell of the file that just opened, in the status line and the log.
+     *
+     * <p>Runs on the worker because it reads the image summary and the memory map;
+     * the two native strings are cheap, but they still belong off the UI thread.
+     * The row can be missing for a plugin decoder, and that is a cell of its own.
+     */
+    private void loadSupport(@NonNull MintSession active) {
+        final RawImportConfig config = model.rawConfig();
+        worker.execute(() -> {
+            String line;
+            String details;
+            try {
+                SupportMatrix matrix = SupportMatrix.load(getApplicationContext());
+                String format;
+                String isa;
+                String order;
+                if (config != null && !config.machOSlice) {
+                    // Raw imports have no container to read the triple from.
+                    format = "raw";
+                    isa = config.decoderId();
+                    order = config.bigEndian ? "big" : "little";
+                } else {
+                    format = null;
+                    isa = null;
+                    order = null;
+                    for (String row : active.imageSummary().split("\n")) {
+                        if (row.startsWith("format=")) format = row.substring("format=".length());
+                        else if (row.startsWith("arch=")) isa = row.substring("arch=".length());
+                    }
+                    for (String row : active.memoryBlocks().split("\n")) {
+                        if (row.startsWith("Data byte order: ")) {
+                            order = row.startsWith("Data byte order: big") ? "big" : "little";
+                        }
+                    }
+                }
+                SupportMatrix.Row cell = matrix.resolve(format, isa, order);
+                line = SupportMatrix.statusLine(cell, format, isa, null);
+                details = matrix.details(cell);
+            } catch (Exception | LinkageError failure) {
+                final String reason = String.valueOf(failure.getMessage());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || active != session) return;
+                    supportStatus.setText(getString(R.string.ws_support_unavailable, reason));
+                    supportStatus.setVisibility(View.VISIBLE);
+                });
+                return;
+            }
+            final String shown = line;
+            final String full = details;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || active != session) return;
+                supportStatus.setText(getString(R.string.ws_support_status, shown));
+                supportStatus.setContentDescription(getString(R.string.ws_support_open, shown));
+                supportStatus.setVisibility(View.VISIBLE);
+                supportDetails = full;
+                appendLog(getString(R.string.ws_support_log, shown) + "\n" + full);
+            });
+        });
+    }
+
+    private void showSupportDetails() {
+        if (supportDetails == null || supportDetails.isEmpty()) return;
+        androidx.appcompat.app.AlertDialog dialog =
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.ws_support_title)
+                        .setMessage(supportDetails)
+                        .setPositiveButton(R.string.ws_close, null)
+                        .create();
+        dialog.show();
     }
 
     private void loadFunctions() {
@@ -1333,13 +1456,15 @@ public final class WorkspaceActivity extends MintActivity {
                     final MintSession.DecompileView view = active.decompileResult(function.entry);
                     final int headerEnd = view.report.indexOf('\n');
                     body = headerEnd < 0 ? view.report
-                            : decompileStatusLine(view.status) + view.report.substring(headerEnd);
+                            : decompileStatusLine(view.status, view.scope) + view.report.substring(headerEnd);
                     anchors = view.anchors;
                     details = view;
                 }
             } catch (RuntimeException e) {
                 body = getString(R.string.ws_decompile_failed, e.getMessage());
-                if (!ir) body = decompileStatusLine(MintSession.DecompilationStatus.ERROR) + "\n" + body;
+                if (!ir) body = decompileStatusLine(MintSession.DecompilationStatus.ERROR,
+                        new MintSession.CompletenessScope("decompile", "unlisted", "unlisted", "unlisted"))
+                        + "\n" + body;
             }
             final CharSequence result = highlighter.code(
                     body == null || body.isEmpty() ? getString(R.string.ws_no_output) : body);
@@ -1399,13 +1524,36 @@ public final class WorkspaceActivity extends MintActivity {
         int margin = Math.round(24 * getResources().getDisplayMetrics().density);
         reasons.setPaddingRelative(margin, 0, margin, margin / 2);
         scroll.addView(reasons);
+        // The scope first: a partial in `decompile` and a budget stop in
+        // `discovery` are different limits, and the cell says which contract bounds it.
+        TextView scope = new TextView(this);
+        scope.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        scope.setPadding(0, margin / 2, 0, 0);
+        scope.setText(getString(R.string.ws_decompile_scope, result.scope.analysis,
+                result.scope.cell, result.scope.contract));
+        reasons.addView(scope);
         for (MintSession.DecompileDiagnostic item : result.diagnostics) {
             TextView reason = new TextView(this);
             reason.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
             reason.setPadding(0, margin / 2, 0, 0);
+            String detail = getString(R.string.ws_decompile_reason_stage, item.analysis, item.reason);
             reason.setText(item.address != null && item.instructionEnd == null
-                    ? getString(R.string.ws_decompile_reason_address, item.reason, item.address) : item.reason);
+                    ? getString(R.string.ws_decompile_reason_address, detail, item.address) : detail);
             reasons.addView(reason);
+            int action = switch (item.action) {
+                case "inspect-listing" -> R.string.ws_decompile_action_listing;
+                case "inspect-cfg" -> R.string.ws_decompile_action_cfg;
+                case "review-prototype" -> R.string.ws_decompile_action_abi;
+                case "review-type" -> R.string.ws_decompile_action_type;
+                case "use-listing-or-ir" -> R.string.ws_decompile_action_budget;
+                default -> 0;
+            };
+            if (action != 0) {
+                TextView guidance = new TextView(this);
+                guidance.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+                guidance.setText(action);
+                reasons.addView(guidance);
+            }
             if (item.address != null && item.instructionEnd != null) {
                 MaterialButton jump = new MaterialButton(this, null,
                         com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -1430,8 +1578,10 @@ public final class WorkspaceActivity extends MintActivity {
         dialog.show();
     }
 
-    private String decompileStatusLine(MintSession.DecompilationStatus status) {
-        return getString(R.string.ws_decompile_status_line, getString(decompileStatusLabel(status)));
+    private String decompileStatusLine(MintSession.DecompilationStatus status,
+                                       MintSession.CompletenessScope scope) {
+        return getString(R.string.ws_decompile_status_line, getString(decompileStatusLabel(status)),
+                scope.analysis, scope.cell);
     }
 
     private static int decompileStatusLabel(MintSession.DecompilationStatus status) {
@@ -1561,25 +1711,32 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private void busy(boolean value) {
+        paneBusy = value;
+        updateBusy();
+    }
+
+    private void updateBusy() {
+        boolean opening = model.isOpening();
+        boolean value = paneBusy || opening;
         returnToWelcome.setEnabled(!value);
         learnGuideButton.setEnabled(!value);
-        if (value) {
-            progress.setIndeterminate(false);
-            progress.setMax(100);
-            progress.setVisibility(View.VISIBLE);
-            main.removeCallbacks(progressPoll);
-            main.post(progressPoll);
-        } else {
-            main.removeCallbacks(progressPoll);
-            progress.setVisibility(View.INVISIBLE);
-        }
-        boolean canCancel = model.isOpening() || sandboxPreparing || sandboxPlugin != null;
-        cancel.setVisibility(value && canCancel ? View.VISIBLE : View.GONE);
+        findViewById(R.id.open).setEnabled(!opening);
+        findViewById(R.id.open_another).setEnabled(!opening);
+        findViewById(R.id.project_actions).setEnabled(!opening);
+        progress.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
+        boolean canCancel = opening || (paneBusy && (scriptCancel != null || sandboxPreparing || sandboxPlugin != null));
+        cancel.setEnabled(scriptCancel == null || !scriptCancel.get());
+        openingStatus.setVisibility(canCancel ? View.VISIBLE : View.GONE);
+        openingPhase.setVisibility(opening ? View.VISIBLE : View.INVISIBLE);
+        main.removeCallbacks(progressPoll);
+        if (opening) progressPoll.run();
+        else openingPhaseLabel = 0;
     }
 
     private void appendLog(@Nullable String message) {
         if (message == null || message.isEmpty()) return;
-        log = log.isEmpty() ? message : log + "\n" + message;
+        logRing.append(message);
+        log = logRing.text();
         if (pane == Pane.LOG) text.setText(log);
     }
 
@@ -1634,7 +1791,18 @@ public final class WorkspaceActivity extends MintActivity {
                     }).setNegativeButton(android.R.string.cancel,null).show();
         } else if (which == 2) editAddress(listingAddress);
         else if (which == 3) showReferences(listingAddress);
-        else if(which==4 || which==5) { MintSession active = session; mutateProject(() -> active.undoEdit(which == 5)); }
+        else if(which==4 || which==5) {
+            MintSession active = session;
+            final boolean redo = which == 5;
+            // Undo history is session-only. An empty stack here is a real "nothing
+            // to reverse" — after a reopen or an import — not a failed replay, so
+            // the message says so instead of showing a status code.
+            mutateProject(() -> {
+                if ((redo ? active.redoDepth() : active.undoDepth()) == 0)
+                    throw new IllegalStateException(getString(redo ? R.string.ws_nothing_to_redo : R.string.ws_nothing_to_undo));
+                active.undoEdit(redo);
+            });
+        }
         else if(which==6)showMemoryBlocks();
         else if(which==7)showTypeManager();
         else if(which==8)showReport(getString(R.string.ws_provenance),active -> active.provenance(listingAddress));
@@ -1659,6 +1827,21 @@ public final class WorkspaceActivity extends MintActivity {
         else if(which==24){final long function=selected==null?listingAddress:selected.entry;showReport(getString(R.string.ws_abi_storage),s->s.abi(function));}
         else if(which==25)pickDocument(DEBUG_IMPORT_REQUEST);
         else if(which==26)preparePseudoCExport();
+        else if(which==27)confirmDiscardDerivedCache();
+    }
+
+    // The derived cache is the only state thrown away here, and a full analysis
+    // rebuilds it immediately. The analysis log names the discard, so the user can
+    // tell a recovery apart from an ordinary reanalysis.
+    private void confirmDiscardDerivedCache() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ws_discard_cache_title)
+                .setMessage(R.string.ws_discard_cache_explanation)
+                .setPositiveButton(R.string.ws_discard_cache, (d,w) -> {
+                    final MintSession active=session;if(active==null)return;
+                    mutateProject(() -> { active.discardDerivedCache(); active.reanalyze(); });
+                })
+                .setNegativeButton(android.R.string.cancel,null).show();
     }
 
     private void pickDocument(int request) {
@@ -1705,11 +1888,8 @@ public final class WorkspaceActivity extends MintActivity {
             java.io.File temporary=new java.io.File(getCacheDir(),"mint-tracking-"+java.util.UUID.randomUUID()+".bin");String result;
             try {
                 if(save) {
-                    active.comparison("save",0,0,temporary.getAbsolutePath());
-                    try(java.io.InputStream input=new java.io.FileInputStream(temporary);java.io.OutputStream output=getContentResolver().openOutputStream(document,"wt")) {
-                        if(output==null)throw new java.io.IOException(getString(R.string.ws_tracking_open_destination));
-                        byte[] buffer=new byte[8192];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);
-                    }
+                    // Same transfer policy as the patched export (state-transactions.md section 6, "Document exports").
+                    ProjectTransfer.export(this,document,staged->active.comparison("save",0,0,staged.getAbsolutePath()));
                     result=getString(R.string.ws_tracking_saved);
                 } else {
                     try(java.io.InputStream input=getContentResolver().openInputStream(document);java.io.FileOutputStream output=new java.io.FileOutputStream(temporary)) {
@@ -1718,7 +1898,8 @@ public final class WorkspaceActivity extends MintActivity {
                     }
                     result=active.comparison("load",0,0,temporary.getAbsolutePath());
                 }
-            }catch(Exception e){result=getString(save ? R.string.ws_tracking_save_failed : R.string.ws_tracking_load_failed, e.getMessage());}
+            }catch(Exception e){result=save ? ProjectTransfer.exportMessage(this, R.string.ws_tracking_save_failed, e)
+                    : getString(R.string.ws_tracking_load_failed, e.getMessage());}
             finally{if(temporary.exists())temporary.delete();}
             final String body=result;main.post(()->{if(isDestroyed() || active!=session)return;busy(false);displayReport(getString(R.string.ws_tracking_short),body);});
         });
@@ -1840,10 +2021,23 @@ public final class WorkspaceActivity extends MintActivity {
     }
     private void showNativePlugins() {
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_plugins)
-                .setItems(new String[]{getString(R.string.ws_plugin_load_trusted), getString(R.string.ws_plugin_list_commands), getString(R.string.ws_plugin_run_command), getString(R.string.ws_plugin_run_isolated)},(d,which)->{
+                .setItems(new String[]{getString(R.string.ws_plugin_load_trusted), getString(R.string.ws_plugin_list_commands), getString(R.string.ws_plugin_run_command), getString(R.string.ws_plugin_run_isolated), getString(R.string.ws_plugin_unload)},(d,which)->{
                     if(which==0)pickDocument(PLUGIN_REQUEST);
                     else if(which==1)showReport(getString(R.string.ws_plugin_commands),MintSession::pluginCommands);
                     else if(which==3)pickDocument(SANDBOX_PLUGIN_REQUEST);
+                    else if(which==4) {
+                        // Trust is revocable: a loaded plugin can be taken back without
+                        // reopening the project, and the list names the ID to use.
+                        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+                        EditText id=new EditText(this);id.setHint(R.string.ws_plugin_unload_hint);fields.addView(id);
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_plugin_unload_title)
+                                .setView(fields).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.ws_run,(a,b)->{
+                                    String plugin=id.getText().toString().trim();
+                                    if(plugin.isEmpty()){showProjectError(getString(R.string.ws_plugin_bad_args));return;}
+                                    showReport(getString(R.string.ws_plugin_unload_report),s->s.unloadPlugin(plugin));
+                                    advanceViewGeneration();openFunctions.clear();loadFunctions();
+                                }).show();
+                    }
                     else {
                         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
                         EditText command=new EditText(this);command.setHint("plugin-id/command-id");fields.addView(command);
@@ -2006,7 +2200,7 @@ public final class WorkspaceActivity extends MintActivity {
                 }).show();
     }
 
-    private void promptScript(String source) {
+    void promptScript(String source) {
         final MintSession active=session;if(active==null)return;
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
         EditText input=new EditText(this);input.setTypeface(Typeface.MONOSPACE);input.setText(source);input.setMinLines(5);input.setMaxLines(14);fields.addView(input);
@@ -2014,11 +2208,22 @@ public final class WorkspaceActivity extends MintActivity {
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(getString(R.string.advanced_script_title))
                 .setMessage(getString(R.string.advanced_script_help))
                 .setView(fields).setNegativeButton(android.R.string.cancel,null).setPositiveButton(getString(R.string.advanced_run),(dialog,which) -> {
-                    final String text=input.getText().toString();final boolean allow=edits.isChecked();advanceViewGeneration();busy(true);
+                    final String text=input.getText().toString();final boolean allow=edits.isChecked();
+                    if (scriptCancel != null) return;
+                    var token = new java.util.concurrent.atomic.AtomicBoolean();
+                    scriptCancel = token;
+                    advanceViewGeneration();busy(true);
                     worker.execute(() -> {
-                        String result;try{result=active.runScript(text,allow);}catch(RuntimeException e){result=e.getMessage();}
+                        String result;
+                        try {
+                            result = token.get() ? getString(R.string.advanced_script_cancelled)
+                                    : active.runScript(text, allow, token);
+                        } catch (RuntimeException error) {
+                            result = error.getMessage();
+                        }
                         final String output=result;
                         main.post(() -> {
+                            scriptCancel = null;
                             if(isDestroyed() || active!=session)return;busy(false);
                             displayReport(getString(R.string.advanced_script_output),output);
                             if(allow){pendingAddress=selected==null?-1:selected.entry;openFunctions.clear();loadFunctions();}
@@ -2507,12 +2712,13 @@ public final class WorkspaceActivity extends MintActivity {
         }
         worker.execute(() -> {
             String message;
-            try (java.io.OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
-                if (output == null) throw new java.io.IOException(getString(R.string.ws_export_dest_failed));
-                output.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            try {
+                // Same transfer policy as the patched export (state-transactions.md section 6, "Document exports").
+                ProjectTransfer.export(this, destination, staged -> java.nio.file.Files.write(staged.toPath(),
+                        report.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.CREATE_NEW));
                 message = getString(R.string.ws_pseudo_exported);
             } catch (Exception e) {
-                message = getString(R.string.ws_export_failed, e.getMessage());
+                message = ProjectTransfer.exportMessage(this, R.string.ws_export_failed, e);
             }
             final String outcome = message;
             main.post(() -> { if (!isDestroyed()) showProjectError(outcome); });
@@ -2526,22 +2732,22 @@ public final class WorkspaceActivity extends MintActivity {
     private void exportPatchedTo(Uri destination, @Nullable PatchReview review) {
         final MintSession active=session;if(active==null)return;busy(true);
         worker.execute(() -> {
-            java.io.File temporary=new java.io.File(getCacheDir(),"mint-export-"+java.util.UUID.randomUUID()+".bin");
             String failure=null;
             try {
-                if (review != null) {
-                    if (active != model.session()) throw new IllegalStateException(getString(R.string.ws_workspace_changed_export));
-                    review.requireCurrent(active);
-                }
-                active.exportPatchedCopy(temporary.getAbsolutePath());
-                try(java.io.InputStream input=new java.io.FileInputStream(temporary);java.io.OutputStream output=getContentResolver().openOutputStream(destination,"wt")) {
-                    if(output==null)throw new java.io.IOException(getString(R.string.ws_export_dest_failed));
-                    byte[] buffer=new byte[65536];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);
-                }
-            }catch(Exception e){failure=e.getMessage();}
-            finally {if(temporary.exists())temporary.delete();}
+                // Built and synced privately before the document is opened, then
+                // synced, read back and compared. A failure removes a new document,
+                // or writes back and verifies the previous content of one the user
+                // chose to replace (state-transactions.md section 6, "Document exports").
+                ProjectTransfer.export(this, destination, staged -> {
+                    if (review != null) {
+                        if (active != model.session()) throw new IllegalStateException(getString(R.string.ws_workspace_changed_export));
+                        review.requireCurrent(active);
+                    }
+                    active.exportPatchedCopy(staged.getAbsolutePath());
+                });
+            }catch(Exception e){failure=ProjectTransfer.exportMessage(this, R.string.ws_export_failed, e);}
             final String error=failure;
-            main.post(() -> {if(isDestroyed() || active!=session)return;busy(false);showProjectError(error==null?getString(R.string.ws_patched_exported):getString(R.string.ws_export_failed, error));});
+            main.post(() -> {if(isDestroyed() || active!=session)return;busy(false);showProjectError(error==null?getString(R.string.ws_patched_exported):error);});
         });
     }
 
@@ -2553,25 +2759,21 @@ public final class WorkspaceActivity extends MintActivity {
                 model.rawConfig(),model.selectedAddress(),model.listingAddress(),model.pane());
         busy(true);
         worker.execute(() -> {
-            java.io.File temporary=null;String failure=null;
+            String failure=null;
             try {
                 if(active!=model.session())throw new java.io.IOException(getString(R.string.ws_workspace_changed_backup));
-                temporary=java.io.File.createTempFile("mint-project-", ".mintproj",getCacheDir());
-                ProjectArchive.write(new java.io.FileOutputStream(temporary),binary.getParentFile(),metadata,
-                        new java.util.concurrent.atomic.AtomicBoolean());
-                try(java.io.InputStream input=new java.io.FileInputStream(temporary);
-                    java.io.OutputStream output=getContentResolver().openOutputStream(destination,"wt")) {
-                    if(output==null)throw new java.io.IOException(getString(R.string.ws_backup_destination_failed));
-                    byte[] buffer=new byte[65536];int count;
-                    while((count=input.read(buffer))!=-1)if(count!=0)output.write(buffer,0,count);
-                }
-            }catch(Exception error){failure=error.getMessage();}
-            finally {if(temporary!=null && temporary.exists())temporary.delete();}
+                // Staged privately, confirmed-empty destination, synced and read
+                // back; an unverified destination is removed when the provider allows.
+                ProjectArchive.backup(binary.getParentFile(), metadata, getCacheDir(),
+                        ProjectTransfer.document(this, destination), new java.util.concurrent.atomic.AtomicBoolean(),
+                        ProjectArchive.Checkpoint.NONE);
+            } catch (Exception error) {
+                failure = ProjectTransfer.backupMessage(this, error);
+            }
             final String error=failure;
             main.post(() -> {
                 if(isDestroyed() || active!=session)return;busy(false);
-                showProjectError(error==null?getString(R.string.ws_backup_ok):
-                        getString(R.string.ws_backup_failed, error));
+                showProjectError(error==null?getString(R.string.ws_backup_ok):error);
             });
         });
     }

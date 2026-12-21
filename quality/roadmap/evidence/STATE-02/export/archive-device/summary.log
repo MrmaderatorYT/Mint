@@ -1,0 +1,24 @@
+# app-debug.apk sha256 0e732a0baff56f7e7d7fca56985ec110f748ba0b2d04d96b7fdf7e781d38fac6 (device copy hashed identical)
+# app-debug-androidTest.apk sha256 bcfef5a1b217ceaebe03ef0a33c1e5eb2f3dc2b1095501fd7f7a88c964d32811 (device copy hashed identical)
+# device sdk_gphone64_arm64 API 33 arm64-v8a serial emulator-5560
+# 2026-12-21T18:24:32Z ANDROID_SERIAL=emulator-5560 MINT_ARCHIVE_LOGS=quality/roadmap/evidence/STATE-02/export/archive-device sh app/src/androidTest/run_archive_process_death.sh
+PASS backup:staging: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:staged: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:opened: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:partial: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:closed: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:verified: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:provider-death: died at the boundary, verified in a new process; exit reason 12 status 0 (depends on provider com.ccs.mint.test/com.ccs.mint.provider.FaultDocumentsProvider in dying proc com.ccs.mint.test:faultdocuments (adj -10000))
+PASS restore:manifest: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:input: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:validated: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:prepared: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:published: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:provider-death: died at the boundary, verified in a new process; exit reason 2 status 9 (null) survived: Restore failed: The storage provider stopped responding. No project was created.
+PASS export:staged: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS export:opened: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS export:partial: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS export:overwrite: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS provider faults: OK (20 tests)
+# exit 0
+# 2026-12-21T18:24:59Z done

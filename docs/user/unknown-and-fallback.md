@@ -1,0 +1,141 @@
+# Unknown and fallback behaviour
+
+Mint is allowed to fail to prove something. It is not allowed to hide that it
+failed. This page shows what an unproven or unsupported result looks like so you
+can tell it apart from a good one.
+
+Status of this page: `verified here` on commit `4dcfdf3`. Every block below is
+real output from the host build against `app/src/main/assets/libmintdemo.so`
+except where marked otherwise.
+
+## The outcome model
+
+Decompilation reports one of `complete`, `partial`, `unsupported`,
+`budget-exhausted`, `cancelled`, `error`. The status is a header line in the
+output, not a colour or an icon that disappears when you scroll:
+
+```text
+/* Decompilation status: partial */
+/* partial: Instruction semantics are unmodeled: fcsel (0x4874) */
+```
+
+The same status travels to the JSON export, the batch report
+(`analysis_status`) and the Android pane. `partial` and `complete` are the two
+statuses that produce usable output; the rest still print their diagnostics.
+
+## An unmodelled instruction
+
+```c
+    /* unmodelled instruction #357 (fcsel); register, memory and control effects may be unknown */
+    v38 = op_undefined();
+```
+
+Three things happen at once: the instruction stays in the output, the affected
+values become `op_undefined()`, and the result is downgraded to `partial`. Any
+value derived from it is treated as unknown, so later folding is conservative
+instead of wrong. An unmodelled instruction never disappears.
+
+## Incomplete control flow
+
+Partial flow is visible in three places:
+
+```text
+/* partial: Branch leaves the recovered function (0x47ac) */
+    (void)(0x48f0); /* transfer target */
+    __builtin_trap(); /* stop at the edge of the recovered code */
+```
+
+the `5 incomplete` field of `summary` (of 18 edges), and the empty successor
+cells in `cfg` output. A branch Mint could not resolve is printed with its
+computed target and no fake continuation.
+
+## Budget exhaustion and cancellation
+
+Long or pathological functions stop at explicit bounds (nested IR/SSA work,
+indirect-flow values and rounds, discovery instructions). The result says
+`budget-exhausted`; the partial listing and IR below the bound stay available.
+Cancellation is distinct: `cancelled`, and the headless exit status is 130
+instead of 1, so automation can tell "user stopped it" from "it failed".
+
+## A wrong address
+
+```console
+$ ./build/hosttest/mint_headless app/src/main/assets/libmintdemo.so decompile 0xffffffffffffffff
+/* Decompilation status: error */
+/* error: Decompilation: not-found: no analyzed function at this address */
+mint_headless: decompilation: error
+$ echo $?
+1
+```
+
+The error is printed **and** the process exits non-zero. (This was a defect
+before: the text said `error` while the process exited 0, so batch jobs counted
+it as success.)
+
+## An unavailable operation
+
+```console
+$ ./build/hosttest/mint_headless app/build/intermediates/apk/androidTest/debug/app-debug-androidTest.apk json
+{"schema":1,"error":"DEX export is not supported yet"}
+mint_headless: JSON export is unsupported for DEX/APK
+$ echo $?
+1
+```
+
+DEX/APK is a legacy path: it loads and lists, but there is no interpreter,
+assembler, patch export or native ABI storage. You get a stated refusal, not an
+empty success.
+
+## An input Mint cannot interpret
+
+Unknown raw architecture, missing mapping and wrong byte order are rejected
+before analysis:
+
+```console
+$ ./build/hosttest/mint_headless app/src/main/assets/libmintdemo.so --raw mips 0x0 0x0 listing 0x0
+mint_headless: unknown raw architecture (see mint.architectures() in Lua; load its explicitly trusted decoder first)
+```
+
+Likewise `--raw-endian big` without `--raw` fails, and a bad patch target is
+named:
+
+```console
+$ ./build/hosttest/mint_headless app/src/main/assets/libmintdemo.so edit 0x8b00 patch 1f 20 03 d5
+mint_headless: bad-format: patch must be uniquely mapped and file-backed
+```
+
+`0x8b00` is inside the writable segment but in the zero-fill tail
+(`file-backed 448 / 1760`), so it cannot carry a patch.
+
+## Related visible fallbacks
+
+| Situation | What you see |
+| --- | --- |
+| Unsupported prototype storage (for example `@aapcs32-vfp` or a Windows ARM64 PE) | The ABI operation fails with the unsupported convention named; listing and scalar analysis still work. |
+| Conflicting inferred layout | The layout is dropped, the decompiler keeps comments and `uintptr_t`, and no field expressions are invented. |
+| Stale or invalid analysis snapshot | Reopen falls back to full discovery with a `restored`/`fallback` diagnostic in the Log instead of trusting the cache. |
+| Indirect target not proven | The call or branch stays unknown and the owning CFG is incomplete. |
+| Skip or unsupported record in DWARF/PDB | The record defers; the report states what was skipped and identity mismatches are fatal. |
+
+## What to do with a fallback
+
+The Pseudo-C details dialog identifies the stage and suggests the next step for each reason. When the address belongs to a decoded instruction, the dialog links to its listing row. Headless reports keep the same address and include `analysis` and `action` in the diagnostic header.
+
+| Reason | Headless action | Next step |
+| --- | --- | --- |
+| Instruction cannot be modeled | `inspect-listing` | Run `listing ADDRESS` and compare with `ir ADDRESS`. |
+| Branch or call target is unresolved | `inspect-cfg` | Run `cfg ADDRESS` and inspect the transfer and its successors at the reported site. |
+| ABI argument or return value cannot be bound | `review-prototype` | Review the callee prototype and target ABI storage before relying on its shown values. |
+| Inferred layouts conflict | `review-type` | Compare the observations at the reported call and apply a verified layout in the Data Type Manager. |
+| Analysis reached its budget | `use-listing-or-ir` | Continue at the reported function in Listing or IR. |
+
+1. Read the address in the diagnostic and look at the listing there. A real
+   prologue, call or ordinary arithmetic instruction that falls back is a
+   coverage defect worth reporting; a rare/system instruction is expected.
+2. Do not trust a value printed from `op_undefined()` descendants. Supply the
+   missing fact yourself: authoritative prototype, explicit data definition or a
+   type. Explicit declarations win over heuristics.
+3. Re-run **Reanalyze** after a patch or a type change. It always performs full
+   discovery, so nothing stale survives it.
+4. If a supported file falls back in normal code, record the format/ISA pair and
+   the address; [Known issues](known-issues.md) says where that goes.

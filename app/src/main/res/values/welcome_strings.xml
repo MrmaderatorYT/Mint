@@ -10,6 +10,20 @@
     <string name="welcome_saved">Saved projects</string>
     <string name="welcome_saved_empty">Open or clone a binary to create a project.</string>
     <string name="welcome_saved_entry">%1$s\n%2$s</string>
+    <string name="welcome_saved_unnamed">Project %1$s</string>
+    <string name="welcome_saved_details">%1$s · %2$s\n%3$s</string>
+    <string name="welcome_saved_date">Last saved %1$s</string>
+    <string name="welcome_saved_no_date">No saved Program</string>
+    <string name="welcome_saved_ready">Program saved</string>
+    <string name="welcome_saved_input_only">Input only</string>
+    <string name="welcome_saved_active">Open in workspace</string>
+    <string name="welcome_saved_unavailable">Cannot reopen</string>
+    <string name="welcome_project_open">Open project</string>
+    <string name="welcome_project_delete">Delete project</string>
+    <string name="welcome_project_delete_confirmation">Delete “%1$s” and its local edits? Copies outside this project stay available.</string>
+    <string name="welcome_project_deleted">Project deleted.</string>
+    <string name="welcome_project_delete_cleanup">Project removed from the list. Some private files could not be deleted.</string>
+    <string name="welcome_project_delete_failed">Could not delete the project: %1$s</string>
     <string name="welcome_no_picker">No document picker is available on this device.</string>
 
     <string name="learn_title">Learn</string>

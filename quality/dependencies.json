@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "inputs": [
+    {
+      "path": "app/third_party/capstone",
+      "version": "Capstone 6.0.0 Alpha10 plus Mint changes",
+      "source": "app/src/main/res/raw/third_party_licenses.txt",
+      "sha256": "587417f28b1b15583588ebf969c9c238dff1f45b2463bb5905a6ee5d1da72770"
+    },
+    {
+      "path": "app/third_party/lua-5.5.1",
+      "version": "Lua 5.5.1",
+      "source": "app/src/main/res/raw/third_party_licenses.txt",
+      "sha256": "8ec7d3e18ad5105963588a3663c9e81989d48365d7c3d163b2915e322d3a938d"
+    },
+    {
+      "path": "gradle/wrapper/gradle-wrapper.jar",
+      "version": "Gradle Wrapper JAR",
+      "source": "https://gradle.org/release-checksums/",
+      "sha256": "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3"
+    },
+    {
+      "path": "gradle/libs.versions.toml",
+      "version": "Direct Maven and Android toolchain version catalog",
+      "source": "gradle/libs.versions.toml",
+      "sha256": "15c7c9ec7dd93894b926c00c310cd9ee2f906d941df83fae8786ea1e9c9857f3"
+    },
+    {
+      "path": "gradle/verification-metadata.xml",
+      "version": "Gradle verification metadata for direct and transitive Maven dependencies",
+      "source": "gradle/libs.versions.toml",
+      "sha256": "63f62aa58798a0dbafcd1210680652851879a75f6d62b279f3b54643b3de2506"
+    }
+  ],
+  "gradle_distribution": {
+    "archive": "gradle-8.13-bin.zip",
+    "sha256": "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78",
+    "source": "https://gradle.org/release-checksums/"
+  },
+  "platform_libraries": [
+    "Android NDK log, android and zlib",
+    "host system zlib"
+  ]
+}

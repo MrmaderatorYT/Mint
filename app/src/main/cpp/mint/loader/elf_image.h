@@ -11,6 +11,7 @@
 #include "mint/base/types.h"
 #include "mint/loader/elf_types.h"
 #include "mint/loader/memory_map.h"
+#include "mint/patch/patch_boundary.h"
 
 namespace mint {
 
@@ -145,6 +146,24 @@ public:
     void resetPatches();
     bool fileOffsetAt(Address address, size_t length, u64* offset) const;
 
+    /// Mapped bytes and metadata are separate layers. A patch always changes the
+    /// mapped bytes; the parsed metadata (headers, section list, symbols,
+    /// relocations, unwind and debug tables) is never re-read from the patched
+    /// bytes. These accessors expose that boundary so callers never present the
+    /// overlay as a freshly parsed file.
+    ///
+    /// Names of the *original container* regions a patch has landed in. Empty
+    /// while patches only touch plain code or data, which is the case that needs
+    /// no disclaimer.
+    const std::vector<std::string>& patchedMetadata() const { return patchedMetadata_; }
+    /// True when a patch landed in the container header or its tables-of-tables:
+    /// entry point, segment layout, section list and table counts are still the
+    /// original file's.
+    bool patchedHeader() const { return patchedHeader_; }
+    /// Every metadata region of the original container, sorted by address.
+    /// Computed once from the original file, so later patches cannot move it.
+    const std::vector<ContainerRegion>& metadataRegions() const;
+
     bool loaded() const { return loaded_; }
 
     Arch arch() const { return arch_; }
@@ -197,6 +216,8 @@ public:
 
     const ElfSection* findSection(const std::string& name) const;
     const ElfSymbol* findSymbol(const std::string& name) const;
+    /// The first relocation recorded for a slot, or null if none exists.
+    const ElfRelocation* relocationAt(Address address) const;
 
     /// Reads a pointer-sized value at `at`, taking relocations into account.
     ///
@@ -260,6 +281,10 @@ private:
 
     void addWarning(std::string message);
 
+    /// Captures the header, table-of-tables and table ranges of the original
+    /// file, converted to mapped addresses. Idempotent.
+    void collectMetadataRegions() const;
+
     /// The dynamic-symbol name for index `index`, resolved through whichever
     /// string table we managed to locate.
     std::string dynamicSymbolName(u32 index) const;
@@ -273,6 +298,11 @@ private:
     MemoryMap originalMemory_;
     std::vector<ElfSection> originalSections_;
     std::unordered_map<Address, std::shared_ptr<std::vector<u8>>> patchStorage_;
+    /// Container-metadata boundary of the overlay, see patchedMetadata().
+    mutable std::vector<ContainerRegion> metadataRegions_;
+    mutable bool metadataRegionsCollected_ = false;
+    std::vector<std::string> patchedMetadata_;
+    bool patchedHeader_ = false;
     Arch arch_ = Arch::kUnknown;
     /// Sorted ARM mapping/function mode changes: true is Thumb, false is ARM.
     std::vector<std::pair<Address, bool>> armModes_;

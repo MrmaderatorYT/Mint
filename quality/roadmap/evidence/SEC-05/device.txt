@@ -1,0 +1,3 @@
+google/sdk_gphone64_arm64/emu64a:13/TE1A.240213.009/12342917:userdebug/dev-keys
+arm64-v8a
+33

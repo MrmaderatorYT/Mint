@@ -13,18 +13,26 @@ bool u16at(ByteView data, u64 off, u16* out) { return data.read(off, out); }
 
 Status DexImage::load(ByteView data) {
     *this = {};
-    data_ = data;
     if (data.size() < 112 || std::memcmp(data.data(), "dex\n", 4) != 0 || data.data()[7] != 0)
         return Status::error(ErrorCode::kBadFormat, "not a DEX image");
-    u32 fileSize = 0, headerSize = 0, endian = 0, stringCount = 0, typeCount = 0, protoCount = 0, fieldCount = 0, methodCount = 0, classCount = 0, checksum = 0;
+    u32 fileSize = 0, headerSize = 0, endian = 0, stringCount = 0, typeCount = 0, protoCount = 0, fieldCount = 0, fieldOffset = 0, methodCount = 0, classCount = 0, checksum = 0;
     if (!u32at(data, 32, &fileSize) || !u32at(data, 36, &headerSize) || !u32at(data, 40, &endian) || headerSize != 112 || endian != 0x12345678 ||
         !u32at(data, 8, &checksum) || !u32at(data, 56, &stringCount) || !u32at(data, 60, &stringIdsOff_) || !u32at(data, 64, &typeCount) || !u32at(data, 68, &typeIdsOff_) ||
-        !u32at(data, 72, &protoCount) || !u32at(data, 76, &protoIdsOff_) || !u32at(data, 80, &fieldCount) || !u32at(data, 88, &methodCount) ||
+        !u32at(data, 72, &protoCount) || !u32at(data, 76, &protoIdsOff_) || !u32at(data, 80, &fieldCount) || !u32at(data, 84, &fieldOffset) || !u32at(data, 88, &methodCount) ||
         !u32at(data, 92, &methodIdsOff_) || !u32at(data, 96, &classCount) || !u32at(data, 100, &classDefsOff_))
         return Status::error(ErrorCode::kTruncated, "truncated DEX header");
-    if (fileSize > data.size() || stringCount > 1000000 || typeCount > 1000000 || methodCount > 1000000 || classCount > 100000)
+    if (fileSize < headerSize || fileSize > data.size() || stringCount > 1000000 || typeCount > 1000000 || methodCount > 1000000 || classCount > 100000)
         return Status::error(ErrorCode::kBadFormat, "invalid DEX sizes");
-    if (fileSize >= 12 && adler32(1, reinterpret_cast<const Bytef*>(data.data() + 12), fileSize - 12) != checksum)
+    data = data.subview(0, fileSize);
+    data_ = data;
+    if (!data.covers(stringIdsOff_, static_cast<u64>(stringCount) * 4) ||
+        !data.covers(typeIdsOff_, static_cast<u64>(typeCount) * 4) ||
+        !data.covers(protoIdsOff_, static_cast<u64>(protoCount) * 12) ||
+        !data.covers(fieldOffset, static_cast<u64>(fieldCount) * 8) ||
+        !data.covers(methodIdsOff_, static_cast<u64>(methodCount) * 8) ||
+        !data.covers(classDefsOff_, static_cast<u64>(classCount) * 32))
+        return Status::error(ErrorCode::kTruncated, "DEX table extends beyond declared file size");
+    if (adler32(1, reinterpret_cast<const Bytef*>(data.data() + 12), fileSize - 12) != checksum)
         return Status::error(ErrorCode::kBadFormat, "DEX checksum mismatch");
     stringOffsets_.resize(stringCount); strings_.resize(stringCount);
     for (u32 i = 0; i < stringCount; ++i) {
@@ -40,7 +48,8 @@ Status DexImage::load(ByteView data) {
         if (!u16at(data, methodIdsOff_ + i * 8, &classIndex) || !u16at(data, methodIdsOff_ + i * 8 + 2, &protoIndex) || !u32at(data, methodIdsOff_ + i * 8 + 4, &nameIndex)) return Status::error(ErrorCode::kTruncated, "invalid DEX method");
         DexMethod method; method.index = i; method.classDescriptor = typeAt(classIndex); method.name = stringAt(nameIndex);
         u32 protoShorty = 0, returnType = 0, parameters = 0;
-        if (u32at(data, protoIdsOff_ + protoIndex * 12, &protoShorty) && u32at(data, protoIdsOff_ + protoIndex * 12 + 4, &returnType) && u32at(data, protoIdsOff_ + protoIndex * 12 + 8, &parameters)) {
+        if (protoIndex < protoCount &&
+            u32at(data, protoIdsOff_ + protoIndex * 12, &protoShorty) && u32at(data, protoIdsOff_ + protoIndex * 12 + 4, &returnType) && u32at(data, protoIdsOff_ + protoIndex * 12 + 8, &parameters)) {
             method.prototype = stringAt(protoShorty) + ":" + typeAt(returnType);
             if (parameters) { u32 count = 0; if (u32at(data, parameters, &count) && count < 10000) for (u32 p = 0; p < count; ++p) { u16 type = 0; if (u16at(data, parameters + 4 + p * 2, &type)) method.prototype += "," + typeAt(type); } }
         }
@@ -75,6 +84,7 @@ std::string DexImage::stringAt(u32 index) const { return index < strings_.size()
 std::string DexImage::typeAt(u32 index) const { return index < typeIds_.size() ? stringAt(typeIds_[index]) : "?"; }
 
 bool DexImage::readCode(u32 codeOffset, DexMethod* method) {
+    if (!data_.covers(codeOffset, 16)) return false;
     u16 registers = 0, ins = 0, outs = 0, tries = 0; u32 insns = 0;
     if (!u16at(data_, codeOffset, &registers) || !u16at(data_, codeOffset + 2, &ins) || !u16at(data_, codeOffset + 4, &outs) || !u16at(data_, codeOffset + 6, &tries) || !u32at(data_, codeOffset + 12, &insns) || insns > 1u << 20 || !data_.covers(codeOffset + 16, insns * 2ull)) return false;
     method->registersSize = registers; method->insSize = ins; method->outsSize = outs; method->code.resize(insns);

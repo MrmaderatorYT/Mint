@@ -1,0 +1,1931 @@
+{
+  "gates": {
+    "HARD-01": {
+      "status": "open"
+    },
+    "HARD-02": {
+      "status": "open"
+    },
+    "HARD-03": {
+      "status": "open"
+    },
+    "HARD-04": {
+      "status": "open"
+    },
+    "HARD-05": {
+      "status": "open"
+    },
+    "HARD-06": {
+      "status": "open"
+    },
+    "HARD-07": {
+      "status": "open"
+    },
+    "HARD-08": {
+      "status": "open"
+    },
+    "HARD-09": {
+      "status": "open"
+    },
+    "HARD-10": {
+      "status": "open"
+    }
+  },
+  "phases": {
+    "A": {
+      "evidence": [
+        "quality/releases/1.0-baseline/report.md"
+      ],
+      "note": "Scope підписано роадмапом, AGENTS.md, протоколом і acceptance journeys; реєстр P0/P1 у known-issues і леджері; baseline виміряний реальними прогонами (матриця 48/528, 11 підвищених профілів, 20+ хост-наборів із числами, fuzz-обв'язка 7/7 і 3/3, 23 тести контракту manifest); відсотків немає, некритичне винесено в розділ невідомого (пристрій, 24 CPU-години кампаній, червоний pr, RC-докази).",
+      "status": "pass",
+      "updated": "2026-12-14T09:27:02+00:00"
+    },
+    "B": {
+      "evidence": [
+        "quality/releases/phase-b/report.md"
+      ],
+      "note": "All 29 phase-B tasks closed with evidence; no known open P0 in base journeys; edit/reopen/cache equivalence proven on host and emulator.",
+      "status": "pass",
+      "updated": "2026-12-21T18:29:27+00:00"
+    },
+    "C": {
+      "status": "open"
+    },
+    "D": {
+      "status": "open"
+    },
+    "E": {
+      "status": "open"
+    },
+    "F": {
+      "status": "open"
+    },
+    "G": {
+      "status": "open"
+    }
+  },
+  "revision": 174,
+  "roadmap_sha256": "936385565621660b703b675e5db2ba90444ea64a628e6133e479c3b3fc518788",
+  "schema_version": 1,
+  "tasks": {
+    "ABI-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ABI-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/ABI-02/report.md",
+        "quality/roadmap/evidence/ABI-02/ctest.log",
+        "app/hosttest/interprocedural_prototypes_main.cpp",
+        "docs/production/abi-binding-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:56:18+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:52:09+00:00",
+          "note": "",
+          "owner": "roadmap_b_abi_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Аргумент виклику прив'язується до параметра лише коли збігаються значення, ширина і місце зберігання: одна таблиця conventionLayout живить і configure(), і новий abiArgumentSlots(), тож доказ звіряється з тим самим розкладом, що й розміщення. Регістрові слоти несуть байтове зміщення, стекові - зміщення caller SP з return address і Windows shadow. Стан kNoBinding/kUnproven/kProven із сталою причиною; непідтверджений вхід більше не розширює параметр і не обмежує викликувача. Покрито додатними (повна ширина і байт на AAPCS64/SysV64, стековий аргумент через store на entry SP+8, недоторканий слот лишається доведеним) і від'ємними (clobbered слот без ширини, 32-біт у 64-бітному слоті, store на SP+16 для позиції SP+8, чужа конвенція). Прогнано: mint_interprocedural_test 118 checks, mint_aapcs_aggregate_tests 121 checks, ctest по 13 ABI/aggreagate/state-тестах -> 13/13 passed, mint_verify_support_matrix exit 0 з 4 юніт-тестами OK. Межі: стекові входи доводяться лише store'ом у блоці виклику, стекова опалубка фіксована вісьмома позиціями, Windows-висновок поки дефолтиться в SysV64, variadic і FP/aggregate входи за ABI-01/03.",
+      "owner": "roadmap_b_abi_02",
+      "status": "done"
+    },
+    "ABI-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ABI-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ABI-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "AUTO-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "AUTO-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "AUTO-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "CFG-01": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/qualification/cfg-01/notes.md",
+        "app/hosttest/function_origin_main.cpp",
+        "app/hosttest/function_origin_probe_test.cmake"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:56:13+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:38:37+00:00",
+          "note": "",
+          "owner": "roadmap_b_cfg_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Function-entry стан тепер несе доказ: proven (авторитетне джерело або точний call site), candidate, shared, tail-exit, data?. Порядок фіксований, exit оцінює ціль, а не тіло, що випадає. Тіло ріжеться на чужому вході (detachAbsorbedEntries), shared-вхід лишається, інтеріорний пролог AArch64 сіється з захистом за межами символа, restore перераховує ті самі розрізи, тож кеш без похідних полів валідовує. Стан несе інтерфейс: лічильники, Entry evidence/fall-off у provenance, entryEvidence+exitsTo у JSON. 62 перевірки на парах фікстур, серед них fall-through розріз проти злиття, острів за jump table проти поглинання, bl-ціль proven проти b-сусіда, придушення за символом, дані після ret. Прогнано: function_origin_test 62 checks, ctest по 15 CFG/decompile-тестах -> 15/15 passed, повна збірка blk-07 чиста. Межі: сівба прологів лише AArch64 (на x86-64 ріжеться тільки вже авторитетний корінь), псевдо-C обірваного тіла кінчається трапом, а не синтезованим переходом (CFG-04/05).",
+      "owner": "roadmap_b_cfg_01",
+      "status": "done"
+    },
+    "CFG-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "CFG-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "CFG-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "CFG-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "CORE-01": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/contract_mirror_test.py",
+        "app/hosttest/control_flow_ast_main.cpp",
+        "quality/core-01/README.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:40:01+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T02:18:06+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Одна модель повноти наскрізь: complete/partial/unsupported/budget-exhausted/cancelled/error зі скоупом (аналіз/профіль/клітина/контракт) і причиною; complete визначається для конкретного аналізу, не для файла. Стан проходить через native API, JNI (8-польовий заголовок), UI, headless-команду completeness і JSON-експорт; DEX-експорт став unsupported із причиною замість голого error. note() клюється на (аналіз, причина), тож пізніший повний субаналіз не підвищує partial. Рукописне дзеркало матриці закрито тестом contract_mirror_test.py в обидві сторони, 13 винятків задокументовані. Прогнано: mint_control_flow_ast_test 1489 перевірок, mint_program_platform_test passed, PlatformJniProbe 250 перевірок, headless/export тести (batch, script, elf64 semantics і production-semantics обидвох ISA) -> 6/6 passed, gradle compileDebugJavaWithJavac чисто, matrix verifier з юніт-тестами зелений. Межі: UI перевірено лише компіляцією, без автоматичного assert; один неповторюваний segfault у fieldBase без першопричини (три чисті прогони поспіль); engine розв'язує форму лоадера, тож другий профіль тієї ж форми недосяжний незалежно від клітин матриці.",
+      "owner": "roadmap_b_core_01",
+      "status": "done"
+    },
+    "CORE-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+        "quality/roadmap/evidence/CORE-02/report.md",
+        "app/hosttest/ssa_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T09:54:34+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Світжа перевірка під ASan/UBSan пройшла: таблиця ефектів, unknown flags/registers, clobbers, бар’єр пам’яті та спрощення через ssa_opaque_join. Межі зафіксовано в аудиті фази B.",
+      "owner": "roadmap_b_core_02",
+      "status": "done"
+    },
+    "CORE-03": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/control_flow_ast_main.cpp",
+        "app/hosttest/ssa_main.cpp",
+        "quality/roadmap/evidence/CORE-03-boundaries.md",
+        "docs/production/exception-flow-boundary.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T10:41:04+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T14:10:16+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Stage-boundary verification completed and the defect it exposed fixed: the SSA builder now fills pad phi arguments from the throwing call's clobbers (block-scoped edge attribute, liveness includes exception successors), and verify() names the offending edge. Verifier kept authoritative (edge is CFG-validated, phi already placed, only the argument write was missing). Boundary matrix extended with loader, discovery and exception-pad negatives through Session/decompileIr/decompileSsa: each rejects with bad-format, a '<stage> boundary: ' prefix, no published C and the raw-IR fallback named; pad case also has a positive half that publishes C. Emitter address-callee cast fixed so the cast arity matches the first-argument form. Verified: mint_ssa_test 0/0/0/0/0/0/0 on libc++_shared.so (was ssa-verify 60), mint_probe verifier failures 0, ctest ssa|control_flow_ast|decompile|exception_metadata|stage_boundary 5/5, run.sh jni 250 checks 0 failures. Limits: exception edge metadata is block-scoped (first call of the block), approximate for later regions; intrinsic blocks fall back to block-end fill; no dedicated optimized-SSA negative because decompileSsa does not simplify.",
+      "owner": "roadmap_b_core_03",
+      "status": "done"
+    },
+    "CORE-04": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/optimization_soundness_main.cpp",
+        "app/hosttest/optimization_soundness_c_test.cmake",
+        "quality/roadmap/evidence/CORE-04-optimization-audit.md",
+        "docs/production/optimization-soundness.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T10:41:31+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T11:27:05+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_04",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "Shift-count masking made consistent in fold, interpreter and emitter (count reduced mod destination width) so emitted C no longer relies on host shift UB; division/remainder emitted inline with per-operand sign extension instead of the never-defined op_div*/op_rem* helpers (previously generated C with any division did not compile); wide INT_MIN/-1 guard now compares __int128 min. New suite: hand-written masked oracle, raw-vs-oracle, simplified-vs-raw and emitted-C-vs-oracle differential, 354 executed C cases under -fsanitize=undefined -fno-sanitize-recover plus 18 trap cases; barrier fixtures keep the disjoint fact and drop the stale one after indirect call/intrinsic/atomic store/partial overlap. Verified by independent run: optimization_soundness_c passed, negative control (mask removed) fails, affected suites 15/15 and elf64 semantics 6/6. Limits: wide quotient truncated not faulted, rotl/clz/mulhi still undefined helpers, single-thread memory model (ISA-04).",
+          "owner": "roadmap_b_core_04",
+          "status": "done"
+        },
+        {
+          "at": "2026-12-16T12:11:31+00:00",
+          "note": "Фаза B 2026-12-16: SHL AL,8 при AL=1 дає 0 в незалежному x86-64 еталоні, згенерований C на свіжій збірці дає 1 зі статусом complete. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_core_04",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:26:25+00:00",
+          "note": "Фаза B 2026-12-16: SHL AL,8 при AL=1 дає 0 в незалежному x86-64 еталоні, згенерований C на свіжій збірці дає 1 зі статусом complete. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_core_04",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Corrected x86 narrow register-shift semantics. ASan/UBSan 8/8, independent C oracle for 3420 results and 570 branches.",
+      "owner": "roadmap_b_core_04",
+      "status": "done"
+    },
+    "CORE-05": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/types_main.cpp",
+        "app/hosttest/program_platform_main.cpp",
+        "app/hosttest/interprocedural_memory_main.cpp",
+        "quality/roadmap/evidence/CORE-05-provenance.md",
+        "docs/production/type-provenance.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T10:41:35+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T11:02:26+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_05",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Provenance store split into ordered origins (user/debug/analysis/runtime observation/heuristic) with per-fact proof bound, sorted bounded dependencies and a machine conflict reason; confidence is persisted but excluded from precedence and bound. Runtime observations enter via Session::observeType through the type-library edit transaction. Verified: mint_types_test 219 checks incl. confidence-100 heuristic vs confidence-0 evidence, sampled-vs-proven, kOutranked/kCaveated/kEqualRank, v3 roundtrip and v1/v2 read, 6 negative validations; mint_program_platform_test observeType with undo/redo/reopen/JSON survival; interprocedural_memory stale-fact retention. Limit: propose() (analysis evidence) has no production consumer yet, TYPE-05; observeType has no UI caller.",
+      "owner": "roadmap_b_core_05",
+      "status": "done"
+    },
+    "CORE-06": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/determinism_main.cpp",
+        "quality/roadmap/evidence/CORE-06-determinism.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T10:41:41+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T12:02:04+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Determinism pinned and defended: functions_ is canonicalised by entry before the exception/CFG warning passes, and warnings_ are published through publishWarnings() (sort then cap) at the true publication points instead of mid-function, including reanalyzeChanged. New determinism suite compares two independent analyses semantically (instructions/ids/flow, functions/origins/decode modes/entry evidence, callees, exits, callers, resolved jumps, CFG blocks+edges+predecessors+exception edges, stats, warnings; sorted instruction and function order) and re-compares whole-program Session exports; positives: rerun, two shuffle seeds, fully reversed roots/excluded ranges, reversed and shuffled decompiler call order, two concurrent Sessions; negatives: flipped decoded byte changes analysis and exports, an instruction-budget change changes analysis, and the permutation really differs. 843 checks, 20x repeat runs green on both tests. Limits: addWarning still caps while collecting, so >256 warnings keep emission order before the publication sort; no fixture emits per-function exception warnings, so that half is a guard; export comparison capped at 200 functions.",
+      "owner": "roadmap_b_core_06",
+      "status": "done"
+    },
+    "CORE-07": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/CORE-07/report.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-16T12:11:31+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:31:56+00:00",
+          "note": "",
+          "owner": "roadmap_b_core_07",
+          "status": "in_progress"
+        }
+      ],
+      "note": "All five fallback paths report reason, stage, address and actionable guidance. Four sanitized CTests and 15 real JNI checks passed.",
+      "owner": "roadmap_b_core_07",
+      "status": "done"
+    },
+    "DBGDATA-01": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/debug_identity_main.cpp",
+        "docs/production/debug-identity.md",
+        "quality/runs/dbgdata01/report.md",
+        "quality/runs/dbgdata01/ctest.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:56:25+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:32:33+00:00",
+          "note": "",
+          "owner": "roadmap_b_dbgdata_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Identity external debug objects перевіряється окремо за кожним видом доказу: debuglink CRC, ELF build-ID, split-unit ID, PDB RSDS GUID і age. Реальний mismatch падає навіть з allowUnverified=true, односторонній доказ = mismatch, підтвердження користувача лишається тільки для випадку без жодного доказу (PE без RSDS). Додано 99 семантичних перевірок на синтезованих фікстурах: accept/mismatch/one-sided у обидві сторони для кожного виду, окремі GUID і age, обрізаний PDB і мутований об'єкт доводять, що identity передує парсингу. Прогнано: mint_debug_identity_test 99 checks passed, ctest -R 'dwarf|pdb|debug_identity|external_debug|codeview|pe32|big_endian|msvc|rtti' -> 24/24 passed. Межі: Mach-O LC_UUID ще не порівнюється, автопошуку шляху немає, split-імпорт вимагає build-ID лише коли він є з обох боків.",
+      "owner": "roadmap_b_dbgdata_01",
+      "status": "done"
+    },
+    "DBGDATA-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DBGDATA-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DBGDATA-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DBGDATA-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-14T01:58:05+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
+      "note": "",
+      "owner": "roadmap_b_dbgdata_05",
+      "status": "in_progress"
+    },
+    "DBGDATA-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DIFF-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DIFF-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/DIFF-02/report.md",
+        "quality/roadmap/evidence/DIFF-02/version_tracking.log",
+        "app/hosttest/version_tracking_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T02:00:02+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T09:26:04+00:00",
+          "note": "",
+          "owner": "roadmap_b_diff_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Перенесення анотацій під контрактом: preview показує пропозиції й конфлікти, identity binding доводить пару, застосування лише за явним --accept-candidates/apply-candidates, undo атомарний із перевіркою identity значення, з відкатом при збої посередині. Доведені пари переносять name/comment/prototype/type-library із доказом на рядок; патч вимагає сусідній якір і побайтово ідентичні оригінальні байти; приблизна пара лишається пропозицією, типи й патчі не стають edits без прийняття. Прогнано: version_tracking 511 перевірок, platform_extensions 91, program_recovery passed, headless comparison прийняття, mintcore зібрано під JDK 17. Межі: JNI-перемикач це лише назва операції, Android-екрани мусять слати apply-candidates і жоден інструментальний прогін це не покриває; перенесення типів гейтиться цілим планом; undo не переживає reopen і відмовляє після пізнішої правки.",
+      "owner": "roadmap_b_diff_02",
+      "status": "done"
+    },
+    "DYN-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DYN-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/DYN-02/report.md",
+        "quality/roadmap/evidence/DYN-02/ctest.log",
+        "app/hosttest/debugger_portability_main.cpp",
+        "docs/production/security-model.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:56:33+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:34:07+00:00",
+          "note": "",
+          "owner": "roadmap_b_dyn_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Явна identity цілі з поколінням, image identity (дайджест входу), image/runtime base і слайд ASLR; стани unmapped/stale/active. Switch process, exec/exit, reconnect, attach іншого PID і protocol failure скидають маппінги й register layout; застаріла адреса відповідає kNotFound з діагностикою, що називає покоління, старий процес і образ, а не резолвиться в новий процес. Покрито записаними стрімами: зміна ASLR-бази рухає адреси, той самий TID в іншому процесі = switch, reconnect не воскрешає маппінги, перший read після disconnect одразу stale, re-map бере нову базу. Прогнано: mint_debugger_portability_tests 170 checks, mint_debugger_test 20777 checks, ctest -R 'debugger|external_debug|platform_extensions|headless' -> 8/8 passed. Межі: сирі runtime-команди memory/break/pc слайдом не перекладаються, RSP не має exec-нотифікації, архів діагностики обмежений 64 записами, реальні GDB/LLDB за DYN-03.",
+      "owner": "roadmap_b_dyn_02",
+      "status": "done"
+    },
+    "DYN-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DYN-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "DYN-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "FMT-01": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/FMT-01/report.md",
+        "quality/roadmap/evidence/FMT-01/native_loaders_real_arm64.log",
+        "app/hosttest/native_loader_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:54:48+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T02:18:03+00:00",
+          "note": "",
+          "owner": "roadmap_b_fmt_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Checked arithmetic і явні відмови в лоадері: addSegment повертає bool і відхиляє нульовий розмір і завертання адресного простору; elf_image читає магію як kTruncated, ходить по таблицях інкрементним курсором, перевіряє p_filesz > p_memsz, wrap віртуальних діапазонів (сегмент відкидається з попередженням), вирівнювання p_align, вхід у невиконувану/змаповану пам'ять, overflow RELR, відмову обрізаних секцій; ZIP-інфляція отримала межі розміру й CRC. На реальних NDK-бібліотеках обидвох ISA нуль попереджень, тобто нові перевірки не дають хибних спрацювань на звичайному лінкерному виводі. Прогнано: native_loaders 2230 і 2232 перевірок (обидві реальні бібліотеки), loader_depth 250, elf32 3975, pe32 3604, feature passed, ctest-зріз 13/22 зелений, решта дев'ять — scope04-тести з багом шляхів, який власник уже закрив. Межі: дозвіл точки входу лишається попередженням, не відмовою; ELF32-фолбек досі приймає обрізану секцію, на відміну від ELF64; overlap свідомо без змін.",
+      "owner": "roadmap_b_fmt_01",
+      "status": "done"
+    },
+    "FMT-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "FMT-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "FMT-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "FMT-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-14T09:54:58+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
+      "note": "",
+      "owner": "roadmap_b_fmt_05",
+      "status": "in_progress"
+    },
+    "FMT-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ISA-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ISA-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ISA-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ISA-04": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/ISA-04/report.md",
+        "quality/roadmap/evidence/ISA-04/ctest.log",
+        "app/hosttest/floating_atomic_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:35:40+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:59:48+00:00",
+          "note": "",
+          "owner": "roadmap_b_isa_04",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Exclusive/LOCK доступ більше не деградує до load+store. A64 LDXR/LDAXR -> kAtomicLoad у призначення, STXR/STLXR -> kAtomicStore плюс kUndefined запис статусу (саме unknown, не константа 0, тож retry-цикл зберігає гілку); до цього всі чотири були голим intrinsic без операндів і не писали нікуди. x86: LOCK сканується в усіх чотирьох префіксних слотах (66 f0 83 не губить його), пам'ять-операнд береться з будь-якого слота, для решти LOCK-родин прапорці позначаються unknown замість стухлих значень; безпрефіксний XCHG з пам'яттю атомарний. Виконавець очищає конкретну пам'ять на intrinsic. Тести перевіряють форму IR, а не лише значення: по одному atomic-оператору на машинну ширину, нуль голих load/store, статус unknown, від'ємні пари на ldr/str/mov, unlocked add і mov. Прогнано: mint_floating_atomic_tests 13497 перевірок 0 збоїв, ctest по 8 ISA/семантичних тестах -> 8/8 passed, matrix verifier ok. Межі: LDXP/STXP/CASP, LOCK ADC/SBB/NEG/BT/CMPXCHG8B/16B, RISC-V LR/SC, усі fences і невалідовані форми лишаються intrinsic-бар'єром; monitor, сила ordering і багатопотокова еквівалентність не модельовані, STXR успіх не заявляє.",
+      "owner": "roadmap_b_isa_04",
+      "status": "done"
+    },
+    "ISA-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "ISA-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "MEM-01": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/MEM-01/report.md",
+        "quality/roadmap/evidence/MEM-01/ctest.log",
+        "app/hosttest/interprocedural_memory_main.cpp",
+        "docs/production/memory-summary-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:34:37+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:59:48+00:00",
+          "note": "",
+          "owner": "roadmap_b_mem_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Summary виклику став задокументованою ґраткою замість bool complete плюс конвенції порожнього вектора: стан kUnknown/kClean/kWrites, entry-значення kUnknown, join лише між відомими, публікація kClean/kWrites тільки після ревалідації всього SCC (порожній проміжний набір більше не публікується як clean). Причини розширення явні (kNoBody, kUnrootedWrite, kUnmodeledEffect, kReturnContract, kBudget, kNotConverged), escapedCalls і returnContractRejections розділяють бар'єрний лічильник, контракт повернення лишається на досяжних return. Контракт виписаний біля типу і в docs/production/memory-summary-contract.md. Прогнано: mint_interprocedural_memory_tests 3414 перевірок (базова 2654 усі живі), mint_memory_phi_tests 387, ctest -R 'memory_phi|interprocedural|type_recovery|tail_call|ssa' -> 13/13 passed, corpus і emitted output без змін. Межі: лічильники видно лише в toText, коментар c_emitter ще друкує старі чотири (файл іншої задачі), x86 read-only тіла лишаються kWrites через неявний return-слот, рекурсивне зростання x86 return-слота kNotConverged.",
+      "owner": "roadmap_b_mem_01",
+      "status": "done"
+    },
+    "MEM-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-14T09:54:46+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
+      "note": "",
+      "owner": "roadmap_b_mem_02",
+      "status": "in_progress"
+    },
+    "MEM-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "MEM-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "MEM-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "PERF-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-01": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/runs/local-release/report.md",
+        "quality/runs/local-static/report.md",
+        "tools/tests/test_mint_quality.py",
+        "tools/mint_quality.py",
+        "quality/levels.json"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:54:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:35:30+00:00",
+          "note": "",
+          "owner": "roadmap_b_qa_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Єдиний quality entry point tools/mint_quality.py з декларативними рівнями (quality/levels.json, профілі static/pr/release), одним звітом на ревізію: revision+dirty, engine identity двічі (реквізит CMake і хеш зібраного хедера з попередженням про розбіжність), версії тулчейнів, статус/тривалість/логи кожного рівня, артефакти санітайзерів, device evidence, порівняння перформансу і таблиця класів без покриття. Skipped/timeout/unavailable - не passed: skip required-рівня = exit 1, --fail-on-gaps закриває опційний gap. CI на GitHub Actions: pr на push/PR, release на schedule/dispatch, if-no-files-found=error. Доказ: повний release-прогін я запускав сам - звіт показує всі рівні, ledger/host/archive/corpus/fuzz пройшли за винятком elf64_reproducibility_aarch64 (гонка з паралельною правкою корпусу, після неї тест зелений), engine-probe/feature/jni і device червоні через відсутність MINT_QUALITY_NDK_LIB і пристрою. 17 нових тестів, 84 у tools/tests OK. Межі: host-acceptance поки один рівень (деталізація - QA-02), зелений повний release-прогін боргується на RC (REL-01), quality/runs без політики ретенції.",
+      "owner": "roadmap_b_qa_01",
+      "status": "done"
+    },
+    "QA-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/qualification/tiers/README.md",
+        "quality/qualification/tiers/20261214-nightly/report.md",
+        "quality/qualification/tiers/20261214-release/report.md",
+        "tools/tests/test_mint_quality.py",
+        "quality/levels.json"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:34:31+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:57:49+00:00",
+          "note": "",
+          "owner": "roadmap_b_qa_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Три-рівневий поділ: pr/nightly/release з окремими профілями, класами, бюджетами стінного часу і перевіркою перетину рівнів (nightly-рівень не можна вимагати в pr). Таймаут і вичерпаний бюджет = fail, required skip = fail, а непокрита платформа має власну таблицю: off-host не дорівнює unexercised, gated-платформа без покриття валить прогін. Додано prune із --pin для ретенції, редагування абсолютних хост-шляхів у логах (карта редукції задокументована) і GitHub-jobs quality-pr/quality-nightly (cron)/quality-release (теги v*, --fail-on-gaps --pin). Прогнано: 38 тестів quality OK, validate rc 0, зібрані 56 тестів суміжних наборів після осідання дерева -> OK (три проміжні падіння були від паралельної правки матриці й корпусу). Доказ: pinned-прогони static/nightly/release звітів. Межі: pr-профіль червоний через стан дерева (компіляція host-acceptance чужими незакритими правками), device лишається unexercised без пристрою.",
+      "owner": "roadmap_b_qa_02",
+      "status": "done"
+    },
+    "QA-03": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/qualification/qa-03/validator.log",
+        "quality/qualification/qa-03/manifest-schema.md",
+        "tools/tests/test_mint_corpus_manifest.py",
+        "quality/corpus/manifest_check.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T02:18:42+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T09:25:58+00:00",
+          "note": "",
+          "owner": "roadmap_b_qa_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Manifest корпусу став перевірюваним контрактом: обов'язкові origin/license/checksum/format/ISA/ABI/компілятор і лінкер з версіями й прапорцями/debug-stripped/expected properties/limits/причина включення плюс блок distribution із публічним і закритим наборами. Витік непублічного бінаря в публічний набір відхиляється, як і розбіжність дайджесту чи відсутня причина. 23 тести з власним повідомленням на кожен клас відмови плюс додатні прогони, ctest-гейт manifest і manifest_files 2/2, production_elf64_corpus під новим гейтом пройшов. Генератор переносить поля на raw-записи, верифікатор валідовує до аналізу. Межі: покриття лише quality/corpus/manifest.json (scope04_manifest і upstream_manifest мають власні схеми), закритий шлях доведений синтетичним негативом без реального запису, distribution поки нічим не споживається при пакуванні.",
+      "owner": "roadmap_b_qa_03",
+      "status": "done"
+    },
+    "QA-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-07": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/QA-07-stateful-suite.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T19:53:26+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "",
+          "owner": "roadmap_b_qa_07",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:36:44+00:00",
+          "note": "Seeded suite пройшла 120 кроків, але дві обов’язкові Session-регресії після patch залишаються червоними. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_qa_07",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-16T12:37:04+00:00",
+          "note": "STATE-06 and STATE-07 are verified and closed.",
+          "owner": "roadmap_b_qa_07",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:39:21+00:00",
+          "note": "STATE-06 and STATE-07 are verified and closed.",
+          "owner": "roadmap_b_qa_07",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Seeded state schedule passed under ASan and UBSan at 120 and 400 steps. PR includes repaired caller memory and type equivalence regressions.",
+      "owner": "roadmap_b_qa_07",
+      "status": "done"
+    },
+    "QA-08": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-09": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "QA-10": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/QA-10-phase-b-regressions.md",
+        "tools/mint_build_guard.py",
+        "tools/tests/test_mint_build_guard.py",
+        "app/hosttest/run.sh",
+        "tools/tests/test_mint_quality.py",
+        "quality/roadmap/evidence/QA-10/mixed_layout_repro.sh",
+        "quality/roadmap/evidence/QA-10/mixed_layout_driver.cpp",
+        "quality/roadmap/evidence/QA-10/mixed-layout-plain/summary.txt",
+        "quality/roadmap/evidence/QA-10/mixed-layout-asan/summary.txt",
+        "quality/runs/qa10-pr-gate-2026-12-21/report.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-16T12:11:31+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:57:33+00:00",
+          "note": "",
+          "owner": "roadmap_b_qa_10",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-21T16:14:25+00:00",
+          "note": "PR gate passes 19 state and 17 headless tests, including the repaired CLI timeouts. Historical CORE-01 fieldBase crash has no usable trace or reproducer and did not recur across 50 fixed ASan/UBSan runs. Keep classification open; evidence in quality/roadmap/evidence/QA-10-phase-b-regressions.md.",
+          "owner": "roadmap_b_qa_10",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-21T16:15:59+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_qa_10",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-21T16:54:50+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_qa_10",
+          "status": "in_progress"
+        }
+      ],
+      "note": "CORE-01 fieldBase SIGSEGV classified as a mixed-revision build: a git stash during a mintcore build left type_recovery.o with the 192-byte MemoryAnalysis while the linked inline constructor used the 200-byte layout. Reproduced from the working tree (unsanitized SIGSEGV at type_recovery.cpp:102; ASan stack-buffer-overflow in MemoryAnalysis()) against passing consistent builds. Regression: run.sh builds go through tools/mint_build_guard.py (exit 3 when build inputs change during a build, no retry), 9 unit tests in the PR ledger level. Quality-report artefact globs that never matched are fixed, with a test failing on the old code. PR profile run once without rerun: pass (ledger; host-acceptance 19 state + 17 headless, no skips). Lead re-ran 86 tool unit tests and levels validation. Limits: direct cmake and Gradle native builds are unguarded; the section-wide release report with device and performance evidence is owned by the release candidate (HARD-03/HARD-10).",
+      "owner": "roadmap_b_qa_10",
+      "status": "done"
+    },
+    "REL-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-06": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/REL-06/link-check.txt",
+        "quality/roadmap/evidence/REL-06/report.md",
+        "docs/user/index.md",
+        "docs/user/check_links.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:34:34+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:39:50+00:00",
+          "note": "",
+          "owner": "roadmap_b_rel_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Довідка користувача: 11 сторінок плюс індекс із легендою маркерів 'перевірено' / 'задокументовано, не перевірено', покриття installation, quick-start, tutorials, support matrix, unknown/fallback, backup/recovery, patch limitations, SDK/headless, known issues, changelog. Твердження виведені з реального прогону рушія (summary, functions, ir, decompile partial/error, cfg, asm-preview, patch+export, відмова zero-fill, io-error без проєкту, compare-apply без --allow-edits, невідома архітектура, відсутній interp, коди 0/1/2/130), решта чесно маркована як не перевірена. Власний перевірювач лінків: 47 відносних лінків, 0 зламаних, exit 0; юніт-тест 4 OK з додатним і від'ємним випадком. Межі: без пристрою всі Android/архів/Lua/plugin-кроки лишаються unverified, клітини матриці можуть дрейфувати поки паралельна задача її редагує, чекер не вшитий у CI (tools/ поза задачею).",
+      "owner": "roadmap_b_rel_06",
+      "status": "done"
+    },
+    "REL-07": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "REL-08": {
+      "blocked_by": [],
+      "evidence": [
+        "tools/mint_diagnostic.py",
+        "tools/tests/test_mint_diagnostic.py",
+        "docs/production/bug-reports.md",
+        "quality/diagnostics/20261214-rel08-sample/bundle.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:52:20+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T02:01:02+00:00",
+          "note": "",
+          "owner": "roadmap_b_rel_08",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Процес баг-репортів із двома каналами: публічний трекер і приватний [security] на вже наявну адресу фідбеку з SLA ack <=2 робочі дні й тріаж <=5. Збирач діагностики tools/mint_diagnostic.py бере лише аллоулістні факти, імпортує engine identity з mint_quality, редукує шляхи/токени/пошти і пише лише всередину --output; шаблон заповнюється з самого бандла, тож приватний бінар надсилати не треба (байти не включаються, лише ім'я, розмір і sha256). 16 тестів: повний шаблон, обрізання логу, env санітайзерів, рівність identity з quality-тулом, захист від дрейфу рецепту, шлях поза коренем, токени й пошти, відсутність байтів і хост-абсолютних шляхів, відмова писати поза коренем, symlink-escape, непорожня тека без --force. Прогнано: 16 тестів OK, 121 тест суміжних наборів OK, живий збір бандла exit 0. Межі: приватний канал це поштова скринька з префіксом, без GPG і private advisory; device-факти типізовані, не зчитуються adb; редагування текстове і є підлогою, а не гарантією; NativeCore.engineInfo() не викликається з UI, тож телефонні логи без decoder cross-check (follow-up на About).",
+      "owner": "roadmap_b_rel_08",
+      "status": "done"
+    },
+    "REL-09": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "SCOPE-01": {
+      "blocked_by": [],
+      "evidence": [
+        "docs/production/support-matrix.json"
+      ],
+      "note": "adopted from the checked roadmap item",
+      "owner": "roadmap",
+      "status": "done"
+    },
+    "SCOPE-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "adopted from the checked roadmap item",
+      "owner": "roadmap",
+      "status": "done"
+    },
+    "SCOPE-03": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/qualification/1.0-core/report.md",
+        "quality/qualification/1.0-core/results.json",
+        "tools/tests/test_mint_verify_support_matrix.py",
+        "quality/corpus/verify.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:31:48+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T00:47:02+00:00",
+          "note": "",
+          "owner": "roadmap_a_scope_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Корпус розширено до обов'язкового ядра 1.0: AArch64/AAPCS64 і x86-64/SysV64, Android NDK і Linux GNU triple, executable і shared library, DWARF і stripped, плюс два явні raw-mapping. verify.py перевіряє кожну операцію матриці окремо і прогоняє набір із семи явних відмов (несумісні ABI-конвенції, межа й вирівнювання raw, зіпсована ELF-магія, патч поза образом, невідомий мнемонік). Клітинки матриці отримали production_elf64_corpus і датовані release_observation, verifier вимагає цитувати qualification suite для кожного production cell. Прогнано: production_elf64_corpus 3.47s pass, elf64_reproducibility_aarch64/x86_64 2/2 pass, mint_verify_support_matrix exit 0, test_mint_verify_support_matrix 4 tests OK.",
+      "owner": "roadmap_a_scope_03",
+      "status": "done"
+    },
+    "SCOPE-04": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/qualification/scope04-summary.md",
+        "quality/qualification/SANITIZER.md",
+        "quality/corpus/scope04_verify.py",
+        "app/hosttest/scope04_corpus.cmake"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:34:27+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T02:17:59+00:00",
+          "note": "",
+          "owner": "roadmap_a_scope_04",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Окрема кваліфікація 13 secondary-родин на власному корпусі: по родині верифікатор перебирає контейнер і операції матриці, звіряє перезбірку з записаною provenance і відхиляє зіпсовану магію, патч поза образом, невідомий мнемонік і чужу конвенцію. Підвищено до production для load/listing/cfg/lift/decompile/typed_abi_storage: elf32-arm-base, elf32-thumb-base, elf32-x86, elf32-riscv32, elf64-riscv64, elf64-a64-be, pe32-x86, pe32plus-x64, macho64-aarch64, macho64-x86-64, macho32-x86-32. Лишились experimental з причинами: pe32plus-a64 (немає Windows ARM64 конвенції в ABI-моделі) і macho32-arm (кваліфікується лише після фіксу Thumb-режиму, потрібна ще історія). Знайдено і виправлено два продуктові дефекти: Thumb-прапорець входу сіяв режим лише на вході, тож у stripped Thumb-образі все нижче декодувалось як ARM; те саме для ARMv7 Mach-O з LC_UNIXTHREAD. ASan stack-buffer-overflow у basic_string::clear() класифіковано як обв'язку: mint_headless старіший за перелінкований dylib, різний layout Session між TU, лікується перезбіркою (SANITIZER.md). Прогнано: scope04_verify повний прохід exit 0, 19 семплів; ctest -R '^scope04_' -> 13/13 passed; ctest по 4 перелінкованих -> 4/4; mint_verify_support_matrix exit 0 з 4 юніт-тестами. Межі: sizeof(Session) не перевіряється між TU, Mach-O порівнюється за entry+__text, 32-бітні Mach-O тести лише на Darwin.",
+      "owner": "roadmap_a_scope_04",
+      "status": "done"
+    },
+    "SCOPE-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "adopted from the checked roadmap item",
+      "owner": "roadmap",
+      "status": "done"
+    },
+    "SCOPE-06": {
+      "blocked_by": [],
+      "evidence": [
+        "docs/production/support-matrix.md",
+        "quality/roadmap/evidence/SCOPE-06/report.md",
+        "app/src/test/java/com/ccs/mint/ui/SupportMatrixTest.java"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T02:18:36+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T02:30:13+00:00",
+          "note": "",
+          "owner": "roadmap_a_scope_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Матриця і обмеження показані на трьох поверхнях з одного джерела: після кожного відкриття (сирий імпорт, Mach-O slice, відновлення архіву) у лог, постійний рядок статусу під заголовком із діалогом по тапу і нова сторінка docs/production/support-matrix.md, що зіставляє клітину з тим, що бачить екран. Статуси й ліміти цитуються з status_contract і capability дослівно, тож клітина може нести одночасно production і experimental, і UI їх не змішує. Явні фальбеки: немає рядка (плагін, неспискований tuple) -> 'no matrix row' плюс row_contract.default; недоступний асет -> стан підтримки невідомий, без припущення. 6 JVM-тестів звіряються з самим закоміченим JSON, gradle compileDebugJavaWithJavac і весь модульний набір зелені, асет копіюється байт-у-байт, matrix verifier exit 0. Межі: без пристрою AssetManager, діалог і верстка перевірені лише компіляцією; клітина рівня образу, пер-функційні статуси лишаються в рядку декомпіляції; README-рядок PE32+ лишається за власником доків.",
+      "owner": "roadmap_a_scope_06",
+      "status": "done"
+    },
+    "SDK-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "SDK-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "SDK-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-14T02:18:47+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
+      "note": "",
+      "owner": "roadmap_b_sdk_03",
+      "status": "in_progress"
+    },
+    "SEC-01": {
+      "blocked_by": [],
+      "evidence": [
+        "docs/production/security-model.md"
+      ],
+      "note": "adopted from the checked roadmap item",
+      "owner": "roadmap",
+      "status": "done"
+    },
+    "SEC-02": {
+      "blocked_by": [],
+      "evidence": [
+        "docs/production/fuzzing.md",
+        "app/hosttest/fuzz/driver.py",
+        "app/hosttest/fuzz/wiring_test.py",
+        "build/qa10-fuzz/fuzz-smoke.json"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:47:20+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T09:26:22+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Сім coverage-guided ASan+UBSan таргетів на всі названі родини поверхонь: завантажувачі (ELF64/ELF32/PE/Mach-O/DEX/APK + DWARF), DWARF debug-об'єкт, PDB/CodeView, архів, проєкт, протокол, плюс stateful edit/undo/redo. Кожен із задекларованими seed, бюджетом часу, RSS-лімітом, таймаутом на вхід і лімітом довжини; закомічені сіди, мінімізатор, реплейний регресійний набір. Перевірювач обв'язки з додатними (сіди б'ють один сміттєвий байт за coverage на кожному таргеті) і від'ємними (сміття мусить вийти чисто, ASan-звіт не можна назвати ok, відсутній бінар мусить бути названий, регенерація не дрейфує). Прогнано: fuzz_ три тести 3/3 (531 с), smoke 8 хв 51 с без крахів і таймаутів на всіх семи таргетах, wiring 7/7, regress 2/2. Знайдено і виправлено п'ять дефектів обв'язки, серед них справжній use-after-free у протокольному таргеті. Межі: 24 CPU-години на поверхню і окремий довгий stateful прогін НЕ виконані, є лише 531-секундний smoke; plateau і непокриті шляхи ще не розібрані; регресійний набір містить два входи, породжені обв'язкою, тож доводять реплей, а не фікс; pdb біжить з allowUnverified, protocol на консервованому стрімі.",
+      "owner": "roadmap_b_sec_02",
+      "status": "done"
+    },
+    "SEC-03": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/SEC-03/report.md",
+        "app/hosttest/security_open_main.cpp",
+        "docs/production/security-model.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T02:01:10+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T09:25:58+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Відкриття недовіреного входу більше нічого не вирішує саме: усе вбудоване стало suggestion із власною причиною (debuglink, build-id, RSDS, DT_NEEDED, DW_AT_comp_dir), розв'язання лексичне, наявність перевіряється одним stat без open і без парсингу, ліміт 8 підказок по 512 байт із дедупом. 96 перевірок на фікстурах із байтів: після open і після attach аналіз не запущений, плагін не завантажений, сокет не відкритий; існуючий сусідній файл не прочитано, поки його не візьмуть явно; ../../ не виходить за корінь і позначається escaped. Сусідні набори (2232 перевірки лоадера) не зрушені 402-рядковою правкою session.cpp. Межі: лексичне розв'язання не резолвить symlink, identity-перевірки при імпорті лишаються тим, що зв'язує debug-об'єкт із входом; UI/JNI-обв'язка не входить у задачу.",
+      "owner": "roadmap_b_sec_03",
+      "status": "done"
+    },
+    "SEC-04": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/plugin_main.cpp",
+        "app/hosttest/architecture_sdk_main.cpp",
+        "quality/roadmap/evidence/SEC-04-trust-boundary.md",
+        "docs/production/security-model.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T18:43:35+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T18:59:39+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_04",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Trust in native extensions is a per-call, explained, revocable grant, and isolated mode no longer reads as containment. load(path,false) is a preview that validates, generates the rights text and registers nothing; running a previewed id says 'previewed only', not 'unknown command'; load(path,true) registers the hooks; unload erases registrations before dlclose and the next load is untrusted again. The rights text is derived from the descriptor's hook set (a command-only plugin yields a shorter block than a pass+observer one) and always names memory, code, IPC and host data, plus 'isolation: none; trusted mode is not a sandbox'. Refusals leave no half-registration and exactly one diagnostic. Verified: plugin_sdk 98 checks, architecture_sdk 138, 5/5 related suites, headless script/summary/batch 3/3, support matrix 528 cells and its unit test; six mutations red including erase-before-dlclose (ASan SEGV when inverted). Matrix line 349/371 and security-model.md 10/131-141 reconciled with the runtime text. Limits: trusted code is in-process with full engine access and no quota, unload is refused while a decoder is pinned and the DSO stays till exit, the grant is not persisted, no device instrumentation (SEC-05), SDK-03 owns verifying plugin-produced artifacts.",
+      "owner": "roadmap_b_sec_04",
+      "status": "done"
+    },
+    "SEC-05": {
+      "blocked_by": [],
+      "evidence": [
+        "app/src/test/java/com/ccs/mint/plugin/SandboxCallTest.java",
+        "app/src/androidTest/java/com/ccs/mint/NativePluginSandboxTest.java",
+        "quality/roadmap/evidence/SEC-05-isolated-ipc.md",
+        "docs/production/security-model.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T18:59:57+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T19:40:49+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_05",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Isolated command IPC given a bounded, tested lifetime instead of an implied one. One call's whole lifetime moved into plain-Java SandboxCall (single use, first terminal reason wins, one response, deadline armed once and disarmed on every terminal path, peer must be a different uid+pid) so the rules are judged on the JVM; the client arms the deadline before bindIsolatedService and runs the HELLO handshake off the main thread, closing the hole where a wedged worker starved the handler that carried the deadline. The wire declares an exact two-descriptor request and validates it before reading a byte; the worker re-checks each descriptor (regular, read-only, size-bounded) and closes both in finally. Cancellation, death and deadline each return a failure with a reason and the next call gets a fresh worker. Verified: SandboxCallTest 12/12 on the JVM with 8 JVM mutations red; protocol parcel + NativePluginSandboxTest on an API 33 arm64 emulator with 13 mutations, M13 recorded as surviving; docs and matrix reconciled and both state plainly that the deadline bounds the wait only and no hard CPU/RAM limit exists. Limits: physical reference device, other vendor images and the x86_64 host ABI stay unproven; a late worker result is lost rather than merged; termination relies on the process boundary.",
+      "owner": "roadmap_b_sec_05",
+      "status": "done"
+    },
+    "SEC-06": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/SEC-06-lua-cancellation.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-16T12:15:25+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T13:12:44+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Read-only Lua by default, separate edit grant, bounded execution, Android Stop and CLI SIGINT. Sanitized host Lua, 270 JNI checks and the direct JNI/Stop permission journey passed on the rebuilt Android 33 APK.",
+      "owner": "roadmap_b_sec_06",
+      "status": "done"
+    },
+    "SEC-07": {
+      "blocked_by": [],
+      "evidence": [
+        "tools/mint_diagnostic.py",
+        "tools/tests/test_mint_diagnostic.py",
+        "quality/roadmap/evidence/SEC-07-diagnostic-export.md",
+        "docs/production/security-model.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T19:41:05+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T19:53:06+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_07",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Diagnostic export is structural by default and every extra field is a separate visible opt-in with its own artifact: a machine-readable export-manifest.json classifies every field always/opt-in/never, notes go to a separate notes.md only under --notes (16 KiB head cap, redacted), environment only under --environment/--env, input name/size/digest only under --input, dirty sample only under --dirty-sample. Absolute paths reduce to <repo>/<home>/<tmp>/<abs>/<basename>, so a deep /Users path does not survive. Logs are bounded twice: a --max-bytes window at collection and an in-place trim subcommand (oldest whole lines dropped, marker printed, atomic replace), and the Android log pane now goes through a bounded LogRing. Verified: 27 diagnostic unit tests incl. a rerun-able assert_structural scan on default and fully opted-in bundles, 155 tools tests, 95 gradle unit tests incl. LogRingTest 7/7, reviewer grep on the sample returns no path, no token and no ELF magic; seven mutations each turn a named test red. Limits: host half only with no in-app export action and no instrumentation, redaction is textual so bespoke keys survive, a single over-cap line is cut mid-line, trim may exceed the cap by the ~60-byte marker, schema 2 has no migration.",
+      "owner": "roadmap_b_sec_07",
+      "status": "done"
+    },
+    "SEC-08": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/SEC-08-dependency-inventory.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-16T12:13:16+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:39:21+00:00",
+          "note": "",
+          "owner": "roadmap_b_sec_08",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Vendored inputs, Gradle distribution and Maven graph checksums are pinned. Strict offline Android JVM tests passed.",
+      "owner": "roadmap_b_sec_08",
+      "status": "done"
+    },
+    "STATE-01": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/program_recovery_main.cpp",
+        "docs/production/state-transactions.md",
+        "quality/runs/state01/report.md",
+        "quality/runs/state01/prod003.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T00:54:53+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T01:31:23+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_01",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Редагування і публікація похідного стану тепер одна транзакція: Program::Checkpoint/restore з тим самим валідованим атомарним записом, rollbackEdit у Program::editAnnotation/undoEdit, host-only ін'єкція збою публікації. Додано injectedPublicationFailure (збій публікації структурної правки, metadata, undo, redo -> попередня ревізія ціла в пам'яті, на диску, після reopen; повтор проходить), partialCachePublication (обрізаний payload, CRC, залишковий .tmp -> кожен відхилений з діагностикою, кеш перепубліковано) і randomEditSequence (40 детермінованих кроків з ін'єкцією, кожен крок = рівно одна ревізія, порівняння з незалежним cacheless-аналізом, reopen кожен 8-й). Прогнано: ctest -L prod003 -> 11/11 passed (program_cache і program_recovery зелені), ASan/UBSan бінарник exit 0. Межі: ін'єкція лише в host-тестах, загибель процесу доведена на файлових межах і на зіпсованому кеші, device lifecycle за STATE-02/03.",
+      "owner": "roadmap_b_state_01",
+      "status": "done"
+    },
+    "STATE-02": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/STATE-02/report.md",
+        "docs/production/state-transactions.md",
+        "quality/roadmap/evidence/STATE-02/export/archive-device/summary.log",
+        "quality/roadmap/evidence/STATE-02/export/device-program-process-death.log",
+        "quality/roadmap/evidence/STATE-02/export/device-archive-workspace.log",
+        "quality/roadmap/evidence/STATE-02/export/jvm-unit.log",
+        "quality/roadmap/evidence/STATE-02/export/export-mutations.log",
+        "quality/roadmap/evidence/STATE-02/export/host-archive-jni.log",
+        "quality/roadmap/evidence/STATE-02/archive-device/summary.log",
+        "app/src/androidTest/run_archive_process_death.sh",
+        "app/src/androidTest/java/com/ccs/mint/ui/PatchedExportProviderFaultTest.java",
+        "app/src/test/java/com/ccs/mint/ui/DocumentExportTest.java",
+        "app/hosttest/program_recovery_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T09:54:50+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_02",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:55:19+00:00",
+          "note": "Host fault injection та JVM archive tests пройшли. Для закриття бракує процесних тестів на фазах archive/restore і реальних Android document-provider відмов та семантики публікації. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_02",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-16T12:55:32+00:00",
+          "note": "Android process-death test now reproduces a concrete native export publication failure on the disposable Android 33 emulator. The platform publication path can now be fixed and tested.",
+          "owner": "roadmap_b_state_02",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T13:06:02+00:00",
+          "note": "Android process-death test now reproduces a concrete native export publication failure on the disposable Android 33 emulator. The platform publication path can now be fixed and tested.",
+          "owner": "roadmap_b_state_02",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-21T16:14:25+00:00",
+          "note": "Native Android export now publishes atomically without replacing files. ASan/UBSan host recovery and Android 33 process-death/export pass. Complete archive/restore process-death coverage and external provider denial, disconnect and quota fault runs remain open; see quality/roadmap/evidence/STATE-02/report.md.",
+          "owner": "roadmap_b_state_02",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-21T17:08:02+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_state_02",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-21T18:29:15+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_state_02",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Device fault injection for archive, restore and document export on emulator-5560 (Android 33 arm64, APK 0e732a0b.../test APK bcfef5a1...): SIGKILL at 6 backup, 5 restore and 4 patched-export boundaries plus provider-process death during backup and restore, each verified in a new process (committed project and source byte-identical, nothing half-adopted, staging swept per policy, destination complete or refused as incomplete, retry succeeds, exit reason checked). One transfer policy for backup and patched-binary, pseudo-C and version-tracking exports: staged first, fsync, SHA-256 read-back, new document removed with removal confirmed, replaced document's previous content put back and verified. Real DocumentsProvider faults via ContentResolver: denied, refused write, ENOSPC, EIO, dropped bytes, early end, replacement put-back (20 device tests). Fixed: torn backups restored as valid, visible stage became a project, half-adopted raw projects, false deleteDocument success, missing fsync, exports truncating/destroying the picked file. JVM 127 tests, archive JNI 115 checks, host program_recovery pass; mutation checks fail as expected. Limits: a torn export left by Mint's own death is not recognisable later; only the test provider was used; full Mint storage during restore covered on JVM only.",
+      "owner": "roadmap_b_state_02",
+      "status": "done"
+    },
+    "STATE-03": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/project_process_death_test.py",
+        "app/hosttest/program_recovery_main.cpp",
+        "quality/roadmap/evidence/STATE-03-recovery.md",
+        "docs/production/state-transactions.md",
+        "app/src/androidTest/run_low_memory_kill.py",
+        "app/src/androidTest/java/com/ccs/mint/ui/LowMemoryKillDeviceTest.java",
+        "app/src/androidTest/lowmemory/mint_memory_pressure.c",
+        "quality/roadmap/evidence/STATE-03/low-memory-kill/summary.txt",
+        "quality/roadmap/evidence/STATE-03/low-memory-kill/exit-info.txt",
+        "quality/roadmap/evidence/STATE-03/low-memory-kill/lmkd-kills.txt"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T11:27:42+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T11:50:40+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_03",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "Process-death and cold-start recovery made an explicit, tested policy instead of an implicit one: the last published revision stays authoritative, a killed save/cache .tmp.* is reported (own patterns only, sorted, capped after sorting) and never read or deleted, undo history is session-only, a stale or torn cache is a miss that forces full discovery. Surfaced via Session::recoveryText(), headless recovery/summary, JNI nativeRecoveryText, MintSession.recoveryText() and a workspace log line. Verified with a real SIGSTOP->SIGKILL child on three save boundaries plus cold start: confirmed patch/comment/name/bookmark/type survive, the killed value is absent, eight views byte-identical to an independent cacheless full analysis, stale cache refused with 'cache not used'. Negative probe: a neighbour project's temp file is not claimed, 40 temporaries report the sorted first 32, reverting the sort-then-cap fails the probe. Limits: rotation/background/activity recreation/low-memory kill stay device-unproven (QA-08 scope), Android surfacing compile-checked only.",
+          "owner": "roadmap_b_state_03",
+          "status": "done"
+        },
+        {
+          "at": "2026-12-16T12:11:31+00:00",
+          "note": "Host process-death пройшов. Для повного критерію бракує Android background, rotation, recreation та low-memory recovery. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_03",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T13:09:27+00:00",
+          "note": "Host process-death пройшов. Для повного критерію бракує Android background, rotation, recreation та low-memory recovery. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_03",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-21T16:14:25+00:00",
+          "note": "Disposable Android 33 passed saved edits across background/resume, rotation and recreation, preference denial and deliberate process death/reopen with corrupt-cache rebuild. A real Android low-memory termination still needs qualification; see quality/roadmap/evidence/STATE-03-recovery.md.",
+          "owner": "roadmap_b_state_03",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-21T16:15:51+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_state_03",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-21T16:52:09+00:00",
+          "note": "Unblocked by lead at user request to finish phase B; remaining work is the stated coverage, not an external dependency.",
+          "owner": "roadmap_b_state_03",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-21T17:06:57+00:00",
+          "note": "Real lmkd low-memory kill journey passed on emulator-5560 (pid 8870 adj 700, exit-info LOW_MEMORY, cold start restored the workspace and the confirmed comment, the unconfirmed dialog text was discarded; app/src/androidTest/run_low_memory_kill.py, evidence quality/roadmap/evidence/STATE-03/low-memory-kill). The run used the installed 2026-12-14 debug APK and skipped LowMemoryKillDeviceTest. The APK cannot be rebuilt from the current tree: the Gradle cache lacks AGP 8.11.1 and online resolution fails dependency verification, because gradle/verification-metadata.xml has no checksums for guava-parent-33.3.1-jre.pom and junit-bom-5.10.2.module. To finish: rebuild both APKs and rerun the driver without --no-instrumented-verify.",
+          "owner": "roadmap_b_state_03",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-21T17:07:09+00:00",
+          "note": "APK rebuilt from current tree; rerun follows.",
+          "owner": "roadmap_b_state_03",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-21T17:07:09+00:00",
+          "note": "APK rebuilt from current tree; rerun follows.",
+          "owner": "roadmap_b_state_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "A real lmkd low-memory kill of the backgrounded, non-instrumented Mint workspace on the Android 33 emulator is proven by lmkd's kill line and ApplicationExitInfo LOW_MEMORY for the exact pid (11075), with a force-stop negative control. Run on the APK built from the current tree (sha256 7ee4ced0...). A cold start through the launcher restored the workspace task in a new process: same project, pane and Pseudo-C; the confirmed UI edit is in program.mint; the open unconfirmed dialog was discarded (state-transactions policy 7). LowMemoryKillDeviceTest passed: recovery line, session-only undo, equivalence with a cacheless analysis. Host process-death boundaries and the background, rotation and recreation device runs were already green. Limits: one raw AArch64 fixture, one emulator memory configuration; a kill timed inside a save stays host-proven.",
+      "owner": "roadmap_b_state_03",
+      "status": "done"
+    },
+    "STATE-04": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/program_migration_main.cpp",
+        "app/src/main/cpp/mint/analysis/program_format.cpp",
+        "quality/roadmap/evidence/STATE-04-migrations.md",
+        "docs/production/migration-policy.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T16:16:23+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T16:37:11+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_04",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Program overlay format moved into a table-driven chain (program_format.{h,cpp}): revisions MINTPR01..04 with per-revision value bounds, one named step per pair, terminal grammar check that also validates a current file, newest-version rejection by header parse. open() migrates before validation, publishes the migrated revision, and a decode-only caller (rollbackImport) passes persistUpgrade=false so recovery gains no second failure mode. Fixtures per revision x {raw, Mach-O fat slice} carry patches, raw config, slice selection, debug binding, types, names/comments/bookmarks, locals and prototype, compare payload bytes, reopen against an independent clean analysis, check idempotency and hash-stable newer-header rejection. Verified: 1495 checks, 5/5 suites; dropping step01to02, step02to03 or step03to04 each fails a distinct assertion (65536-byte bound naming MINTPR02, 64 KiB+ illegal in MINTPR02, grammar naming MINTPR03). Limit: no released build ever wrote 01-03, so those fixtures are re-derived from the reader grammar and the recorded bound, not historical bytes; no device upgrade run (REL-04).",
+      "owner": "roadmap_b_state_04",
+      "status": "done"
+    },
+    "STATE-05": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/program_recovery_main.cpp",
+        "app/hosttest/jni/PlatformJniProbe.java",
+        "quality/roadmap/evidence/STATE-05-undo-atomicity.md",
+        "docs/production/state-transactions.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T16:37:29+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T17:38:06+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_05",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Related edits are now one validated, one-persisted, one-history-entry step: Program::editMany validates every record against the tentative overlay, saves once, pushes exactly one Change (oldest dropped at the 64-step cap, redo cleared), and replay applies the whole set under one validate+save in reverse on undo. A failing second record is refused before the checkpoint exists, so state, file and both stacks are untouched; a publication failure rolls back through the existing checkpoint. History is session-only and enforced in the UI ('history lives in this session only') and in recoveryText(); headless edit-batch and JNI editBatch share the same history as the API. Verified: type+prototype and patch+boundary batches each undo/redo as one step with byte oracles, second-record refusal, injected failure with working retry, cap at exactly 64 with the dropped step unreachable, reopen reports nothing-to-undo and its first undo reverses only its own edit, headless byte parity, JNI 266 checks 0 failures. Mutations: double push, let the failing record through, kHistoryDepth=4096 each fail a named check. Limits: depth reads are unsynchronised, edit-batch is not exposed in Lua, a repeated record inside one batch is one entry, batch bound 64 records (a larger composite loses atomicity across the split).",
+      "owner": "roadmap_b_state_05",
+      "status": "done"
+    },
+    "STATE-06": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/invalidation_main.cpp",
+        "app/hosttest/invalidation_headless_test.py",
+        "quality/roadmap/evidence/STATE-06-invalidation-contract.md",
+        "docs/production/state-transactions.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T16:37:36+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T17:40:15+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_06",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "All invalidation decisions now come from one declarative table (invalidation.{h,cpp}): per edit class, per artifact extent none/function/program, with the rationale inline and a conservative allProgram fallback for unknown kinds. Program::editMany/replay/restore, Session::editAnnotations and updateAfterEdit all ask it; reanalyze, attachProject and import-rollback invalidate as rebuild entry points; rendered caches are keyed by (address, owner) so a boundary move cannot serve the old owner. Stale artifacts cannot reach the user: with the table disabled the headless decompile repeats the stale text byte for byte and derived-status shows no STALE. Verified: invalidation 296 checks, invalidation_headless both modes, 6/6 suites; dropping the code-patch, type-change and prototype rows each fails its own named case (printed diffs in evidence) and a bookmark is proven to cost no rebuild. Reviewer fixes for a shared-tail owner and address-only cache key are covered by their own cases. Limits: rendered cache never evicts, status staleness is per kind while function extent is honoured only on cache hits, table is compiled in, MINT_DISABLE_INVALIDATION is process-start only, options are session-only.",
+          "owner": "roadmap_b_state_06",
+          "status": "done"
+        },
+        {
+          "at": "2026-12-16T12:11:31+00:00",
+          "note": "Підтверджено: патч callee в incremental-сеансі лишає старі memory/type facts у caller, але reanalyze їх оновлює. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_06",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:29:26+00:00",
+          "note": "Підтверджено: патч callee в incremental-сеансі лишає старі memory/type facts у caller, але reanalyze їх оновлює. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Invalidation refreshes interprocedural callers, every render key of changed owners, mixed code/data ranges and full reconstructions. Four sanitized CTests passed.",
+      "owner": "roadmap_b_state_06",
+      "status": "done"
+    },
+    "STATE-07": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/program_cache_main.cpp",
+        "app/src/main/cpp/mint/analysis_session.cpp",
+        "quality/roadmap/evidence/STATE-07-equivalence.md",
+        "docs/production/state-transactions.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T17:40:29+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T18:43:12+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_07",
+          "status": "in_progress"
+        },
+        {
+          "at": "2026-12-16T12:10:09+00:00",
+          "note": "Incremental, restored and fresh-full results are now compared fact class by fact class (membership and extents, decode modes and entry evidence, CFG edges/predecessors incl. exception edges, case->target mapping, callees/callers/xrefs, summaries and prototype evidence, types and type bindings, pseudo-C and IR facts) pairwise across all three sources, on x86-64, AArch64 and ARM, after each of eight edits; every class has a pre-edit substitution mutation that must fail it (8/8 caught) and an equal-length edit case. Found and fixed one real stale-result defect: a patch of bytes outside every decoded function was kept in the code-patch row whose case-tables extent is function, but a raw address never matches a function-keyed staleness lookup, so the pre-remap 'case 0ULL' label was served while a fresh analysis said 'case 2ULL'. invalidateArtifacts now falls back to the program-wide table-patch row when no edited byte resolves to a body, while instruction patches stay local (asserted mode=incremental, functions=1). Verified: 3000 checks 0 failures under ASan/UBSan, 6/6 suites, fix-disabled reproduction printed verbatim. Limits: pointer addresses and symbol order excluded, case mapping x86-64-only, decode-mode movement ARM-only, no exception edge in the fixture; a branch landing on a neighbouring entry is absorbed on the live path (recorded, out of scope).",
+          "owner": "roadmap_b_state_07",
+          "status": "done"
+        },
+        {
+          "at": "2026-12-16T12:19:24+00:00",
+          "note": "Підтверджена розбіжність incremental і full для тих самих bytes та overlay після патча callee. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_07",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:35:28+00:00",
+          "note": "Підтверджена розбіжність incremental і full для тих самих bytes та overlay після патча callee. Доказ: quality/roadmap/evidence/phase-b-audit-2026-12-16.md",
+          "owner": "roadmap_b_state_07",
+          "status": "in_progress"
+        }
+      ],
+      "note": "The repaired interprocedural read/write and layout checks pass against independent full analysis. Added a neighboring-entry patch/undo/redo oracle; sanitized program_cache passed 3068 checks.",
+      "owner": "roadmap_b_state_07",
+      "status": "done"
+    },
+    "STATE-08": {
+      "blocked_by": [],
+      "evidence": [
+        "app/hosttest/program_cache_main.cpp",
+        "app/hosttest/headless_test.cmake",
+        "quality/roadmap/evidence/STATE-08-cache-recovery.md",
+        "docs/production/state-transactions.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T11:27:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T11:54:10+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_08",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Corrupt/stale derived cache is now a first-class discard path that loses no user state: Session::discardDerivedCache() unlinks only <project>.analysis (ENOENT tolerated, kUnsupported without a native project), names the discard in analysisStatusText() and allWarnings(), and is reachable from headless discard-cache, JNI/MintSession and an Android tools-sheet action with confirm dialog. Reopen after a discard is mode=full with 'analysis cache not found', matches an independent clean analysis and carries names/comments/pointer data; a rebuilt session republishes a usable cache. staleProofFacts injects a bogus self call edge and a warning, proves they are applied while the snapshot is trusted, then proves three negatives (damaged payload, wrong engine identity, wrong input identity) rebuild without them. Verified: 2538 checks 0 failures, headless_script and prod003 15/15 green; detection proven by mutation (removing checksum, identity check or unlink fails 2-6 checks each; logs under quality/roadmap/evidence/STATE-08-mutation). Limits: discard removes one file without a *.tmp.* sweep; identity/damage cases use a hand-republished cache, so death-during-write stays STATE-03; UI compiled only on host.",
+      "owner": "roadmap_b_state_08",
+      "status": "done"
+    },
+    "STATE-09": {
+      "blocked_by": [],
+      "evidence": [
+        "app/src/test/java/com/ccs/mint/ui/ProjectArchiveTest.java",
+        "app/hosttest/jni/ArchiveJniProbe.java",
+        "app/hosttest/program_recovery_main.cpp",
+        "quality/roadmap/evidence/STATE-09-archive-containment.md",
+        "docs/production/state-transactions.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T16:16:19+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T16:37:16+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_09",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Archive import and export paths contained: entry names are accepted verbatim and refused unless they are a plain file name (./, .., sub/, backslash, absolute, directory records), with an independent staging-containment check, its own duplicate refusal instead of last-one-wins, and three decompression bounds (declared ceiling before the first byte, streaming ceiling, declared-vs-inflated equality). Export relative targets are honoured and a foreign file reached through .. is refused with the existing file left byte-identical. Restored archives keep the recorded Mach-O slice; a byte-flipped binary, a manifest naming the other slice and a container without the selected slice are all refused without raw fallback. Verified: archive JNI 115 checks, ProjectArchiveTest 31/0, program_recovery/platform/cache 3/3; mutations M1/M3/M4/M5 and both export guards red, plus Program::open identity check disabled -> red. Honest classification: the containment check alone stays green because the name rule already refuses every form; the neighbour SHA-256 map is what proves containment. Limits: unit-level only (no container fuzz, SEC-02), bomb capped at 1 MiB, byte-wise names without NFC/NFD, thin Mach-O hand-built, Android UI compile-only.",
+      "owner": "roadmap_b_state_09",
+      "status": "done"
+    },
+    "STATE-10": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/STATE-10/report.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-16T12:19:20+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-16T12:36:22+00:00",
+          "note": "",
+          "owner": "roadmap_b_state_10",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Project metadata and explicit lease-aware deletion, clear duplicates/restore behavior, local archive space checks and nonempty destination guard. Strict offline JVM suites passed 35 tests.",
+      "owner": "roadmap_b_state_10",
+      "status": "done"
+    },
+    "TYPE-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "TYPE-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "TYPE-03": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-03/type-provenance.md",
+        "docs/production/type-provenance.md",
+        "app/hosttest/types_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-14T01:59:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-14T09:26:04+00:00",
+          "note": "",
+          "owner": "roadmap_b_type_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Пріоритет provenance типів доведено повним порядком: декларація користувача (0) < підтриманий авторитетний debug-факт (1) < доказ аналізу (2) < debug-факт із застереженням (3) < аналіз із застереженням (4) < евристика (5) < евристика із застереженням (6). Переможене зберігається, а не перезаписується: конфлікт видно в тексту і JSON, два факти однакового рангу дають tied без тихого вибору; застаріла або непідтримана metadata сідає нижче аналізу, зберігаючи мітку debug і застереження, і не вдає евристику. Версія 2 серіалізації несе ранги, тож вони переживають reopen, version 1 лишається байт-ідентичною для чисто користувацьких бібліотек. Прогнано: mint_types_test 171 перевірка, mint_program_platform_test passed, ctest по 11 type/platform/state тестах 11/11, headless 3/3. Межі: локальні змінні лишаються user-only, propose() поки без продакшн-виклику (TYPE-05), erase скидає й імпортовані факти, debug-ім'я з = або переводом рядка губиться, клітини матриці немає (вимагає валідатора в обидві сторони).",
+      "owner": "roadmap_b_type_03",
+      "status": "done"
+    },
+    "TYPE-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "TYPE-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "TYPE-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "TYPE-07": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-01": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-02": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-03": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-04": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-05": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-06": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-07": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-08": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    },
+    "UX-09": {
+      "blocked_by": [],
+      "evidence": [],
+      "note": "",
+      "owner": null,
+      "status": "pending"
+    }
+  },
+  "updated": "2026-12-21T18:29:27+00:00"
+}

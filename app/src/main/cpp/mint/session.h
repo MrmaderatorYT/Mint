@@ -1,12 +1,17 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <map>
 #include <memory>
 #include <atomic>
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <vector>
 
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/invalidation.h"
 #include "mint/analysis/program.h"
 #include "mint/base/mapped_file.h"
 #include "mint/base/status.h"
@@ -34,7 +39,11 @@ namespace mint {
 /// memory — including the file mapping — goes away.
 class Session {
 public:
+    /// Closes the plugin crash record bound to this Session's Project.
+    ~Session();
     enum class InputKind { kElf, kDex, kApk };
+    // Keep these values aligned with MintSession.AnalysisPhase across JNI.
+    enum class AnalysisPhase { kIdle, kRestoringCache, kDiscovering, kFinalizing, kSavingCache, kReady };
 
     Status openPath(const std::string& path);
     Status openFd(int fd);
@@ -47,6 +56,7 @@ public:
 
     bool analyzed() const { return analyzed_; }
     int progress() const { return progress_.load(std::memory_order_relaxed); }
+    AnalysisPhase analysisPhase() const { return analysisPhase_.load(std::memory_order_relaxed); }
     InputKind kind() const { return kind_; }
     bool isDexLike() const { return kind_ != InputKind::kElf; }
 
@@ -68,9 +78,22 @@ public:
     Status attachProject(const std::string& path);
     const Program& program() const { return program_; }
     Status reanalyze();
+    /// Throw the derived cache away and keep everything authoritative. The
+    /// overlay, its revision and the current analysis stay as they are; only the
+    /// rebuildable snapshot file goes, so the next analysis is a full one by
+    /// construction. `ENOENT` is not a failure: the post-condition is "no cache
+    /// file is left", which also holds when there never was one.
+    Status discardDerivedCache();
     /// Last discovery update and cache diagnostics, also shown in the analysis log.
     std::string analysisStatusText() const;
     Status defineType(const std::string& declaration);
+    /// A type read from the running target at `runtimeAddress`, recorded as a
+    /// runtime observation: sampled, not proven. It ranks below analysis evidence
+    /// and above a heuristic, and the fact names the target generation and
+    /// address it was seen at. Persisted as an ordinary type-library edit, so it
+    /// travels through undo/redo, reopen and export like any other fact.
+    Status observeType(Address runtimeAddress, const std::string& declaration,
+                       u8 confidence = 0);
     Status importLibrary(const std::string& text,bool signatures);
     std::string signatureLibraryText() const {return program_.get(0,"signature-library");}
     Status eraseType(const std::string& name);
@@ -83,8 +106,89 @@ public:
     std::string memoryBlocksText() const;
     std::string provenanceText(Address address) const;
     Status exportPatchedCopy(const std::string& path) const;
+    /// Commits one user annotation and republishes everything derived from it.
+    ///
+    /// Transaction boundary: the overlay write is the commit point. The new
+    /// annotation, its validated patch image, the rediscovery it forces and the
+    /// derived cache are published as one revision, or none of them is. If any
+    /// stage after the write fails — a refreshed image that no longer validates,
+    /// a failed incremental or full analysis, or an injected/late cancellation —
+    /// the overlay and the project file are restored to the previous revision,
+    /// the previous image and analysis are rebuilt, and the caller gets an error
+    /// with the cause. Undo/redo history is restored with it, so a rolled-back
+    /// edit never leaves a history entry for a revision the user never saw.
+    ///
+    /// What cannot be rolled back is the file itself once rename succeeded: the
+    /// project file is published atomically, so a crash after the rename leaves
+    /// the complete new revision, never a mixture. Cache publication is
+    /// optional and separate: a failed or interrupted cache write is a miss on
+    /// the next open, never authoritative state.
     Status editAnnotation(Address address, const std::string& kind, const std::string& value);
+    /// One user-visible edit that may consist of several related records.
+    struct EditRequest { Address address = 0; std::string kind, value; };
+    /// Commits related records as **one** undo step and one commit point: a
+    /// prototype together with the types it needs, a patch together with the
+    /// function boundary that gives it a body, a boundary together with the
+    /// function it moves. Each record is validated against the tentative overlay
+    /// in turn, so a failure on the second record leaves nothing committed and no
+    /// history entry. One undo restores the whole previous state, one redo
+    /// reapplies all of it.
+    Status editAnnotations(const std::vector<EditRequest>& edits);
+    /// The same batch from text, for the headless and JNI callers that cannot
+    /// pass a vector: records separated by `;` or a newline, each
+    /// `<address> <kind> [value]`, `#` starts a comment line.
+    Status editBatchText(const std::string& spec);
+    /// Undo/redo steps available in this session. History is session-only, so a
+    /// reopened Program reports zero even when it has a long edit history.
+    size_t undoDepth() const { return program_.undoDepth(); }
+    size_t redoDepth() const { return program_.redoDepth(); }
+    /// Same transaction boundary for history navigation: the replay is committed
+    /// first and rolled back the same way when the derived publication fails.
     Status undoEdit(bool redo);
+    /// One analysis option, as the `derived-invalidation` table classifies it.
+    ///
+    /// Options are session state, not overlay state: they are not persisted and a
+    /// reopen starts from the defaults. Changing one invalidates the whole
+    /// program through the `option-change` row and republishes the analysis, so an
+    /// option never describes one revision while the artifacts describe another.
+    Status setAnalysisOption(const std::string& name, bool enabled);
+    bool analysisOption(const std::string& name) const;
+    /// Freshness of one derived artifact for the current revision. `current`
+    /// false means the value still in memory was built before the last edit;
+    /// `cause` names the edit class, `staleRevision` the revision it was built
+    /// at. A lazily rendered artifact is rebuilt on its next read and is current
+    /// again from then on, which is why this surface is the thing to read *before*
+    /// reading the artifact.
+    struct ArtifactState {
+        bool current = true;
+        u64 builtRevision = 0;
+        u64 staleRevision = 0;
+        std::string cause;
+    };
+    ArtifactState artifactState(invalidation::Artifact artifact) const;
+    /// How often a rendering was actually rebuilt rather than served from the
+    /// per-artifact cache. A stale entry that was served leaves this unchanged;
+    /// a test uses it to tell a hit from a rebuild.
+    u64 artifactBuilds(invalidation::Artifact artifact) const {
+        return artifactBuilds_[static_cast<size_t>(artifact)];
+    }
+
+    /// The whole table and the per-artifact freshness, for `derived-status`.
+    std::string derivedStatusText() const;
+    /// Files a dead process left next to the bound Project.
+    ///
+    /// A save or a cache publication writes a `<project>.tmp.XXXXXX` /
+    /// `<project>.analysis.tmp.XXXXXX` sibling and renames it. Process death
+    /// before the rename leaves that sibling behind. It is never read, so the
+    /// committed project file stays the only authoritative revision; this scan
+    /// exists to make the recovery explicit instead of silent. Only the bound
+    /// Project's own two patterns count, the list is sorted and capped, and an
+    /// unreadable directory is an empty list rather than an open failure.
+    std::vector<std::string> interruptedTransactions() const { return interrupted_; }
+    /// The recovery policy as one line for the analysis log and
+    /// `mint_headless recovery`: what is kept, what was dropped, and that
+    /// history does not survive a process.
+    std::string recoveryText() const;
     std::string annotation(Address address, const std::string& kind) const { return program_.get(address, kind); }
     std::string nameAt(Address address) const;
     std::string displayNameAt(Address address) const;
@@ -97,21 +201,54 @@ public:
     std::string debugInfoText() const { return dwarfReportText(debugInfo_); }
     Status importExternalDebug(const std::string& path, bool allowUnverified = false);
     const std::string& externalDebugDigest() const { return externalDebugDigest_; }
+
+    /// A path that debug/source metadata *offers*, but that no open ever follows.
+    ///
+    /// The name is untrusted text from inside the file. `resolved` is a lexical
+    /// normalisation, never a lookup: it is a candidate that may be anchored to
+    /// the chosen input's directory only while `absolute` and `escaped` are both
+    /// false, and `exists` is a plain `stat` on the normalised text either way.
+    /// Building a suggestion opens nothing and parses nothing, so a suggestion can
+    /// appear without its content ever being touched.
+    struct PathSuggestion {
+        enum class Kind { kDebuglink, kBuildId, kPdb, kNeeded, kCompDir };
+        Kind kind = Kind::kDebuglink;
+        std::string name;      // verbatim, bounded, exactly as stored in the input
+        std::string resolved;  // lexically normalised candidate; anchored only when neither flag is set
+        std::string reason;    // why the candidate is not anchored, for the diagnostics log
+        bool absolute = false;
+        bool escaped = false;  // `..` climbed out of the input directory
+        bool exists = false;   // stat only, evaluated after resolution
+    };
+    /// Debug/source path suggestions for the open input, deduplicated and capped.
+    /// The order is stable: debuglink, build-ID, PDB, `DT_NEEDED`, compile directory.
+    std::vector<PathSuggestion> debugPathSuggestions() const;
     std::string sourceLocationText(Address address) const;
     Status runScript(const std::string& source,bool allowEdits,std::string* output);
     Status assembleAt(Address address,const std::string& source,bool apply,std::string* bytes);
-    Status loadPlugin(const std::string& path,bool trustNativeCode) { return plugins_.load(path,trustNativeCode); }
-    Status loadPluginDescriptor(int fd,bool trustNativeCode) { return fd<0?Status::error(ErrorCode::kBadFormat,"invalid plugin descriptor"):plugins_.load("/proc/self/fd/"+std::to_string(fd),trustNativeCode,fd); }
+    Status loadPlugin(const std::string& path,bool trustNativeCode) {auto status=plugins_.load(path,trustNativeCode);if(status.ok())plugins_.bindProject(program_.path());return status;}
+    Status loadPluginDescriptor(int fd,bool trustNativeCode) { if(fd<0)return Status::error(ErrorCode::kBadFormat,"invalid plugin descriptor");auto status=plugins_.load("/proc/self/fd/"+std::to_string(fd),trustNativeCode,fd);if(status.ok())plugins_.bindProject(program_.path());return status; }
     std::string pluginCommandsText() const { return plugins_.commandsText(); }
+    /// Revokes one loaded plugin (command/pass/observer) or forgets one preview.
+    Status unloadPlugin(const std::string& id) {auto status=plugins_.unload(id);if(status.ok())plugins_.bindProject(program_.path());return status;}
+    /// Plugins the killed process had loaded and this one did not reload.
+    std::string pluginRecoveryText() const { return plugins_.recoveryText(); }
+    /// Why plugin-produced decodes, IR, types and edits were refused.
+    std::string pluginDiagnosticsText() const { return plugins_.diagnosticsText(); }
     Status runPlugin(const std::string& command,const std::string& arguments,bool allowEdits,std::string* output) { return plugins_.run(*this,command,arguments,allowEdits,output); }
     Status connectDebugger(const std::string& host,u32 port,bool dap,bool allowPlaintextRemote);
     Status debuggerCommand(const std::string& operation,Address address,u64 value,std::string* output);
+    /// The transport state, so a caller can assert that opening a file never
+    /// connected a socket.
+    const DebuggerSnapshot& debuggerSnapshot() const { return debugger_.snapshot(); }
     // The second Program stays independent; only explicitly confirmed pairs may
     // transfer annotations, and only after a separate preview/apply action.
+    // Preview-named manual candidates become applicable only when the caller
+    // accepts them, which is what `--accept-candidates` does.
     Status openComparison(const std::string& path,const std::string& projectPath,
                           Arch rawArch=Arch::kUnknown,Address base=0,Address entry=0,bool machOSlice=false);
     Status comparisonCommand(const std::string& operation,Address source,Address target,
-                             const std::string& path,std::string* output);
+                             const std::string& path,std::string* output,bool acceptCandidates=false);
 
     /// Renders one instruction's text. Uses a session-owned disassembler so the
     /// listing does not pay for opening a Capstone handle per screenful.
@@ -134,6 +271,28 @@ public:
     /// Full on-demand SSA/pseudo-C view for the selected function.
     std::string decompiledCFor(Address address);
     DecompileReport decompileReportFor(Address address);
+
+    /// The support-matrix cell this image maps to, for one analysis.
+    ///
+    /// Completeness is per analysis and per contract, never a verdict on the
+    /// file: the same input can be complete for listing and partial for
+    /// decompilation. Unlisted inputs resolve to the explicit "unlisted" cell
+    /// rather than borrowing a neighbour's.
+    CompletenessScope completenessScope(const std::string& analysis) const;
+
+    /// The mirrored profile table as text: `format arch order profile contract
+    /// decompileCell listingCell`, one row per line. Exists so a test can catch
+    /// drift between the mirror and docs/production/support-matrix.json.
+    static std::string contractProfilesText();
+
+    /// The decompilation completeness of `address` as JSON for automation:
+    /// state, analysis, profile, cell, contract and reason, one object per
+    /// (analysis, cell) pair. A consumer never has to parse the prose header.
+    std::string completenessJsonText(Address address);
+
+    /// The JSON export's own verdict, which is a discovery verdict: the export
+    /// lists what discovery found and never claims the decompiler finished.
+    Completeness exportCompleteness() const;
     /// A compact, line-oriented CFG representation consumed by the Android
     /// graph view. One line is `id start end successor...`.
     std::string cfgTextFor(Address address);
@@ -241,6 +400,11 @@ public:
 private:
     MemoryFunctionResolver decompilerMemoryFunctions();
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
+    /// Per-record validation of one edit against a tentative overlay and type
+    /// model. Stateless rules live here so a batch validates every record before
+    /// anything is committed; the caller owns the overlay it is handed.
+    Status validateAnnotation(const EditRequest& edit, std::vector<ProgramAnnotation>& overlay,
+                              const DataTypeManager& types);
     std::vector<std::string> pluginEventWarnings_;
     Status prepareLocalSsa(Address function,SsaFunction* output);
     Program program_;
@@ -268,7 +432,70 @@ private:
     bool restoreAnalysisCache(const CodeAnalyzer::Options& options);
     void saveAnalysisCache();
     Status updateAfterEdit(const std::vector<ProgramAnnotation>& before, ElfImage* prepared = nullptr);
-    Status prepareUserImage(const std::vector<ProgramAnnotation>& annotations, const DataTypeManager& types, ElfImage* result) const;
+    // Derived-artifact freshness. The epoch is the identity a cached rendering is
+    // keyed to; invalidation bumps it, a rebuild stores it. Disabling the table
+    // leaves the epoch alone, which is what makes a stale rendering observable.
+    std::array<u64, invalidation::kArtifactCount> artifactEpoch_{};
+    std::array<std::string, invalidation::kArtifactCount> artifactCause_;
+    std::array<u64, invalidation::kArtifactCount> artifactStaleAt_{};
+    std::array<u64, invalidation::kArtifactCount> artifactBuiltAt_{};
+    std::array<bool, invalidation::kArtifactCount> artifactStale_{};
+    std::array<u64, invalidation::kArtifactCount> artifactBuilds_{};
+    // Function-scoped rows name the affected functions instead of the whole
+    // artifact, so the rendering of an untouched function stays a cache hit.
+    std::array<std::vector<Address>, invalidation::kArtifactCount> artifactStaleFunctions_;
+    void invalidateArtifacts(const std::string& kind, Address address = kNoAddress, size_t patchLength = 0);
+    void invalidateAllArtifacts(const std::string& cause);
+    /// Discovery, references, summaries, bindings and case tables are produced by
+    /// the analysis itself, so a completed run makes them current. IR, SSA, CFG and
+    /// pseudo-C are rendered lazily and stay stale until they are read.
+    void markAnalysisArtifactsCurrent();
+    void markArtifactCurrent(invalidation::Artifact artifact, Address function = kNoAddress);
+    bool artifactStale(invalidation::Artifact artifact) const {
+        return artifactStale_[static_cast<size_t>(artifact)];
+    }
+    bool artifactStaleFor(invalidation::Artifact artifact, Address function) const {
+        return artifactStale(artifact) && artifactStaleAt(artifact, function);
+    }
+    bool artifactStaleAt(invalidation::Artifact artifact, Address function) const {
+        const auto& stale = artifactStaleFunctions_[static_cast<size_t>(artifact)];
+        return stale.empty() || std::find(stale.begin(), stale.end(), function) != stale.end();
+    }
+    u64 artifactEpoch(invalidation::Artifact artifact) const {
+        return artifactEpoch_[static_cast<size_t>(artifact)];
+    }
+    /// Rendered artifacts are rebuilt on demand and only their rendering is kept;
+    /// the analysis they came from is never cached here.
+    struct RenderedText {
+        u64 epoch = 0;
+        std::string text;
+    };
+    struct RenderedReport {
+        u64 epoch = 0;
+        DecompileReport report;
+    };
+    /// Keyed by address *and* owner: a boundary edit can move an address to
+    /// another function, and the old owner's rendering is not the new text.
+    using RenderKey = std::pair<Address, Address>;
+    std::map<RenderKey, RenderedText> renderedIr_;
+    std::map<RenderKey, RenderedText> renderedCfg_;
+    std::map<RenderKey, RenderedReport> renderedReports_;
+    std::map<std::string, bool> analysisOverrides_;
+    std::string renderIr(Address address);
+    std::string renderCfg(Address address);
+    DecompileReport renderReport(Address address);
+    /// updateAfterEdit plus the host-test injection point that can refuse the
+    /// derived publication of an already committed revision.
+    Status refreshAfterCommit(const std::string& stage, const std::vector<ProgramAnnotation>& before,
+                              ElfImage* prepared);
+    /// Restores the previous revision after a failed derived publication and
+    /// returns the original cause with a note. See editAnnotation.
+    Status rollbackEdit(const Program::Checkpoint& checkpoint, Status cause);
+    /// Restores the previously bound Program after a failed import (attachProject)
+    /// and returns the original cause with a note.
+    Status rollbackImport(const std::string& previousPath, Status cause);
+    Status prepareUserImage(const std::vector<ProgramAnnotation>& annotations, const DataTypeManager& types,
+                            ElfImage* result, SignatureLibrary* signatures = nullptr) const;
     u64 dataSize(Address address, const std::string& type, const DataTypeManager& types) const;
     Status finishOpen();
     void beginOpen();
@@ -299,11 +526,15 @@ private:
     InputKind kind_ = InputKind::kElf;
     std::atomic_bool cancel_{false};
     std::atomic_int progress_{0};
+    std::atomic<AnalysisPhase> analysisPhase_{AnalysisPhase::kIdle};
     bool loaded_ = false;
     bool analyzed_ = false;
     std::string analysisCachePath_;
     bool allowCacheRestore_ = true;
     std::string analysisMode_ = "none", analysisReason_, analysisCacheDiagnostic_;
+    /// Leftovers of unpublished saves/cache writes, noted when a Project is
+    /// bound. Session-only: a rescan replaces it, nothing is ever deleted.
+    std::vector<std::string> interrupted_;
     size_t analysisFunctionsUpdated_ = 0;
 };
 

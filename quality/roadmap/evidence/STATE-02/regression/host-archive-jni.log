@@ -1,0 +1,171 @@
+# 2026-12-21T18:02:22Z app/hosttest/run.sh archive
+=== archive (real JVM + generated external DWARF/PDB fixtures) ===
+build guard: 592 build inputs stable during the build
+I/MintCore: mintcore/1 capstone/6.0 arm64:yes x86:yes
+archive JNI engine: mintcore/1 capstone/6.0 arm64:yes x86:yes
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   actual DWARF import enters native authoritative baseline
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   user alias requires real externally imported struct layout
+  ok   external DWARF source location reaches JNI before backup
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   archive contains authoritative binary/Program/debug only, no cache or executable extension
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   native stage validation begins without derived analysis cache
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+  ok   attach-only native validator restores baseline before dependent user type validation
+  ok   attach-only validator does not publish a staging analysis cache
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   native stage validation begins without derived analysis cache
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+  ok   attach-only native validator restores baseline before dependent user type validation
+  ok   attach-only validator does not publish a staging analysis cache
+  ok   repeated archive restores validate and publish independent native projects
+  ok   workspace name/navigation preserved by portable archive
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains DWARF
+  ok   external function identity survives independent restore and native analysis
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains DWARF
+  ok   external function identity survives independent restore and native analysis
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains DWARF
+  ok   external function identity survives independent restore and native analysis
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: loaded ELF: arm64, entry 0x0, 24 sections, 17 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains DWARF
+  ok   external function identity survives independent restore and native analysis
+  ok   independent restore edits never mutate either imported binary
+  ok   negative fixture has actual external debug content
+  ok   negative archive alters only external-debug.bin
+  ok   corrupted external ZIP entry rejected by SHA-256 before native validation
+  ok   rejected corrupt archive publishes nothing and removes owned stage
+  ok   backup/restore/conflicting edits preserve original private input/Program/debug binding
+  ok   source compiler fixtures remain unchanged
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   actual PDB7/CodeView import enters native authoritative baseline
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   user alias requires real externally imported struct layout
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   archive contains authoritative binary/Program/debug only, no cache or executable extension
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   native stage validation begins without derived analysis cache
+  ok   attach-only native validator restores baseline before dependent user type validation
+  ok   attach-only validator does not publish a staging analysis cache
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+  ok   native stage validation begins without derived analysis cache
+  ok   attach-only native validator restores baseline before dependent user type validation
+  ok   attach-only validator does not publish a staging analysis cache
+  ok   repeated archive restores validate and publish independent native projects
+  ok   workspace name/navigation preserved by portable archive
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains PDB7/CodeView
+  ok   external function identity survives independent restore and native analysis
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+I/MintCore: analysis: 1 functions, 14 instructions, 1 blocks, 0 edges, 0 incomplete
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains PDB7/CodeView
+  ok   external function identity survives independent restore and native analysis
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains PDB7/CodeView
+  ok   external function identity survives independent restore and native analysis
+  ok   external debug sidecar retains exact verified source/content SHA-256 binding
+  ok   content-addressed private debug bytes preserved exactly
+I/MintCore: seeded 1 analysis roots, 2 function boundaries
+  ok   native restored Program retains private research comment
+  ok   restored native baseline validates user alias depending on externally imported MintNode
+  ok   restored native debug provenance remains PDB7/CodeView
+  ok   external function identity survives independent restore and native analysis
+  ok   independent restore edits never mutate either imported binary
+  ok   negative fixture has actual external debug content
+  ok   negative archive alters only external-debug.bin
+  ok   corrupted external ZIP entry rejected by SHA-256 before native validation
+  ok   rejected corrupt archive publishes nothing and removes owned stage
+  ok   backup/restore/conflicting edits preserve original private input/Program/debug binding
+  ok   source compiler fixtures remain unchanged
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 10 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+  ok   validator parsed a native slice: arch=arm64
+  ok   matching binary/Program pair publishes with its edit
+I/MintCore: loaded ELF: arm64, entry 0x0, 17 sections, 14 symbols, 2 relocs
+  ok   rejected with 'different binary or raw configuration': bad-format: project belongs to a different binary or raw configuration
+  ok   refusal publishes nothing in identity-mixed
+  ok   slice table fits before the first slice
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 2 functions, 28 instructions, 2 blocks, 0 edges, 1 incomplete
+  ok   fixture arm slice really loaded before the edit
+  ok   the recorded slice is the one that runs, not the first: arch=arm64
+  ok   the restored archive keeps its explicit slice
+  ok   manifest carries raw=macho:aarch64
+  ok   manifest slice field really changed
+  ok   rejected with 'different binary or raw configuration': bad-format: project belongs to a different binary or raw configuration
+  ok   refusal publishes nothing in slice-other
+  ok   the refused archive did parse the other slice: arch=x86-64
+  ok   slice table fits before the first slice
+  ok   rejected with 'no requested/supported little-endian native slice': unsupported: universal Mach-O has no requested/supported little-endian native slice
+  ok   refusal publishes nothing in slice-absent
+  ok   no slice was opened for the absent selection, saw -
+  ok   the compiler fixture stayed unchanged
+archive JNI contracts: 115 checks passed
+# exit 0

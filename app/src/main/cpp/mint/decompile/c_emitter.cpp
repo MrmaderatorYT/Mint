@@ -14,6 +14,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "mint/analysis/cfg.h"
@@ -140,6 +141,7 @@ public:
                 for (SsaId clobber : insn.clobbers) {
                     if (matches(clobber, unit)) return clobber;
                 }
+                if (insn.op == MintOp::kIntrinsic && !insn.dead) return kNoValue;
             }
             for (u32 phiIndex : current.phis) {
                 const SsaPhi& phi = function_.phis[phiIndex];
@@ -170,11 +172,13 @@ private:
 std::string emitC(const SsaFunction& function, const ControlFlowStructure& structure,
                   const CEmitterOptions& options, DecompileReport* report) {
     std::ostringstream out;
-    const auto note = [&](DecompileStatus status, const char* reason, Address address) {
-        if (report) report->note(status, reason, address);
+    const auto note = [&](DecompileStatus status, std::string reason, Address address,
+                          std::string analysis = {}, DecompileAction action = DecompileAction::kNone) {
+        if (report) report->note(status, std::move(reason), address, std::move(analysis), action);
     };
-    const auto noteLimit = [&](const Status& status, const char* stage) {
-        if (report && status.code() == ErrorCode::kTooLarge) report->noteFailure(status, stage);
+    const auto noteLimit = [&](const Status& status, const char* description, const char* analysis) {
+        if (report && status.code() == ErrorCode::kTooLarge)
+            report->noteFailure(status, description, function.entry, analysis);
     };
     ExprBuilder expr(function);
     StackAnalysis stack;
@@ -182,31 +186,96 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
     const auto memoryStatus=analyzeMemory(function,&memory,options.memoryFunctions);
     const Status stackStatus = options.recoverStackVariables
         ? analyzeStackMemory(function, &stack) : Status::success();
-    noteLimit(memoryStatus, "Memory analysis");
-    noteLimit(stackStatus, "Stack analysis");
+    noteLimit(memoryStatus, "Memory analysis", "memory");
+    noteLimit(stackStatus, "Stack analysis", "stack");
 
+    // Exception targets join this graph only: dominance and reaching definitions
+    // must see the pad as reachable, while everything keyed on static successors
+    // (phi copies, fallthrough, structuring) keeps its meaning.
     std::vector<std::vector<u32>> graph(function.blocks.size());
     for (size_t i = 0; i < function.blocks.size(); ++i) {
         graph[i] = function.blocks[i].successors;
+        for (const ExceptionCfgEdge& edge : function.blocks[i].exceptionSuccessors)
+            graph[i].push_back(edge.target);
+    }
+    // Exception edges are counted and their targets remembered so a pad block can
+    // say which blocks can reach it. They stay out of `graph`: a pad is not a
+    // structured successor.
+    size_t exceptionEdges = 0;
+    std::vector<u32> exceptionPredecessors(function.blocks.size(), 0);
+    for (const auto& block : function.blocks) {
+        exceptionEdges += block.exceptionSuccessors.size();
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors)
+            if (edge.target < exceptionPredecessors.size()) ++exceptionPredecessors[edge.target];
+    }
+    const auto exceptionActions = [](const ExceptionActions& actions) {
+        std::string text;
+        const auto append = [&](bool set, const char* name) {
+            if (!set) return;
+            if (!text.empty()) text += '+';
+            text += name;
+        };
+        append(actions.cleanup, "cleanup");
+        append(actions.catchType, "catch-type");
+        append(actions.catchAll, "catch-all");
+        append(actions.exceptionSpecification, "spec");
+        return text.empty() ? std::string("action?") : text;
+    };
+    if (exceptionEdges != 0) {
+        Address firstPad = kNoAddress;
+        for (const auto& block : function.blocks) {
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+                if (edge.target < function.blocks.size()) {
+                    firstPad = function.blocks[edge.target].start;
+                    break;
+                }
+            }
+            if (firstPad != kNoAddress) break;
+        }
+        note(DecompileStatus::kPartial,
+             "Exception unwind control flow is kept as a low-level landing-pad edge; try/catch is not reconstructed",
+             firstPad, "exception");
     }
     const Dominance dominance = computeDominance(graph);
     const ReachingDefs reaching(function, dominance);
+    const auto opaqueDefinition = [&](SsaId id) {
+        if (id >= function.values.size()) return false;
+        const auto& value = function.values[id];
+        if (value.def != SsaDef::kInsn || value.defIndex >= function.insns.size()) return false;
+        const auto op = function.insns[value.defIndex].op;
+        return op == MintOp::kIntrinsic || op == MintOp::kUndefined;
+    };
+    const auto usableHiddenValue = [&](SsaId id) {
+        return id < function.values.size() && (function.values[id].uses != 0 ||
+            (function.values[id].def != SsaDef::kPhi && !opaqueDefinition(id)));
+    };
 
     ControlFlowAst ast;
     const Status astStatus = options.useAST ? buildControlFlowAst(function, &ast)
         : Status::error(ErrorCode::kUnsupported, "AST structuring disabled");
-    noteLimit(astStatus, "Control-flow structuring");
-    if (ast.budgetExhausted)
-        note(DecompileStatus::kBudgetExhausted, "Control-flow structuring reached a work, depth or size limit", function.entry);
+    noteLimit(astStatus, "Control-flow structuring", "ast");
+    if (ast.budgetExhausted && astStatus.code() != ErrorCode::kTooLarge)
+        note(DecompileStatus::kBudgetExhausted, "Control-flow structuring reached a work, depth or size limit",
+             function.entry, "ast", DecompileAction::kUseListingOrIr);
 
     TypeRecovery types;
     InterproceduralTypeOptions typeOptions;
     typeOptions.prototypes=options.prototypes;typeOptions.typeLayouts=options.typeLayouts;
     const Status typeStatus = recoverInterproceduralTypes(function, &types,
         memoryStatus.ok() ? &memory : nullptr, options.memoryFunctions, typeOptions);
-    noteLimit(typeStatus, "Type recovery");
+    noteLimit(typeStatus, "Type recovery", "types");
     if (types.interproceduralLimited)
-        note(DecompileStatus::kBudgetExhausted, "Interprocedural type evidence did not finish within its bounds", function.entry);
+        note(DecompileStatus::kBudgetExhausted, "Interprocedural type evidence did not finish within its bounds",
+             function.entry, "types", DecompileAction::kUseListingOrIr);
+    if (!types.conflictingLayouts.empty()) {
+        const std::unordered_set<SsaId> conflicted(types.conflictingLayouts.begin(), types.conflictingLayouts.end());
+        Address firstObservation = kNoAddress;
+        for (const auto& call : types.callEvidence)
+            if (conflicted.count(call.base) != 0) firstObservation = std::min(firstObservation, call.site);
+        note(DecompileStatus::kPartial, "Conflicting inferred type layouts were suppressed",
+             firstObservation == kNoAddress ? function.entry : firstObservation,
+             "types", DecompileAction::kReviewType);
+    }
     auto kindOf = [&](SsaId id) {
         return id < types.values.size() ? types.values[id].kind : RecoveredTypeKind::kUnknown;
     };
@@ -236,7 +305,8 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
     AbiModel functionAbi;
     const Status abiStatus=userPrototype.valid() ? buildAbiModel(function.arch,userPrototype,&functionAbi,options.typeLayouts) : Status::error(ErrorCode::kNotFound,"no authoritative ABI");
     if (userPrototype.valid() && !abiStatus.ok())
-        note(DecompileStatus::kPartial, "Declared calling convention could not be mapped", function.entry);
+        note(DecompileStatus::kPartial, "Declared calling convention could not be mapped", function.entry,
+             "abi", DecompileAction::kReviewPrototype);
     DataTypeManager builtinLayouts(function.arch==Arch::kArm32||function.arch==Arch::kThumb||function.arch==Arch::kX86_32||function.arch==Arch::kRiscV32?4:8);
     const auto declaredLayout=[&](const std::string& type,DataTypeLayout* layout){return options.typeLayouts?options.typeLayouts(localTypeExpression(type),layout):builtinLayouts.resolve(localTypeExpression(type),layout);};
     const auto compositeLayout=[](const DataTypeLayout& layout){return layout.kind==DataTypeKind::kStruct||layout.kind==DataTypeKind::kUnion||layout.kind==DataTypeKind::kArray;};
@@ -364,11 +434,9 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
         if(staleLocalEdits)out<<"/* "<<staleLocalEdits<<" saved local edits do not match the current analysis; retained in project, not applied. */\n";
         if(memoryStatus.ok())out<<"/* General memory: "<<memory.exactDependencies<<" exact store/load dependencies; "<<memory.callBarriers<<" alias barriers; "<<memory.unresolvedAccesses<<" unresolved accesses; "<<memory.readOnlyCalls<<" proven read-only calls; "<<memory.selectiveCalls<<" selective write calls. */\n";
         else out<<"/* General memory evidence unavailable; explicit loads/stores retained. */\n";
-        if(!types.callEvidence.empty()||!types.conflictingLayouts.empty()||types.interproceduralLimited)
-            out<<"/* Interprocedural type evidence: "<<types.callEvidence.size()<<" bound argument observations; "
+        if(!types.callEvidence.empty()||!types.conflictingLayouts.empty()||types.interproceduralLimited)            out<<"/* Interprocedural type evidence: "<<types.callEvidence.size()<<" bound argument observations; "
                <<types.conflictingLayouts.size()<<" conflicting layouts suppressed"
-               <<(types.interproceduralLimited?"; bounded analysis incomplete":"")<<". Layouts are hypotheses. */\n";
-        out << "/* loops: " << structure.loops.size() << ", switch-like blocks: "
+               <<(types.interproceduralLimited?"; bounded analysis incomplete":"")<<". Layouts are hypotheses. */\n";        out << "/* loops: " << structure.loops.size() << ", switch-like blocks: "
             << structure.switchBlocks.size() << " */\n";
         if (!stackStatus.ok()) {
             out << "/* Stack analysis unavailable: " << stackStatus.message() << "; raw addresses retained. */\n";
@@ -377,6 +445,22 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                 << "; exact store/load dependencies: " << stack.storeLoadDependencies
                 << "; alias/call barriers: " << stack.barriers + stack.unknownWrites
                 << "; unresolved stack accesses: " << stack.unknownStackAccesses << " */\n";
+        }
+        if (exceptionEdges != 0) {
+            // A low-level exception edge is not a branch: it is kept, marked on
+            // both ends below, and never turned into an unproven try/catch.
+            out << "/* Exception flow: " << exceptionEdges
+                << " landing-pad edge(s) from validated LSDA call sites. Entry points are"
+                   " marked; the target is reached by the unwinder, not by a branch, and"
+                   " no try/catch nesting is claimed. */\n";
+        }
+        if (!function.exceptionDiagnostic.empty()) {
+            std::string reason = function.exceptionDiagnostic;
+            for (char& ch : reason) if (ch == '\r' || ch == '\n') ch = ' ';
+            out << "/* Exception support boundary: " << reason
+                << ". The protected calls stay visible, their dispatch is unproven. */\n";
+        } else if (function.exceptionSupport == ExceptionSupport::kAbsent) {
+            out << "/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */\n";
         }
     }
 
@@ -738,7 +822,8 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
             : term && term->op == MintOp::kBranch ? "Branch leaves the recovered function"
             : term && term->op == MintOp::kCondBranch ? "Missing conditional successor"
             : "Missing continuation after recovered block";
-        note(DecompileStatus::kPartial, reason, term ? term->address : block.start);
+        note(DecompileStatus::kPartial, reason, term ? term->address : block.start,
+             "cfg", DecompileAction::kInspectCfg);
         out << indent << "/* " << reason << " */\n";
         if (term && !switchDefault && (term->op == MintOp::kBranchInd || term->op == MintOp::kBranch))
             out << indent << "(void)(" << expr.value(term->use[0]) << "); /* transfer target */\n";
@@ -752,6 +837,20 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
     auto emitBlockStatements = [&](const SsaBlock& block, bool controlFlow) {
         const auto first = static_cast<size_t>(out.tellp());
         if (controlFlow) out << "\n" << blockLabel(block.id) << ":;\n";
+        if (options.includeComments && exceptionEdges != 0) {
+            // Both ends of the relation are marked, in the block that can unwind
+            // and in the pad that is only reachable through it. The pad keeps its
+            // own labelled block, so it is never folded into the normal flow.
+            if (block.id < exceptionPredecessors.size() && exceptionPredecessors[block.id] != 0) {
+                out << "    /* landing pad: entered only by " << exceptionPredecessors[block.id]
+                    << " exception edge(s), never by a branch; dispatch is not decoded */\n";
+            }
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+                out << "    /* may unwind to " << blockLabel(edge.target) << " ["
+                    << exceptionActions(edge.actions)
+                    << "]: low-level exception edge, try/catch not reconstructed */\n";
+            }
+        }
         for (u32 i = 0; i < block.insnCount; ++i) {
             const u32 index = block.firstInsn + i;
             const SsaInsn& insn = function.insns[index];
@@ -774,7 +873,8 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     TailCallContract contract;
                     const bool typed=direct&&buildTailCallContract(function.arch,function.byteOrder,userPrototype,calleePrototype,options.typeLayouts,&contract).ok()&&validateTailCallInputs(function,insn,contract,memoryStatus.ok()?&memory:nullptr);
                     if(!typed){
-                        note(DecompileStatus::kPartial, "Tail transfer ABI or argument values could not be proven", insn.address);
+                        note(DecompileStatus::kPartial, "Tail transfer ABI or argument values could not be proven",
+                             insn.address, "abi", DecompileAction::kReviewPrototype);
                         out<<"    op_tail_transfer("<<expr.value(insn.use[0])<<");\n    __builtin_unreachable();\n";
                         continue;
                     }
@@ -812,7 +912,8 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                         out << "    return " << (floating ? "op_abi_float_result("+expr.value(value)+", "+std::to_string(functionAbi.result.pieces[0].width)+")" : userPrototype.valid() ? "("+returnType+")("+expr.value(value)+")" : expr.value(value)) << ";\n";
                     } else {
                         if (returnsValue)
-                            note(DecompileStatus::kPartial, "Return value could not be proven for the ABI", insn.address);
+                            note(DecompileStatus::kPartial, "Return value could not be proven for the ABI",
+                                 insn.address, "abi", DecompileAction::kReviewPrototype);
                         out << (returnsValue ? "    return op_undefined(); /* no proven ABI return value */\n" : "    return;\n");
                     }
                     continue;
@@ -923,34 +1024,48 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     calleePrototype.byteOrder=function.byteOrder;
                     const auto calleeStatus=calleePrototype.valid() ? buildAbiModel(function.arch,calleePrototype,&calleeAbi,options.typeLayouts) : Status::error(ErrorCode::kNotFound,"unknown callee ABI");
                     if (!calleeStatus.ok()) note(DecompileStatus::kPartial,
-                        insn.op == MintOp::kCallInd ? "Indirect call signature is unknown" : "Call signature is unverified", insn.address);
+                        insn.op == MintOp::kCallInd ? "Indirect call signature is unknown" : "Call signature is unverified",
+                        insn.address, "abi", DecompileAction::kReviewPrototype);
                     size_t argumentIndex=0;
                     if(calleeStatus.ok()) {
                         for(size_t i=0;i<calleeAbi.parameters.size();++i) {
                             if(!arguments.empty())arguments+=", ";const auto& argument=calleeAbi.parameters[i];
                             std::vector<std::string> pieces;
                             std::set<std::pair<u64,u8>> seenComponents;
+                            bool unproven = false;
                             for(const auto& piece:argument.pieces) {
                                 // Windows variadic scalar FP duplicates the same
                                 // bytes in GP and SSE; this is one C argument.
                                 if(!seenComponents.insert({piece.valueOffset,piece.width}).second)continue;
                                 std::string value="op_undefined()";
-                                if(piece.storage.valid()) {const auto id=reaching.at(block.id,index,piece.storage);if(id!=kNoValue)value=expr.value(id);}
+                                if(piece.storage.valid()) {
+                                    const auto id=reaching.at(block.id,index,piece.storage);
+                                    if (usableHiddenValue(id) && !opaqueDefinition(id)) value = expr.value(id);
+                                    else unproven = true;
+                                }
                                 else {
                                     u64 spOffset=function.arch==Arch::kAArch64 ? arm64::kSp : function.arch==Arch::kArm32||function.arch==Arch::kThumb ? arm32::kSp : function.arch==Arch::kRiscV32||function.arch==Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
                                     const auto sp=reaching.at(block.id,index,Varnode::reg(spOffset,calleeAbi.pointerWidth));
                                     const i64 callSkew=function.arch==Arch::kX86_64 ? 8 : function.arch==Arch::kX86_32 ? 4 : 0;
                                     const auto displacement=piece.stackOffset-callSkew;
-                                    if(sp!=kNoValue) {
+                                    if(usableHiddenValue(sp) && !opaqueDefinition(sp)) {
                                         const auto address="((uintptr_t)"+expr.value(sp)+(displacement<0 ? " - " : " + ")+std::to_string(displacement<0 ? -displacement : displacement)+")";
                                         if(function.byteOrder==ByteOrder::kBig || (piece.width!=1&&piece.width!=2&&piece.width!=4&&piece.width!=8))
                                             value=std::string(function.byteOrder==ByteOrder::kBig?"op_abi_stack_load_be(":"op_abi_stack_load(")+address+", "+std::to_string(piece.width)+")";
                                         else value="*(uint"+std::to_string(unsigned(piece.width)*8)+"_t*)"+address;
                                     }
-                                    else value="op_abi_stack_argument("+std::to_string(displacement)+", "+std::to_string(piece.width)+")";
+                                    else {
+                                        value = "op_abi_stack_argument(" + std::to_string(displacement) + ", " +
+                                                std::to_string(piece.width) + ")";
+                                        unproven = true;
+                                    }
                                 }
                                 pieces.push_back(abiContentBits(piece,value));
                             }
+                            if (unproven)
+                                note(DecompileStatus::kPartial,
+                                     "Call argument " + std::to_string(i + 1) + " could not be bound to a value at its ABI storage",
+                                     insn.address, "abi", DecompileAction::kReviewPrototype);
                             const auto type=localCType(calleePrototype.parameters[i].type);
                             DataTypeLayout argumentLayout;const bool known=declaredLayout(calleePrototype.parameters[i].type,&argumentLayout).ok();
                             if(argument.indirect && pieces.size()==1)arguments+="*("+type+"*)(uintptr_t)("+pieces[0]+")";
@@ -961,7 +1076,8 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     } else if(!calleePrototype.valid())for (const Varnode& reg : argumentRegisters(function.arch)) {
                         if (calleePrototype.valid() && argumentIndex>=calleePrototype.parameters.size()) break;
                         const SsaId value = reaching.at(block.id, index, reg);
-                        if (!calleePrototype.valid() && (value==kNoValue || function.values[value].def==SsaDef::kEntry)) break;
+                        if (!usableHiddenValue(value) || function.values[value].def == SsaDef::kEntry ||
+                            opaqueDefinition(value)) break;
                         if (!arguments.empty()) arguments += ", ";
                         const std::string expression=value==kNoValue ? "op_undefined()" : expr.value(value);
                         arguments += calleePrototype.valid() ? "("+calleePrototype.parameters[argumentIndex].type+")("+expression+")" : expression;
@@ -1021,12 +1137,17 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     // registers a callee was never seen to read, and a callee reads
                     // parameters its caller was never seen to set. The cast commits to
                     // neither guess.
+                    // The address-callee form passes the target as the first
+                    // argument, so it is the first cast parameter too. Without this
+                    // the cast claims an arity the argument list does not match and
+                    // the emitted call is a hard C error.
                     std::string parameterTypes;
+                    if (callee == "call") parameterTypes = "uintptr_t";
                     if(calleePrototype.valid()) {
                         for(const auto& parameter:calleePrototype.parameters){if(!parameterTypes.empty())parameterTypes+=", ";parameterTypes+=localCType(parameter.type);}
                         if(calleePrototype.variadic)parameterTypes+=", ...";
-                        else if(parameterTypes.empty())parameterTypes="void";
                     }
+                    if (parameterTypes.empty()) parameterTypes = "void";
                     const std::string site =
                             "((" + (calleePrototype.valid() ? localCType(calleePrototype.returnType) : "uint64_t") + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
                     DataTypeLayout calleeReturnLayout;
@@ -1068,11 +1189,22 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     // still target the block.
                     out << "    op_trap();\n    __builtin_unreachable();\n";
                     continue;
-                case MintOp::kIntrinsic:
+                case MintOp::kIntrinsic: {
+                    const auto mnemonic = function.intrinsicNames.find(insn.intrinsicId);
+                    const std::string operation = mnemonic == function.intrinsicNames.end()
+                        ? "opcode #" + std::to_string(insn.intrinsicId) : mnemonic->second;
                     note(DecompileStatus::kPartial, insn.intrinsicId
-                        ? "Instruction semantics are unmodeled" : "Instruction could not be lifted", insn.address);
-                    out << "    /* unmodelled instruction #" << insn.intrinsicId << " */\n";
+                        ? "Instruction semantics are unmodeled: " + operation
+                        : "Instruction could not be lifted", insn.address, "ir", DecompileAction::kInspectListing);
+                    out << "    /* unmodelled instruction #" << insn.intrinsicId;
+                    if (mnemonic != function.intrinsicNames.end()) out << " (" << mnemonic->second << ')';
+                    out << "; register, memory and control effects may be unknown */\n";
+                    for (SsaId clobber : insn.clobbers) {
+                        if (clobber >= function.values.size() || function.values[clobber].uses == 0) continue;
+                        out << "    " << expr.name(clobber) << " = op_undefined();\n";
+                    }
                     continue;
+                }
                 default:
                     break;
             }
@@ -1102,6 +1234,12 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
 
     bool emittedAst = false;
     if (astStatus.ok()) {
+        // The renderer streams, and its intermediate calls can still fail (a
+        // missing ladder for an indexed switch, an ownership break). Emitting into
+        // `out` with nothing to roll back would leave half a structure in front of
+        // the labelled-CFG fallback and publish it as if it were the real shape.
+        const size_t astStart = static_cast<size_t>(out.tellp());
+        const size_t rangesBefore = report ? report->sourceRanges.size() : 0;
         ControlFlowAstCallbacks callbacks;
         callbacks.block = [&](u32 id) { emitBlockStatements(function.blocks[id], false); };
         callbacks.edge = [&](u32 from, u32 target) { emitEdgeCopies(function.blocks[from], target); };
@@ -1117,12 +1255,31 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
         callbacks.unresolved = emitUnresolved;
         if (options.includeComments) for (const auto& diagnostic : ast.diagnostics) out << "    /* " << diagnostic << " */\n";
         emittedAst = emitControlFlowAst(ast, out, callbacks).ok();
+        if (!emittedAst) {
+            std::string kept = out.str();
+            kept.resize(astStart);
+            out.str(std::move(kept));
+            out.clear();
+            if (report && report->sourceRanges.size() > rangesBefore)
+                report->sourceRanges.resize(rangesBefore);
+        }
     }
     if (!emittedAst) {
+        // A budget rejection already has its own row from noteLimit; repeat only
+        // the ownership failures, which were previously visible from the C
+        // comment alone.
+        if (astStatus.code() != ErrorCode::kTooLarge)
+            note(DecompileStatus::kPartial,
+                 std::string("control-flow AST rejected: ") + astStatus.message() +
+                     "; exact labelled CFG emitted instead",
+                 function.entry, "ast");
         if (options.includeComments) out << "    /* " << astStatus.message() << "; original labelled CFG retained. */\n";
         for (const auto& block : function.blocks) emitBlockStatements(block, true);
     }
 
+    for (Address address : expr.renderedUndefinedValues())
+        note(DecompileStatus::kPartial, "Machine value is undefined or unmodeled", address,
+             "ir", DecompileAction::kInspectListing);
     out << "}\n";
     return out.str();
 }

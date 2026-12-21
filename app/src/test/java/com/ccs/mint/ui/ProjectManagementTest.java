@@ -1,0 +1,118 @@
+package com.ccs.mint.ui;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.*;
+
+public class ProjectManagementTest {
+    @Rule public final TemporaryFolder folder = new TemporaryFolder();
+
+    @Test public void savedDateComesFromProgramAndSizeIncludesPrivateFilesOnly() throws Exception {
+        Path project = folder.newFolder("project").toPath();
+        Path external = Files.write(folder.newFile("unrelated").toPath(), new byte[10]);
+        Path binary = Files.write(project.resolve("input.bin"), new byte[8]);
+        Path program = Files.write(project.resolve("program.mint"), new byte[20]);
+        Files.write(project.resolve("program.mint.analysis"), new byte[32]);
+        Files.createSymbolicLink(project.resolve("unrelated"), external);
+        Files.setLastModifiedTime(binary, FileTime.fromMillis(40000));
+        Files.setLastModifiedTime(program, FileTime.fromMillis(70000));
+
+        ProjectStore.ProjectDetails details = ProjectStore.inspectProject(project);
+        assertEquals(60, details.bytes);
+        assertEquals(70000, details.savedAt);
+        assertFalse(details.unusableProgram);
+
+        Files.delete(program);
+        details = ProjectStore.inspectProject(project);
+        assertEquals(40, details.bytes);
+        assertEquals(0, details.savedAt);
+        Files.createSymbolicLink(program, external);
+        assertTrue(ProjectStore.inspectProject(project).unusableProgram);
+    }
+
+    @Test public void sameInputKeepsItsEditsWhileOtherMappingsAndClonesStayIndependent() throws Exception {
+        File root = folder.newFolder("projects");
+        byte[] original = {3, 1, 4};
+        ProjectStore.InputSource data = () -> new ByteArrayInputStream(original);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        File imported = ProjectStore.copyInput(root, data, cancelled, null, "");
+        Path program = Files.write(imported.getParentFile().toPath().resolve("program.mint"), new byte[]{5});
+
+        assertEquals(imported, ProjectStore.copyInput(root, data, cancelled, null, ""));
+        assertArrayEquals(new byte[]{5}, Files.readAllBytes(program));
+        File mapped = ProjectStore.copyInput(root, data, cancelled, null, "-raw-x64-10-10");
+        File clone = ProjectStore.copyInput(root, data, cancelled, "clone-example", "");
+        assertNotEquals(imported.getParentFile(), mapped.getParentFile());
+        assertNotEquals(imported.getParentFile(), clone.getParentFile());
+        assertArrayEquals(original, Files.readAllBytes(mapped.toPath()));
+        assertArrayEquals(original, Files.readAllBytes(clone.toPath()));
+        assertFalse(new File(clone.getParentFile(), "program.mint").exists());
+    }
+
+    @Test public void deletionWaitsForEveryWorkspaceAndKeepsOtherProjectsAndReferences() throws Exception {
+        File root = folder.newFolder("projects");
+        Path active = Files.createDirectory(root.toPath().resolve("active"));
+        Path input = Files.write(active.resolve("input.bin"), new byte[]{7});
+        Files.write(active.resolve("program.mint"), new byte[]{8});
+        Path other = Files.createDirectory(root.toPath().resolve("other"));
+        Path otherInput = Files.write(other.resolve("input.bin"), new byte[]{9});
+        Files.createSymbolicLink(active.resolve("reference"), other);
+        ProjectStore.Lease first = ProjectStore.acquire(root, input.toFile());
+        try (ProjectStore.Lease second = ProjectStore.acquire(root, input.toFile())) {
+            first.close();
+            assertThrows(IOException.class, () -> ProjectStore.deleteProject(root, "active"));
+            assertTrue(Files.exists(active.resolve("program.mint")));
+            Files.createSymbolicLink(root.toPath().resolve("alias"), other);
+            assertThrows(IOException.class, () -> ProjectStore.deleteProject(root, "alias"));
+            assertThrows(IOException.class, () -> ProjectStore.deleteProject(root, "../other"));
+        } finally {
+            first.close();
+        }
+        assertTrue(ProjectStore.deleteProject(root, "active"));
+        assertFalse(Files.exists(active));
+        assertArrayEquals(new byte[]{9}, Files.readAllBytes(otherInput));
+        assertThrows(IOException.class, () -> ProjectStore.acquire(root, input.toFile()));
+    }
+
+    @Test public void archiveChecksSpaceAndNeverOpensNonemptyDestinationForWriting() throws Exception {
+        File project = folder.newFolder("project");
+        Files.write(project.toPath().resolve("input.bin"), new byte[100]);
+        Files.write(project.toPath().resolve("program.mint"), new byte[100]);
+        long required = ProjectArchive.stagingSpaceRequired(project);
+        assertTrue(required > 200);
+        ProjectArchive.InsufficientSpace failure = assertThrows(ProjectArchive.InsufficientSpace.class,
+                () -> ProjectArchive.requireSpace(required, required - 1));
+        assertEquals(required, failure.required);
+        assertEquals(required - 1, failure.available);
+        ProjectArchive.requireSpace(required, required);
+
+        File staged = folder.newFile("staged.mintproj");
+        byte[] content = {1, 2, 3};
+        Files.write(staged.toPath(), content);
+        AtomicBoolean openedWriter = new AtomicBoolean();
+        ByteArrayOutputStream destination = new ByteArrayOutputStream();
+        ProjectArchive.DestinationWriter writer = () -> {
+            openedWriter.set(true);
+            return destination;
+        };
+        assertThrows(ProjectArchive.DestinationNotEmpty.class, () ->
+                ProjectArchive.copyToNewDestination(staged, () -> new ByteArrayInputStream(new byte[]{9}), writer));
+        assertThrows(IOException.class, () ->
+                ProjectArchive.copyToNewDestination(staged, () -> null, writer));
+        assertFalse(openedWriter.get());
+        ProjectArchive.copyToNewDestination(staged, () -> new ByteArrayInputStream(new byte[0]), writer);
+        assertTrue(openedWriter.get());
+        assertArrayEquals(content, destination.toByteArray());
+    }
+}

@@ -38,11 +38,27 @@ struct DebuggerSnapshot {
     DebuggerBackend backend = DebuggerBackend::kGdbRemote;
     DebuggerState state = DebuggerState::kDisconnected;
     u64 threadId = 0;
-    u64 processId = 0; // RSP multiprocess PID; zero means unavailable.
+    u64 processId = 0; // RSP multiprocess PID / DAP systemProcessId; zero means unavailable.
     bool supportsMultiprocess = false;
     u32 signal = 0;
     std::string reason;
     bool supportsMemory = false, supportsInstructionBreakpoints = false;
+    // Explicit target identity. `targetGeneration` advances whenever the
+    // process, the connection or the target image changes (process switch,
+    // exec/exit, reconnect, protocol failure). Image mappings and the register
+    // layout of an older generation are dropped; an address that was mapped for
+    // an older generation is reported stale instead of being resolved against
+    // the new target. A previously read runtime address is not translated at
+    // all after the change.
+    u64 targetGeneration = 0;
+    bool identityEstablished = false; // true once a concrete process/stop identity exists.
+    std::string imageId;              // Caller identity of the actively mapped image.
+    size_t activeMappings = 0;
+    u64 staleMappings = 0;            // Archived mapping entries across all changes.
+    // Lowest image/runtime base of the active mapping set; the ASLR slide is
+    // mappingRuntimeBase - mappingImageBase. kNoAddress when nothing is mapped.
+    Address mappingImageBase = kNoAddress, mappingRuntimeBase = kNoAddress;
+    u32 registerLayoutEntries = 0;    // Active exact RSP register layout entries.
     std::vector<std::string> notes;
 };
 struct DebuggerThread { u64 id = 0; std::string name; bool selected = false; u64 processId = 0; };
@@ -60,6 +76,9 @@ struct DebuggerImageMapping {
     Address imageStart = 0, runtimeStart = 0; u64 size = 0;
     std::string module; // Explicit module evidence/user selection, never a guessed slide.
 };
+// Where an image address currently stands. kStale means the address was mapped
+// for an earlier target generation and must be re-mapped before use.
+enum class DebuggerAddressMappingState { kUnmapped, kStale, kActive };
 
 // Injectable byte transport; deadlines use steady-clock milliseconds from
 // debuggerMonotonicMs(). On success progress must be 1..capacity; EOF is error.
@@ -97,7 +116,13 @@ public:
     Status modules(std::vector<DebuggerModule>* out); // DAP or advertised generic/SVR4 RSP list.
     Status programCounter(Address* out);
     Status discoverRegisterLayout(); // Bounded RSP target.xml; no external entity expansion.
-    Status setImageMappings(const std::vector<DebuggerImageMapping>& mappings);
+    // Replace the whole explicit mapping set for the current target generation.
+    // imageId is the caller's image identity (Program digest/path) and is kept
+    // with the mappings; a successful replacement archives the previous set, so
+    // its addresses report staleness instead of silently resolving.
+    Status setImageMappings(const std::vector<DebuggerImageMapping>& mappings, const std::string& imageId = {});
+    DebuggerAddressMappingState addressMappingState(Address image) const;
+    DebuggerAddressMappingState runtimeMappingState(Address runtime) const;
     Status imageToRuntime(Address image, Address* runtime) const;
     Status runtimeToImage(Address runtime, Address* image) const;
     Status setBreakpoint(Address address, bool enabled, u32 instructionSize = 1);

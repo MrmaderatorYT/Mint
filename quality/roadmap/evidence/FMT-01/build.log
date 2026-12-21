@@ -1,0 +1,37 @@
+-- Could NOT find JNI (missing: JAVA_INCLUDE_PATH JAVA_INCLUDE_PATH2 AWT) 
+-- Configuring done (2.6s)
+-- Generating done (0.7s)
+-- Build files have been written to: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/fmt-01
+[ 16%] Built target mint_lua
+[ 37%] Built target capstone
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/loader/elf32_image.cpp.o
+[ 39%] Building CXX object CMakeFiles/mint_engine.dir/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 39%] Linking CXX shared library libmint_engine.dylib
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_native_loader_test.dir/native_loader_main.cpp.o
+[100%] Linking CXX executable mint_native_loader_test
+[100%] Built target mint_native_loader_test
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[ 97%] Built target mint_engine
+[ 97%] Linking CXX executable mint_loader_depth_test
+[100%] Built target mint_loader_depth_test
+[ 16%] Built target mint_lua
+[ 37%] Built target capstone
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_elf32_test.dir/elf32_main.cpp.o
+[100%] Linking CXX executable mint_elf32_test
+[100%] Built target mint_elf32_test
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_pe32_test.dir/pe32_main.cpp.o
+[100%] Linking CXX executable mint_pe32_test
+[100%] Built target mint_pe32_test
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Linking CXX executable mint_feature_test
+[100%] Built target mint_feature_test
+exit=0

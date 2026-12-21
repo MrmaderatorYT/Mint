@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "mint/analysis/cfg.h"
+#include "mint/analysis/exception_metadata.h"
 #include "mint/base/types.h"
 
 namespace mint {
@@ -26,6 +27,28 @@ enum class FunctionOrigin : u8 {
 };
 
 const char* functionOriginName(FunctionOrigin origin);
+
+/// How well the entry address itself is established. Deliberately five states,
+/// not a boolean: a proved entry, a heuristic candidate, code shared with another
+/// function, a body a neighbour merely falls off the end into, and a linear run
+/// with no control transfer at all that reads like data are different answers, and
+/// only the first is a proof that a function starts there.
+///
+/// Derived from origin plus structure after discovery, so it survives listing,
+/// decompilation and the UI as a field instead of being re-guessed per surface.
+/// Precedence is the enum order below, not source order: shared code outranks a
+/// tail exit because it changes navigation, an exit outranks provenance because a
+/// named-but-never-called body is reached from one place only, and "reads like
+/// data" only applies once nothing proved the entry.
+enum class EntryEvidence : u8 {
+    kProven = 0,   ///< Authoritative metadata, or an exact direct call target.
+    kCandidate,    ///< Heuristic root: plausible, unproved.
+    kShared,       ///< The entry bytes are also interior code of another function.
+    kTailExit,     ///< No caller; a neighbour's block only falls off its end into it.
+    kLooksLikeData ///< Unproved, and the body has no control transfer at all.
+};
+
+const char* entryEvidenceName(EntryEvidence evidence);
 
 struct Function {
     Address entry = 0;
@@ -66,6 +89,28 @@ struct Function {
     /// Transient, verified direct tail exits. No successor block is invented in
     /// this function; the target remains a separate callee. Rebuilt on restore.
     std::vector<ResolvedTailCall> tailCalls;
+
+    /// Validated LSDA call sites for this body, low-level. They become exception
+    /// edges in the CFG; nothing here is a reconstructed `try`/`catch`.
+    /// Derived like `tailCalls`, and re-derived on restore.
+    std::vector<ExceptionRegion> exceptionRegions;
+    /// How far exception control flow for this body is proved. `kAbsent` is the
+    /// conservative default of "nothing claimed", not "cannot throw".
+    ExceptionSupport exceptionSupport = ExceptionSupport::kAbsent;
+    /// Reason when an LSDA exists but could not be read. Surfaced next to the
+    /// function so the boundary is visible instead of the edge silently vanishing.
+    std::string exceptionDiagnostic;
+
+    /// Entries this body's control falls off the end into, ascending. A weaker
+    /// relation than tailCalls: no ABI contract has been re-proved, only that the
+    /// last instruction here runs off into another function's entry. The bytes
+    /// beyond stay out of `instructions` so the neighbour is not absorbed; the
+    /// exit block keeps no successor. Derived, and re-derived on restore.
+    std::vector<Address> exitedTo;
+
+    /// How far the entry itself is proved. Derived like `exitedTo`; the default is
+    /// the honest one of "not proved yet" until classification runs.
+    EntryEvidence entryEvidence = EntryEvidence::kCandidate;
 
     /// Bytes that failed to decode inside the function's span, which usually means
     /// data inlined into code.

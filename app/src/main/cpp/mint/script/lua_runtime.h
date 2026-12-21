@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <string>
 #include "mint/base/status.h"
 #include "mint/base/types.h"
@@ -13,6 +14,7 @@ struct ScriptOptions {
     u64 instructionLimit = 2000000;
     u32 nativeCallLimit = 1000;
     const std::atomic_bool* cancel = nullptr;
+    std::function<bool()> cancellationRequested;
 };
 // No filesystem, process, network, dynamic module or automatic execution API.
 // Addresses cross the language boundary as exact hexadecimal strings. A failed

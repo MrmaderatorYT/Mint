@@ -218,22 +218,43 @@ bool isConditionalJump(u16 id) {
     }
 }
 
-void setZeroFlag(IrBuilder& builder, const Varnode& result) {
-    builder.assign(flag(x86::kFlagZf), builder.binary(MintOp::kEqual, result, zero(result.size)));
-}
-
-void setCommonFlags(IrBuilder& builder, const Varnode& result) {
-    setZeroFlag(builder, result);
+void setCommonFlags(IrBuilder& builder, const Varnode& result,
+                    const Varnode& preserve = Varnode::invalid()) {
+    const auto write = [&](u64 offset, const Varnode& value) {
+        const Varnode destination = flag(offset);
+        if (preserve.valid()) builder.emit(MintOp::kSelect, destination, preserve, destination, value);
+        else builder.assign(destination, value);
+    };
+    write(x86::kFlagZf, builder.binary(MintOp::kEqual, result, zero(result.size)));
     const Varnode sign = builder.binary(
         MintOp::kShrU, result,
         Varnode::constant(unsigned(result.size) * 8 - 1, 1));
-    builder.assign(flag(x86::kFlagSf), builder.resize(sign, 1, false));
+    write(x86::kFlagSf, builder.resize(sign, 1, false));
 
     const Varnode lowByte = builder.resize(result, 1, false);
     const Varnode bitCount = builder.unary(MintOp::kPopCount, lowByte, 1);
     const Varnode odd = builder.binary(MintOp::kAnd, bitCount,
                                        Varnode::constant(1, 1));
-    builder.assign(flag(x86::kFlagPf), logicalNot(builder, odd));
+    write(x86::kFlagPf, logicalNot(builder, odd));
+}
+
+void setShiftFlags(IrBuilder& builder, const Varnode& result, const Varnode& count) {
+    if (count.isConstant() && count.offset == 0) return;
+    const Varnode preserve = count.isConstant() ? Varnode::invalid()
+        : builder.binary(MintOp::kEqual, count, zero(count.size));
+    setCommonFlags(builder, result, preserve);
+    // AF is undefined after a nonzero shift. CF and OF depend on the
+    // opcode, count and input bits. Keep them unknown until modeled.
+    for (u64 offset : {x86::kFlagAf, x86::kFlagCf, x86::kFlagOf}) {
+        const Varnode destination = flag(offset);
+        if (!preserve.valid()) {
+            builder.emit(MintOp::kUndefined, destination);
+        } else {
+            const Varnode unknown = builder.newTemp(1);
+            builder.emit(MintOp::kUndefined, unknown);
+            builder.emit(MintOp::kSelect, destination, preserve, destination, unknown);
+        }
+    }
 }
 
 void setArithmeticFlags(IrBuilder& builder, MintOp operation,
@@ -441,22 +462,32 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
 
     if (insn.id == X86_INS_NOP || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
-    const bool locked=x86Insn.prefix[0]==X86_PREFIX_LOCK;
-    if(count==2 && ops[0].type==X86_OP_MEM && ops[1].type==X86_OP_REG && (insn.id==X86_INS_XCHG || (locked&&(insn.id==X86_INS_XADD||insn.id==X86_INS_CMPXCHG)))) {
-        const u8 width=ops[0].size;
-        if((width!=1&&width!=2&&width!=4&&width!=8)||ops[1].size!=width){builder.emitIntrinsic(u16(insn.id));return;}
-        const auto address=effectiveAddress(insn,ops[0],builder),source=registerView(ops[1].reg,width,builder);
+    // Legacy prefixes may follow one another in any order (`66 f0 83 ...` is as
+    // valid as `f0 66 83 ...`), so scan all four slots instead of trusting the
+    // first one. Missing a LOCK here silently degrades the RMW below.
+    bool locked=false;
+    for(const auto prefix:x86Insn.prefix) locked|=prefix==X86_PREFIX_LOCK;
+    // Capstone keeps the written operand order, so a memory RMW can present its
+    // memory operand in either slot; XCHG does that routinely.
+    const unsigned memorySlot=count==2&&ops[0].type==X86_OP_MEM&&ops[1].type==X86_OP_REG?0u:
+                             count==2&&ops[1].type==X86_OP_MEM&&ops[0].type==X86_OP_REG?1u:2u;
+    if(memorySlot!=2u && (insn.id==X86_INS_XCHG || (locked&&(insn.id==X86_INS_XADD||insn.id==X86_INS_CMPXCHG)))) {
+        const auto& memory=ops[memorySlot];
+        const auto& holder=ops[1-memorySlot];
+        const u8 width=memory.size;
+        if((width!=1&&width!=2&&width!=4&&width!=8)||holder.size!=width){builder.emitIntrinsic(u16(insn.id));return;}
+        const auto address=effectiveAddress(insn,memory,builder),source=registerView(holder.reg,width,builder);
         const auto previous=builder.newTemp(width),snapshot=builder.newTemp(width);builder.assign(snapshot,source);
         if(insn.id==X86_INS_CMPXCHG) {
             const auto expected=builder.newTemp(width);builder.assign(expected,Varnode::reg(x86::kRax,width));
             builder.emit(MintOp::kAtomicCompareExchange,previous,address,expected,snapshot);
             setArithmeticFlags(builder,MintOp::kSub,expected,previous,builder.binary(MintOp::kSub,expected,previous));
-            auto accumulator=ops[1];accumulator.reg=width==8?X86_REG_RAX:width==4?X86_REG_EAX:width==2?X86_REG_AX:X86_REG_AL;
+            auto accumulator=holder;accumulator.reg=width==8?X86_REG_RAX:width==4?X86_REG_EAX:width==2?X86_REG_AX:X86_REG_AL;
             writeOperand(accumulator,{},previous,builder);
         } else {
             builder.emit(insn.id==X86_INS_XADD?MintOp::kAtomicAdd:MintOp::kAtomicExchange,previous,address,snapshot);
             if(insn.id==X86_INS_XADD)setArithmeticFlags(builder,MintOp::kAdd,previous,snapshot,builder.binary(MintOp::kAdd,previous,snapshot));
-            writeOperand(ops[1],{},previous,builder);
+            writeOperand(holder,{},previous,builder);
         }
         return;
     }
@@ -494,8 +525,17 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
         }
     }
     // Remaining LOCK families (ADC/SBB, NEG, bit tests, wide CMPXCHG) need
-    // additional atomic semantics; never lower them into nonatomic stores.
-    if(locked){builder.emitIntrinsic(u16(insn.id));return;}
+    // additional atomic semantics; never lower them into nonatomic stores. The
+    // intrinsic keeps the memory barrier but carries no operands, so the
+    // registers the machine form would write are marked unknown here instead of
+    // being left at a stale value a reader would trust.
+    if(locked){
+        builder.emitIntrinsic(u16(insn.id));
+        const bool accumulatorPair=insn.id==X86_INS_CMPXCHG8B||insn.id==X86_INS_CMPXCHG16B;
+        for(auto offset:{x86::kFlagCf,x86::kFlagOf,x86::kFlagSf,x86::kFlagZf,x86::kFlagAf,x86::kFlagPf})builder.emit(MintOp::kUndefined,flag(offset));
+        if(accumulatorPair)for(const auto reg:{X86_REG_RAX,X86_REG_RDX,X86_REG_RBX,X86_REG_RCX})builder.emit(MintOp::kUndefined,registerView(reg,builder.function()->arch==Arch::kX86_32?4:8,builder));
+        return;
+    }
     // String MOVSD shares its Capstone id with scalar SSE MOVSD. It updates
     // RSI/RDI according to DF and possibly repeats; ordinary move is unsound.
     if(insn.id==X86_INS_MOVSD && count==2 && ops[0].type==X86_OP_MEM && ops[1].type==X86_OP_MEM){builder.emitIntrinsic(u16(insn.id));return;}
@@ -806,17 +846,33 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
         else if (insn.id == X86_INS_ROL) op = MintOp::kRotL;
         else if (insn.id == X86_INS_ROR) op = MintOp::kRotR;
         if (op != MintOp::kInvalid && dst.value.valid() && src.value.valid()) {
+            const bool shift = op == MintOp::kShl || op == MintOp::kShrU || op == MintOp::kShrS;
             Varnode source = src.value;
-            if (source.size != dst.value.size && op != MintOp::kShl &&
-                op != MintOp::kShrU && op != MintOp::kShrS) {
+            if (source.size != dst.value.size && !shift) {
                 source = builder.resize(source, dst.value.size, false);
             }
-            const Varnode result = builder.binary(op, dst.value, source);
+            if (shift) {
+                const u8 countMask = dst.value.size == 8 ? 63 : 31;
+                source = source.isConstant()
+                    ? Varnode::constant(source.offset & countMask, source.size)
+                    : builder.binary(MintOp::kAnd, source, Varnode::constant(countMask, source.size));
+            }
+            // x86 keeps five count bits even for byte and word operands.
+            // MintIR shifts reduce counts modulo their result width, so use
+            // a 32-bit shift and truncate to preserve the x86 count. SAR must
+            // extend the original sign before shifting.
+            const Varnode operand = shift && dst.value.size < 4
+                ? builder.resize(dst.value, 4, op == MintOp::kShrS)
+                : dst.value;
+            const Varnode result =
+                builder.resize(builder.binary(op, operand, source), dst.value.size, false);
             if (insn.id == X86_INS_ADD || insn.id == X86_INS_SUB) {
                 setArithmeticFlags(builder, op, dst.value, source, result);
             } else if (insn.id == X86_INS_AND || insn.id == X86_INS_OR ||
                        insn.id == X86_INS_XOR) {
                 setLogicalFlags(builder, result);
+            } else if (shift) {
+                setShiftFlags(builder, result, source);
             }
             writeOperand(ops[0], dst, result, builder);
             return;

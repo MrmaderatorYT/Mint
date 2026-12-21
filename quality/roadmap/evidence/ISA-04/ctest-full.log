@@ -1,0 +1,204 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+      Start  1: big_endian_dwarf_2_32
+ 1/91 Test  #1: big_endian_dwarf_2_32 ................   Passed    0.15 sec
+      Start  2: big_endian_dwarf_3_32
+ 2/91 Test  #2: big_endian_dwarf_3_32 ................   Passed    0.14 sec
+      Start  3: big_endian_dwarf_3_64
+ 3/91 Test  #3: big_endian_dwarf_3_64 ................   Passed    0.13 sec
+      Start  4: big_endian_dwarf_4_64
+ 4/91 Test  #4: big_endian_dwarf_4_64 ................   Passed    0.15 sec
+      Start  5: big_endian_dwarf_5_64
+ 5/91 Test  #5: big_endian_dwarf_5_64 ................   Passed    0.13 sec
+      Start  6: big_endian_external_4_32
+ 6/91 Test  #6: big_endian_external_4_32 .............   Passed    1.59 sec
+      Start  7: big_endian_external_4_64
+ 7/91 Test  #7: big_endian_external_4_64 .............   Passed    1.25 sec
+      Start  8: big_endian_external_5_32
+ 8/91 Test  #8: big_endian_external_5_32 .............   Passed    1.42 sec
+      Start  9: big_endian_external_5_64
+ 9/91 Test  #9: big_endian_external_5_64 .............   Passed    1.42 sec
+      Start 10: production_support_matrix
+10/91 Test #10: production_support_matrix ............   Passed    0.07 sec
+      Start 11: annotation_merge
+11/91 Test #11: annotation_merge .....................   Passed    1.54 sec
+      Start 12: headless_batch
+12/91 Test #12: headless_batch .......................***Failed   28.62 sec
+      Start 13: types
+13/91 Test #13: types ................................   Passed    0.30 sec
+      Start 14: ssa_opaque_join
+14/91 Test #14: ssa_opaque_join ......................   Passed    0.20 sec
+      Start 15: unwind
+15/91 Test #15: unwind ...............................   Passed    0.17 sec
+      Start 16: native_loaders
+16/91 Test #16: native_loaders .......................   Passed    1.39 sec
+      Start 17: program_platform
+17/91 Test #17: program_platform .....................   Passed    0.54 sec
+      Start 18: program_cache
+18/91 Test #18: program_cache ........................   Passed    5.67 sec
+      Start 19: program_recovery
+19/91 Test #19: program_recovery .....................   Passed    3.61 sec
+      Start 20: stack_analysis
+20/91 Test #20: stack_analysis .......................   Passed    0.37 sec
+      Start 21: elf32
+21/91 Test #21: elf32 ................................   Passed    1.00 sec
+      Start 22: dwarf
+22/91 Test #22: dwarf ................................   Passed    1.34 sec
+      Start 23: big_endian
+23/91 Test #23: big_endian ...........................   Passed    0.24 sec
+      Start 24: lua
+24/91 Test #24: lua ..................................   Passed    0.26 sec
+      Start 25: assembler
+25/91 Test #25: assembler ............................   Passed    0.86 sec
+      Start 26: native_isa
+26/91 Test #26: native_isa ...........................   Passed    0.59 sec
+      Start 27: plugin_sdk
+27/91 Test #27: plugin_sdk ...........................   Passed    0.15 sec
+      Start 28: architecture_sdk
+28/91 Test #28: architecture_sdk .....................   Passed    0.28 sec
+      Start 29: debugger_protocols
+29/91 Test #29: debugger_protocols ...................   Passed    6.51 sec
+      Start 30: version_tracking
+30/91 Test #30: version_tracking .....................   Passed    0.27 sec
+      Start 31: indirect_flow
+31/91 Test #31: indirect_flow ........................   Passed    0.19 sec
+      Start 32: interprocedural_prototypes
+32/91 Test #32: interprocedural_prototypes ...........   Passed    0.15 sec
+      Start 33: exception_metadata
+33/91 Test #33: exception_metadata ...................   Passed    0.14 sec
+      Start 34: control_flow_ast
+34/91 Test #34: control_flow_ast .....................   Passed    0.24 sec
+      Start 35: function_origin
+35/91 Test #35: function_origin ......................   Passed    0.30 sec
+      Start 36: signature_libraries
+36/91 Test #36: signature_libraries ..................   Passed    3.14 sec
+      Start 37: platform_extensions
+37/91 Test #37: platform_extensions ..................   Passed    0.31 sec
+      Start 38: pe32
+38/91 Test #38: pe32 .................................   Passed    0.30 sec
+      Start 39: external_debug
+39/91 Test #39: external_debug .......................   Passed    1.06 sec
+      Start 40: debug_identity_contract
+40/91 Test #40: debug_identity_contract ..............   Passed    0.13 sec
+      Start 41: analysis_depth
+41/91 Test #41: analysis_depth .......................   Passed    0.17 sec
+      Start 42: floating_atomic_semantics
+42/91 Test #42: floating_atomic_semantics ............   Passed    4.28 sec
+      Start 43: type_recovery_semantics
+43/91 Test #43: type_recovery_semantics ..............   Passed    0.15 sec
+      Start 44: codeview_source_lines
+44/91 Test #44: codeview_source_lines ................   Passed    0.13 sec
+      Start 45: riscv_calling_conventions
+45/91 Test #45: riscv_calling_conventions ............   Passed    0.70 sec
+      Start 46: aapcs_aggregate_storage
+46/91 Test #46: aapcs_aggregate_storage ..............   Passed    0.19 sec
+      Start 47: memory_phi_semantics
+47/91 Test #47: memory_phi_semantics .................   Passed    0.51 sec
+      Start 48: pdb_omap_mapping
+48/91 Test #48: pdb_omap_mapping .....................   Passed    0.42 sec
+      Start 49: arm_vfp_semantics
+49/91 Test #49: arm_vfp_semantics ....................   Passed    0.52 sec
+      Start 50: debugger_portability
+50/91 Test #50: debugger_portability .................   Passed    0.28 sec
+      Start 51: microsoft_rtti
+51/91 Test #51: microsoft_rtti .......................   Passed    0.15 sec
+      Start 52: arm_neon_semantics
+52/91 Test #52: arm_neon_semantics ...................   Passed    6.64 sec
+      Start 53: interprocedural_session_memory
+53/91 Test #53: interprocedural_session_memory .......   Passed    1.49 sec
+      Start 54: interprocedural_memory_effects
+54/91 Test #54: interprocedural_memory_effects .......Subprocess aborted***Exception:   2.34 sec
+      Start 55: interprocedural_type_evidence
+55/91 Test #55: interprocedural_type_evidence ........   Passed    0.30 sec
+      Start 56: x86_pic_switch
+56/91 Test #56: x86_pic_switch .......................   Passed    3.29 sec
+      Start 57: x86_tail_calls
+57/91 Test #57: x86_tail_calls .......................   Passed    5.78 sec
+      Start 58: tail_call_state
+58/91 Test #58: tail_call_state ......................   Passed    0.18 sec
+      Start 59: tail_call_ir
+59/91 Test #59: tail_call_ir .........................   Passed    0.23 sec
+      Start 60: tail_call_generated_c
+60/91 Test #60: tail_call_generated_c ................   Passed    0.37 sec
+      Start 61: interprocedural_type_session
+61/91 Test #61: interprocedural_type_session .........   Passed    7.51 sec
+      Start 62: elf64_semantics_aarch64
+62/91 Test #62: elf64_semantics_aarch64 ..............   Passed    1.64 sec
+      Start 63: elf64_production_semantics_aarch64
+63/91 Test #63: elf64_production_semantics_aarch64 ...   Passed    2.74 sec
+      Start 64: elf64_reproducibility_aarch64
+64/91 Test #64: elf64_reproducibility_aarch64 ........   Passed    7.03 sec
+      Start 65: elf64_semantics_x86_64
+65/91 Test #65: elf64_semantics_x86_64 ...............   Passed    2.35 sec
+      Start 66: elf64_production_semantics_x86_64
+66/91 Test #66: elf64_production_semantics_x86_64 ....***Failed    3.31 sec
+      Start 67: elf64_reproducibility_x86_64
+67/91 Test #67: elf64_reproducibility_x86_64 .........   Passed   15.05 sec
+      Start 68: x86_pic_switch_compiler_corpus
+68/91 Test #68: x86_pic_switch_compiler_corpus .......   Passed    9.24 sec
+      Start 69: x86_pic_switch_copy_elided_corpus
+69/91 Test #69: x86_pic_switch_copy_elided_corpus ....   Passed    0.20 sec
+      Start 70: x86_tail_call_compiler_corpus
+70/91 Test #70: x86_tail_call_compiler_corpus ........   Passed    6.26 sec
+      Start 71: microsoft_rtti_compiler_corpus
+71/91 Test #71: microsoft_rtti_compiler_corpus .......   Passed    0.31 sec
+      Start 72: aapcs_aggregate_compiler_corpus
+72/91 Test #72: aapcs_aggregate_compiler_corpus ......   Passed    0.56 sec
+      Start 73: riscv_abi_compiler_corpus
+73/91 Test #73: riscv_abi_compiler_corpus ............   Passed    4.27 sec
+      Start 74: loader_depth
+74/91 Test #74: loader_depth .........................   Passed    0.17 sec
+      Start 75: production_elf64_corpus
+75/91 Test #75: production_elf64_corpus ..............***Failed   80.77 sec
+      Start 76: function_origin_probe
+76/91 Test #76: function_origin_probe ................   Passed    0.14 sec
+      Start 77: production_upstream_elf64_aarch64
+77/91 Test #77: production_upstream_elf64_aarch64 ....***Failed    0.36 sec
+      Start 78: production_upstream_elf64_x86_64
+78/91 Test #78: production_upstream_elf64_x86_64 .....***Failed    0.26 sec
+      Start 79: native_compiler_corpus
+79/91 Test #79: native_compiler_corpus ...............   Passed   21.15 sec
+      Start 80: big_endian_cxx
+80/91 Test #80: big_endian_cxx .......................   Passed    0.17 sec
+      Start 81: big_endian_exceptions
+81/91 Test #81: big_endian_exceptions ................   Passed    0.15 sec
+      Start 82: big_endian_compiler_corpus
+82/91 Test #82: big_endian_compiler_corpus ...........   Passed    0.77 sec
+      Start 83: dwarf_program_integration
+83/91 Test #83: dwarf_program_integration ............   Passed    0.24 sec
+      Start 84: real_exception_metadata
+84/91 Test #84: real_exception_metadata ..............   Passed    0.17 sec
+      Start 85: external_debug_integration
+85/91 Test #85: external_debug_integration ...........   Passed    1.10 sec
+      Start 86: cxx_group_reconstruction
+86/91 Test #86: cxx_group_reconstruction .............   Passed    0.12 sec
+      Start 87: pdb_program_integration
+87/91 Test #87: pdb_program_integration ..............   Passed    0.36 sec
+      Start 88: headless_summary
+88/91 Test #88: headless_summary .....................   Passed    0.14 sec
+      Start 89: feature_demo
+89/91 Test #89: feature_demo .........................   Passed    0.28 sec
+      Start 90: headless_script
+90/91 Test #90: headless_script ......................   Passed    1.14 sec
+      Start 91: support_matrix_mirror
+91/91 Test #91: support_matrix_mirror ................***Failed    0.26 sec
+
+92% tests passed, 7 tests failed out of 91
+
+Label Time Summary:
+prod003    =  46.73 sec*proc (15 tests)
+prod004    =  32.12 sec*proc (6 tests)
+
+Total Test time (real) = 262.82 sec
+
+The following tests FAILED:
+	 12 - headless_batch (Failed)
+	 54 - interprocedural_memory_effects (Subprocess aborted) prod003
+	 66 - elf64_production_semantics_x86_64 (Failed)        prod004
+	 75 - production_elf64_corpus (Failed)
+	 77 - production_upstream_elf64_aarch64 (Failed)
+	 78 - production_upstream_elf64_x86_64 (Failed)
+	 91 - support_matrix_mirror (Failed)
+Errors while running CTest
+Output from these tests are in: /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
+EXIT 8

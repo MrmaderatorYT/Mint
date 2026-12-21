@@ -49,7 +49,8 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                                         std::vector<Address> addresses,
                                         Address entryAddress,
                                         const std::vector<ResolvedIndirectJump>&
-                                            resolvedIndirects) {
+                                            resolvedIndirects,
+                                        const std::vector<ExceptionRegion>& exceptionRegions) {
     ControlFlowGraph cfg;
     if (addresses.empty()) return cfg;
 
@@ -71,6 +72,12 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         for (Address target : recovered.targets) {
             if (owned.count(target) != 0) leaders.insert(target);
         }
+    }
+    // A landing pad is entered by the runtime, never by a branch, so nothing in
+    // the instruction stream would otherwise make its first address a leader and
+    // it would be absorbed into the block before it.
+    for (const ExceptionRegion& region : exceptionRegions) {
+        if (owned.count(region.landingPad) != 0) leaders.insert(region.landingPad);
     }
 
     for (Address addr : addresses) {
@@ -199,8 +206,60 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         }
     }
 
+    // Exception edges are attached last: they need the final block ids, and they
+    // never affect the static successors wired above.
+    for (const ExceptionRegion& region : exceptionRegions) {
+        const u32 to = cfg.blockAt(region.landingPad);
+        // The protecting block is the first block that overlaps the protected
+        // range. Blocks are not contiguous (a terminator or a cut ends one), so a
+        // range can legitimately start after its body ended — the LSDA belongs to
+        // the unwind frame, not to the analysis cut. Those fall back to the block
+        // the range starts in, or to the last block before it, so the edge is kept
+        // instead of being dropped by a body boundary the metadata never saw.
+        const auto overlap = std::lower_bound(
+            cfg.blocks_.begin(), cfg.blocks_.end(), region.start,
+            [](const BasicBlock& block, Address address) { return block.end <= address; });
+        u32 from = kNoBlock;
+        if (overlap != cfg.blocks_.end() && overlap->start < region.end) {
+            from = overlap->id;
+        } else {
+            const u32 exact = cfg.blockAt(region.start);
+            if (exact != kNoBlock) {
+                from = exact;
+            } else if (overlap != cfg.blocks_.begin()) {
+                from = (overlap - 1)->id;
+                ++cfg.fallbackExceptionEdges_;
+            }
+        }
+        if (from == kNoBlock || to == kNoBlock || from == to) {
+            ++cfg.unresolvedExceptionEdges_;
+            continue;
+        }
+        cfg.blocks_[to].landingPad = true;
+        bool duplicate = false;
+        for (ExceptionCfgEdge& edge : cfg.blocks_[from].exceptionSuccessors) {
+            if (edge.target != to) continue;
+            duplicate = true;
+            edge.actions.cleanup |= region.actions.cleanup;
+            edge.actions.catchType |= region.actions.catchType;
+            edge.actions.catchAll |= region.actions.catchAll;
+            edge.actions.exceptionSpecification |= region.actions.exceptionSpecification;
+            break;
+        }
+        if (!duplicate) {
+            cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions});
+            cfg.blocks_[to].exceptionPredecessors.push_back(from);
+        }
+    }
+
     cfg.computePredecessors();
     return cfg;
+}
+
+size_t ControlFlowGraph::exceptionEdgeCount() const {
+    size_t total = 0;
+    for (const BasicBlock& block : blocks_) total += block.exceptionSuccessors.size();
+    return total;
 }
 
 size_t ControlFlowGraph::edgeCount() const {
@@ -215,6 +274,76 @@ std::vector<u32> ControlFlowGraph::exitBlocks() const {
         if (block.successors.empty()) exits.push_back(block.id);
     }
     return exits;
+}
+
+std::vector<Address> detachEntryCuts(const CodeMap& code,
+                                     const std::vector<Address>& addresses, Address entry,
+                                     const std::vector<Address>& cut,
+                                     const std::vector<ResolvedIndirectJump>& resolvedIndirects,
+                                     std::vector<Address>* exits,
+                                     const std::vector<Address>& exceptionRoots) {
+    if (exits != nullptr) exits->clear();
+    if (cut.empty() || addresses.empty()) return addresses;
+
+    const std::unordered_set<Address> owned(addresses.begin(), addresses.end());
+    const std::unordered_set<Address> cutSet(cut.begin(), cut.end());
+
+    // Walk only the flow that stays inside this body. Reaching a cut ends the
+    // walk there instead of continuing into the neighbour.
+    std::unordered_set<Address> kept;
+    std::vector<Address> work{entry};
+    // Exceptional entries are reachable without any branch, so they are roots of
+    // the membership question just as much as the function entry.
+    for (auto root = exceptionRoots.rbegin(); root != exceptionRoots.rend(); ++root) {
+        work.push_back(*root);
+    }
+    while (!work.empty()) {
+        const Address addr = work.back();
+        work.pop_back();
+        if (cutSet.count(addr) != 0 || owned.count(addr) == 0) continue;
+        if (!kept.insert(addr).second) continue;
+
+        const InsnRecord* insn = code.find(addr);
+        if (insn == nullptr) continue;
+        switch (insn->flow) {
+            case FlowKind::kNormal:
+            case FlowKind::kCall:
+            case FlowKind::kIndirectCall:
+                work.push_back(insn->next());
+                break;
+            case FlowKind::kCondJump:
+                work.push_back(insn->next());
+                if (insn->hasKnownTarget()) work.push_back(insn->target);
+                break;
+            case FlowKind::kJump:
+                if (insn->hasKnownTarget()) work.push_back(insn->target);
+                break;
+            case FlowKind::kIndirectJump:
+                for (const ResolvedIndirectJump& recovered : resolvedIndirects) {
+                    if (recovered.branch != addr) continue;
+                    for (Address target : recovered.targets) work.push_back(target);
+                    break;
+                }
+                break;
+            case FlowKind::kReturn:
+            case FlowKind::kTrap:
+            case FlowKind::kInvalid:
+                break;
+        }
+    }
+
+    std::vector<Address> result;
+    result.reserve(addresses.size());
+    std::vector<Address> fellInto;
+    for (Address addr : addresses) {
+        if (kept.count(addr) == 0) continue;
+        result.push_back(addr);
+        const InsnRecord* insn = code.find(addr);
+        if (insn == nullptr || !fallsThrough(insn->flow)) continue;
+        if (cutSet.count(insn->next()) != 0) fellInto.push_back(insn->next());
+    }
+    if (exits != nullptr) *exits = std::move(fellInto);
+    return result;
 }
 
 }  // namespace mint

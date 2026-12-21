@@ -1,0 +1,147 @@
+{
+  "app": {
+    "application_id": "com.ccs.mint",
+    "version_code": 8,
+    "version_name": "0.8 Preview"
+  },
+  "device": {
+    "abi": "arm64-v8a",
+    "android_release": "14",
+    "app_version_name": "0.8 Preview",
+    "install_source": "sideload",
+    "model": "Pixel-7a",
+    "sdk": "34"
+  },
+  "engine": {
+    "built": "52ad732993ea95bf3779581f93dbffa3a8970aaf72add44a5ff0e5125c763d5d",
+    "built_header": "build/abi-02/generated/mint_analysis_engine_id.h",
+    "inputs": [
+      "src/main/cpp/mint/*.cpp",
+      "src/main/cpp/mint/*.h",
+      "third_party/capstone/*.h",
+      "third_party/capstone/*.c",
+      "third_party/capstone/*.inc"
+    ],
+    "recipe": "sha256 over app/src/main/cpp/mint and third_party/capstone",
+    "sha256": "1975244b89937b29d4bbd0647490e259a45fa355079c4bbf83b62afc8e439c7c"
+  },
+  "environment": {},
+  "generated_at": "2026-12-14T01:57:15Z",
+  "host": {
+    "cpu_count": 8,
+    "cwd": "<repo>",
+    "machine": "arm64",
+    "python": "3.15.2",
+    "release": "24.6.0",
+    "system": "Darwin"
+  },
+  "input": {
+    "bytes": 6112,
+    "container": "elf",
+    "name": "libmintdemo.so",
+    "sha256": "aa81b7b185c8eb0492293abf0297141ee5fc780ad8c5f2971e05d7ecc5ef69dd"
+  },
+  "log": {
+    "dropped_lines": 0,
+    "kept_lines": 10,
+    "redactions": {
+      "path": 3,
+      "token": 2
+    },
+    "total_lines": 10
+  },
+  "never_included": [
+    "the analysed file's bytes",
+    "project contents, Program files and derived caches",
+    "absolute paths outside the <repo>, <home> and <tmp> markers",
+    "environment variables outside the allowlist",
+    "tokens and e-mail addresses found in the log"
+  ],
+  "redaction_rules": [
+    "<tmp>",
+    "<repo>",
+    "<home>",
+    "<abs>/<last component> for any other absolute path",
+    "<token>",
+    "<email>"
+  ],
+  "revision": {
+    "branch": "master",
+    "dirty_files": 5978,
+    "dirty_sample": [
+      " M .github/workflows/native-regressions.yml",
+      " M README.md",
+      " M app/CMakeLists.txt",
+      " M app/build.gradle",
+      " M app/hosttest/CMakeLists.txt",
+      " M app/hosttest/aapcs_aggregate_main.cpp",
+      " M app/hosttest/batch_test.py",
+      " M app/hosttest/big_endian_corpus.cmake",
+      " M app/hosttest/control_flow_ast_main.cpp",
+      " M app/hosttest/debugger_main.cpp",
+      " M app/hosttest/debugger_portability_main.cpp",
+      " M app/hosttest/elf64_semantics.cmake",
+      " M app/hosttest/elf64_semantics_test.py",
+      " M app/hosttest/external_debug_main.cpp",
+      " M app/hosttest/feature_main.cpp",
+      " M app/hosttest/fixtures/elf64_semantic_score.c",
+      " M app/hosttest/floating_atomic_main.cpp",
+      " M app/hosttest/headless_main.cpp",
+      " M app/hosttest/indirect_flow_main.cpp",
+      " M app/hosttest/interprocedural_memory_main.cpp"
+    ],
+    "revision": "4dcfdf3e5cbe1fa3a12b7276c6ee3b80af80d3e0"
+  },
+  "root_marker": "<repo>",
+  "schema_version": 1,
+  "settings": {
+    "debugger": {
+      "backend": "rsp",
+      "port": 1234
+    },
+    "interpreterEnabled": false,
+    "lastImportDirectory": "<abs>/private-samples",
+    "listingPage": 512,
+    "listingWidth": 24,
+    "theme": "dark"
+  },
+  "tool": "tools/mint_diagnostic.py",
+  "toolchains": {
+    "adb": {
+      "path": "<path>",
+      "version": "Android Debug Bridge version 1.0.41"
+    },
+    "clang": {
+      "path": "<path>",
+      "version": "Homebrew clang version 23.1.7"
+    },
+    "clang++": {
+      "path": "<path>",
+      "version": "Homebrew clang version 23.1.7"
+    },
+    "cmake": {
+      "path": "<path>",
+      "version": "cmake version 4.4.4"
+    },
+    "git": {
+      "path": "<path>",
+      "version": "git version 2.39.5 (Apple Git-154)"
+    },
+    "java": {
+      "path": "<path>",
+      "version": "openjdk 17.0.20.1 2026-08-18"
+    },
+    "llvm-symbolizer": {
+      "path": "<path>",
+      "version": "llvm-symbolizer"
+    },
+    "ninja": {
+      "path": null,
+      "version": null
+    },
+    "python3": {
+      "path": "<path>",
+      "version": "Python 3.15.2"
+    }
+  }
+}

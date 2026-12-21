@@ -1,0 +1,440 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- The C compiler identification is AppleClang 17.0.0.17000013
+-- The CXX compiler identification is AppleClang 17.0.0.17000013
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /opt/homebrew/Frameworks/Python.framework/Versions/3.15/bin/python3.15 (found version "3.15.2") found components: Interpreter
+-- Found JNI: /opt/homebrew/Cellar/openjdk@17/17.0.20.1/libexec/openjdk.jdk/Contents/Home/include  found components: AWT JVM
+-- Configuring done (9.7s)
+-- Generating done (2.1s)
+-- Build files have been written to: <repo>/build/quality/host
+[  0%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/cs.c.o
+[  0%] Native x86-64 PIC signed rel32 switch fixture/O2
+[  0%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lapi.c.o
+[  0%] Generate the production ELF64 corpus and provenance manifest
+[  0%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lcode.c.o
+[  0%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/Mapping.c.o
+[  0%] Native x86-64 PIC signed rel32 switch fixture/O3
+[  0%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/MCInst.c.o
+[  2%] x86-64 PIC switch without a post-guard index copy
+[  2%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lctype.c.o
+[  2%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ldebug.c.o
+[  2%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/MCInstrDesc.c.o
+[  2%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/MCInstPrinter.c.o
+[  2%] Built target mint_x86_switch_corpus_files
+[  5%] Native x86-64 PIC tail-call switch fixture/O2
+[  7%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ldo.c.o
+[ 10%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/MCRegisterInfo.c.o
+[ 10%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/SStream.c.o
+[ 10%] Native x86-64 PIC tail-call switch fixture/O3
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ldump.c.o
+[ 10%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/utils.c.o
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lfunc.c.o
+[ 10%] Built target mint_x86_tail_corpus_files
+[ 10%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64BaseInfo.c.o
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lgc.c.o
+[ 10%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64Disassembler.c.o
+[ 10%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/llex.c.o
+[ 10%] Built target mint_production_corpus_files
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lmem.c.o
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lobject.c.o
+[ 12%] Generating corpus/debug-loader/full.so, corpus/debug-loader/external.debug, corpus/debug-loader/stripped.so, corpus/debug-loader/compressed.so
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lopcodes.c.o
+[ 12%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lparser.c.o
+[ 12%] Generating corpus/debug-loader/skeleton.so, corpus/debug-loader/split.dwo
+[ 15%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64DisassemblerExtension.c.o
+[ 15%] Generating corpus/debug-loader/cxx-groups.so
+[ 15%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lstate.c.o
+[ 15%] Generating corpus/debug-loader/windows-types.exe, corpus/debug-loader/windows-types.pdb
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lstring.c.o
+[ 17%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64InstPrinter.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ltable.c.o
+[ 17%] Built target mint_debug_loader_corpus_files
+[ 17%] Generate the secondary-profile qualification corpus
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ltm.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lundump.c.o
+[ 17%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lvm.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lzio.c.o
+[ 20%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64Mapping.c.o
+[ 20%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/AArch64/AArch64Module.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lauxlib.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lbaselib.c.o
+[ 20%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMBaseInfo.c.o
+[ 20%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lmathlib.c.o
+[ 22%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMDisassembler.c.o
+[ 22%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lstrlib.c.o
+[ 25%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/ltablib.c.o
+[ 25%] Building CXX object CMakeFiles/mint_lua.dir<repo>/app/third_party/lua-5.5.1/src/lutf8lib.c.o
+[ 25%] Linking CXX static library libmint_lua.a
+[ 25%] Built target mint_lua
+[ 25%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMDisassemblerExtension.c.o
+[ 25%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMInstPrinter.c.o
+[ 25%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMMapping.c.o
+[ 25%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/ARM/ARMModule.c.o
+[ 27%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVBaseInfo.c.o
+[ 27%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVDisassembler.c.o
+[ 27%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVDisassemblerExtension.c.o
+[ 27%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVInstPrinter.c.o
+ld: warning: The i386 architecture is deprecated for macOS (remove from the Xcode build setting: ARCHS)
+Built elf32-arm: 2 variant(s)
+Built elf32-thumb: 2 variant(s)
+Built elf32-x86: 2 variant(s)
+Built elf32-riscv32: 2 variant(s)
+Built elf64-riscv64: 2 variant(s)
+Built elf64-aarch64-be: 2 variant(s)
+Built pe32-x86: 1 variant(s)
+Built pe32plus-x64: 1 variant(s)
+Built pe32plus-a64: 1 variant(s)
+Built macho64-aarch64: 1 variant(s)
+Built macho64-x86-64: 1 variant(s)
+Built macho32-arm: 1 variant(s)
+Built macho32-x86-32: 1 variant(s)
+[ 27%] Built target mint_scope04_corpus_files
+[ 27%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVMapping.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/RISCV/RISCVModule.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86ATTInstPrinter.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86Disassembler.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86DisassemblerDecoder.c.o
+[ 30%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86InstPrinterCommon.c.o
+[ 32%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86IntelInstPrinter.c.o
+[ 32%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86Mapping.c.o
+[ 32%] Building C object CMakeFiles/capstone.dir<repo>/app/third_party/capstone/arch/X86/X86Module.c.o
+[ 32%] Linking C static library libcapstone.a
+[ 32%] Built target capstone
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/abi_model.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/cfg.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/code_analyzer.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/class_hierarchy.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/code_analyzer_state.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/code_map.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/cxx_metadata.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/cxx_msvc_metadata.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/demangle.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/exception_metadata.cpp.o
+[ 37%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/indirect_flow.cpp.o
+[ 40%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp.o
+[ 40%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/invalidation.cpp.o
+[ 40%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/jump_table_recovery.cpp.o
+[ 40%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/local_variables.cpp.o
+[ 40%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/program.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/program_format.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/reference_analysis.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/unwind_roots.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/user_prototype.cpp.o
+[ 42%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis/x86_switch_recovery.cpp.o
+[ 45%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 45%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/base/mapped_file.cpp.o
+[ 45%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/base/sha256.cpp.o
+[ 45%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/base/status.cpp.o
+[ 45%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/db/analysis_cache.cpp.o
+[ 47%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/db/database.cpp.o
+[ 47%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/db/persistence.cpp.o
+[ 47%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/db/query.cpp.o
+[ 47%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/codeview_lines.cpp.o
+[ 47%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/debugger.cpp.o
+[ 50%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/dwarf_reader.cpp.o
+[ 50%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/pdb_omap.cpp.o
+[ 50%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/pdb_reader.cpp.o
+[ 50%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/rsp_modules.cpp.o
+[ 50%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug/rsp_target_description.cpp.o
+[ 52%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/debug_session.cpp.o
+[ 52%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/c_emitter.cpp.o
+[ 52%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/cfg_structurer.cpp.o
+[ 52%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/control_flow_ast.cpp.o
+[ 52%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/decompiler.cpp.o
+[ 55%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/expr_builder.cpp.o
+[ 55%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/decompile/tail_call.cpp.o
+[ 55%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/detectors/antitamper_detector.cpp.o
+[ 55%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/detectors/crypto_detector.cpp.o
+[ 55%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/detectors/detector.cpp.o
+[ 57%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/detectors/packer_detector.cpp.o
+[ 57%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/disasm/disassembler.cpp.o
+[ 57%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/external_debug_session.cpp.o
+[ 57%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interp/executor.cpp.o
+[ 57%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interp/memory.cpp.o
+[ 60%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interp/state.cpp.o
+[ 60%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interp/value.cpp.o
+[ 60%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/interprocedural_memory_session.cpp.o
+[ 60%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/dataflow.cpp.o
+[ 60%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/dominance.cpp.o
+[ 62%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/interprocedural_types.cpp.o
+[ 62%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/ir_function.cpp.o
+[ 62%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/ir_op.cpp.o
+<repo>/app/src/main/cpp/mint/ir/ir_op.cpp:19:18: warning: unused variable 'kUnknown' [-Wunused-const-variable]
+   19 | constexpr Effect kUnknown = Effect::kUnknown;
+      |                  ^~~~~~~~
+1 warning generated.
+[ 62%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/ir_simplify.cpp.o
+[ 62%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter.cpp.o
+[ 65%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter_arm32.cpp.o
+<repo>/app/src/main/cpp/mint/ir/lifter_arm32.cpp:457:108: warning: comparison of integers of different signs: 'const int' and 'const unsigned int' [-Wsign-compare]
+  457 |         if(op(n).type!=ARM_OP_REG || !scalarReg(op(n).reg) || (!load && op(n).reg==ARM_REG_PC) || op(n).reg==baseReg)return fail();
+      |                                                                                                   ~~~~~~~~~^ ~~~~~~~
+[ 65%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter_arm64.cpp.o
+[ 65%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter_dalvik.cpp.o
+1 warning generated.
+[ 65%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter_riscv.cpp.o
+[ 65%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/lifter_x86.cpp.o
+[ 67%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/memory_analysis.cpp.o
+[ 67%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/normalize.cpp.o
+[ 67%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/registers.cpp.o
+[ 67%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/registers_capstone.cpp.o
+[ 67%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/stack_analysis.cpp.o
+[ 70%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/storage.cpp.o
+[ 70%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/tail_call_analysis.cpp.o
+[ 70%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/type_recovery.cpp.o
+[ 70%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/dex_image.cpp.o
+[ 70%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ir/varnode.cpp.o
+[ 72%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/elf32_image.cpp.o
+[ 72%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/elf_image.cpp.o
+[ 72%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/image_patch.cpp.o
+[ 72%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/macho_image.cpp.o
+[ 72%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/memory_map.cpp.o
+[ 75%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/pe_image.cpp.o
+[ 75%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/loader/zip_reader.cpp.o
+[ 75%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/local_session.cpp.o
+[ 75%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/obfuscation/ollvm_detect.cpp.o
+[ 75%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/obfuscation/deobfuscator.cpp.o
+[ 77%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/obfuscation/ollvm_unroll.cpp.o
+[ 77%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/obfuscation/string_recovery.cpp.o
+[ 77%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/patch/assembler.cpp.o
+[ 77%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/patch/patch_boundary.cpp.o
+[ 77%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/plugin/architecture_bridge.cpp.o
+[ 80%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/plugin/plugin_diagnostics.cpp.o
+[ 80%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/plugin/plugin_runtime.cpp.o
+[ 80%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/power_session.cpp.o
+[ 80%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/program_session.cpp.o
+[ 80%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/prototype_session.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/script/lua_runtime.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/script_session.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/session.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ssa/ssa_builder.cpp.o
+[ 82%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/ssa/ssa_function.cpp.o
+[ 85%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/types/data_type_manager.cpp.o
+[ 85%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/types/signature_library.cpp.o
+<repo>/app/src/main/cpp/mint/types/signature_library.cpp:18:8: warning: unused function 'parameterSlots' [-Wunused-function]
+   18 | size_t parameterSlots(SignatureAbi abi) {
+      |        ^~~~~~~~~~~~~~
+<repo>/app/src/main/cpp/mint/types/signature_library.cpp:47:4: warning: unused function 'scalarWidth' [-Wunused-function]
+   47 | u8 scalarWidth(const std::string& type,u8 pointerWidth) {
+      |    ^~~~~~~~~~~
+2 warnings generated.
+[ 85%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/types/type_provenance.cpp.o
+[ 85%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 85%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/version/version_tracking.cpp.o
+[ 87%] Linking CXX shared library libmint_engine.dylib
+[ 87%] Built target mint_engine
+[ 87%] Building CXX object CMakeFiles/mint_program_recovery_test.dir/program_recovery_main.cpp.o
+[ 87%] Building CXX object CMakeFiles/mint_probe.dir/probe_main.cpp.o
+[ 90%] Building CXX object CMakeFiles/mint_program_platform_test.dir/program_platform_main.cpp.o
+[ 90%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+<repo>/app/hosttest/probe_main.cpp:27:13: warning: enumeration values 'kContainerRebase' and 'kContainerBind' not handled in switch [-Wswitch]
+   27 |     switch (source) {
+      |             ^~~~~~
+<repo>/app/hosttest/probe_main.cpp:27:13: note: add missing switch cases
+   27 |     switch (source) {
+      |             ^
+   28 |         case mint::ElfRelocation::Source::kRela: return "rela";
+   29 |         case mint::ElfRelocation::Source::kRel: return "rel";
+   30 |         case mint::ElfRelocation::Source::kAndroidPacked: return "android-packed";
+   31 |         case mint::ElfRelocation::Source::kRelr: return "relr";
+   32 |     }
+1 warning generated.
+[ 90%] Linking CXX executable mint_probe
+[ 90%] Built target mint_probe
+[ 90%] Building CXX object CMakeFiles/mint_invalidation_test.dir/invalidation_main.cpp.o
+[ 90%] Linking CXX executable mint_program_platform_test
+[ 90%] Built target mint_program_platform_test
+[ 90%] Building CXX object CMakeFiles/mint_program_migration_test.dir/program_migration_main.cpp.o
+[ 90%] Linking CXX executable mint_invalidation_test
+[ 90%] Built target mint_invalidation_test
+[ 90%] Building CXX object CMakeFiles/mint_program_state_test.dir/program_state_main.cpp.o
+[ 90%] Linking CXX executable mint_program_migration_test
+[ 90%] Built target mint_program_migration_test
+[ 92%] Building CXX object CMakeFiles/mint_indirect_flow_test.dir/indirect_flow_main.cpp.o
+[ 92%] Linking CXX executable mint_program_cache_test
+[ 92%] Built target mint_program_cache_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_session_test.dir/interprocedural_session_main.cpp.o
+[ 92%] Linking CXX executable mint_program_recovery_test
+[ 92%] Built target mint_program_recovery_test
+[ 92%] Building CXX object CMakeFiles/mint_interprocedural_memory_tests.dir/interprocedural_memory_main.cpp.o
+[ 92%] Linking CXX executable mint_indirect_flow_test
+[ 92%] Built target mint_indirect_flow_test
+[ 95%] Building CXX object CMakeFiles/mint_interprocedural_types_test.dir/interprocedural_types_main.cpp.o
+[ 97%] Linking CXX executable mint_program_state_test
+[100%] Linking CXX executable mint_interprocedural_session_test
+[100%] Built target mint_program_state_test
+[100%] Building CXX object CMakeFiles/mint_x86_switch_test.dir/x86_switch_main.cpp.o
+[100%] Built target mint_interprocedural_session_test
+[100%] Building CXX object CMakeFiles/mint_x86_tail_call_test.dir/x86_tail_call_main.cpp.o
+[100%] Linking CXX executable mint_interprocedural_types_test
+[100%] Built target mint_interprocedural_types_test
+[100%] Building CXX object CMakeFiles/mint_tail_call_state_test.dir/tail_call_state_main.cpp.o
+[100%] Linking CXX executable mint_x86_switch_test
+[100%] Built target mint_x86_switch_test
+[100%] Building CXX object CMakeFiles/mint_interprocedural_type_session_test.dir/interprocedural_type_session_main.cpp.o
+[100%] Linking CXX executable mint_x86_tail_call_test
+[100%] Built target mint_x86_tail_call_test
+[100%] Building CXX object CMakeFiles/mint_headless.dir/headless_main.cpp.o
+[100%] Linking CXX executable mint_tail_call_state_test
+[100%] Built target mint_tail_call_state_test
+[100%] Linking CXX executable mint_interprocedural_memory_tests
+[100%] Built target mint_interprocedural_memory_tests
+[100%] Linking CXX executable mint_interprocedural_type_session_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Linking CXX executable mint_headless
+[100%] Built target mint_headless
+[100%] Built target mint_state_tests
+Test project <repo>/build/quality/host
+      Start  17: program_platform
+      Start  18: program_cache
+      Start  19: program_recovery
+      Start  20: invalidation
+ 1/19 Test  #17: program_platform ....................   Passed    4.38 sec
+      Start  21: program_migration
+ 2/19 Test  #20: invalidation ........................***Failed    4.54 sec
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 3 instructions, 2 blocks, 1 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 3 functions, 120 instructions, 3 blocks, 0 edges, 1 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 1 functions, 2 instructions, 1 blocks, 0 edges, 0 incomplete
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: loaded ELF: arm64, entry 0x1000, 4 sections, 1 symbols, 0 relocs
+I/MintCore: seeded 1 analysis roots, 1 function boundaries
+I/MintCore: analysis: 2 functions, 4 instructions, 2 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+I/MintCore: analysis: 3 functions, 5 instructions, 3 blocks, 0 edges, 0 incomplete
+I/MintCore: seeded 2 analysis roots, 2 function boundaries
+table rows:
+bookmark 	
+  listing decoration only; no derived view reads it
+comment 	 pseudo-c=program
+  function pseudo-C header carries the comment
+name 	 pseudo-c=program summaries=program
+  symbol text appears in pseudo-C call sites and the prototype list
+local-binding 	 pseudo-c=function
+  a local name/type renders in one function body only
+prototype 	 pseudo-c=program summaries=program type-bindings=program
+  ABI contract: summaries, prototype list and typed body, no re-decode
+code-patch 	 discovery=function ir=function ssa=function references=program pseudo-c=program cfg=function case-tables=function summaries=program type-bindings=program
+  local decode/lift/CFG when incremental; program-wide xrefs, pseudo-C and ABI facts
+table-patch 	 discovery=program ir=program ssa=program references=program pseudo-c=program cfg=program case-tables=program summaries=program type-bindings=program
+  reclassifies a range; boundaries, xrefs and callers all move
+boundary 	 discovery=program ir=program ssa=program references=program pseudo-c=program cfg=program case-tables=program summaries=program type-bindings=program
+  function seeds move the discovered extent of the program
+type-change 	 discovery=program ir=program ssa=program references=program pseudo-c=program cfg=program case-tables=program summaries=program type-bindings=program
+  type model feeds data sizes, ABI storage and typed rendering
+library-import 	 pseudo-c=program summaries=program type-bindings=program
+  imported signature/type library changes every prototype it covers
+option-change 	 discovery=program ir=program ssa=program references=program pseudo-c=program cfg=program case-tables=program summaries=program type-bindings=program
+  an analysis option can move roots, sweep and budgets
+source-change 	 pseudo-c=program
+  the source path is rendered above the pseudo-C
+unknown 	 discovery=program ir=program ssa=program references=program pseudo-c=program cfg=program case-tables=program summaries=program type-bindings=program
+  unrecognised kind: assume everything, never kNone
+invalidation: mixed writes use the table-patch row
+
+      Start  22: program_state
+ 3/19 Test  #19: program_recovery ....................   Passed    8.33 sec
+      Start  34: indirect_flow
+ 4/19 Test  #22: program_state .......................   Passed    4.66 sec
+      Start  58: interprocedural_session_memory
+ 5/19 Test  #34: indirect_flow .......................   Passed    0.91 sec
+      Start  59: interprocedural_memory_effects
+ 6/19 Test  #21: program_migration ...................   Passed    5.59 sec
+      Start  60: interprocedural_type_evidence
+ 7/19 Test  #60: interprocedural_type_evidence .......   Passed    0.76 sec
+      Start  61: x86_pic_switch
+ 8/19 Test  #58: interprocedural_session_memory ......   Passed    3.67 sec
+      Start  62: x86_tail_calls
+ 9/19 Test  #59: interprocedural_memory_effects ......   Passed    8.84 sec
+      Start  63: tail_call_state
+10/19 Test  #61: x86_pic_switch ......................   Passed    7.77 sec
+      Start  66: interprocedural_type_session
+11/19 Test  #63: tail_call_state .....................   Passed    0.92 sec
+      Start  73: x86_pic_switch_compiler_corpus
+12/19 Test  #62: x86_tail_calls ......................   Passed   14.55 sec
+      Start  74: x86_pic_switch_copy_elided_corpus
+13/19 Test  #74: x86_pic_switch_copy_elided_corpus ...   Passed    3.48 sec
+      Start  75: x86_tail_call_compiler_corpus
+14/19 Test  #73: x86_pic_switch_compiler_corpus ......   Passed   15.89 sec
+      Start  86: function_origin_probe
+15/19 Test  #66: interprocedural_type_session ........   Passed   16.58 sec
+      Start 109: program_migration_debug
+16/19 Test  #86: function_origin_probe ...............   Passed    1.90 sec
+17/19 Test #109: program_migration_debug .............   Passed    4.42 sec
+18/19 Test  #18: program_cache .......................   Passed   40.24 sec
+19/19 Test  #75: x86_tail_call_compiler_corpus .......   Passed    9.54 sec
+
+95% tests passed, 1 tests failed out of 19
+
+Label Time Summary:
+prod003    = 156.96 sec*proc (19 tests)
+
+Total Test time (real) =  40.56 sec
+
+The following tests FAILED:
+	 20 - invalidation (Failed)                             prod003
+Errors while running CTest

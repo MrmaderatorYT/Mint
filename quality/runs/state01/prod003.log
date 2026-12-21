@@ -1,0 +1,30 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/state01
+      Start  8: program_platform
+ 1/11 Test  #8: program_platform .................   Passed    0.23 sec
+      Start  9: program_cache
+ 2/11 Test  #9: program_cache ....................   Passed    1.30 sec
+      Start 10: program_recovery
+ 3/11 Test #10: program_recovery .................   Passed    1.31 sec
+      Start 22: indirect_flow
+ 4/11 Test #22: indirect_flow ....................   Passed    0.22 sec
+      Start 43: interprocedural_session_memory
+ 5/11 Test #43: interprocedural_session_memory ...   Passed    1.89 sec
+      Start 44: interprocedural_memory_effects
+ 6/11 Test #44: interprocedural_memory_effects ...   Passed    2.37 sec
+      Start 45: interprocedural_type_evidence
+ 7/11 Test #45: interprocedural_type_evidence ....   Passed    0.30 sec
+      Start 46: x86_pic_switch
+ 8/11 Test #46: x86_pic_switch ...................   Passed    5.79 sec
+      Start 47: x86_tail_calls
+ 9/11 Test #47: x86_tail_calls ...................   Passed    6.36 sec
+      Start 48: tail_call_state
+10/11 Test #48: tail_call_state ..................   Passed    0.16 sec
+      Start 51: interprocedural_type_session
+11/11 Test #51: interprocedural_type_session .....   Passed    8.95 sec
+
+100% tests passed out of 11
+
+Label Time Summary:
+prod003    =  28.90 sec*proc (11 tests)
+
+Total Test time (real) =  28.91 sec

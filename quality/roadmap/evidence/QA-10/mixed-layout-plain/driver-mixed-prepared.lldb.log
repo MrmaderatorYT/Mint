@@ -1,0 +1,30 @@
+(lldb) target create "<repo>/build/qa10-b-mixed-plain/driver-mixed"
+Current executable set to '<repo>/build/qa10-b-mixed-plain/driver-mixed' (arm64).
+(lldb) run
+Process 16511 launched: '<repo>/build/qa10-b-mixed-plain/driver-mixed' (arm64)
+Process 16511 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = EXC_BAD_ACCESS (code=1, address=0xd011c86918c61a0c)
+    frame #0: 0x00000001003dc658 driver-mixed`mint::(anonymous namespace)::fieldBase(function=0x000000016fdfe178, loadSources=size=0, memory=0x000000016fdfdc30, address=0, base=0x000000016fdfdb88, offset=0x000000016fdfdb80) at type_recovery.cpp:102:57
+   99  	    __int128 displacement=0;
+   100 	    for(unsigned depth=0;depth<512 && valid(function,address);++depth) {
+   101 	        const auto& value=function.values[address];
+-> 102 	        if(address<loadSources.size() && valid(function,loadSources[address]) && function.values[loadSources[address]].storage.size==value.storage.size) {
+    	                                                        ^
+   103 	            address=loadSources[address];continue;
+   104 	        }
+   105 	        if(memory && address<memory->values.size()) {
+Target 0: (driver-mixed) stopped.
+(lldb) bt 4
+* thread #1, queue = 'com.apple.main-thread', stop reason = EXC_BAD_ACCESS (code=1, address=0xd011c86918c61a0c)
+  * frame #0: 0x00000001003dc658 driver-mixed`mint::(anonymous namespace)::fieldBase(function=0x000000016fdfe178, loadSources=size=0, memory=0x000000016fdfdc30, address=0, base=0x000000016fdfdb88, offset=0x000000016fdfdb80) at type_recovery.cpp:102:57
+    frame #1: 0x00000001003dae14 driver-mixed`mint::recoverTypes(function=0x000000016fdfe178, out=0x000000016fdfdfe0, suppliedMemory=0x0000000000000000) at type_recovery.cpp:283:35
+    frame #2: 0x0000000100000dd8 driver-mixed`main(argc=1, argv=0x000000016fdfeb18) at mixed_layout_driver.cpp:56:27
+    frame #3: 0x0000000181556b98 dyld`start + 6076
+(lldb) register read x8
+      x8 = 0xd011c86918c61a0c
+(lldb) disassemble --pc --count 1
+driver-mixed`mint::(anonymous namespace)::fieldBase:
+->  0x1003dc658 <+208>: ldr    w1, [x8]
+(lldb) process kill
+Process 16511 exited with status = 9 (0x00000009) killed
+(lldb) quit

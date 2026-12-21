@@ -46,17 +46,32 @@ std::string Session::interproceduralText() {
     }
     std::ostringstream text;text<<"Call-graph prototype constraints; iterations="<<prototypeEvidence_.iterations<<" converged="<<(prototypeEvidence_.converged?"yes":"no")<<"\n";
     text<<"Unknown argument counts, stack arguments and absent results are not fabricated as signatures. Authoritative user/DWARF/library declarations win.\n";
+    text<<"An argument is only bound by a call input whose value, width and storage location all agree with the convention; a matching ABI position alone is reported unproven.\n";
     if(prototypeEvidenceExcluded_)text<<prototypeEvidenceExcluded_<<" functions excluded by lifting/resource limits.\n";
     auto scalar=[&](const PrototypeScalarEvidence& evidence) {
         if(evidence.width)text<<static_cast<unsigned>(evidence.width)*8<<"-bit";else text<<"unknown width";
         if(evidence.pointer)text<<" address/pointer evidence";
         for(const auto& provenance:evidence.provenance)text<<"; "<<provenance;
     };
+    auto state=[](PrototypeBindingState binding) {
+        return binding==PrototypeBindingState::kProven?"proven binding":binding==PrototypeBindingState::kUnproven?"unproven binding":"no call input";
+    };
     for(const auto& function:prototypeEvidence_.functions) {
         text<<"\n0x"<<std::hex<<function.entry<<std::dec<<' '<<displayNameAt(function.entry)<<" ["<<(function.authoritative?"authoritative":"inferred constraints")<<"]\n";
         text<<"  result: ";if(function.returnsVoid)text<<"declared void";else scalar(function.result);text<<'\n';
-        for(size_t i=0;i<function.parameters.size();++i){text<<"  ABI argument "<<i<<": ";scalar(function.parameters[i]);text<<'\n';}
+        for(size_t i=0;i<function.parameters.size();++i){text<<"  ABI argument "<<i<<": ";scalar(function.parameters[i]);text<<" ["<<state(function.parameters[i].binding)<<"]\n";}
         if(text.tellp()>1024*1024){text<<"\nReport output limit reached.\n";break;}
+    }
+    if(!prototypeEvidence_.calls.empty()) {
+        text<<"\nCall inputs\n";
+        for(const auto& call:prototypeEvidence_.calls) {
+            text<<"  0x"<<std::hex<<call.site<<std::dec<<" in 0x"<<std::hex<<call.caller<<std::dec<<" ["<<(call.complete?"complete":"partial")<<" targets]\n";
+            for(const auto& argument:call.arguments) {
+                if(argument.state!=PrototypeBindingState::kProven && argument.reason.empty())continue;
+                text<<"    argument "<<argument.slot<<' '<<(argument.stack?"entry SP +":"register byte ")<<argument.storage<<": "<<(argument.state==PrototypeBindingState::kProven?"proven":"unproven")<<"; "<<argument.reason<<'\n';
+            }
+            if(text.tellp()>1024*1024){text<<"\nReport output limit reached.\n";break;}
+        }
     }
     return text.str();
 }

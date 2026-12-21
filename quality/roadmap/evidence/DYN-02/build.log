@@ -1,0 +1,13 @@
+[ 16%] Built target mint_lua
+[ 37%] Built target capstone
+[100%] Built target mint_engine
+[100%] Built target mint_debugger_test
+[ 15%] Built target mint_lua
+[ 36%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_debugger_portability_tests
+[  2%] Built target mint_dwarf_corpus_files
+[ 17%] Built target mint_lua
+[ 37%] Built target capstone
+[ 97%] Built target mint_engine
+[100%] Built target mint_platform_extensions_test

@@ -1,0 +1,2 @@
+=== fuzz (300 mutations, ASan + UBSan) ===
+mutations: 300   crashes: 0   timeouts: 0

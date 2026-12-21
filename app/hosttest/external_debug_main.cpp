@@ -27,8 +27,16 @@ void real(const char* input, const char* debug, const char* compressed, const ch
     okay(splitImage.load(splitFile.view()), "split skeleton image"); okay(dwoImage.loadDebugObject(dwoFile.view()), "DWO debug-only ELF without PT_LOAD");
     DwarfReport report;
     okay(readDwarf(image, debugImage, &report), "GNU debuglink association"); require(!report.functions.empty() && !report.types.empty(), "external functions/types available");
+    require(report.identityVerified && !report.partial && !report.identities.empty() &&
+        report.identities.front().kind == DwarfIdentity::Kind::kDebuglinkCrc && report.identities.front().state == DwarfIdentity::State::kMatched &&
+        std::any_of(report.identities.begin(), report.identities.end(), [](const DwarfIdentity& identity) { return identity.state == DwarfIdentity::State::kMatched; }),
+        "debuglink CRC identity is the recorded, verified evidence");
+    require(dwarfReportText(report).find("Identity: verified") != std::string::npos, "identity state is rendered for the user");
     okay(readDwarf(packedImage, &report), "compressed section decompression"); require(!report.types.empty() && !report.sources.empty(), "compressed types/source decoded");
     okay(readDwarf(splitImage, dwoImage, &report), "split unit identity association"); require(!report.functions.empty() && !report.types.empty(), "split functions/types decoded");
+    require(report.identityVerified && std::any_of(report.identities.begin(), report.identities.end(), [](const DwarfIdentity& identity) {
+        return identity.kind == DwarfIdentity::Kind::kSplitUnitId && identity.state == DwarfIdentity::State::kMatched; }),
+        "split-unit ID is the recorded, verified evidence");
     require(!report.sources.empty(),"split import retains skeleton source rows");
     const auto* splitEntry=splitImage.findSymbol("mint_debug_entry");
     require(splitEntry && std::any_of(report.functions.begin(),report.functions.end(),[&](const auto& fn){return fn.name=="mint_debug_entry"&&fn.entry==splitEntry->value&&!fn.prototype.empty();}),"split indexed strings/addresses retain exact function identity and prototype");
@@ -51,7 +59,7 @@ void real(const char* input, const char* debug, const char* compressed, const ch
     std::vector<u8> changed(dwoFile.view().data(),dwoFile.view().data()+dwoFile.view().size());
     changed[identityOffset]^=1;ElfImage mismatch;okay(mismatch.loadDebugObject({changed.data(),changed.size()}),"modified split ID fixture loads");
     DwarfReport sentinel;sentinel.units=99;const auto rejected=readDwarf(splitImage,mismatch,&sentinel,true);
-    require(!rejected.ok()&&rejected.message().find("identity")!=std::string::npos&&sentinel.units==99,"split-ID mismatch never bypassed by unverified acknowledgement");
+    require(!rejected.ok()&&rejected.message().find("split DWARF unit identity mismatch")!=std::string::npos&&sentinel.units==99,"split-ID mismatch never bypassed by unverified acknowledgement");
     const auto* strings=debugImage.findSection(".debug_str");require(strings&&!strings->data.empty(),"external strings fixture");
     std::vector<u8> badCrc(external.view().data(),external.view().data()+external.view().size());badCrc[strings->fileOffset]^=1;
     ElfImage crcImage;okay(crcImage.loadDebugObject({badCrc.data(),badCrc.size()}),"CRC mismatch remains a loadable ELF");

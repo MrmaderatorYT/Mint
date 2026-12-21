@@ -1,0 +1,11 @@
+12-21 19:04:57.747   500   529 I am_proc_start: [0,11075,10174,com.ccs.mint,next-top-activity,{com.ccs.mint/com.ccs.mint.ui.WelcomeActivity}]
+12-21 19:04:57.747   500   529 I ActivityManager: Start proc 11075:com.ccs.mint/u0a174 for next-top-activity {com.ccs.mint/com.ccs.mint.ui.WelcomeActivity}
+12-21 19:06:24.726   147   147 I lowmemorykiller: Kill 'com.ccs.mint' (11075), uid 10174, oom_score_adj 900 to free 14632kB rss, 82160kB swap; reason: low watermark is breached and swap is low (68384kB < 150912kB)
+12-21 19:06:25.390   500  2009 I ActivityManager: Process com.ccs.mint (pid 11075) has died: cch CAC 
+12-21 19:06:25.390   500  2009 I am_proc_died: [0,11075,com.ccs.mint,900,16]
+12-21 19:06:29.262   500   529 I am_proc_start: [0,11749,10174,com.ccs.mint,next-top-activity,{com.ccs.mint/com.ccs.mint.ui.WorkspaceActivity}]
+12-21 19:06:29.262   500   529 I ActivityManager: Start proc 11749:com.ccs.mint/u0a174 for next-top-activity {com.ccs.mint/com.ccs.mint.ui.WorkspaceActivity}
+12-21 19:06:33.240   500   514 I am_kill : [0,11749,com.ccs.mint,0,stop com.ccs.mint due to start instr]
+12-21 19:06:33.270   500   529 I am_proc_start: [0,11835,10174,com.ccs.mint,added application,com.ccs.mint]
+12-21 19:06:33.270   500   529 I ActivityManager: Start proc 11835:com.ccs.mint/u0a174 for added application com.ccs.mint
+12-21 19:06:34.044   500  2009 I am_kill : [0,11835,com.ccs.mint,0,stop com.ccs.mint due to finished inst]

@@ -1,0 +1,18 @@
+{
+  "profile": "elf32-thumb-base",
+  "operations": {
+    "load": 6,
+    "listing": 6,
+    "cfg": 6,
+    "lift": 6,
+    "decompile": 6,
+    "typed_abi_storage": 2,
+    "assembler": 2,
+    "patch_export": 2
+  },
+  "samples": 2,
+  "sha256": [
+    "46c9dd8b7b755099803b3174cb762526633d5a8cfc4d38234d3a56dde76c682f",
+    "86448eb3c6c70489b6f8ccebd9bd6f162b1e9229999d0cac311132edd0628187"
+  ]
+}

@@ -493,24 +493,142 @@ Status DataTypeManager::validate() {
     return Status::success();
 }
 
-Status DataTypeManager::define(const std::string& declaration) {
+void DataTypeManager::reconcile() {
+    // The definition of a subject is always its most authoritative fact, so the
+    // map is rebuilt rather than patched: an erased or unsupported subject must
+    // not linger as a definition behind its remaining lower facts.
+    definitions_.clear();
+    for (const auto& subject : provenance_.subjects()) {
+        const auto* fact = provenance_.effective(subject);
+        // A fact with no representable storage contributes no definition; only
+        // the caveat and the conflict stay visible.
+        if (fact == nullptr || fact->expression.empty()) continue;
+        definitions_[subject] = fact->expression;
+    }
+}
+
+Status DataTypeManager::declare(const std::string& declaration, TypeProvenanceRank rank, u8 caveats,
+                                u8 confidence, const std::vector<std::string>& dependencies) {
     std::string name;
     Type type;
     auto s = Parser(declaration).declaration(&name, &type);
     if (!s.ok()) return s;
+    if (definitions_.size() >= kMaxDefinitions && definitions_.find(name) == definitions_.end())
+        return Status::error(ErrorCode::kTooLarge, "too many type definitions");
     DataTypeManager candidate = *this;
-    candidate.definitions_[name] = canonical(type);
+    // A user declaration restates the user's own mind, so it replaces the user's
+    // previous value. Evidence of every other rank accumulates: two disagreeing
+    // analysis facts or debug DIEs are a recorded tie, not a silent rewrite.
+    if (rank == TypeProvenanceRank::kUserDeclaration) candidate.provenance_.drop(name, rank);
+    s = candidate.provenance_.add(name, canonical(type), rank, caveats, confidence, dependencies);
+    if (!s.ok()) return s;
+    candidate.reconcile();
     s = candidate.validate();
-    if (s.ok()) { definitions_.swap(candidate.definitions_); compiled_ = std::move(candidate.compiled_); }
+    if (s.ok()) {
+        definitions_.swap(candidate.definitions_);
+        provenance_ = std::move(candidate.provenance_);
+        compiled_ = std::move(candidate.compiled_);
+    }
+    return s;
+}
+
+Status DataTypeManager::define(const std::string& declaration) {
+    return declare(declaration, TypeProvenanceRank::kUserDeclaration);
+}
+
+Status DataTypeManager::propose(const std::string& declaration, TypeProvenanceRank rank, u8 caveats,
+                                u8 confidence, const std::vector<std::string>& dependencies) {
+    if (rank == TypeProvenanceRank::kUserDeclaration) return define(declaration);
+    return declare(declaration, rank, caveats, confidence, dependencies);
+}
+
+Status DataTypeManager::observe(const std::string& declaration,
+                                const std::vector<std::string>& dependencies, u8 confidence) {
+    return propose(declaration, TypeProvenanceRank::kRuntimeObservation, kCaveatNone, confidence,
+                   dependencies);
+}
+
+Status DataTypeManager::note(const std::string& subject, TypeProvenanceRank rank, u8 caveats,
+                             u8 confidence, const std::vector<std::string>& dependencies) {
+    DataTypeManager candidate = *this;
+    auto s = candidate.provenance_.add(subject, "", rank, caveats, confidence, dependencies);
+    if (!s.ok()) return s;
+    candidate.reconcile();
+    // reconcile erased any lower fact that the caveated one now shadows, so a
+    // re-derivation of the library is mandatory here.
+    s = candidate.validate();
+    if (s.ok()) {
+        definitions_.swap(candidate.definitions_);
+        provenance_ = std::move(candidate.provenance_);
+        compiled_ = std::move(candidate.compiled_);
+    }
+    return s;
+}
+
+void DataTypeManager::restampProvenance(TypeProvenanceRank rank, bool reconcileAfter) {
+    provenance_.restamp(rank);
+    if (reconcileAfter) reconcile();
+}
+
+void DataTypeManager::caveatProvenance(u8 caveats) {
+    provenance_.caveat(TypeProvenanceRank::kDebugFact, caveats);
+    // A caveat can demote a debug fact below analysis evidence.
+    reconcile();
+}
+
+Status DataTypeManager::mergeLibrary(const std::string& text) {
+    if (text.size() > kMaxLibraryBytes) return Status::error(ErrorCode::kTooLarge, "type library exceeds 1 MiB");
+    const std::string legacy = "MINT_TYPES 1 " + std::to_string(pointerSize_) + '\n';
+    const std::string ranked = "MINT_TYPES 2 " + std::to_string(pointerSize_) + '\n';
+    const std::string rankedBounds = "MINT_TYPES 3 " + std::to_string(pointerSize_) + '\n';
+    const bool version2 = text.compare(0, ranked.size(), ranked) == 0;
+    const bool version3 = text.compare(0, rankedBounds.size(), rankedBounds) == 0;
+    if (!version2 && !version3 && text.compare(0, legacy.size(), legacy) != 0)
+        return bad("invalid version or pointer size in library header");
+    DataTypeManager candidate = *this;
+    if (version2 || version3) {
+        auto s = candidate.provenance_.deserialize(text.substr((version3 ? rankedBounds : ranked).size()));
+        if (!s.ok()) return s;
+    } else {
+        size_t position = legacy.size();
+        while (position < text.size()) {
+            const auto end = text.find('\n', position);
+            if (end == std::string::npos) return bad("library must end in newline");
+            std::string name;
+            Type type;
+            auto s = Parser(text.substr(position, end - position)).declaration(&name, &type);
+            if (!s.ok()) return s;
+            s = candidate.provenance_.add(name, canonical(type), TypeProvenanceRank::kUserDeclaration);
+            if (!s.ok()) return s;
+            position = end + 1;
+        }
+    }
+    candidate.reconcile();
+    if (candidate.definitions_.size() > kMaxDefinitions)
+        return Status::error(ErrorCode::kTooLarge, "too many type definitions");
+    auto s = candidate.validate();
+    if (s.ok()) {
+        definitions_.swap(candidate.definitions_);
+        provenance_ = std::move(candidate.provenance_);
+        compiled_ = std::move(candidate.compiled_);
+    }
     return s;
 }
 
 Status DataTypeManager::erase(const std::string& name) {
-    if (definitions_.find(name) == definitions_.end()) return Status::error(ErrorCode::kNotFound, "type not found: " + name);
+    if (definitions_.find(name) == definitions_.end() && provenance_.effective(name) == nullptr)
+        return Status::error(ErrorCode::kNotFound, "type not found: " + name);
     DataTypeManager candidate = *this;
-    candidate.definitions_.erase(name);
+    // Erasing forgets the name entirely, including imported facts: a debug type
+    // that is kept would otherwise simply come back on the next reconcile.
+    candidate.provenance_.dropSubject(name);
+    candidate.reconcile();
     auto s = candidate.validate();
-    if (s.ok()) { definitions_.swap(candidate.definitions_); compiled_ = std::move(candidate.compiled_); }
+    if (s.ok()) {
+        definitions_.swap(candidate.definitions_);
+        provenance_ = std::move(candidate.provenance_);
+        compiled_ = std::move(candidate.compiled_);
+    }
     return s;
 }
 
@@ -557,35 +675,79 @@ std::string DataTypeManager::renderDefinitions() const {
         for (const auto& f : item.layout.fields)
             out << "  +0x" << std::hex << f.offset << std::dec << " " << f.name << ": " << f.type << " (" << f.size << " bytes)\n";
     }
+    // Unresolvable names still belong in the view: they are facts without a
+    // layout, not absent ones.
+    for (const auto& subject : provenance_.subjects())
+        if (definitions_.find(subject) == definitions_.end()) out << '\n' << subject << "\n  unresolved\n";
+    const auto rendered = provenance_.render();
+    if (!rendered.empty()) out << '\n' << rendered;
     return out.str();
 }
 
 std::string DataTypeManager::serialize() const {
-    std::string result = "MINT_TYPES 1 " + std::to_string(pointerSize_) + '\n';
-    for (const auto& item : definitions_) result += item.first + '=' + item.second + '\n';
-    return result;
+    // Version 1 stays byte-identical while every fact is a plain user
+    // declaration without extra evidence, so older readers and projects are
+    // unaffected.
+    bool plain = true;
+    for (const auto& fact : provenance_.facts()) {
+        const auto found = definitions_.find(fact.subject);
+        if (fact.rank != TypeProvenanceRank::kUserDeclaration || fact.caveats != kCaveatNone ||
+            fact.confidence || !fact.dependencies.empty() ||
+            found == definitions_.end() || found->second != fact.expression) { plain = false; break; }
+    }
+    if (plain && provenance_.facts().size() == definitions_.size()) {
+        std::string result = "MINT_TYPES 1 " + std::to_string(pointerSize_) + '\n';
+        for (const auto& item : definitions_) result += item.first + '=' + item.second + '\n';
+        return result;
+    }
+    // Version 3 stores facts only, plus the optional proof-bound evidence of a
+    // fact (confidence and dependencies); definitions are re-derived from them.
+    return "MINT_TYPES 3 " + std::to_string(pointerSize_) + '\n' + provenance_.serialize();
 }
 
 Status DataTypeManager::deserialize(const std::string& text) {
     if (text.size() > kMaxLibraryBytes) return Status::error(ErrorCode::kTooLarge, "type library exceeds 1 MiB");
-    const std::string header = "MINT_TYPES 1 " + std::to_string(pointerSize_) + '\n';
-    if (text.compare(0, header.size(), header) != 0) return bad("invalid version or pointer size in library header");
+    const std::string legacy = "MINT_TYPES 1 " + std::to_string(pointerSize_) + '\n';
+    const std::string ranked = "MINT_TYPES 2 " + std::to_string(pointerSize_) + '\n';
+    const std::string rankedBounds = "MINT_TYPES 3 " + std::to_string(pointerSize_) + '\n';
+    const bool version2 = text.compare(0, ranked.size(), ranked) == 0;
+    const bool version3 = text.compare(0, rankedBounds.size(), rankedBounds) == 0;
+    if (!version2 && !version3 && text.compare(0, legacy.size(), legacy) != 0)
+        return bad("invalid version or pointer size in library header");
     DataTypeManager candidate(pointerSize_);
-    size_t pos = header.size();
-    while (pos < text.size()) {
-        const auto end = text.find('\n', pos);
+    if (version2 || version3) {
+        auto s = candidate.provenance_.deserialize(text.substr((version3 ? rankedBounds : ranked).size()));
+        if (!s.ok()) return s;
+        candidate.reconcile();
+        s = candidate.validate();
+        if (s.ok()) {
+            definitions_.swap(candidate.definitions_);
+            provenance_ = std::move(candidate.provenance_);
+            compiled_ = std::move(candidate.compiled_);
+        }
+        return s;
+    }
+    size_t position = legacy.size();
+    while (position < text.size()) {
+        const auto end = text.find('\n', position);
         if (end == std::string::npos) return bad("library must end in newline");
         std::string name;
         Type type;
-        const auto line = text.substr(pos, end - pos);
+        const auto line = text.substr(position, end - position);
         auto s = Parser(line).declaration(&name, &type);
         if (!s.ok()) return s;
         if (!candidate.definitions_.emplace(name, canonical(type)).second) return bad("duplicate definition '" + name + "'");
         if (candidate.definitions_.size() > kMaxDefinitions) return Status::error(ErrorCode::kTooLarge, "too many type definitions");
-        pos = end + 1;
+        s = candidate.provenance_.add(name, canonical(type), TypeProvenanceRank::kUserDeclaration);
+        if (!s.ok()) return s;
+        position = end + 1;
     }
     auto s = candidate.validate();
-    if (s.ok()) { definitions_.swap(candidate.definitions_); compiled_ = std::move(candidate.compiled_); }
+    if (s.ok()) {
+        definitions_.swap(candidate.definitions_);
+        provenance_ = std::move(candidate.provenance_);
+        compiled_ = std::move(candidate.compiled_);
+    }
     return s;
 }
 

@@ -1,0 +1,19 @@
+date: 2026-12-21T19:04:56+02:00
+device: emulator-5560 avd=mint33 api=33 abi=arm64-v8a
+fingerprint: google/sdk_gphone64_arm64/emu64a:13/TE1A.240213.009/12342917:userdebug/dev-keys
+memory: MemTotal=2012188 kB SwapTotal=1509136 kB
+app: com.ccs.mint versionName='0.8 Preview' lastUpdateTime=2026-12-21 19:04:45 base.apk sha256=7ee4ced0807d87f49b6eaa3830abbdd5c7574069c747665f80e8a7550ee375ca
+project: lmk33a2a2ab009d-raw-aarch64-1000-1000 confirmed=lmk_saved_33a2a2ab unconfirmed=lmk_unsaved_33a2a2ab
+workspace process: pid=11075
+confirmed edit: listing shows '00001000  e0 00 80 d2   mov x0, #7   ; lmk_saved_33a2a2ab'; program.mint holds it (111 bytes)
+unconfirmed edit: Comment dialog left open holding the replacement text
+backgrounded: pid=11075 oom_score_adj=900 lru=['#26: cch    CAC  ---- 11075:com.ccs.mint/u0a174 act:activities|recents']
+pressure: Mint pid 11075 gone after 34.7s; helper oom_score_adj=1000 at held 1280 MiB
+lmkd: 13 kills during pressure; Mint: Kill 'com.ccs.mint' (11075), uid 10174, oom_score_adj 900 to free 14632kB rss, 82160kB swap; reason: low watermark is breached and swap is low (68384kB < 150912kB)
+exit-info: pid=11075 reason=3 (LOW_MEMORY)
+cold start: Warning: Activity not started, its current task has been brought to the front; LaunchState: COLD; Activity: com.ccs.mint/.ui.WorkspaceActivity
+restored: pid=11749 title='Low-memory fixture' pane=Pseudo-C, comment shown, Pseudo-C identical to before the kill, no dialog, unconfirmed text absent
+on disk: program.mint holds the confirmed comment only; files=['.', '..', 'input.bin', 'program.mint', 'program.mint.analysis']
+instrumented verification: verified killed=11075 reason=3 restored=11749 reason=10; OK (1 test)
+negative control: restored pid=11749 reason=10 (USER REQUESTED) after its replacement, not LOW_MEMORY
+result: PASSED

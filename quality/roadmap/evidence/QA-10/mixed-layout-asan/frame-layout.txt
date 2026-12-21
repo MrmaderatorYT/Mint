@@ -1,0 +1,6 @@
+== type_recovery.cpp.o
+                    DW_AT_location	(DW_OP_breg19 W19+9296, DW_OP_deref, DW_OP_plus_uconst 0x1a0)                     DW_AT_name	("loadSources")
+                    DW_AT_location	(DW_OP_breg19 W19+9296, DW_OP_deref, DW_OP_plus_uconst 0x1e0)                     DW_AT_name	("preparedMemory")
+== type_recovery.old-layout.o
+                    DW_AT_location	(DW_OP_breg19 W19+9328, DW_OP_deref, DW_OP_plus_uconst 0x1a0)                     DW_AT_name	("loadSources")
+                    DW_AT_location	(DW_OP_breg19 W19+9328, DW_OP_deref, DW_OP_plus_uconst 0x1e0)                     DW_AT_name	("preparedMemory")

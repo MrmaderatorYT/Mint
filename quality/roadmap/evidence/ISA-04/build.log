@@ -1,0 +1,4 @@
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_floating_atomic_tests.dir/floating_atomic_main.cpp.o
+[100%] Linking CXX executable mint_floating_atomic_tests
+[100%] Built target mint_floating_atomic_tests

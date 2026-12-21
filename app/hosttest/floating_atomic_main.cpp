@@ -35,6 +35,9 @@ IrFunction lift(Arch arch,const std::vector<u8>& bytes,const std::string& name,u
 }
 void execute(const IrFunction& ir,InterpState& state,bool ieee=true){if(ir.blocks.empty())return;InterpOptions options;options.assumeDefaultFloatingPoint=ieee;InterpResult result;expect(executeIr(ir,&state,options,&result).ok()&&result.returned,"execute supported IR");}
 bool same(const InterpValue& value,u64 low,u64 high=0){return value.concreteLike()&&value.bits==low&&value.highBits==high;}
+unsigned countOp(const IrFunction& ir,MintOp op){unsigned total=0;for(const auto& insn:ir.insns)total+=insn.op==op;return total;}
+bool hasAtomicOp(const IrFunction& ir){for(const auto& insn:ir.insns)if(isAtomicMemory(insn.op))return true;return false;}
+u8 atomicWidth(const IrFunction& ir,MintOp op){for(const auto& insn:ir.insns)if(insn.op==op)return insn.op==MintOp::kAtomicStore?insn.b.size:insn.dest.size;return 0;}
 
 void scalarFloating(){
     const auto a64=lift(Arch::kAArch64,words({0x1e612800,0xd65f03c0}),"AArch64 fadd d0,d0,d1");
@@ -108,6 +111,93 @@ void simplification(){
         expect(ir.verify().empty()&&simplifyIr(&ir).ok()&&ir.insns[0].op==(extend?MintOp::kSignExt:MintOp::kNot),"128-bit result never folded into truncated 64-bit constant payload");
         InterpState state(Arch::kX86_64);execute(ir,state);expect(same(state.registerValue(x86::kXmm0,16),~u64{0},~u64{0}),"128-bit complement/sign extension retain high all-one half after simplify");
     }
+}
+
+void a64Exclusive(){
+    // 0xC85F7C20 LDXR X0,[X1] and friends. Each form must keep an explicit
+    // atomic access: an exclusive reservation that collapses into a plain load
+    // or store loses the only ordering the pair carries.
+    struct Form{u32 word;MintOp op;u8 width;const char* name;};
+    for(const auto& form:std::vector<Form>{
+            {0xc85f7c20,MintOp::kAtomicLoad,8,"LDXR X0,[X1]"},
+            {0xc85ffc20,MintOp::kAtomicLoad,8,"LDAXR X0,[X1]"},
+            {0x085f7c20,MintOp::kAtomicLoad,1,"LDXRB W0,[X1]"},
+            {0x485f7c20,MintOp::kAtomicLoad,2,"LDXRH W0,[X1]"},
+            {0xc8027c20,MintOp::kAtomicStore,8,"STXR W2,X0,[X1]"},
+            {0xc802fc20,MintOp::kAtomicStore,8,"STLXR W2,X0,[X1]"},
+            {0x08027c20,MintOp::kAtomicStore,1,"STXRB W2,W0,[X1]"},
+            {0x48027c20,MintOp::kAtomicStore,2,"STXRH W2,W0,[X1]"}}) {
+        const auto ir=lift(Arch::kAArch64,words({form.word,0xd65f03c0}),form.name);
+        expect(countOp(ir,form.op)==1&&atomicWidth(ir,form.op)==form.width,(form.name+std::string(": exclusive access stays an explicit atomic op with its machine width")).c_str());
+        expect(countOp(ir,MintOp::kLoad)==0&&countOp(ir,MintOp::kStore)==0,(form.name+std::string(": exclusive access is not lowered to a plain load/store")).c_str());
+        InterpState state(Arch::kAArch64);state.setRegister(arm64::kXn(0),0xab,8);state.setRegister(arm64::kXn(1),0x3000,8);
+        state.memory().write(0x3000,InterpValue::concrete(0x5a5a5a5a5a5a5a5aull,8),8);execute(ir,state);
+        if(form.op==MintOp::kAtomicLoad) {
+            const u64 mask=form.width==8?~u64{0}:(u64{1}<<(form.width*8))-1;
+            expect(same(state.registerValue(arm64::kXn(0),8),0x5a5a5a5a5a5a5a5aull&mask),(form.name+std::string(": exclusive load reaches its destination register")).c_str());
+        } else {
+            const u64 storeMask=form.width==8?~u64{0}:(u64{1}<<(form.width*8))-1;
+            expect(same(state.memory().read(0x3000,form.width),0xab&storeMask),(form.name+std::string(": exclusive store reaches memory with its machine width")).c_str());
+            // The monitor is unmodelled, so the status cannot be claimed as a
+            // proven 0/1: it must be unknown data, not a stale or constant value.
+            expect(state.registerValue(arm64::kXn(2),8).isUnknown(),(form.name+std::string(": STXR status register is unknown, not a constant success")).c_str());
+        }
+        DecompileResult output;expect(decompileIr(ir,&output).ok()&&output.cSource.find(form.op==MintOp::kAtomicLoad?"__atomic_load_n":"__atomic_store_n")!=std::string::npos,(form.name+std::string(": exclusive access stays atomic in emitted C")).c_str());
+    }
+    // A retry loop keeps both accesses and a live conditional branch; only the
+    // flag being unknown holds that together.
+    const auto loop=lift(Arch::kAArch64,words({0xc85f7c20,0x91000400,0xc8027c20,0x35ffffa2,0xd65f03c0}),"AArch64 exclusive retry loop");
+    DecompileResult source;expect(decompileIr(loop,&source).ok()&&source.cSource.find("__atomic_load_n")!=std::string::npos&&source.cSource.find("__atomic_store_n")!=std::string::npos&&source.cSource.find("if (")!=std::string::npos,"exclusive retry loop keeps atomic pair and its branch");
+    // An unused status must not remove the marker: the store's memory effect is
+    // what the instruction is for.
+    const auto unused=lift(Arch::kAArch64,words({0xc8027c20,0xd65f03c0}),"STXR with unused status");
+    expect(countOp(unused,MintOp::kAtomicStore)==1&&!countOp(unused,MintOp::kIntrinsic),"unused STXR status still keeps the atomic store");
+    auto survived=unused;expect(simplifyIr(&survived).ok()&&countOp(survived,MintOp::kAtomicStore)==1,"unused STXR status survives simplification");
+    DecompileResult unusedSource;expect(decompileIr(survived,&unusedSource).ok()&&unusedSource.cSource.find("__atomic_store_n")!=std::string::npos,"unused STXR status survives into emitted C");
+    // Negative pair: the plain forms stay plain, and the exclusive register pair
+    // forms (LDXP/STXP/CASP) keep their admitted intrinsic fallback.
+    for(const auto& plain:std::vector<std::pair<u32,const char*>>{{0xf9400020,"LDR X0,[X1]"},{0xf9000020,"STR X0,[X1]"},{0xaa0103e0,"MOV X0,X1"}}){
+        const auto ir=lift(Arch::kAArch64,words({plain.first,0xd65f03c0}),plain.second);
+        expect(!hasAtomicOp(ir)&&countOp(ir,MintOp::kIntrinsic)==0,"plain load/store/move gains no atomic marker");
+    }
+    for(const auto& pair:std::vector<std::pair<u32,const char*>>{{0xc87f0440,"LDXP reservation pair"},{0xc8230440,"STXP reservation pair"},{0x48207c82,"CASP exclusive pair"}}){
+        const auto ir=lift(Arch::kAArch64,words({pair.first,0xd65f03c0}),pair.second,1);
+        expect(countOp(ir,MintOp::kIntrinsic)==1,"exclusive pair keeps an explicit barrier fallback");
+    }
+}
+
+void x86AtomicOrder(){
+    // XCHG with memory is atomic without a LOCK prefix; the prefix-less form is
+    // the one an optimiser happily emits, so it must not degrade.
+    const auto exchange=lift(Arch::kX86_64,{0x48,0x87,0x07,0xc3},"XCHG [rdi],rax without LOCK");
+    expect(countOp(exchange,MintOp::kAtomicExchange)==1&&atomicWidth(exchange,MintOp::kAtomicExchange)==8,"memory XCHG is atomic without an explicit LOCK prefix");
+    InterpState state(Arch::kX86_64);state.setRegister(x86::kRdi,0x3000,8);state.setRegister(x86::kRax,7,8);state.memory().write(0x3000,InterpValue::concrete(9,8),8);execute(exchange,state);
+    expect(same(state.memory().read(0x3000,8),7)&&same(state.registerValue(x86::kRax,8),9),"memory XCHG exchanges both sides");
+    // LOCK is still recognised when an operand-size prefix sits in front of it.
+    const auto word=lift(Arch::kX86_64,{0x66,0xf0,0x83,0x07,0x01,0xc3},"LOCK ADD word [rdi],1 behind an operand-size prefix");
+    expect(countOp(word,MintOp::kAtomicAdd)==1&&atomicWidth(word,MintOp::kAtomicAdd)==2,"LOCK survives a preceding operand-size prefix");
+    InterpState narrow(Arch::kX86_64);narrow.setRegister(x86::kRdi,0x3000,8);narrow.memory().write(0x3000,InterpValue::concrete(0xffff,2),2);execute(word,narrow);
+    expect(same(narrow.memory().read(0x3000,2),0),"LOCK ADD wraps at the machine width instead of widening");
+    // Negative pair: register-only XCHG and the unlocked RMW are not atomic.
+    struct Plain{std::vector<u8> bytes;const char* name;unsigned intrinsics;};
+    for(const auto& plain:std::vector<Plain>{
+            {{0x48,0x93,0xc3},"XCHG rax,rbx",1},{ {0x48,0x89,0x07,0xc3},"MOV [rdi],rax",0},{ {0x48,0x83,0x07,0x01,0xc3},"ADD [rdi],1 without LOCK",0}}){
+        const auto ir=lift(Arch::kX86_64,plain.bytes,plain.name,plain.intrinsics);
+        expect(!hasAtomicOp(ir),"plain x86 form gains no atomic marker");
+    }
+    // The remaining LOCK families stay intrinsic, but the barrier keeps the
+    // memory effect and the written flags become unknown instead of stale.
+    const auto adc=lift(Arch::kX86_64,{0xf0,0x48,0x83,0x17,0x01,0xc3},"LOCK ADC [rdi],1 keeps a barrier",1);
+    InterpState carry(Arch::kX86_64);carry.setRegister(x86::kRdi,0x3000,8);carry.setRegister(x86::kFlagCf,1,1);carry.setRegister(x86::kFlagAf,1,1);
+    carry.memory().write(0x3000,InterpValue::concrete(4,8),8);
+    InterpOptions past;past.executeIntrinsics=true;InterpResult pastResult;expect(executeIr(adc,&carry,past,&pastResult).ok()&&pastResult.returned,"execute past the admitted intrinsic");
+    expect(carry.memory().read(0x3000,8).isUnknown(),"unsupported LOCK memory effect is not silently resolved");
+    expect(carry.registerValue(x86::kFlagCf,1).isUnknown()&&carry.registerValue(x86::kFlagAf,1).isUnknown(),"unsupported LOCK flags are unknown, not stale");
+    const auto wide=lift(Arch::kX86_64,{0xf0,0x0f,0xc7,0x0f,0xc3},"LOCK CMPXCHG8B [rdi] keeps a barrier",1);
+    InterpState pair(Arch::kX86_64);pair.setRegister(x86::kRdi,0x3000,8);pair.setRegister(x86::kRax,4,8);pair.setRegister(x86::kRdx,5,8);
+    pair.memory().write(0x3000,InterpValue::concrete(4,8),8);
+    InterpOptions widePast;widePast.executeIntrinsics=true;InterpResult wideResult;expect(executeIr(wide,&pair,widePast,&wideResult).ok()&&wideResult.returned,"execute past the admitted wide intrinsic");
+    expect(pair.registerValue(x86::kRax,8).isUnknown()&&pair.registerValue(x86::kRdx,8).isUnknown()&&pair.registerValue(x86::kFlagZf,1).isUnknown(),"wide CMPXCHG leaves its accumulator pair and ZF unknown");
 }
 
 void riscvAtomics(){
@@ -308,7 +398,6 @@ void atomics(){
     const auto cas=lift(Arch::kAArch64,words({0xc8e0fc22,0xd65f03c0}),"AArch64 CAS failure");
     InterpState state(Arch::kAArch64);state.setRegister(arm64::kXn(0),4,8);state.setRegister(arm64::kXn(1),0x3000,8);state.setRegister(arm64::kXn(2),17,8);state.memory().write(0x3000,InterpValue::concrete(5,8),8);execute(cas,state);
     expect(same(state.memory().read(0x3000,8),5)&&same(state.registerValue(arm64::kXn(0),8),5),"CAS failure returns old value without writing replacement");
-    lift(Arch::kAArch64,words({0xc85f7c20,0xd65f03c0}),"exclusive monitor requires explicit unsupported intrinsic",1);
     const auto xadd=lift(Arch::kX86_64,{0xf0,0x48,0x0f,0xc1,0x07,0xc3},"LOCK XADD [rdi],rax");
     InterpState xstate(Arch::kX86_64);xstate.setRegister(x86::kRdi,0x3000,8);xstate.setRegister(x86::kRax,7,8);xstate.memory().write(0x3000,InterpValue::concrete(9,8),8);execute(xadd,xstate);
     expect(same(xstate.memory().read(0x3000,8),16)&&same(xstate.registerValue(x86::kRax,8),9),"LOCK XADD returns old memory and writes atomic sum");
@@ -399,4 +488,4 @@ void opaqueCalls(){
         expect(state.memory().knownByteCount()==0,"opaque callee invalidates aliased memory evidence");
     }
 }
-int main(){scalarFloating();simd();simplification();atomics();riscvAtomics();riscvFloatingTransfers();a64Lse();x86LockedArithmetic();unknownMemoryWrites();opaqueCalls();std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;}
+int main(){scalarFloating();simd();simplification();atomics();a64Exclusive();x86AtomicOrder();riscvAtomics();riscvFloatingTransfers();a64Lse();x86LockedArithmetic();unknownMemoryWrites();opaqueCalls();std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;}

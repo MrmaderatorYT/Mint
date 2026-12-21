@@ -1,0 +1,131 @@
+# Backup and recovery
+
+Mint keeps authoritative user state in a versioned overlay next to an imported
+copy, both in app-private storage. An uninstall, a storage failure or a device
+change loses it unless you export a project backup: a `.mintproj` archive. This
+page covers what that archive holds, what it refuses, and how recovery degrades
+when the durable copy is stale.
+
+Status of this page: `verified by reading the archive implementation and
+documentation; device flow unverified here`.
+
+## Make a backup
+
+Project menu → **Back up complete project** → choose a destination in the storage
+picker. Choose a new file. Mint checks available space for a temporary local
+copy and finishes that archive before writing to the selected document. If the
+storage provider runs out of space during transfer, the new document may be
+incomplete and the saved project remains available.
+
+A backup contains:
+
+- `manifest.mint` — source identity, sizes and checksums, import configuration
+  (raw architecture/base/entry or Mach-O slice), name and navigation;
+- `input.bin` — the original imported bytes;
+- `program.mint` — the authoritative overlay: symbols, comments, bookmarks,
+  code/data decisions, function entries, types, prototypes, local bindings,
+  patches;
+- optionally `debug.metadata` and `external-debug.bin` — an explicitly imported
+  external debug sidecar with its source/content identity binding.
+
+Deliberately excluded: derived analysis (`program.mint.analysis`) and executable
+plugins. Both are rebuilt or re-supplied; neither is authoritative.
+
+Limits: 16 KiB manifest, 512 MiB input, 16 MiB Program, 128 MiB external debug
+data.
+
+**The archive holds the original binary and private research notes.** Choose a
+trusted destination, not a public folder, if the input is sensitive.
+
+## Restore a backup
+
+Welcome → **Import options** → restore project archive, pick the file. Restore:
+
+1. rejects directory entries, duplicate names and any entry outside the allowed
+   set;
+2. enforces per-entry decompressed bounds;
+3. checks the manifest versions, sizes and SHA-256 checksums;
+4. if an external debug sidecar is present, re-checks its binding against the
+   program identity;
+5. validates the archive with the native Program before publishing anything;
+6. publishes a **new independent project** with an atomic move.
+
+A failure publishes nothing and leaves existing projects alone. There is no
+overwrite mode: a restored project never replaces the one it came from. Restored
+projects use the name from the archive and a separate internal identifier.
+
+An archive is a backup, not a trust boundary. The manifest is not signed, so a
+tampered archive that also has matching checksums restores without complaint.
+Checksums catch accidents, not an adversary.
+
+## Manage saved projects
+
+Open **Saved projects** on the Welcome screen. Each entry shows the display
+name, local file size including derived analysis, current state, and the last
+write to the saved Program. Opening a project leaves that date alone unless a
+new Program is saved, for example during migration.
+
+**Open from device** reuses a project for the same input bytes and import
+mapping. **Clone binary** makes a separate project with its own edits. Restoring
+an archive also creates a separate project.
+
+Select an entry, then choose **Delete project** and confirm to remove its local
+copy and edits. Close every workspace using that project first. Exported
+backups and original source files are separate from the project.
+
+## Recover after an interrupted session
+
+Committed edits survive a crash because the overlay is written to a temporary
+file, fsynced and atomically renamed. A failed save keeps the previous overlay
+and reports a diagnostic; it never replaces the live model with a short file.
+
+Limits you should know:
+
+- Undo/redo is bound to the current session and 64 edits. It is not durable
+  history. After a restart the current state is all you have.
+- `revision` is a session invalidation counter, not a version history.
+- Saves during the final moments of a process kill can be lost if the write did
+  not complete. The previous successful save is intact.
+
+## Recover from an invalid analysis cache
+
+`program.mint.analysis` is derived. Delete it, or let reopen reject it, and Mint
+runs full discovery while keeping every user edit. A missing, stale, truncated
+or corrupt snapshot is a diagnostic, never data loss. The Log shows
+`mode=full|restored|incremental` and the reason.
+
+If reopen still fails, the overlay is suspect rather than the cache: restore the
+backup instead of hand-editing `program.mint`.
+
+## Recover on another device or signature
+
+The overlay is bound to the input and configuration fingerprint. To move work:
+
+1. back up the project;
+2. reinstall or install on the new device;
+3. import the archive — do not copy `files/projects/...` by hand unless you can
+   preserve the whole tree and the app data path.
+
+A differently signed build is a separate app: uninstall removes the old data, so
+back up first.
+
+## Recover from a lost backup
+
+There is no cloud or account service. What remains is: a saved project in Mint
+(if it still exists), any previously exported patched copy or JSON export
+(read-only snapshots, no overlay), and `program.mint` for users who can read
+app-private storage. Re-creating an overlay by hand is possible in principle
+but not a supported workflow; expect to redo names, types and patches.
+
+## What a backup does not carry
+
+- Derived analysis, and therefore also any restored-cache warm start.
+- Executable plugins you installed; re-load them explicitly and re-trust them.
+- Loaded signature/type libraries are carried inside the Program overlay; a
+  library *file* you kept elsewhere is not.
+- Session undo history.
+- Anything you never saved: an edit in a project without a save is in memory
+  only until committed.
+
+See [Patch limitations](patch-limitations.md) for why an exported patched copy is
+not a backup.

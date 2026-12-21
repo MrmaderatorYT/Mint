@@ -1,0 +1,17 @@
+{
+  "profile": "pe32plus-x64",
+  "operations": {
+    "load": 3,
+    "listing": 3,
+    "cfg": 3,
+    "lift": 3,
+    "decompile": 3,
+    "typed_abi_storage": 1,
+    "assembler": 1,
+    "patch_export": 1
+  },
+  "samples": 1,
+  "sha256": [
+    "bb74c3247fea6ae04a79348bc79a6f561cc256cda5c459292cb35a6b1b0d73a3"
+  ]
+}

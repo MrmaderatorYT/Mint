@@ -6,6 +6,7 @@ foreach(_version IN ITEMS 4 5)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/corpus"
         COMMAND "${_mint_corpus_clang}" --target=aarch64_be-linux-gnu
             -std=c11 -O0 -g -gdwarf-${_version} -fno-eliminate-unused-debug-types
+            -fdebug-compilation-dir=. "-fdebug-prefix-map=${CMAKE_CURRENT_LIST_DIR}=app/hosttest"
             -fPIC -fno-stack-protector -nostdlib -shared -fuse-ld=lld -Wl,--build-id=none
             "${CMAKE_CURRENT_LIST_DIR}/fixtures/dwarf_fixture.c" -o "${_output}"
         DEPENDS "${CMAKE_CURRENT_LIST_DIR}/fixtures/dwarf_fixture.c" "${CMAKE_CURRENT_LIST_FILE}"
@@ -27,14 +28,17 @@ set(_gnu_output "${CMAKE_CURRENT_BINARY_DIR}/corpus/aarch64-be-gnu.so")
 set(_gnu_raw "${CMAKE_CURRENT_BINARY_DIR}/corpus/aarch64-be-debug-info.bin")
 set(_gnu_payload "${CMAKE_CURRENT_BINARY_DIR}/corpus/aarch64-be-debug-info.zlib")
 add_custom_command(OUTPUT "${_gnu_output}"
+    BYPRODUCTS "${_gnu_raw}" "${_gnu_payload}" "${_gnu_output}.dump"
     COMMAND "${_mint_corpus_toolchain}/bin/llvm-objcopy${CMAKE_EXECUTABLE_SUFFIX}"
         --dump-section .debug_info=${_gnu_raw} "${_gnu_source}" "${_gnu_output}.dump"
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_LIST_DIR}/compress_debug_section.py" "${_gnu_raw}" "${_gnu_payload}"
+    # r28c objcopy emits invalid extended symbol indexes when updating this section
+    # in place. The linked fixture's non-allocated .debug_info can be replaced.
     COMMAND "${_mint_corpus_toolchain}/bin/llvm-objcopy${CMAKE_EXECUTABLE_SUFFIX}"
-        --update-section .debug_info=${_gnu_payload} "${_gnu_source}" "${_gnu_output}.intermediate"
-    COMMAND "${_mint_corpus_toolchain}/bin/llvm-objcopy${CMAKE_EXECUTABLE_SUFFIX}"
-        --rename-section .debug_info=.zdebug_info "${_gnu_output}.intermediate" "${_gnu_output}"
-    DEPENDS "${_gnu_source}" "${CMAKE_CURRENT_LIST_DIR}/compress_debug_section.py" VERBATIM)
+        --remove-section .debug_info --add-section .zdebug_info=${_gnu_payload}
+        "${_gnu_source}" "${_gnu_output}"
+    DEPENDS "${_gnu_source}" "${CMAKE_CURRENT_LIST_DIR}/compress_debug_section.py" "${CMAKE_CURRENT_LIST_FILE}"
+    VERBATIM COMMENT "Big-endian GNU-compressed DWARF")
 list(APPEND MINT_BIG_ENDIAN_BINARIES "${_gnu_output}")
 set(MINT_BIG_ENDIAN_EXCEPTIONS "${CMAKE_CURRENT_BINARY_DIR}/corpus/aarch64-be-exceptions.so")
 add_custom_command(OUTPUT "${MINT_BIG_ENDIAN_CXX}"

@@ -183,10 +183,123 @@ Status parseExceptionLsda(ByteView bytes, Address address, const MemoryMap& memo
     groupLandingPads(&parsed); *out=std::move(parsed);return Status::success();
 }
 
-ExceptionMetadataReport inspectExceptionMetadata(const ElfImage& image,size_t limit) {
-    ExceptionMetadataReport report;
-    const auto* section=image.findSection(".gcc_except_table");if(!section)section=image.findSection("__gcc_except_tab");
-    if(!section)section=image.findSection("__TEXT,__gcc_except_tab");
+namespace {
+const ElfSection* exceptionSection(const ElfImage& image) {
+    const auto* section = image.findSection(".gcc_except_table");
+    if (!section) section = image.findSection("__gcc_except_tab");
+    if (!section) section = image.findSection("__TEXT,__gcc_except_tab");
+    return section;
+}
+}
+
+std::map<Address, ExceptionEvidence> inspectExceptionEvidence(
+    const ElfImage& image, const std::vector<UnwindFrame>& frames, size_t limit,
+    std::vector<std::string>* notes) {
+    const ElfSection* section = exceptionSection(image);
+    if (section == nullptr) {
+        // No exception section at all: every LSDA-bearing frame is unreadable.
+        std::map<Address, ExceptionEvidence> evidence;
+        for (size_t index = 0; index < frames.size() && index < limit; ++index) {
+            const UnwindFrame& frame = frames[index];
+            ExceptionEvidence& entry = evidence[frame.entry];
+            entry.support = frame.lsda ? ExceptionSupport::kUnreadable : ExceptionSupport::kAbsent;
+            if (frame.lsda) entry.diagnostic = "LSDA pointer is set but no exception section is mapped";
+        }
+        return evidence;
+    }
+    const ByteView sectionBytes = image.memory().viewAt(section->addr, section->data.size());
+    if (sectionBytes.size() != section->data.size()) {
+        std::map<Address, ExceptionEvidence> evidence;
+        for (size_t index = 0; index < frames.size() && index < limit; ++index) {
+            const UnwindFrame& frame = frames[index];
+            ExceptionEvidence& entry = evidence[frame.entry];
+            entry.support = frame.lsda ? ExceptionSupport::kUnreadable : ExceptionSupport::kAbsent;
+            if (frame.lsda) entry.diagnostic =
+                "Exception section is not file-backed in one mapped segment; LSDA not read";
+        }
+        if (notes) notes->push_back("Exception evidence: exception section is not fully file-backed");
+        return evidence;
+    }
+    return inspectExceptionEvidenceFrom(sectionBytes, section->addr, image.memory(),
+                                        image.pointerSize(), frames, limit, notes);
+}
+
+std::map<Address, ExceptionEvidence> inspectExceptionEvidenceFrom(
+    ByteView section, Address sectionAddress, const MemoryMap& memory, size_t pointerWidth,
+    const std::vector<UnwindFrame>& frames, size_t limit, std::vector<std::string>* notes) {
+    std::map<Address, ExceptionEvidence> evidence;
+    limit = std::min<size_t>(limit, 200000);
+    for (size_t index = 0; index < frames.size() && index < limit; ++index) {
+        const UnwindFrame& frame = frames[index];
+        // Last writer wins on purpose: two frames with one entry is a decode
+        // duplicate, not two answers, and the later record carries the same LSDA.
+        ExceptionEvidence& entry = evidence[frame.entry];
+        if (!frame.lsda) {
+            if (entry.support == ExceptionSupport::kAbsent) continue;
+            entry.support = ExceptionSupport::kAbsent;
+            entry.regions.clear();
+            entry.diagnostic.clear();
+            continue;
+        }
+        // An empty LSDA pointer is the "no handler" marker: nothing may be claimed.
+        if (entry.support == ExceptionSupport::kDecoded) continue;
+        entry.support = ExceptionSupport::kUnreadable;
+        entry.regions.clear();
+        entry.diagnostic = "LSDA pointer is set but no exception section is mapped";
+        if (frame.lsda < sectionAddress || frame.lsda - sectionAddress >= section.size()) {
+            entry.diagnostic = "LSDA pointer does not point into the mapped exception section";
+            if (notes) notes->push_back("Exception evidence: " + entry.diagnostic);
+            continue;
+        }
+        const size_t offset = static_cast<size_t>(frame.lsda - sectionAddress);
+        // Bound the record by the next LSDA start so a parser cannot run into a
+        // neighbouring record. The end of the section is the outer bound.
+        size_t length = section.size() - offset;
+        for (size_t next = index + 1; next < frames.size(); ++next) {
+            const Address candidate = frames[next].lsda;
+            if (candidate > frame.lsda && candidate >= sectionAddress &&
+                candidate - sectionAddress < section.size()) {
+                length = std::min<u64>(length, candidate - frame.lsda);
+                break;
+            }
+        }
+        if (!codeRange(memory, frame.entry, frame.end)) {
+            entry.diagnostic = "EH frame extent is not one executable range";
+            if (notes) notes->push_back("Exception evidence: " + entry.diagnostic);
+            continue;
+        }
+        ExceptionFunction parsed;
+        const Status status = parseExceptionLsda(section.subview(offset, length), frame.lsda,
+                                                memory, pointerWidth, frame, 16384, &parsed);
+        if (!status.ok()) {
+            entry.diagnostic = status.message() +
+                " (landing-pad edge kept, action chain not decoded)";
+            if (notes) notes->push_back("Exception evidence: " + entry.diagnostic);
+            continue;
+        }
+        entry.support = ExceptionSupport::kDecoded;
+        entry.diagnostic.clear();
+        for (const ExceptionCallSite& row : parsed.callSites) {
+            if (row.landingPad == kNoAddress || row.end <= row.start) continue;
+            ExceptionRegion region;
+            region.start = row.start;
+            region.end = row.end;
+            region.landingPad = row.landingPad;
+            for (const ExceptionAction& action : row.actions) {
+                region.actions.cleanup = region.actions.cleanup || action.filter == 0;
+                region.actions.catchType = region.actions.catchType || action.filter > 0;
+                region.actions.catchAll = region.actions.catchAll || action.catchAll;
+                region.actions.exceptionSpecification =
+                    region.actions.exceptionSpecification || action.filter < 0;
+            }
+            entry.regions.push_back(region);
+        }
+    }
+    return evidence;
+}
+
+ExceptionMetadataReport inspectExceptionMetadata(const ElfImage& image,size_t limit) {    ExceptionMetadataReport report;
+    const auto* section=exceptionSection(image);
     if(!section)return report;
     const ByteView sectionBytes=image.memory().viewAt(section->addr,section->data.size());
     if(sectionBytes.size()!=section->data.size()){report.notes.push_back("Exception section is not fully file-backed in one mapped segment; excluded.");return report;}
@@ -197,6 +310,7 @@ ExceptionMetadataReport inspectExceptionMetadata(const ElfImage& image,size_t li
     for(const auto& runtime:image.runtimeFunctions())if(runtime.lsda!=kNoAddress && runtime.lsda && frameIds.emplace(runtime.start,runtime.lsda).second) {
         UnwindFrame frame;frame.entry=runtime.start;frame.end=runtime.end;frame.fde=runtime.unwindInfo;frame.lsda=runtime.lsda;frames.push_back(frame);
     }
+    for(const auto& frame:frames)if(!frame.lsda)++report.framesWithoutLsda;
     std::set<Address> starts;
     for(const auto& frame:frames)if(frame.lsda>=section->addr && frame.lsda-section->addr<section->data.size())starts.insert(frame.lsda);
     std::map<Address,std::string> symbols;
@@ -225,7 +339,8 @@ ExceptionMetadataReport inspectExceptionMetadata(const ElfImage& image,size_t li
         }
         groupLandingPads(&function); report.functions.push_back(std::move(function));
     }
-    report.notes.push_back("Evidence: validated CIE/FDE zL pointer, LSDA call-site rows and bounded action/type tables. Landing pads are metadata targets, not inferred CFG edges or reconstructed try/catch.");
+    report.notes.push_back("Evidence: validated CIE/FDE zL pointer, LSDA call-site rows and bounded action/type tables. Landing pads are low-level metadata targets: analysis keeps a separate exception edge for them and never reconstructs try/catch nesting for them.");
+    report.notes.push_back("Support boundary: parsed call sites below `maxCallSites` are complete for this LSDA; regions without a landing pad are protected but resume in place. Absence of an LSDA proves nothing about `throw`.");
     return report;
 }
 std::string exceptionMetadataText(const ExceptionMetadataReport& report) {
@@ -254,6 +369,7 @@ std::string exceptionMetadataText(const ExceptionMetadataReport& report) {
         }
     }
     if(report.functions.empty())out<<"No validated supported LSDA found; absence does not prove that exceptions are absent.\n";
+    if(report.framesWithoutLsda)out<<report.framesWithoutLsda<<" EH frame(s) carry no LSDA pointer (typical for noexcept/C bodies); no exception edge is claimed for them.\n";
     if(report.truncated)out<<"Function inventory budget reached; report is partial.\n";
     for(const auto& note:report.notes)out<<note<<'\n';return out.str();
 }

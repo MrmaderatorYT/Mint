@@ -119,8 +119,12 @@ private:
             default:
                 break;
         }
-        const Varnode count = amountIsRegister ? readReg(amount, value.size)
-                                               : Varnode::constant(amount, 1);
+        Varnode count = amountIsRegister ? readReg(amount, value.size)
+                                         : Varnode::constant(amount, 1);
+        if (!count.valid()) return Varnode::invalid();
+        if (amountIsRegister && type != AARCH64_SFT_MSL_REG) {
+            count = b_.binary(MintOp::kAnd, count, Varnode::constant(value.size * 8 - 1, count.size));
+        }
 
         switch (type) {
             case AARCH64_SFT_LSL:
@@ -222,6 +226,71 @@ private:
                                 Varnode::constant(static_cast<u64>(mem.disp), 8));
         }
         return address;
+    }
+
+    /// Lifts one exclusive (reservation) access: LDXR/LDAXR/STXR/STLXR.
+    ///
+    /// The exclusive monitor is not part of the IR. Dropping an exclusive access
+    /// to a plain load or store loses the only ordering the pair had, so the
+    /// memory effect itself stays explicit (kAtomicLoad/kAtomicStore) and the
+    /// reservation remains a barrier for every pass that treats atomic memory as
+    /// one. What deliberately stays unmodelled:
+    ///
+    /// - the monitor, so a following plain access is not tied to a preceding
+    ///   exclusive one;
+    /// - the STXR result, written as unknown instead of the constant 0 a
+    ///   sequential run would observe. A constant would let a retry loop fold to
+    ///   a single iteration, which is true on one thread and false in general;
+    /// - ordering strength. kAtomicLoad/kAtomicStore carry none, and the C
+    ///   emission picks acquire/release, which is never weaker than the
+    ///   machine instruction. A relaxed LDXR is therefore displayed as a
+    ///   stronger one; the sequence is proven sequentially, not across threads.
+    ///
+    /// Both exclusive pairs (LDXP/STXP) and any encoding this does not
+    /// understand fall back to the intrinsic, which is the same barrier plus an
+    /// admitted coverage gap.
+    void liftExclusive(const std::string& mnemonic) {
+        const bool store = mnemonic.rfind("stxr", 0) == 0 || mnemonic.rfind("stlxr", 0) == 0;
+        const unsigned memoryOperand = store ? 2u : 1u;
+        if (opCount() != memoryOperand + 1) { b_.emitIntrinsic(u16(insn_.id)); return; }
+        for (unsigned i = 0; i < memoryOperand; ++i) {
+            if (op(i).type != AARCH64_OP_REG) { b_.emitIntrinsic(u16(insn_.id)); return; }
+        }
+        const cs_aarch64_op& memory = op(memoryOperand);
+        // Exclusive accesses have a bare [Xn] address; a post-index form would
+        // also rewrite the base register, which is not modelled here.
+        if (memory.type != AARCH64_OP_MEM || memory.mem.disp != 0 ||
+            memory.mem.index != AARCH64_REG_INVALID) {
+            b_.emitIntrinsic(u16(insn_.id));
+            return;
+        }
+        // The data register is the value operand; only the byte and halfword
+        // forms carry their own access width, everything else takes the register
+        // width (`wN` 4, `xN` 8).
+        const Varnode data = registerFromCapstone(
+            Arch::kAArch64, op(store ? 1 : 0).reg);
+        if (!data.valid()) { b_.emitIntrinsic(u16(insn_.id)); return; }
+        const u8 width = mnemonic.back() == 'b' ? 1 : mnemonic.back() == 'h' ? 2 : data.size;
+        if (width != 1 && width != 2 && width != 4 && width != 8) {
+            b_.emitIntrinsic(u16(insn_.id));
+            return;
+        }
+        if (store) {
+            // STXR's status is an encoded 32-bit W register holding 0 or 1.
+            const Varnode status = registerFromCapstone(Arch::kAArch64, op(0).reg);
+            if (status.valid() && status.size != 4) { b_.emitIntrinsic(u16(insn_.id)); return; }
+            const Varnode value = readReg(op(1).reg, width);
+            if (!value.valid()) { b_.emitIntrinsic(u16(insn_.id)); return; }
+            b_.emit(MintOp::kAtomicStore, Varnode::invalid(), memoryAddress(memory, true),
+                    b_.resize(value, width, false));
+            const Varnode result = b_.newTemp(4);
+            b_.emit(MintOp::kUndefined, result);
+            writeReg(op(0).reg, result);
+            return;
+        }
+        const Varnode loaded = b_.newTemp(width);
+        b_.emit(MintOp::kAtomicLoad, loaded, memoryAddress(memory, true));
+        writeReg(op(0).reg, loaded);
     }
 
     bool hasVectorOperand() const {
@@ -685,8 +754,11 @@ private:
 
         if (opCount() >= 3) {
             const Varnode a = readOperand(1, width);
-            const Varnode amount = readOperand(2, width);
+            Varnode amount = readOperand(2, width);
             if (!a.valid() || !amount.valid()) return b_.emitIntrinsic(u16(insn_.id));
+            if (!amount.isConstant()) {
+                amount = b_.binary(MintOp::kAnd, amount, Varnode::constant(width * 8 - 1, amount.size));
+            }
             writeReg(op(0).reg, b_.binary(irOp, a, amount));
             return;
         }
@@ -1158,9 +1230,7 @@ void Arm64Lifter::lift() {
     b_.setAddress(insn_.address);
     const std::string atomic(insn_.mnemonic);
     if(atomic=="dmb" || atomic=="dsb" || atomic=="isb") {b_.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
-    // Exclusive reservations require a separate monitor model; never disguise
-    // them as ordinary loads/stores. Their retry loop remains explicit.
-    if(atomic.rfind("ldxr",0)==0 || atomic.rfind("ldaxr",0)==0 || atomic.rfind("stxr",0)==0 || atomic.rfind("stlxr",0)==0) {b_.emitIntrinsic(u16(insn_.id));return;}
+    if(atomic.rfind("ldxr",0)==0 || atomic.rfind("ldaxr",0)==0 || atomic.rfind("stxr",0)==0 || atomic.rfind("stlxr",0)==0) { liftExclusive(atomic); return; }
     const bool acquire=atomic=="ldar"||atomic=="ldarb"||atomic=="ldarh";
     const bool release=atomic=="stlr"||atomic=="stlrb"||atomic=="stlrh";
     const bool exchange=atomic.rfind("swp",0)==0;

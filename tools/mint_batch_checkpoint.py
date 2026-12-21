@@ -24,6 +24,30 @@ def digest(path):
         return None
 
 
+def input_snapshot(path):
+    """Identify one regular input, rejecting concurrent edits during hashing."""
+    def identity(info):
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    h = hashlib.sha256()
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as stream:
+            initial = os.fstat(stream.fileno())
+            if not stat.S_ISREG(initial.st_mode):
+                return None
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                h.update(chunk)
+            before = identity(initial)
+            if before != identity(os.fstat(stream.fileno())):
+                return None
+        if before == identity(os.stat(path, follow_symlinks=False)):
+            return (h.hexdigest(), before)
+    except OSError:
+        return None
+    return None
+
+
 class Checkpoint:
     def __init__(self, directory, config, inputs, resume):
         self.directory = directory
@@ -66,12 +90,11 @@ class Checkpoint:
             self.db.commit()
             self.rows = {}
 
-    def reusable(self, index, source, engine_hash):
+    def reusable(self, index, source, current, engine_hash):
         row = self.rows.get(index)
         if not row:
             return None
         input_hash, old_engine, data, output_hash, stderr_hash = row
-        current = digest(source)
         if not current or current != input_hash or old_engine != engine_hash:
             return None
         try:

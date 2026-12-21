@@ -1,0 +1,238 @@
+$ app/hosttest/run.sh ci build/quality/host
+-- Configuring done (4.2s)
+-- Generating done (1.9s)
+-- Build files have been written to: <repo>/build/quality/host
+[  0%] Built target mint_production_corpus_files
+[  0%] Built target mint_debug_loader_corpus_files
+[  2%] Built target mint_scope04_corpus_files
+[  2%] Built target mint_x86_switch_corpus_files
+[ 15%] Built target mint_lua
+[ 30%] Built target capstone
+[ 32%] Built target mint_x86_tail_corpus_files
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/analysis_session.cpp.o
+[ 35%] Building CXX object CMakeFiles/mint_engine.dir<repo>/app/src/main/cpp/mint/version/binary_diff.cpp.o
+[ 37%] Linking CXX shared library libmint_engine.dylib
+[ 87%] Built target mint_engine
+[ 87%] Linking CXX executable mint_probe
+[ 87%] Building CXX object CMakeFiles/mint_program_cache_test.dir/program_cache_main.cpp.o
+[ 87%] Linking CXX executable mint_headless
+[ 87%] Linking CXX executable mint_program_platform_test
+[ 87%] Built target mint_probe
+[ 87%] Built target mint_headless
+[ 90%] Built target mint_program_platform_test
+[ 90%] Linking CXX executable mint_program_recovery_test
+[ 90%] Linking CXX executable mint_invalidation_test
+[ 90%] Linking CXX executable mint_program_migration_test
+[ 90%] Built target mint_invalidation_test
+[ 90%] Built target mint_program_migration_test
+[ 90%] Built target mint_program_recovery_test
+[ 90%] Linking CXX executable mint_indirect_flow_test
+[ 92%] Linking CXX executable mint_program_state_test
+[ 95%] Linking CXX executable mint_interprocedural_session_test
+[ 97%] Built target mint_indirect_flow_test
+[ 97%] Built target mint_interprocedural_session_test
+[ 97%] Built target mint_program_state_test
+[ 97%] Linking CXX executable mint_interprocedural_memory_tests
+[ 97%] Linking CXX executable mint_interprocedural_types_test
+[ 97%] Linking CXX executable mint_x86_switch_test
+[100%] Built target mint_interprocedural_types_test
+[100%] Built target mint_interprocedural_memory_tests
+[100%] Built target mint_x86_switch_test
+[100%] Linking CXX executable mint_x86_tail_call_test
+[100%] Linking CXX executable mint_tail_call_state_test
+[100%] Linking CXX executable mint_interprocedural_type_session_test
+[100%] Built target mint_tail_call_state_test
+[100%] Built target mint_interprocedural_type_session_test
+[100%] Built target mint_x86_tail_call_test
+[100%] Linking CXX executable mint_program_cache_test
+[100%] Built target mint_program_cache_test
+[100%] Built target mint_state_tests
+Test project <repo>/build/quality/host
+      Start  20: invalidation
+      Start  18: program_cache
+      Start  66: interprocedural_type_session
+      Start  73: x86_pic_switch_compiler_corpus
+ 1/19 Test  #20: invalidation ........................   Passed    8.50 sec
+      Start  62: x86_tail_calls
+ 2/19 Test  #73: x86_pic_switch_compiler_corpus ......   Passed   11.51 sec
+      Start  75: x86_tail_call_compiler_corpus
+ 3/19 Test  #66: interprocedural_type_session ........   Passed   11.96 sec
+      Start  59: interprocedural_memory_effects
+ 4/19 Test  #62: x86_tail_calls ......................   Passed    8.33 sec
+      Start  19: program_recovery
+ 5/19 Test  #59: interprocedural_memory_effects ......   Passed    5.35 sec
+      Start  61: x86_pic_switch
+ 6/19 Test  #75: x86_tail_call_compiler_corpus .......   Passed    6.07 sec
+      Start  21: program_migration
+ 7/19 Test  #21: program_migration ...................   Passed    4.66 sec
+      Start  22: program_state
+ 8/19 Test  #61: x86_pic_switch ......................   Passed    6.66 sec
+      Start 109: program_migration_debug
+ 9/19 Test  #19: program_recovery ....................   Passed    8.37 sec
+      Start  17: program_platform
+10/19 Test  #22: program_state .......................   Passed    3.45 sec
+      Start  58: interprocedural_session_memory
+11/19 Test #109: program_migration_debug .............   Passed    2.92 sec
+      Start  74: x86_pic_switch_copy_elided_corpus
+12/19 Test  #74: x86_pic_switch_copy_elided_corpus ...   Passed    1.79 sec
+      Start  86: function_origin_probe
+13/19 Test  #17: program_platform ....................   Passed    4.02 sec
+      Start  63: tail_call_state
+14/19 Test  #58: interprocedural_session_memory ......   Passed    4.33 sec
+      Start  34: indirect_flow
+15/19 Test  #18: program_cache .......................   Passed   30.84 sec
+      Start  60: interprocedural_type_evidence
+16/19 Test  #63: tail_call_state .....................   Passed    1.55 sec
+17/19 Test  #34: indirect_flow .......................   Passed    0.81 sec
+18/19 Test  #86: function_origin_probe ...............   Passed    2.23 sec
+19/19 Test  #60: interprocedural_type_evidence .......   Passed    1.18 sec
+
+100% tests passed out of 19
+
+Label Time Summary:
+prod003    = 124.55 sec*proc (19 tests)
+
+Total Test time (real) =  32.10 sec
+[  0%] Built target mint_scope04_corpus_files
+[  0%] Built target mint_production_corpus_files
+[ 18%] Built target capstone
+[ 33%] Built target mint_lua
+[100%] Built target mint_engine
+[100%] Built target mint_headless
+[100%] Compile ELF64 semantic score fixture for aarch64
+[100%] Compile ELF64 semantic score fixture for x86_64
+[100%] Compile production semantics fixture for x86_64
+[100%] Compile production semantics fixture for aarch64
+[100%] Built target mint_elf64_semantics_fixtures
+[ 15%] Built target mint_lua
+[ 33%] Built target capstone
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_control_flow_ast_test.dir/control_flow_ast_main.cpp.o
+[100%] Linking CXX executable mint_control_flow_ast_test
+[100%] Built target mint_control_flow_ast_test
+[ 33%] Built target capstone
+[ 33%] Built target mint_lua
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_feature_test.dir/feature_main.cpp.o
+[100%] Linking CXX executable mint_feature_test
+[100%] Built target mint_feature_test
+[ 15%] Built target mint_lua
+[ 33%] Built target capstone
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_ssa_test.dir/ssa_main.cpp.o
+[100%] Linking CXX executable mint_ssa_test
+[100%] Built target mint_ssa_test
+[  0%] Native DWARF corpus x86_64/DWARF4
+[  0%] Native DWARF corpus aarch64/DWARF5
+[ 15%] Built target mint_lua
+[ 33%] Built target capstone
+[100%] Built target mint_engine
+[100%] Built target mint_dwarf_corpus_files
+[100%] Building CXX object CMakeFiles/mint_platform_extensions_test.dir/platform_extensions_main.cpp.o
+[100%] Linking CXX executable mint_platform_extensions_test
+[100%] Built target mint_platform_extensions_test
+[ 15%] Built target mint_lua
+[ 33%] Built target capstone
+[100%] Built target mint_engine
+[100%] Building CXX object CMakeFiles/mint_lua_test.dir/lua_main.cpp.o
+[100%] Linking CXX executable mint_lua_test
+[100%] Built target mint_lua_test
+Test project <repo>/build/quality/host
+      Start  10: production_support_matrix
+ 1/17 Test  #10: production_support_matrix ............   Passed    1.16 sec
+      Start  12: headless_batch
+ 2/17 Test  #12: headless_batch .......................***Failed   84.16 sec
+.........E..E................
+======================================================================
+ERROR: test_dex_and_apk_summary_with_explicit_json_failure (__main__.BatchTest.test_dex_and_apk_summary_with_explicit_json_failure) (container='DEX')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/app/hosttest/batch_test.py", line 496, in test_dex_and_apk_summary_with_explicit_json_failure
+    summary = subprocess.run([tool, str(path), "summary"], capture_output=True, text=True, timeout=5)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 671, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 1395, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 2424, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        skip_check_and_raise=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 1434, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['<repo>/build/quality/host/mint_headless', '<tmp>/mint batch 4j7ssf2q/empty.dex', 'summary']' timed out after 5 seconds
+
+======================================================================
+ERROR: test_headless_rejects_fifo_directly_without_waiting_for_writer (__main__.BatchTest.test_headless_rejects_fifo_directly_without_waiting_for_writer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/app/hosttest/batch_test.py", line 467, in test_headless_rejects_fifo_directly_without_waiting_for_writer
+    result = subprocess.run([os.environ["MINT_BATCH_TOOL"], str(source), "summary"],
+                            capture_output=True, text=True, timeout=3)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 671, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 1395, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 2424, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        skip_check_and_raise=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 1434, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['<repo>/build/quality/host/mint_headless', '<tmp>/mint batch vvwwu8bq/fifo', 'summary']' timed out after 3 seconds
+
+----------------------------------------------------------------------
+Ran 29 tests in 81.463s
+
+FAILED (errors=2)
+
+      Start  14: ssa_opaque_join
+ 3/17 Test  #14: ssa_opaque_join ......................   Passed    1.81 sec
+      Start  27: lua
+ 4/17 Test  #27: lua ..................................   Passed    1.40 sec
+      Start  37: control_flow_ast
+ 5/17 Test  #37: control_flow_ast .....................   Passed    2.90 sec
+      Start  41: platform_extensions
+ 6/17 Test  #41: platform_extensions ..................   Passed    2.51 sec
+      Start  67: elf64_semantics_aarch64
+ 7/17 Test  #67: elf64_semantics_aarch64 ..............   Passed   11.27 sec
+      Start  68: elf64_production_semantics_aarch64
+ 8/17 Test  #68: elf64_production_semantics_aarch64 ...   Passed   11.17 sec
+      Start  69: elf64_reproducibility_aarch64
+ 9/17 Test  #69: elf64_reproducibility_aarch64 ........   Passed    9.39 sec
+      Start  70: elf64_semantics_x86_64
+10/17 Test  #70: elf64_semantics_x86_64 ...............   Passed   26.46 sec
+      Start  71: elf64_production_semantics_x86_64
+11/17 Test  #71: elf64_production_semantics_x86_64 ....   Passed   38.15 sec
+      Start  72: elf64_reproducibility_x86_64
+12/17 Test  #72: elf64_reproducibility_x86_64 .........   Passed   13.35 sec
+      Start  83: production_elf64_corpus
+13/17 Test  #83: production_elf64_corpus ..............   Passed  187.35 sec
+      Start 113: feature_demo
+14/17 Test #113: feature_demo .........................   Passed    0.77 sec
+      Start 114: headless_script
+15/17 Test #114: headless_script ......................   Passed    2.69 sec
+      Start 116: project_process_death
+16/17 Test #116: project_process_death ................   Passed   10.75 sec
+      Start 117: invalidation_headless
+17/17 Test #117: invalidation_headless ................   Passed    1.23 sec
+
+94% tests passed, 1 tests failed out of 17
+
+Label Time Summary:
+prod004    = 109.78 sec*proc (6 tests)
+
+Total Test time (real) = 407.24 sec
+
+The following tests FAILED:
+	 12 - headless_batch (Failed)
+Errors while running CTest

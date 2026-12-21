@@ -1,0 +1,20 @@
+# app-debug.apk sha256 2306865b0fcbbddf444673d6634d80b6728d253246586379744d5e7f3e584f47 (device copy hashed identical)
+# app-debug-androidTest.apk sha256 b76bb0ec19ab9ae4ab85391247b06eb4b9fa6e52abd1e7c2b46cef0ef3145c79 (device copy hashed identical)
+# device sdk_gphone64_arm64 API 33 arm64-v8a serial emulator-5560
+# 2026-12-21T18:05:14Z ANDROID_SERIAL=emulator-5560 MINT_ARCHIVE_LOGS=quality/roadmap/evidence/STATE-02/archive-device sh app/src/androidTest/run_archive_process_death.sh
+PASS backup:staging: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:staged: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:opened: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:partial: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:closed: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:verified: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS backup:provider-death: died at the boundary, verified in a new process; exit reason 2 status 9 (null) survived: Backup failed: The storage provider stopped responding. The incomplete file could not be removed. Delete it: Mint refuses to restore it.
+PASS restore:manifest: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:input: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:validated: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:prepared: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:published: died at the boundary, verified in a new process; exit reason 2 status 9 (null)
+PASS restore:provider-death: died at the boundary, verified in a new process; exit reason 2 status 9 (null) survived: Restore failed: The storage provider stopped responding. No project was created.
+PASS provider faults: OK (9 tests)
+# exit 0
+# 2026-12-21T18:05:34Z done

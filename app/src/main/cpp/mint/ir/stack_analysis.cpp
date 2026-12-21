@@ -92,7 +92,7 @@ Fact evaluate(const SsaFunction& function, SsaId id, const std::vector<Fact>& fa
     }
     if (value.defIndex >= function.insns.size()) return unknown();
     const SsaInsn& insn = function.insns[value.defIndex];
-    if (insn.dead || insn.dest != id) return unknown(); // Call clobbers are not copies.
+    if (insn.dead || insn.dest != id) return unknown(insn.op == MintOp::kIntrinsic);
     auto source = [&](unsigned slot) { return insn.use[slot] < facts.size() ? facts[insn.use[slot]] : unknown(); };
     const Fact a = source(0), b = source(1);
     const bool mayStack = a.mayStack || b.mayStack;
@@ -216,11 +216,9 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
         reachable[block] = 1;
         for (u32 next : function.blocks[block].successors) walk.push_back(next);
     }
-    // Intrinsics explicitly may write any register, including SP/FP, but the
-    // register SSA currently has no intrinsic clobber definitions. Do not let
-    // that missing definition create an exact stack address across the barrier.
-    // Until those clobbers are modeled, abandon affine stack facts for this
-    // function (rather than guessing which paths preserve the frame).
+    // An intrinsic can also change control flow and read or escape stack
+    // addresses through implicit inputs. Leave stack accesses unpromoted when
+    // a reachable opaque instruction prevents a complete escape proof.
     bool unknownRegisterEffect = false;
     for (const SsaInsn& insn : function.insns) {
         if (!insn.dead && insn.block < reachable.size() && reachable[insn.block] && insn.op == MintOp::kIntrinsic) unknownRegisterEffect = true;

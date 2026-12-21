@@ -1,0 +1,143 @@
+// name, sources, hasDest, terminator, effects
+constexpr OpInfo kTable[] = {
+    {"invalid", 0, false, false, undescribedEffects()},
+
+    {"copy", 1, true, false, pureEffects()},
+    {"load", 1, true, false, loadEffects()},
+    {"store", 2, false, false, storeEffects()},
+
+    {"add", 2, true, false, pureEffects()},
+    {"sub", 2, true, false, pureEffects()},
+    {"mul", 2, true, false, pureEffects()},
+    {"mulhiu", 2, true, false, pureEffects()},
+    {"mulhis", 2, true, false, pureEffects()},
+    // Divide by zero faults on x86 and traps on every other modelled ISA; the
+    // IR keeps the quotient wrapping rather than modelling the fault, so the
+    // possibility is named here and not relied on by any pass yet.
+    {"divu", 2, true, false, pureMayTrap()},
+    {"divs", 2, true, false, pureMayTrap()},
+    {"remu", 2, true, false, pureMayTrap()},
+    {"rems", 2, true, false, pureMayTrap()},
+    {"divwideu", 3, true, false, pureMayTrap()},
+    {"divwides", 3, true, false, pureMayTrap()},
+    {"remwideu", 3, true, false, pureMayTrap()},
+    {"remwides", 3, true, false, pureMayTrap()},
+    {"neg", 1, true, false, pureEffects()},
+
+    {"and", 2, true, false, pureEffects()},
+    {"or", 2, true, false, pureEffects()},
+    {"xor", 2, true, false, pureEffects()},
+    {"not", 1, true, false, pureEffects()},
+    {"shl", 2, true, false, pureEffects()},
+    {"shru", 2, true, false, pureEffects()},
+    {"shrs", 2, true, false, pureEffects()},
+    {"rotl", 2, true, false, pureEffects()},
+    {"rotr", 2, true, false, pureEffects()},
+
+    {"eq", 2, true, false, pureEffects()},
+    {"ne", 2, true, false, pureEffects()},
+    {"ltu", 2, true, false, pureEffects()},
+    {"lts", 2, true, false, pureEffects()},
+    {"leu", 2, true, false, pureEffects()},
+    {"les", 2, true, false, pureEffects()},
+
+    {"zext", 1, true, false, pureEffects()},
+    {"sext", 1, true, false, pureEffects()},
+    {"trunc", 1, true, false, pureEffects()},
+
+    {"carry", 2, true, false, pureEffects()},
+    {"borrow", 2, true, false, pureEffects()},
+    {"ovfadd", 2, true, false, pureEffects()},
+    {"ovfsub", 2, true, false, pureEffects()},
+
+    {"popcount", 1, true, false, pureEffects()},
+    {"clz", 1, true, false, pureEffects()},
+    {"ctz", 1, true, false, pureEffects()},
+
+    {"fadd", 2, true, false, pureEffects()},
+    {"fsub", 2, true, false, pureEffects()},
+    {"fmul", 2, true, false, pureEffects()},
+    {"fdiv", 2, true, false, pureEffects()},
+    {"fsqrt", 1, true, false, pureEffects()},
+    {"fabs", 1, true, false, pureEffects()},
+    {"fneg", 1, true, false, pureEffects()},
+    {"fcmp", 2, true, false, pureEffects()},
+    {"inttof", 1, true, false, pureEffects()},
+    {"ftoint", 1, true, false, pureEffects()},
+    {"vadd", 2, true, false, pureEffects()},
+    {"vsub", 2, true, false, pureEffects()},
+    {"vmul", 2, true, false, pureEffects()},
+    {"vmulwideu", 2, true, false, pureEffects()},
+    {"vmulwides", 2, true, false, pureEffects()},
+    {"vcmpeq", 2, true, false, pureEffects()},
+    {"vcmpgts", 2, true, false, pureEffects()},
+    {"vminu", 2, true, false, pureEffects()},
+    {"vmins", 2, true, false, pureEffects()},
+    {"vmaxu", 2, true, false, pureEffects()},
+    {"vmaxs", 2, true, false, pureEffects()},
+    {"vshl", 2, true, false, pureEffects()},
+    {"vshru", 2, true, false, pureEffects()},
+    {"vshrs", 2, true, false, pureEffects()},
+    {"vpacks", 2, true, false, pureEffects()},
+    {"vpacku", 2, true, false, pureEffects()},
+    {"vextends", 1, true, false, pureEffects()},
+    {"vextendu", 1, true, false, pureEffects()},
+    {"vinsert", 3, true, false, pureEffects()},
+    {"vextract", 2, true, false, pureEffects()},
+    {"vselect", 3, true, false, pureEffects()},
+    {"vshuffle", 3, true, false, pureEffects()},
+    {"vpermute", 2, true, false, pureEffects()},
+    {"vsplat", 1, true, false, pureEffects()},
+    {"vload", 1, true, false, loadEffects()},
+    {"vstore", 2, false, false, storeEffects()},
+    {"vbit", 3, true, false, pureEffects()},
+    {"vbif", 3, true, false, pureEffects()},
+
+    {"select", 3, true, false, pureEffects()},
+
+    {"branch", 1, false, true, terminatorEffects()},
+    {"cbranch", 2, false, true, terminatorEffects()},
+    {"branchind", 1, false, true, terminatorEffects()},
+    // A call is not a terminator: flow returns and continues at the next
+    // instruction, so a block does not end here. This matches the machine-level
+    // FlowKind, and the two must agree or IR blocks would stop mirroring machine
+    // blocks — which every pass above assumes.
+    //
+    // Control is nevertheless unknown rather than kFallsThrough: a callee may not
+    // return, and nothing here can prove that it does. Every other dimension is a
+    // known may — the ABI may write caller-saved units, read argument units, and
+    // touch any memory — though which ones is unattributable without a body.
+    {"call", 1, false, false, OpEffects{ControlFlow::kUnknown, kMay, kMay, kMay,
+                                        kMay, kMay, kMay, kMay, kMay, kMay}},
+    {"callind", 1, false, false, OpEffects{ControlFlow::kUnknown, kMay, kMay, kMay,
+                                           kMay, kMay, kMay, kMay, kMay, kMay}},
+    {"return", 1, false, true, terminatorEffects()},
+
+    {"intrinsic", 0, false, false, undescribedEffects()},
+    {"undefined", 0, true, false, pureEffects()},
+    {"trap", 0, false, true, trapEffects()},
+
+    {"feq", 2, true, false, pureEffects()},
+    {"flt", 2, true, false, pureEffects()},
+    {"funord", 2, true, false, pureEffects()},
+    {"uinttof", 1, true, false, pureEffects()},
+    {"ftouint", 1, true, false, pureEffects()},
+    {"fconvert", 1, true, false, pureEffects()},
+    // A fence carries no value, so nothing is written; what it orders is every
+    // surrounding access, and getting that wrong is a real miscompile.
+    {"memory_fence", 0, false, false, fenceEffects()},
+    {"atomic_load", 1, true, false, atomicLoadEffects()},
+    {"atomic_store", 2, false, false, orderedStoreEffects()},
+    {"atomic_exchange", 2, true, false, atomicRmwEffects()},
+    {"atomic_add", 2, true, false, atomicRmwEffects()},
+    {"atomic_compare_exchange", 3, true, false, atomicRmwEffects()},
+    {"atomic_and", 2, true, false, atomicRmwEffects()},
+    {"atomic_or", 2, true, false, atomicRmwEffects()},
+    {"atomic_xor", 2, true, false, atomicRmwEffects()},
+    {"atomic_mins", 2, true, false, atomicRmwEffects()},
+    {"atomic_maxs", 2, true, false, atomicRmwEffects()},
+    {"atomic_minu", 2, true, false, atomicRmwEffects()},
+    {"atomic_maxu", 2, true, false, atomicRmwEffects()},
+    {"ffma", 3, true, false, pureEffects()},
+    {"tailcall", 1, false, true, tailCallEffects()},
+};

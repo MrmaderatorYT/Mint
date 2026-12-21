@@ -55,6 +55,7 @@
     <string name="advanced_debug_connection_report">Підключення налагоджувача</string>
     <string name="advanced_debug_bad_port">Введіть номер порту TCP від 1 до 65535</string>
     <string name="advanced_script_allow_edits">Дозволити скрипту редагувати програму</string>
+    <string name="advanced_script_cancelled">Скрипт скасовано.</string>
     <string name="advanced_script_title">Запустити скрипт Lua</string>
     <string name="advanced_script_help">За замовчуванням доступне лише читання. Скрипт не має доступу до файлів, мережі та процесів. Час виконання й пам’ять обмежені. Кожна дозволена правка зберігається окремо й доступна для відкату навіть після помилки скрипту.</string>
     <string name="advanced_script_output">Вивід Lua</string>

@@ -1,0 +1,12 @@
+# 2026-12-21T17:57:57Z cmake --build build/hosttest --target mint_program_recovery_test && ctest --test-dir build/hosttest -R '^program_recovery$' --output-on-failure
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/hosttest
+    Start 19: program_recovery
+1/1 Test #19: program_recovery .................   Passed    5.45 sec
+
+100% tests passed out of 1
+
+Label Time Summary:
+prod003    =   5.45 sec*proc (1 test)
+
+Total Test time (real) =   5.46 sec
+# exit 0

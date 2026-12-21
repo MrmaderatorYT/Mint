@@ -1,8 +1,10 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
+#include "mint/analysis/exception_metadata.h"
 #include "mint/base/types.h"
 #include "mint/ir/ir_function.h"
 #include "mint/ir/varnode.h"
@@ -51,13 +53,9 @@ struct SsaInsn {
     SsaId use[3] = {kNoValue, kNoValue, kNoValue};
     /// Extra values this instruction defines beyond `dest`.
     ///
-    /// This exists for calls. A `bl` writes only the link register as an
-    /// instruction, but as a *call* it destroys every caller-saved register, and the
-    /// first of those is where the return value appears. Without these defs the
-    /// renamer keeps whatever was in x0 before the call — so a `cbz w0` after a
-    /// `bl memcmp` reads back the argument that was passed in rather than the result
-    /// that came out. That is a wrong answer the SSA verifier cannot see, because the
-    /// form stays perfectly well shaped either way.
+    /// A call defines its caller-saved units, including result registers. An
+    /// intrinsic has unknown register and flag effects, so it defines an unknown
+    /// value for every tracked register unit.
     std::vector<SsaId> clobbers;
     Address address = 0;
     u16 intrinsicId = 0;
@@ -91,6 +89,10 @@ struct SsaBlock {
     std::vector<u32> phis;  ///< indices into SsaFunction::phis
     std::vector<u32> successors;
     std::vector<u32> predecessors;
+    /// Exception edge targets, in their own relation. Not part of `successors`,
+    /// so `predecessors`, phi placement and structuring keep their static
+    /// meaning; a landing pad is entered later and from elsewhere.
+    std::vector<ExceptionCfgEdge> exceptionSuccessors;
 };
 
 /// A function in SSA form.
@@ -119,6 +121,7 @@ struct SsaFunction {
 
     u32 machineInsnCount = 0;
     u32 intrinsicCount = 0;
+    std::map<u16, std::string> intrinsicNames;
 
     /// The value each return site hands back, as (instruction index, value).
     ///
@@ -133,6 +136,12 @@ struct SsaFunction {
     // Additional possible ABI result registers, with storage retained after copy
     // aliases are removed. Recorded only for units already mentioned by IR.
     std::vector<AbiReturnValue> abiReturnValues;
+
+    /// Exception support inherited from analysis. `kAbsent` says nothing was
+    /// proved about this body, which is not the same as "cannot throw".
+    ExceptionSupport exceptionSupport = ExceptionSupport::kAbsent;
+    /// Reason when an LSDA exists but could not be read.
+    std::string exceptionDiagnostic;
 
     /// Checks the property that makes SSA worth building: every use is reached by
     /// exactly one definition, and that definition dominates the use.
@@ -155,6 +164,10 @@ struct SsaFunction {
 /// Stores and calls change state this form does not model; an intrinsic is by
 /// definition an instruction whose effect is unknown, so deleting one would be
 /// claiming knowledge the lifter explicitly said it did not have.
+///
+/// The answer comes from the opcode's OpEffects row (ir_op.h), which is
+/// fail-closed: an opcode with any undescribed dimension answers true, so adding
+/// an opcode and forgetting its effects cannot silently make it deletable.
 bool hasSideEffect(MintOp op);
 
 }  // namespace mint

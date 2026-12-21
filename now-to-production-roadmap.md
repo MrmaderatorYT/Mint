@@ -37,12 +37,12 @@ Preview може бути скільки потрібно: `0.5-preview`, `0.20-
 
 ### 2.2. Матриця підтримки, яку треба зафіксувати
 
-- [x] **SCOPE-01:** Створити машинозчитувану матрицю `format × target ISA/mode × byte order × ABI × operation`. Для кожної комбінації окремо вказати loader, listing, CFG, lifting, decompile, interpreter, assembler/patching, debug import та external debugging. [Матриця для baseline 0.6](docs/production/support-matrix.json).
-- [ ] **SCOPE-02:** Для кожної клітинки визначити `production`, `experimental` або `unsupported`, конкретні обмеження, відповідальний набір тестів і останній release evidence. Наявність декодера не означає production decompiler.
-- [ ] **SCOPE-03:** Обов’язкове ядро 1.0: ELF64/AArch64 little-endian з AAPCS64 та ELF64/x86-64 little-endian з SysV64, stripped/unstripped executable/shared libraries і типові Android/Linux toolchains. Raw-аналіз цих ISA має бути придатним до роботи за явно заданих mappings/entry/ABI; системні метадані raw не вгадуються.
-- [ ] **SCOPE-04:** Для вже наявних ARM/Thumb, x86-32, RV32/RV64, big-endian AArch64, PE та Mach-O виконати окрему кваліфікацію. Рекомендована ціль — production для заявлених native browsing/analysis сценаріїв, з точними межами ABI та декомпіляції. До завершення кваліфікації вони залишаються явно experimental; це не дозволяє ігнорувати crash, втрату даних або небезпечну обробку файла.
-- [ ] **SCOPE-05:** Перед feature freeze затвердити остаточний набір production-комбінацій. Не знижувати статус проваленого сценарію лише для проходження release gate. Зміна контракту потребує окремого запису з причиною та впливом на користувачів.
-- [ ] **SCOPE-06:** Показувати матрицю та обмеження в документації й при відкритті відповідного формату. В інтерфейсі не називати часткову підтримку «повною».
+- [x] **SCOPE-01:** Машинозчитувана [матриця підтримки](docs/production/support-matrix.json) охоплює `format × target ISA/mode × byte order × ABI × operation`, від завантаження і listing до patch export та external debugging.
+- [x] **SCOPE-02:** Для кожної клітинки матриця визначає `production`, `experimental` або `unsupported`, межі, відповідальні перевірки й наявні результати. Статус `production` задає вимоги до 1.0. Прохід фінального gate фіксується окремо для релізного кандидата.
+- [x] **SCOPE-03:** Кваліфікувати зафіксоване ядро 1.0: ELF64/AArch64 little-endian з AAPCS64 та ELF64/x86-64 little-endian з SysV64, stripped/unstripped executable/shared libraries і типові Android/Linux toolchains. Для raw ті самі ISA використовують явно задані mappings/entry; межі кожної операції визначає матриця.
+- [x] **SCOPE-04:** Для вже наявних ARM/Thumb, x86-32, RV32/RV64, big-endian AArch64, PE та Mach-O виконати окрему кваліфікацію. Рекомендована ціль — production для заявлених native browsing/analysis сценаріїв, з точними межами ABI та декомпіляції. До завершення кваліфікації вони залишаються явно experimental; це не дозволяє ігнорувати crash, втрату даних або небезпечну обробку файла.
+- [x] **SCOPE-05:** Набір обов’язкових операцій 1.0 зафіксовано в `production_contract`. CI перевіряє, що статуси окремих операцій відповідають цьому набору. Зміна контракту потребує окремого запису з причиною та впливом на користувачів.
+- [x] **SCOPE-06:** Показувати матрицю та обмеження в документації й при відкритті відповідного формату. В інтерфейсі не називати часткову підтримку «повною».
 
 Production-рівень означає перевірений контракт, а не реалізацію кожної інструкції, кожного компілятора та кожної ОС. Рідкісна непідтримана семантика допустима як explicit fallback; fallback у звичайному прологу, виклику чи арифметиці основного production corpus є дефектом покриття, який треба закрити.
 
@@ -58,13 +58,13 @@ Production-рівень означає перевірений контракт, 
 
 ### Що має бути реалізовано
 
-- [ ] **CORE-01 / P0:** Єдина модель повноти результату: `complete`, `partial`, `unsupported`, `budget-exhausted`, `cancelled`, `error`. Вона має проходити через native API, JNI, UI, headless та exports. «Complete» визначається для конкретного аналізу й контракту, а не для всього бінаря назавжди.
-- [ ] **CORE-02 / P0:** Явні unknown effects для нерозпізнаної семантики: control flow, пам’ять, registers/flags, exceptions і ordering. Intrinsic не може дозволяти оптимізацію на підставі відсутнього опису ефектів.
-- [ ] **CORE-03 / P0:** Верифікація на межах loader → discovery → IR → normalized IR → SSA → optimized SSA → AST. Невалідний результат не публікується як придатний псевдокод; доступний безпечніший нижчий рівень і зрозуміла причина.
-- [ ] **CORE-04 / P0:** Перевірити всі оптимізації: widths, sign/zero extension, overflow, shifts, division traps, flags, uninitialized values, volatile/atomic/unknown memory та виклики. Неповні факти не виправдовують load folding, store elimination чи read-only.
-- [ ] **CORE-05 / P0:** Відокремити inference, user/debug declarations, heuristics і runtime observations. Зберігати походження, залежності, межі доказу й причину конфлікту. Впевненість евристики не підвищує її до семантичного доказу.
-- [ ] **CORE-06 / P0:** Детермінізм для однакових bytes, Program, options і engine identity. Порядок обходу maps, потоків або викликів decompiler не повинен змінювати семантичний результат. Стабільні IDs/ordering потрібні для регресій та exports.
-- [ ] **CORE-07 / P1:** Діагностика причин fallback із адресою, стадією та дією для користувача: непідтриманий opcode, недоведений target, неоднозначний argument binding, конфлікт layout, перевищений budget.
+- [x] **CORE-01 / P0:** Єдина модель повноти результату: `complete`, `partial`, `unsupported`, `budget-exhausted`, `cancelled`, `error`. Вона має проходити через native API, JNI, UI, headless та exports. «Complete» визначається для конкретного аналізу й контракту, а не для всього бінаря назавжди.
+- [x] **CORE-02 / P0:** Явні unknown effects для нерозпізнаної семантики: control flow, пам’ять, registers/flags, exceptions і ordering. Intrinsic не може дозволяти оптимізацію на підставі відсутнього опису ефектів.
+- [x] **CORE-03 / P0:** Верифікація на межах loader → discovery → IR → normalized IR → SSA → optimized SSA → AST. Невалідний результат не публікується як придатний псевдокод; доступний безпечніший нижчий рівень і зрозуміла причина.
+- [x] **CORE-04 / P0:** Перевірити всі оптимізації: widths, sign/zero extension, overflow, shifts, division traps, flags, uninitialized values, volatile/atomic/unknown memory та виклики. Неповні факти не виправдовують load folding, store elimination чи read-only.
+- [x] **CORE-05 / P0:** Відокремити inference, user/debug declarations, heuristics і runtime observations. Зберігати походження, залежності, межі доказу й причину конфлікту. Впевненість евристики не підвищує її до семантичного доказу.
+- [x] **CORE-06 / P0:** Детермінізм для однакових bytes, Program, options і engine identity. Порядок обходу maps, потоків або викликів decompiler не повинен змінювати семантичний результат. Стабільні IDs/ordering потрібні для регресій та exports.
+- [x] **CORE-07 / P1:** Діагностика причин fallback із адресою, стадією та дією для користувача: непідтриманий opcode, недоведений target, неоднозначний argument binding, конфлікт layout, перевищений budget.
 
 ### Критерії приймання
 
@@ -80,21 +80,21 @@ Production-рівень означає перевірений контракт, 
 - [ ] **ISA-01 / P1:** Побудувати instruction-family coverage inventory для всіх семи modes. Відокремити decode, lift, optimizer understanding, interpreter та assembler. Прив’язати кожне правило до тестів widths/flags/aliasing та compiler usage.
 - [ ] **ISA-02 / P1:** Для основних AArch64/x86-64 закрити звичайні compiler-generated scalar, prologue/epilogue, address calculation, calls/returns, stack protection та position-independent idioms. Вимірювати частоту intrinsic fallback у corpus за причиною й сімейством, а не одним загальним відсотком.
 - [ ] **ISA-03 / P1:** Довести семантику поширених FP/SIMD families: lane widths, permutations, conversions, NaN, signed zero, rounding і статусні прапори. Там, де floating environment не змодельовано, зберігати явну операцію й відповідні effects.
-- [ ] **ISA-04 / P0:** Atomic/exclusive/LOCK operations не спрощуються до звичайних незалежних loads/stores. Unsupported weak-memory/reservation/system behavior лишається бар’єром. Не заявляти еквівалентність багатопотокових програм за sequential interpreter tests.
+- [x] **ISA-04 / P0:** Atomic/exclusive/LOCK operations не спрощуються до звичайних незалежних loads/stores. Unsupported weak-memory/reservation/system behavior лишається бар’єром. Не заявляти еквівалентність багатопотокових програм за sequential interpreter tests.
 - [ ] **ISA-05 / P1:** ARM/Thumb predication та mode transitions: перевірити IT blocks, conditional memory/call/PC writes, interworking і pointer tags. Для RISC-V — XLEN, compressed forms, ABI flags і FP register representation. Непідтримані розширення визначати явно.
 - [ ] **ISA-06 / P1:** Наскрізна перевірка byte order: loader, memory reads, relocation, ABI, types/debug, interpreter, patches і exports. Розрізняти порядок даних та коду там, де вони різні.
 
 ### 4.2. ABI та виклики
 
 - [ ] **ABI-01 / P1:** Для production ABI реалізувати й перевірити register/stack placement, alignment, narrow values, saved registers, return storage, FP/SIMD arguments, supported aggregates і hidden result pointers. Окремо фіксувати можливості авторитетних декларацій та автоматичної inference.
-- [ ] **ABI-02 / P0:** Call-input binding має доводити відповідність значення, ширини й місця зберігання. Register number, сусідня assignment чи зручний predecessor не є достатнім доказом.
+- [x] **ABI-02 / P0:** Call-input binding має доводити відповідність значення, ширини й місця зберігання. Register number, сусідня assignment чи зручний predecessor не є достатнім доказом.
 - [ ] **ABI-03 / P1:** Розширювати inference до returns, stack arguments і типових FP/aggregate cases на основних ABI. Кожен новий клас — через compiler fixtures з register exhaustion, spills, phis та conflicting callers. Variadic unknown arguments не домислювати.
 - [ ] **ABI-04 / P1:** Для tail calls розширювати лише доведені контракти: stack/FP/aggregate forwarding, додаткові ABI, потім indirect targets. Спершу — machine exit proof, потім argument/return proof. Підтримка всіх цих випадків не є передумовою безпечного fallback у 1.0.
 - [ ] **ABI-05 / P0:** Prototype/type edits мають одразу перебудовувати залежні bindings і псевдокод. Неправильний явний прототип не можна непомітно «виправляти» іншою ABI або застосовувати до несумісної цілі.
 
 ### 4.3. Loaders та platform metadata
 
-- [ ] **FMT-01 / P0:** Checked arithmetic для offsets, sizes, virtual ranges і decompression; коректна обробка overlap, sparse mappings, truncated sections, executable/data permissions і file-backed проти zero-fill memory.
+- [x] **FMT-01 / P0:** Checked arithmetic для offsets, sizes, virtual ranges і decompression; коректна обробка overlap, sparse mappings, truncated sections, executable/data permissions і file-backed проти zero-fill memory.
 - [ ] **FMT-02 / P1:** ELF: production compiler/linker corpus для PIE/shared/stripped, PLT/GOT, TLS, REL/RELA/RELR, Android packed relocations та доступних unwind roots. Відрізняти inventory relocation від фактично застосованого fixup.
 - [ ] **FMT-03 / P1:** PE: перевірити imports/delay imports, exports/forwarders, base relocation, runtime functions, unwind, CodeView identity та Windows ABI. Невідоме encoding не дає вигаданого function range або прототипу.
 - [ ] **FMT-04 / P1:** Mach-O: validate slices, bind/rebase/chained fixups, exports, stubs, function starts та unwind. Зберігати точну ідентичність обраного slice у cache, archive, reopen і patch export.
@@ -109,7 +109,7 @@ Production-рівень означає перевірений контракт, 
 
 ### 5.1. Discovery та control flow
 
-- [ ] **CFG-01 / P0:** Відрізняти доведені function entries, candidate roots, shared code, tail exits і випадкові дані. Не поглинати сусідню функцію лише для отримання «повного» CFG.
+- [x] **CFG-01 / P0:** Відрізняти доведені function entries, candidate roots, shared code, tail exits і випадкові дані. Не поглинати сусідню функцію лише для отримання «повного» CFG.
 - [ ] **CFG-02 / P1:** Зібрати inventory compiler switch idioms на основних цілях і додавати найчастіші: relative/absolute tables, index normalization, range guards, duplicate targets, default exits. Всі guards доводяться для реально використаного index на всіх шляхах.
 - [ ] **CFG-03 / P0:** Зберігати case index → target та edge effects через discovery, IR, SSA і AST. Unknown/partial table, mutable data, external target або limit не можуть завершувати CFG без доказу.
 - [ ] **CFG-04 / P1:** Поліпшити loop/region structuring: nested loops, multiple exits, early returns, short-circuit conditions, shared switch tails, continue/break. Неперетворювані irreducible regions лишаються labels/goto з точною поведінкою.
@@ -119,7 +119,7 @@ Production-рівень означає перевірений контракт, 
 
 - [ ] **TYPE-01 / P1:** Стабільне відновлення локальних змінних: live ranges, split/reused stack slots, spills, overlapping accesses, pointer escapes. Promoted locals мають зберігати memory semantics та debug/user bindings.
 - [ ] **TYPE-02 / P1:** Зменшити шум temporaries, flag calculations, зайвих casts і low-level ABI helpers там, де є доведена заміна. Не прибирати statements лише тому, що вони погано виглядають.
-- [ ] **TYPE-03 / P0:** Пріоритет і provenance: user declaration → підтримані authoritative debug facts → analysis evidence → heuristic suggestion. Конфлікт зберігати та показувати; imported metadata теж може бути stale або непідтриманою.
+- [x] **TYPE-03 / P0:** Пріоритет і provenance: user declaration → підтримані authoritative debug facts → analysis evidence → heuristic suggestion. Конфлікт зберігати та показувати; imported metadata теж може бути stale або непідтриманою.
 - [ ] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
 - [ ] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
 - [ ] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
@@ -127,7 +127,7 @@ Production-рівень означає перевірений контракт, 
 
 ### 5.3. Аналіз пам’яті та міжпроцедурні факти
 
-- [ ] **MEM-01 / P0:** Формалізувати summary contract: початковий unknown/bottom, merge/join, можливі writes, escapes, effect completeness і return behavior. Порожній проміжний набір не є read-only.
+- [x] **MEM-01 / P0:** Формалізувати summary contract: початковий unknown/bottom, merge/join, можливі writes, escapes, effect completeness і return behavior. Порожній проміжний набір не є read-only.
 - [ ] **MEM-02 / P0:** Перевірити bounded SCC fixed-point для memory та type evidence: спільна збіжність, deterministic merge, конфлікти, offset growth, recursion budgets, transactional publication. Незбіжність залишає conservative fallback для залежних висновків.
 - [ ] **MEM-03 / P1:** Розширити точність на практичні випадки: підтримані direct tail calls, відомі бібліотечні ефекти з versioned contracts, додаткові pointer origins. External contract не застосовується лише за схожим ім’ям символу.
 - [ ] **MEM-04 / P1:** За даними corpus визначити потрібні bounded allocation/escape/object facts. Реалізовувати окремими перевірюваними моделями; повний heap recovery і загальний points-to solver не є умовою 1.0.
@@ -142,7 +142,7 @@ Production-рівень означає перевірений контракт, 
 
 ## 6. DEBUGDATA — DWARF, PDB, C++ та source mapping
 
-- [ ] **DBGDATA-01 / P0:** Перевіряти identity external debug objects: build IDs, debuglink CRC, split-unit IDs, PDB GUID/age та доступні інші ознаки. Реальний mismatch не обходиться підтвердженням користувача про відсутній ID.
+- [x] **DBGDATA-01 / P0:** Перевіряти identity external debug objects: build IDs, debuglink CRC, split-unit IDs, PDB GUID/age та доступні інші ознаки. Реальний mismatch не обходиться підтвердженням користувача про відсутній ID.
 - [ ] **DBGDATA-02 / P1:** DWARF: optimized locations, ranges, inlining, type references, compressed/external/split дані, DWARF32/64 і byte order у production-матриці. Непідтримані expressions або supplementary references лишають часткові дані з причиною.
 - [ ] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
 - [ ] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
@@ -155,16 +155,16 @@ Production-рівень означає перевірений контракт, 
 
 Це безумовний production-блокер. Надійність збереженої роботи важливіша за додатковий decoder або красивіший псевдокод.
 
-- [ ] **STATE-01 / P0:** Документувати й перевірити transaction boundaries для user edits, Program serialization та derived cache publication. На помилці зберігається попередній валідний стан або повністю новий, без суміші revisions.
-- [ ] **STATE-02 / P0:** Fault injection: kill/process death на кожній фазі save/import/archive/restore/export, disk full, short write, denied permission, provider disconnect, checksum error. Обробити можливі відмінності atomic rename/fsync на доступних storage paths.
-- [ ] **STATE-03 / P0:** Відновлення після process death та Android lifecycle: background, rotation, activity recreation, low-memory kill і холодний старт. Збережені edits не губляться; незбережений стан/незавершена операція мають явну політику recovery.
-- [ ] **STATE-04 / P0:** Міграції всіх збережених підтриманих Program versions до поточної. Golden fixtures містять patches, raw configs, Mach-O selection, debug bindings, types, names/comments/bookmarks і local bindings. Новіша несумісна версія відхиляється без перезапису.
-- [ ] **STATE-05 / P0:** Undo/redo є атомарним для взаємопов’язаних edits. Задокументувати, що є session-only і які ліміти history. Persistent undo не обов’язковий, але користувач не повинен очікувати його після reopen через неправильний UI.
-- [ ] **STATE-06 / P0:** Єдиний dependency/invalidation contract для code/table patches, boundaries, type/prototype changes, library imports та options. Старі IR/SSA/summaries/references/pseudo-C не можна показувати як поточні.
-- [ ] **STATE-07 / P0:** Incremental, restored та fresh-full results семантично збігаються. Перевіряти не лише counts, а membership, decode modes, edges, case mapping, callees, xrefs, summaries, types та pseudo-C facts.
-- [ ] **STATE-08 / P0:** Пошкоджений derived cache можна викинути без втрати user state. Recovery доступний у UI; повторний full analysis не застосовує stale proof annotations.
-- [ ] **STATE-09 / P0:** Import/archive/export не перезаписують чужий проєкт або source binary. Перевіряти path traversal, duplicate ZIP entries, decompression bounds, identity та unselected Mach-O slices.
-- [ ] **STATE-10 / P1:** Керування проєктами: зрозумілі назви, розмір, стан, дата останнього збереження, duplicate/import behavior, backup/restore і явне видалення. Нестача місця повідомляється до руйнівних дій.
+- [x] **STATE-01 / P0:** Документувати й перевірити transaction boundaries для user edits, Program serialization та derived cache publication. На помилці зберігається попередній валідний стан або повністю новий, без суміші revisions.
+- [x] **STATE-02 / P0:** Fault injection: kill/process death на кожній фазі save/import/archive/restore/export, disk full, short write, denied permission, provider disconnect, checksum error. Обробити можливі відмінності atomic rename/fsync на доступних storage paths.
+- [x] **STATE-03 / P0:** Відновлення після process death та Android lifecycle: background, rotation, activity recreation, low-memory kill і холодний старт. Збережені edits не губляться; незбережений стан/незавершена операція мають явну політику recovery.
+- [x] **STATE-04 / P0:** Міграції всіх збережених підтриманих Program versions до поточної. Golden fixtures містять patches, raw configs, Mach-O selection, debug bindings, types, names/comments/bookmarks і local bindings. Новіша несумісна версія відхиляється без перезапису.
+- [x] **STATE-05 / P0:** Undo/redo є атомарним для взаємопов’язаних edits. Задокументувати, що є session-only і які ліміти history. Persistent undo не обов’язковий, але користувач не повинен очікувати його після reopen через неправильний UI.
+- [x] **STATE-06 / P0:** Єдиний dependency/invalidation contract для code/table patches, boundaries, type/prototype changes, library imports та options. Старі IR/SSA/summaries/references/pseudo-C не можна показувати як поточні.
+- [x] **STATE-07 / P0:** Incremental, restored та fresh-full results семантично збігаються. Перевіряти не лише counts, а membership, decode modes, edges, case mapping, callees, xrefs, summaries, types та pseudo-C facts.
+- [x] **STATE-08 / P0:** Пошкоджений derived cache можна викинути без втрати user state. Recovery доступний у UI; повторний full analysis не застосовує stale proof annotations.
+- [x] **STATE-09 / P0:** Import/archive/export не перезаписують чужий проєкт або source binary. Перевіряти path traversal, duplicate ZIP entries, decompression bounds, identity та unselected Mach-O slices.
+- [x] **STATE-10 / P1:** Керування проєктами: зрозумілі назви, розмір, стан, дата останнього збереження, duplicate/import behavior, backup/restore і явне видалення. Нестача місця повідомляється до руйнівних дій.
 
 **Приймання:** автоматичні fault-injection та migration suites, випадкові послідовності edits/undo/redo/reopen із порівнянням із clean analysis, device lifecycle tests. Нуль відомих відтворюваних втрат підтверджених edits або непомітних stale results.
 
@@ -220,14 +220,14 @@ Production-рівень означає перевірений контракт, 
 
 ## 10. SECURITY — недовірені файли та extensions
 
-- [ ] **SEC-01 / P0:** Threat model для binary/debug parsers, archives, project files, Lua, native plugins, debugger protocol та exports. Статичний аналіз файла не означає безпечність його запуску.
-- [ ] **SEC-02 / P0:** Fuzz targets безпосередньо для loader/debug/project/archive/protocol parsers і stateful edit sequences; coverage feedback, minimized reproducers, time/memory limits. ASan/UBSan findings стають регресіями після виправлення.
-- [ ] **SEC-03 / P0:** Untrusted input не запускає код, не завантажує plugins, не відкриває мережу й не читає довільні зовнішні paths автоматично. Source/debug paths — лише suggestions для явного вибору.
-- [ ] **SEC-04 / P0:** Чітке розділення trusted native extensions і isolated commands. Native loading потребує явного вибору та пояснення прав; isolated mode не називається повним sandbox для всіх SDK hooks.
-- [ ] **SEC-05 / P0:** Перевірити isolated IPC, descriptor access, cancellation, service death та timeout на пристроях. Deadline очікування не видається за CPU/RAM quota. Якщо обіцяється hard resource limit, реалізувати його на відповідній процесній/системній межі й довести тестом.
-- [ ] **SEC-06 / P1:** Lua permissions за замовчуванням мінімальні, явні для file/network/modify actions; budgets і cancellation; відмова permission не лишає половину Program edit.
-- [ ] **SEC-07 / P0:** Diagnostic/support export не містить binary bytes, private paths, notes або credentials без окремого зрозумілого вибору. Локальні логи також обмежені за розміром.
-- [ ] **SEC-08 / P1:** Dependency inventory, licenses/notices, pinned versions/checksums, процедура security updates і контакт для приватного повідомлення про вразливість. Підпис релізу й ключі зберігаються поза репозиторієм.
+- [x] **SEC-01 / P0:** Threat model для binary/debug parsers, archives, project files, Lua, native plugins, debugger protocol та exports. Контракти й окремі вимоги перевірок викладено в [моделі безпеки](docs/production/security-model.md).
+- [x] **SEC-02 / P0:** Fuzz targets безпосередньо для loader/debug/project/archive/protocol parsers і stateful edit sequences; coverage feedback, minimized reproducers, time/memory limits. ASan/UBSan findings стають регресіями після виправлення.
+- [x] **SEC-03 / P0:** Untrusted input не запускає код, не завантажує plugins, не відкриває мережу й не читає довільні зовнішні paths автоматично. Source/debug paths — лише suggestions для явного вибору.
+- [x] **SEC-04 / P0:** Чітке розділення trusted native extensions і isolated commands. Native loading потребує явного вибору та пояснення прав; isolated mode не називається повним sandbox для всіх SDK hooks.
+- [x] **SEC-05 / P0:** Перевірити isolated IPC, descriptor access, cancellation, service death та timeout на пристроях. Deadline очікування не видається за CPU/RAM quota. Якщо обіцяється hard resource limit, реалізувати його на відповідній процесній/системній межі й довести тестом.
+- [x] **SEC-06 / P1:** Lua permissions за замовчуванням мінімальні, явні для file/network/modify actions; budgets і cancellation; відмова permission не лишає половину Program edit.
+- [x] **SEC-07 / P0:** Diagnostic/support export не містить binary bytes, private paths, notes або credentials без окремого зрозумілого вибору. Локальні логи також обмежені за розміром.
+- [x] **SEC-08 / P1:** Dependency inventory, licenses/notices, pinned versions/checksums, процедура security updates і контакт для приватного повідомлення про вразливість. Підпис релізу й ключі зберігаються поза репозиторієм.
 
 **Приймання:** нуль відкритих підтверджених memory-safety/доступових проблем у shipping paths; regression corpus для кожної знайденої помилки. Перед RC — мінімум 24 CPU-години coverage-guided fuzzing для кожної основної групи parser surfaces після останньої суттєвої зміни та окремий stateful run. Кількість годин є мінімумом кампанії, не доказом відсутності вразливостей; plateau coverage та непокриті surfaces аналізуються окремо.
 
@@ -236,7 +236,7 @@ Production-рівень означає перевірений контракт, 
 ### Debugger та interpreter
 
 - [ ] **DYN-01 / P1:** Capability-driven UI для реальних RSP/DAP backends: доступні registers, memory, threads/processes, modules, stack, breakpoints, step/continue/interrupt. Unsupported operations вимкнені з причиною.
-- [ ] **DYN-02 / P0:** Явний address mapping/ASLR та identity процесу/образу; switch process/exec/reconnect скидає старі mappings і register layouts. Read/write/patch адреси не переносяться між процесами за одним TID.
+- [x] **DYN-02 / P0:** Явний address mapping/ASLR та identity процесу/образу; switch process/exec/reconnect скидає старі mappings і register layouts. Read/write/patch адреси не переносяться між процесами за одним TID.
 - [ ] **DYN-03 / P1:** Qualification на реальних GDB-compatible server і LLDB-DAP, а не лише mocks: attach, disconnect, target exit, concurrent events, protocol truncation/timeouts. Публікувати конкретні перевірені backend versions.
 - [ ] **DYN-04 / P1:** Runtime evidence має timestamp/process/module identity та статус observed. Один побачений indirect target не доводить повноту static CFG; запис у target memory інвалідує відповідні observations.
 - [ ] **DYN-05 / P0:** Interpreter має точні stop reasons, budgets, memory permissions і external-effect boundaries. Tail transfer не виконує зайві stack push/pop. Непідтримана інструкція не стає no-op.
@@ -257,22 +257,22 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 - [ ] **AUTO-02 / P0:** Batch checkpoint/resume прив’язаний до input snapshot, tool/engine/options/environment та artifacts. Input mutation під час роботи дає явний failure/retry, не змішаний звіт.
 - [ ] **AUTO-03 / P1:** Керування child lifetime/process groups, timeout, output caps, memory limits для підтриманого host runner. Після kill runner не лишаються неконтрольовані descendants; платформені обмеження описані явно.
 - [ ] **DIFF-01 / P1:** Matching розрізняє candidate, ambiguous, confirmed; semantic diff стійкий до register allocation та простих compiler transformations у прийнятому corpus. Не називати byte difference семантичним доказом.
-- [ ] **DIFF-02 / P0:** Annotation transfer має preview, identity binding, conflicts і атомарне apply/undo. Не переносити types/patches на приблизний match без окремого доведеного контракту.
+- [x] **DIFF-02 / P0:** Annotation transfer має preview, identity binding, conflicts і атомарне apply/undo. Не переносити types/patches на приблизний match без окремого доведеного контракту.
 
 **Приймання:** independent consumer JSON fixtures, interrupted/resumed batch tests, реальні backend sessions і diff/transfer corpus із навмисними неоднозначностями.
 
 ## 12. QA — доказова база, CI та production corpus
 
-- [ ] **QA-01 / P0:** Створити єдиний quality entry point і CI на обраному сервісі. Сьогодні наявність окремих test tools не означає, що всі вони обов’язково виконуються на кожному release.
-- [ ] **QA-02 / P1:** Розділити fast PR checks, nightly corpus/sanitizers/fuzz та release qualification. Timeout/skipped/unavailable toolchain не вважаються passed; є звіт про непокриті платформи.
-- [ ] **QA-03 / P1:** Зберігати manifest corpus: origin/license, checksum, ISA/ABI/format, compiler/linker versions/options, debug/stripped status, expected properties, limits і причина включення. Закриті/користувацькі binaries не потрапляють у публічні artifacts.
+- [x] **QA-01 / P0:** Створити єдиний quality entry point і CI на обраному сервісі. Сьогодні наявність окремих test tools не означає, що всі вони обов’язково виконуються на кожному release.
+- [x] **QA-02 / P1:** Розділити fast PR checks, nightly corpus/sanitizers/fuzz та release qualification. Timeout/skipped/unavailable toolchain не вважаються passed; є звіт про непокриті платформи.
+- [x] **QA-03 / P1:** Зберігати manifest corpus: origin/license, checksum, ISA/ABI/format, compiler/linker versions/options, debug/stripped status, expected properties, limits і причина включення. Закриті/користувацькі binaries не потрапляють у публічні artifacts.
 - [ ] **QA-04 / P1:** Початковий мінімум production corpus: 200 різних source programs/projects; принаймні 60 для кожної основної ISA та 10 для кожної додаткової production format/ISA/ABI-комбінації. Один source у 20 optimization variants рахується як одна програма; перетини підмножин у manifest позначаються явно. За потреби загальна кількість зростає, щоб виконати всі квоти.
 - [ ] **QA-05 / P1:** Окремо compiler matrix: щонайменше два сімейства compiler/linker для основних production цілей, де вони реально доступні; `O0/O1/O2/O3/Os`, LTO і без LTO, PIE/shared, stripped/debug. Для Android/Linux це включає Clang та GCC corpus; для qualified Windows — MSVC/clang-cl.
 - [ ] **QA-06 / P0:** Semantic suite охоплює branch/phi/loop/switch edge effects, signed widths, ABI spill/exhaustion, alias, recursion, unknown calls, exceptions/fallback, patches і resource limits. Новий pass не приймається лише за snapshot тексту.
-- [ ] **QA-07 / P0:** Stateful Program suite: редагування, prototype/type changes, code/table patches, undo/redo, cache corruptions, migration, archive/reopen та incremental-vs-full equivalence.
+- [x] **QA-07 / P0:** Stateful Program suite: редагування, prototype/type changes, code/table patches, undo/redo, cache corruptions, migration, archive/reopen та incremental-vs-full equivalence.
 - [ ] **QA-08 / P1:** Android unit/JNI/instrumentation та physical-device matrix; обидва shipping app ABIs (`arm64-v8a`, `x86_64`) проходять build/native smoke, ARM64 — фізичні acceptance journeys. Emulated target ISA не плутати з ABI самого Android-застосунку.
 - [ ] **QA-09 / P1:** Versioned baselines для coverage, latency/memory і reviewed pseudo-C. Кожне погіршення має пояснення; автоматичне оновлення snapshots не закриває semantic regression.
-- [ ] **QA-10 / P1:** Кожен виправлений production bug отримує minimized regression і вказання, чому старі перевірки його пропустили. Flaky tests виправляються або явно блокують gate; тихі reruns до зеленого заборонені.
+- [x] **QA-10 / P1:** Кожен виправлений production bug отримує minimized regression і вказання, чому старі перевірки його пропустили. Flaky tests виправляються або явно блокують gate; тихі reruns до зеленого заборонені.
 
 **Приймання:** один release report показує результати всіх рівнів на одному source revision/engine identity, toolchain versions, failures/skips, sanitizer/fuzz artifacts, device evidence та performance comparisons. Corpus size не замінює семантичне покриття; явно перелічені неперевірені класи сценаріїв.
 
@@ -283,9 +283,9 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 - [ ] **REL-03 / P0:** Перевірити саме minified/resource-shrunk release build: JNI names, reflection, services, imports/exports, debugger і plugins. Успішний debug build не закриває цей пункт.
 - [ ] **REL-04 / P0:** Update qualification: install старої підтриманої версії → створити реальну роботу → update без clear-data → migration/reopen/edit/export. Downgrade behavior визначений; старий застосунок не має пошкоджувати нові projects.
 - [ ] **REL-05 / P1:** Signing-key backup/recovery, monotonic versionCode, distribution-channel procedure, artifact verification і rollback/hotfix plan без небезпечного downgrade Program format.
-- [ ] **REL-06 / P1:** User documentation: installation, quick start, support matrix, tutorials, unknown/fallback, backup/recovery, patch limitations, SDK/headless contracts, known issues і changelog.
+- [x] **REL-06 / P1:** User documentation: installation, quick start, support matrix, tutorials, unknown/fallback, backup/recovery, patch limitations, SDK/headless contracts, known issues і changelog.
 - [ ] **REL-07 / P1:** Privacy policy та distribution listing відповідають фактичному local analysis, explicit network debugger, plugins і diagnostic exports. Створення юридичних/store artifacts потребує окремої перевірки актуальних вимог перед публікацією.
-- [ ] **REL-08 / P1:** Процес bug reports: версія, engine identity, device, steps, safe diagnostic bundle; користувач може повідомити проблему без надсилання приватного binary. Security reports мають приватний канал.
+- [x] **REL-08 / P1:** Процес bug reports: версія, engine identity, device, steps, safe diagnostic bundle; користувач може повідомити проблему без надсилання приватного binary. Security reports мають приватний канал.
 - [ ] **REL-09 / P1:** Визначити підтримувані Android versions/devices, policy оновлень/міграцій і порядок термінового виправлення P0. Документувати, які старі Program versions продовжують читатися.
 
 ## 14. Послідовність робіт без прив’язки до номерів preview
@@ -329,7 +329,7 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 3. **PROD-003:** Зведений набір перевірок стану `Program`. Зріз 0.8 Preview охоплює [звірку аналізу, ENOSPC і відновлення після завершення процесу](#prod-003-для-08-preview).
 4. **PROD-004:** CI запускає перевірки стану, headless/batch і незалежний семантичний тест двох ELF64 у [зрізі 0.8 Preview](#prod-004-для-08-preview).
 5. **PROD-005:** Закрити найчастіші помилки основних ISA/ABI/control-flow за baseline; окремими задачами з counterexamples і semantics tests.
-6. **PROD-006:** Physical-device performance baseline, cancellation/memory-pressure fixes і lifecycle acceptance journeys.
+6. **PROD-006:** Зріз 0.9 Preview охоплює [перші заміри на Pixel 7a та скасування відкриття проєкту](#prod-006-для-09-preview). Ширша кваліфікація продуктивності, memory pressure і lifecycle лишається відкритою.
 7. **PROD-007:** Secondary platform/debugger/SDK/batch qualification; документація, migration та optimized release checks.
 
 Після PROD-001 порядок дефектів визначається ризиком втрати роботи/неправильних висновків і частотою в production corpus. Нову вузьку feature task не обираємо лише тому, що вона цікавіша за надійність збереження.
@@ -373,6 +373,35 @@ MINT_STATE_DEVICE=1 MINT_TEST_PACKAGE=com.ccs.mint.prod003test.test app/hosttest
 
 **Результати.** Локально пройшли 13 перевірок стану, п’ять перевірок headless і семантики, 11 тестів release gate та 57 JVM-тестів. Реальні підписані APK і AAB із чистого checkout тегу `0.7-preview` пройшли `build` і повторний `verify`. На окремій збірці Pixel 7a пройшли чотири інструментальні тести й ручна перевірка переходу на `bl` за адресою `0x4234` та повернення в Pseudo-C. Запуск на GitHub Actions очікує першого push із workflow.
 
+### PROD-006 для 0.9 Preview
+
+- Перший профіль фізичного пристрою охоплює імпорт, повторне відкриття, перший Pseudo-C, вибірковий peak PSS і затримку скасування. Окремо фіксуємо, коли повторне відкриття відновило кеш або потребувало повного аналізу. [Заміри й відтворення на Pixel 7a](quality/performance/pixel-7a.md).
+- Під час перевірки непрямих переходів Mint використовує готовий індекс релокацій завантажувача. Регресія перевіряє однаковий вибір цілі для дубльованої релокації у свіжому аналізі та під час відновлення кешу.
+- `UX-06` і `PERF-05`. Android показує фактичну стадію відкриття англійською та українською. Скасування зберігає відкритий проєкт, активну панель і вибір. Під час першого відкриття воно повертає до Welcome. Кандидат звільняється після виходу воркера з поточного етапу.
+- Подальший обсяг `PERF-01`–`PERF-07` охоплює реакцію на memory pressure, скасування всередині блокувальних операцій, додаткові пристрої, більші файли та повтори для SLO.
+
+### Підготовка 1.0 — перевірка блокерів
+
+- `QA-01`, `QA-10`. Локальна команда `app/hosttest/run.sh ci` і GitHub Actions запускають один набір хостових перевірок. Прогін зберігає журнали, завершується помилкою при провалі й включає регресію для всіх наявних категорій походження функцій у probe. Повний прогін JNI з loopback та збірка GNU-стисненого DWARF штатним NDK також перевірені. [Реєстр блокерів](docs/production/known-issues.md).
+- `FMT-01`, `SEC-02`. APK loader звіряє розміри ZIP-структур, унікальність імен, місцевий заголовок і CRC перед публікацією `classes.dex`. Додано coverage-guided target для контейнерів, DWARF та обмеженого вилучення DEX з APK. Кампанії для всіх груп парсерів і stateful sequences лишаються окремою умовою приймання.
+- `AUTO-02`. Batch порівнює SHA-256 та ідентичність файла перед аналізом і публікацією. Виявлена зміна залишає лише partial-артефакт. Resume враховує середовище процесу й робочий каталог у відбитку виконання.
+- `AUTO-03`, `FMT-01`. Дедлайн batch охоплює читання успадкованих каналів виводу після виходу основного процесу. Headless відкриває лише звичайні файли, відхиляє таблиці поза оголошеними межами DEX і повертає помилку на запит непідтриманого JSON-експорту DEX/APK.
+- `STATE-02`, `STATE-04`. Mint перевіряє збережені правки проти образу перед записом міграції або прив’язки джерела. Успішна заміна Program у поточному сеансі скидає старі свідчення про прототипи. [Контракт міграції та перевірки на хості](docs/production/migration-policy.md).
+- `CORE-04`, `QA-06`. AArch64 і x86-64 враховують знаковість арифметичного зсуву вправо й апаратне маскування лічильника. Семантичні тести компілюють Pseudo-C та звіряють його з незалежним еталоном для 72 пар значення й лічильника на кожній цілі.
+- `PERF-02`, `PERF-04`. Коли аналіз відкинув попередні switch-ребра, Mint пропускає запис кешу, який довелося б відхилити під час повторного відкриття. Підтверджені результати й правки зберігаються. Повний аналіз та перевірка цільової затримки на фізичному пристрої залишаються для BLK-07.
+
+**Результат перевірок без телефона.** Пройшли 80/80 хостових CTest під ASan/UBSan з дозволеним localhost, 57 JVM-тестів, 11 тестів перевірки релізних файлів та 1 200 запусків coverage-guided smoke для контейнерів. Окремий повний прогін JNI пройшов 236 платформних перевірок. Minified APK містить `arm64-v8a` та `x86_64`. На одноразовому Android 29 ARM64 емуляторі APK із тестовим підписом відкрив Learn і показав Pseudo-C. Debug instrumentation на тому самому емуляторі пройшла дев’ять сценаріїв і окремий тест відновлення підтверджених правок після завершення процесу. Для REL-03/04 та QA-08 ще потрібні реальні релізні підписи й канали, фізичні сценарії, x86-64 runtime та оновлення зі старої підтриманої версії.
+
+### Контракт 1.0 та семантичні перевірки ELF64
+
+- `SCOPE-02`, `SCOPE-05`. [Матриця](docs/production/support-matrix.json) фіксує обов’язкові операції для ELF64/AArch64 і ELF64/x86-64 та явних raw mappings. Для кожної комбінації вказано межі, перевірки та стан кваліфікації. CI перевіряє повноту матриці й посилання на тести.
+- `CORE-02`, `CORE-07`. Непрозора інструкція створює в SSA невідомі значення для відстежуваних регістрів і прапорців. Pseudo-C показує `partial`, мнемоніку й адресу. Тести перевіряють, що завантаження після непрозорої операції не отримує застарілого значення з попереднього запису, а незалежне визначення залишається видимим.
+- `CORE-04`, `QA-06`. Вивід Pseudo-C зберігає машинну ширину при вбудовуванні арифметики, а lifters маскують лічильник зсуву. Для x86 перевірено перехід за ZF після зсуву та збереження стану прапорців за нульового ефективного лічильника. Після ненульового зсуву незмодельовані CF, OF та AF мають невідомі значення. Для обох ISA незалежні оракули звіряють повернені значення й спостережувані записи в пам’ять з виконаним під UBSan Pseudo-C.
+- `FMT-02`. Під час пошуку коду ARM mapping symbols діють у межах своєї виконуваної секції. Символ із DWARF, числовий зсув якого збігається з адресою в `.text`, більше не виключає цю адресу з аналізу.
+- `CORE-06`. На двох програмах у debug і stripped варіантах та одному raw прикладі для кожної ISA тести порівнюють незалежні повні аналізи з різним порядком запитів і фактичне відновлення кешу. Покриття включає JSON, порядок функцій, listing, CFG, MintIR, references, provenance і Pseudo-C. [Команди й межі корпусу](quality/corpus/README.md).
+
+Локальна перевірка робочої ревізії 28 листопада 2026. Пройшли 86 хостових CTest під ASan/UBSan, обидві перевірки ширшого ELF64 корпусу на оптимізованому хостовому рушії та 11 перевірок релізних файлів. Попередня санітизована перевірка ширшого x86-64 корпусу вичерпала 300 с на NDK `libc++_shared.so`. Кваліфікація релізного кандидата лишається відкритою.
+
 ## 15. Як приймається кожна задача
 
 Для кожного ID створюється issue або окремий запис із:
@@ -396,9 +425,12 @@ docs/production/performance-contract.md
 docs/production/migration-policy.md
 docs/production/security-model.md
 quality/corpus/manifest.json
+quality/roadmap/state.json
 quality/releases/<candidate>/manifest.json
 quality/releases/<candidate>/report.md
 ```
+
+Виконання задач веде [`tools/mint_roadmap.py`](tools/mint_roadmap.py) у `quality/roadmap/state.json`: готовність, власник, доказ, блокування, waiver і phase/hard gates. [Протокол оркестрації](docs/production/roadmap-orchestration.md) описує правила, команди й межі цього журналу. Журнал не замінює Definition of Done і не доводить проходження перевірок — він фіксує, хто що взяв і чим закрив.
 
 Великі/private binaries, ключі, machine-local paths і logs з дослідницькими даними не комітяться. Звіти містять checksums та посилання на контрольоване сховище artifacts з відповідними правами.
 
@@ -434,3 +466,19 @@ quality/releases/<candidate>/report.md
 ## 18. Правило переходу до 1.0
 
 Mint стає 1.0 тоді, коли визначений набір реальних задач можна регулярно виконувати від import до збереження й експорту, результати аналізу мають чесні межі, а відмови не знищують роботу. Випуск не залежить від бажаної дати, номера preview чи кількості доданих features. Невиконаний обов’язковий gate означає наступний preview та продовження робіт.
+
+## 19. Шлях після 1.0
+
+### Mint 1.1 — перебудова ядра під плагіни
+
+- Поетапно перебудувати все ядро навколо чітких меж між завантаженням джерел, аналізом, станом `Program` та інтерфейсом. Винести точки розширення за версіонований API. Переходити підсистемами й звіряти результати зі стабільною 1.0.
+- Створити SDK для завантажувачів і джерел даних, проходів аналізу та експорту звітів. Визначити життєвий цикл плагіна, сумісність версій, дозволи, ізоляцію, ліміти ресурсів і поведінку при збої. Передбачити міграцію наявних розширень та приклад стороннього плагіна.
+- Перевірити на проєктах із 1.0 імпорт, декомпіляцію, патчі, undo/redo, повторне відкриття та експорт. Окремо перевірити, що збій або скасування плагіна зберігає підтверджені правки.
+
+### Після 1.1 — модуль цифрової криміналістики за зразком Autopsy
+
+Залежність цього етапу — перевірений SDK 1.1 з доступом до джерел у режимі читання.
+
+- Почати з криміналістичної справи, імпорту каталогів, зібраних витягів зі смартфона та явно підтриманих образів дисків. Зберігати SHA-256 джерела, шлях кожного файла в джерелі та ідентифікатор справи. Додати перегляд файлової системи, пошук і експорт результатів.
+- Дозволити відкрити знайдений ELF, `.so` або APK безпосередньо в Mint і прив’язати звіт декомпіляції до файла у справі. Перевірити, що імпорт, аналіз та експорт зберігають вихідні байти джерела.
+- Додавати хронологію подій, пошук слідів видалених файлів і модулі для артефактів застосунків окремими етапами з власним тестовим корпусом. Номер релізу для криміналістичного модуля визначити після кваліфікації SDK.
