@@ -1,0 +1,3 @@
+  ok   PE32 explicit Windows stack convention reports exact callee-entry storage
+  ok   bounded DWARF capability/limitations report crosses JNI
+platform JNI contracts: 270 checks, 0 failures

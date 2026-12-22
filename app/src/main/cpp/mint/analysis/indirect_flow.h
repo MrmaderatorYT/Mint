@@ -21,6 +21,9 @@ struct IndirectFlowSite {
     // Private discovery proposals must be re-proved with all case bodies before
     // analysis may publish them as complete. Never persisted as trusted facts.
     bool discoveryOnly = false;
+    // The targets come from a locally proved table but the function around it is
+    // not closed yet. They are followed as candidates; the CFG stays incomplete.
+    bool candidate = false;
     ResolvedIndirectJump switchTable;
     IndirectFlowConfidence confidence = IndirectFlowConfidence::kUnknown;
     std::vector<IndirectFlowTarget> targets;
@@ -45,6 +48,10 @@ struct IndirectFlowOptions {
     size_t maxIterations = 256;
     size_t maxWork = 4000000; ///< Includes Cartesian products, not only SSA nodes.
 };
+/// Folds one integer operation. `a` and `b` are `width` bytes wide. Returns false
+/// for an unsupported operation and for a trapping division.
+bool foldIntegerBinary(MintOp op, u64 a, u64 b, u8 width, u8 outputWidth, u64* result);
+
 /// Register-SSA finite-set dataflow, never an execution trace guess. Unknown
 /// paths retain partial evidence but prohibit CFG completion. Reads are proved
 /// only from uniquely mapped immutable bytes, with exact patch dependencies.

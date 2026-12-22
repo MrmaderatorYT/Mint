@@ -63,6 +63,7 @@ struct SsaInsn {
     /// which arithmetic a vector op actually performs.
     u8 laneWidth = 0;
     std::vector<IrSwitchCase> switchCases; // use[1] is the captured table index.
+    bool targetsProven = false; // Block successors are every target of this kBranchInd.
     std::vector<SsaId> tailInputs; // Explicit uses, positional in the proven ABI.
     u32 block = 0;
     bool dead = false;

@@ -1,0 +1,406 @@
+=== jni (real JVM) : libc++_shared.so ===
+app/src/main/cpp/mint/ir/lifter_arm32.cpp:457:108: warning: comparison of integers of different signs: 'const int' and 'const unsigned int' [-Wsign-compare]
+  457 |         if(op(n).type!=ARM_OP_REG || !scalarReg(op(n).reg) || (!load && op(n).reg==ARM_REG_PC) || op(n).reg==baseReg)return fail();
+      |                                                                                                   ~~~~~~~~~^ ~~~~~~~
+1 warning generated.
+build guard: 598 build inputs stable during the build
+engine: mintcore/1 capstone/6.0 arm64:yes x86:yes
+
+-- image summary --
+format=ELF64
+arch=arm64
+soname=libc++_shared.so
+entry=0
+pie=yes
+stripped=no
+size=9236352
+sections=38
+symbols=12085
+relocations=4267
+needed=libc.so,libm.so,libdl.so
+  ok   user prototype/name crosses JNI into pseudo-C
+  ok   global search crosses JNI
+  ok   undo crosses JNI
+  ok   redo crosses JNI
+  ok   project survives new JNI session
+
+-- stats --
+  instructions        137503
+  functions           2885
+  blocks              27895
+  edges               35830
+  indirect jumps      599
+  incomplete          1136
+
+-- marshalling --
+  ok   instruction count crossed JNI
+  ok   functionCount agrees with stats
+  ok   function page returned 64 rows
+  ok   every row got a non-empty name
+  ok   function entries are strictly ascending
+
+  first 5 functions:
+    0x0009c8a0    1 blocks    4 insns flags=0  __on_dlclose
+    0x0009c8b0    1 blocks    2 insns flags=0  sub_9c8b0
+    0x0009c8b8    1 blocks    2 insns flags=0  __on_dlclose_late
+    0x0009c8c0    3 blocks    5 insns flags=3  __atexit_handler_wrapper
+    0x0009c8d4    1 blocks    7 insns flags=0  atexit
+  ok   page clamps to the shortest column (got 3)
+  ok   null name column still returns rows
+  ok   offset past the end returns 0
+  ok   negative offset returns 0
+  ok   zero limit returns 0
+  ok   listing returned 64 lines from 0x9c8a0
+  ok   every listing line got text
+  ok   listing addresses are ascending
+
+  first 12 listing lines:
+    0009c8a0  5f 24 03 d5   bti c           
+    0009c8a4  1f 20 03 d5   nop             
+    0009c8a8  80 7f 49 10   adr x0, 0x12f898
+    0009c8ac  c1 30 02 14   b 0x128bb0        ; __cxa_finalize@plt
+    0009c8b0  5f 24 03 d5   bti c           
+    0009c8b4  c0 03 5f d6   ret             
+    0009c8b8  5f 24 03 d5   bti c           
+    0009c8bc  f2 1e 02 14   b 0x124484        ; __emutls_unregister_key
+    0009c8c0  5f 24 03 d5   bti c           
+    0009c8c4  60 00 00 b4   cbz x0, 0x9c8d0 
+    0009c8c8  f0 03 00 aa   mov x16, x0     
+    0009c8cc  00 02 1f d6   br x16          
+  ok   IR for the first function crossed JNI (144 chars)
+  ok   that IR passes the verifier
+
+  first 6 IR lines:
+    __on_dlclose  (4 machine insns -> 2 ir ops)
+      block 0 [0x9c8a0..0x9c8b0)
+       0x9c8a8:
+        x0 = copy 0x12f898:8
+       0x9c8ac:
+        branch 0x128bb0:8
+  ok   SSA pseudo-C crossed JNI (647 chars)
+  ok   struct layouts recovered in 6 of 64 functions (15 fields)
+  ok   string literals resolved in 14 of 64 functions (26 literals)
+  ok   write maps built for 47 of 64 functions (259 slots)
+  ok   every write map built without error
+       sample slot: -32       8  #     1
+       sample literal: "terminating"
+  ok   xrefs found callers for 32 of 64 functions (368 call sites)
+  ok   every function with callers listed at least one of them
+       sample xref: ????????  edge without a branch  in __cxa_bad_cast
+  ok   call graph crossed JNI (69437 chars)
+  ok   call graph has one row per function (2885 rows for 2885 functions)
+  ok   call graph rows are indexed 0..n in order
+  ok   call graph entry column matches the function table
+  ok   every callee index is inside the function table
+  ok   call graph recovered 7249 direct call edges from 1799 functions
+
+-- warnings (7) --
+program: mode=metadata functions=0 reason=comment edited; discovery and references preserved by the invalidation table
+Derived references: lazy / not built; groups updated=0
+cache not used: not-found: analysis cache not found
+
+analysis: 0 function root(s) are unproven candidates and 3 decoded run(s) have no control transfer and read like data; their entries are not proved function starts
+DWARF: too-large: DWARF resource budget exceeded
+detector: anti-root 0x0 __system_property_get (root or privileged-environment check)
+  ok   session reports open
+  ok   double close is safe and leaves the session closed
+  ok   use after close throws IllegalStateException
+  ok   opening a missing file throws
+
+ALL JNI CHECKS PASSED
+engine: mintcore/1 capstone/6.0 arm64:yes x86:yes
+  ok   token complete survives the JNI boundary both ways
+  ok   token partial survives the JNI boundary both ways
+  ok   token unsupported survives the JNI boundary both ways
+  ok   token budget-exhausted survives the JNI boundary both ways
+  ok   token cancelled survives the JNI boundary both ways
+  ok   token error survives the JNI boundary both ways
+  ok   budget-exhausted does not decode as error
+  ok   unsupported does not decode as partial
+  ok   cancelled does not decode as error
+  ok   only complete and partial are usable
+  ok   an unknown token falls back to error
+  ok   a complete verdict crosses JNI with its analysis and contract cell
+  ok   the report still arrives with the state it declares
+  ok   a missing function is an error with scope on the diagnostic row
+  ok   a fallback stage, action and verified instruction range cross native JNI together
+  ok   raw bytes never silently use automatic container detection (IOException)
+  ok   unsupported raw ISA rejected across JNI (IOException)
+  ok   unaligned AArch64 raw entry rejected across JNI (IOException)
+  ok   raw entry outside backing rejected across JNI (IOException)
+  ok   raw format/architecture summary crosses JNI
+  ok   project source binding is persisted before analysis
+  ok   first analysis reports full discovery across JNI
+  ok   derived Program snapshot is saved separately from user state
+  ok   raw entry/direct call discover functions
+  ok   raw analysis completes
+  ok   function entries survive JNI marshalling
+  ok   Program memory block metadata crosses JNI
+  ok   provenance/confidence crosses JNI
+  ok   code references cross JNI
+  ok   CFG uses raw virtual addresses
+  ok   raw IR and pseudo-C cross JNI
+  ok   metadata changes preserve native discovery
+  ok   global symbol/comment search crosses JNI
+  ok   UTF-8 multiline annotations round trip
+  ok   structure layout manager crosses JNI
+  ok   union/enum/packed/array type definitions cross JNI
+  ok   undo type-library mutation crosses JNI
+  ok   redo type-library mutation crosses JNI
+  ok   unused user type can be erased across JNI
+  ok   recursive by-value type rejected (IllegalArgumentException)
+  ok   invalid type definition leaves the library unchanged
+  ok   listing row available at 0x1060
+  ok   named aggregate data appears in listing
+  ok   cannot erase a type still used by data (IllegalArgumentException)
+  ok   failed type erasure is atomic
+  ok   type resize cannot overlap another defined data object (IllegalArgumentException)
+  ok   failed aggregate resize keeps old layout
+  ok   typed data pointer reference crosses JNI
+  ok   explicit function seed triggers reanalysis and user provenance
+  ok   defined data cannot hide an explicit function seed (IllegalArgumentException)
+  ok   function seed cannot start inside defined data (IllegalArgumentException)
+  ok   project source identity is read-only across JNI (IllegalArgumentException)
+  ok   user signature/name updates decompiler
+  ok   undo persists prototype removal
+  ok   redo persists prototype restoration
+  ok   flow-preserving patch reanalyzes one function across JNI
+  ok   listing row available at 0x1010
+  ok   patch changes decoded listing via JNI
+  ok   byte search sees patch overlay
+  ok   patch invalidates decompiler analysis
+  ok   overlapping patch rejected (IllegalArgumentException)
+  ok   unmapped patch rejected (IllegalArgumentException)
+  ok   malformed patch rejected (IllegalArgumentException)
+  ok   rejected patch leaves persisted overlay unchanged
+  ok   explicit reanalysis bypasses derived cache
+  ok   listing row available at 0x1010
+  ok   explicit reanalysis replays persisted patches
+  ok   in-memory patch never changes input bytes
+  ok   patched-copy export maps VA bytes to file offsets
+  ok   export refuses to overwrite an existing copy (IOException)
+  ok   export refuses to overwrite input (IOException)
+  ok   failed export preserves source bytes
+  ok   listing row available at 0x1010
+  ok   undo patch restores original code and persisted state
+  ok   listing row available at 0x1010
+  ok   redo patch replays overlay
+  ok   C++ metadata report is marshalled for a raw image
+  ok   updated reference index saved after patched analysis
+  ok   cold reopen adopts validated derived analysis across JNI
+  ok   cold reopen restores lazy-built reference index
+  ok   cold reopen restores symbols/bookmarks
+  ok   cold reopen restores type library and defined data
+  ok   listing row available at 0x1010
+  ok   cold reopen replays patch before native analysis
+  ok   cold reopen restores function seeds and decompiler overrides
+  ok   source fingerprint rejects different raw entry config (IOException)
+  ok   source fingerprint rejects different input bytes (IOException)
+  ok   rejected reopen leaves existing project untouched
+  ok   explicit raw entry zero is a valid discovered function
+  ok   unsigned high raw addresses preserve all bits across JNI
+  ok   listing row available at 0x8000000000000000
+  ok   listing accepts a high-bit virtual address
+  ok   native raw architecture registry marshals a bounded descriptor snapshot
+  ok   raw aarch64 registry metadata preserves ABI widths/alignment
+  ok   raw aarch64 descriptor reaches JNI
+  ok   raw aarch64 actual decoder/lifter yields scalar IR
+  ok   raw aarch64 decompiler/CFG usable
+  ok   raw aarch64 assembler preview uses correct ISA without edits
+  ok   raw x86-64 registry metadata preserves ABI widths/alignment
+  ok   raw x86-64 descriptor reaches JNI
+  ok   raw x86-64 actual decoder/lifter yields scalar IR
+  ok   raw x86-64 decompiler/CFG usable
+  ok   raw x86-64 assembler preview uses correct ISA without edits
+  ok   raw arm registry metadata preserves ABI widths/alignment
+  ok   raw arm descriptor reaches JNI
+  ok   raw arm actual decoder/lifter yields scalar IR
+  ok   raw arm decompiler/CFG usable
+  ok   raw arm assembler preview uses correct ISA without edits
+  ok   32-bit arm rejects base above u32 (IOException)
+  ok   32-bit arm rejects extent wrapping u32 (IOException)
+  ok   raw thumb registry metadata preserves ABI widths/alignment
+  ok   raw thumb descriptor reaches JNI
+  ok   raw thumb actual decoder/lifter yields scalar IR
+  ok   raw thumb decompiler/CFG usable
+  ok   raw thumb assembler preview uses correct ISA without edits
+  ok   32-bit thumb rejects base above u32 (IOException)
+  ok   32-bit thumb rejects extent wrapping u32 (IOException)
+  ok   raw x86-32 registry metadata preserves ABI widths/alignment
+  ok   raw x86-32 descriptor reaches JNI
+  ok   raw x86-32 actual decoder/lifter yields scalar IR
+  ok   raw x86-32 decompiler/CFG usable
+  ok   raw x86-32 assembler preview uses correct ISA without edits
+  ok   32-bit x86-32 rejects base above u32 (IOException)
+  ok   32-bit x86-32 rejects extent wrapping u32 (IOException)
+  ok   raw riscv32 registry metadata preserves ABI widths/alignment
+  ok   raw riscv32 descriptor reaches JNI
+  ok   raw riscv32 actual decoder/lifter yields scalar IR
+  ok   raw riscv32 decompiler/CFG usable
+  ok   raw riscv32 assembler preview uses correct ISA without edits
+  ok   32-bit riscv32 rejects base above u32 (IOException)
+  ok   32-bit riscv32 rejects extent wrapping u32 (IOException)
+  ok   raw riscv64 registry metadata preserves ABI widths/alignment
+  ok   raw riscv64 descriptor reaches JNI
+  ok   raw riscv64 actual decoder/lifter yields scalar IR
+  ok   raw riscv64 decompiler/CFG usable
+  ok   raw riscv64 assembler preview uses correct ISA without edits
+  ok   listing row available at 0x3000
+  ok   ARM odd entry tag selects real Thumb decoder/lifter
+  ok   tagged Thumb patch preview preserves canonical address and mode
+  ok   64-bit raw extent overflow rejected across JNI (IOException)
+  ok   listing row available at 0x1010
+  ok   comparison target persists its independent patch overlay
+  ok   signature workflow uses real ELF linkage symbols
+  ok   atomic authored type-library import crosses JNI
+  ok   C header exports checked target layout through JNI
+  ok   foreign pointer-width type library rejected through JNI (IllegalStateException)
+  ok   malformed recursive type library rejected atomically through JNI (IllegalStateException)
+  ok   failed library imports preserve all existing definitions
+  ok   strict signature library round trips canonical text through JNI
+  ok   original linkage signature reaches actual pseudo-C
+  ok   user rename preserves original linkage signature binding
+  ok   explicit user prototype overrides imported signature
+  ok   undo exposes persisted linkage signature again
+  ok   foreign signature ABI rejected through JNI (IllegalStateException)
+  ok   duplicate authored signature rejected through JNI (IllegalStateException)
+  ok   invalid signature import never replaces persisted library
+  ok   interprocedural authored prototype evidence crosses JNI
+  ok   scalar assembler preview is exact little-endian bytes without mutation
+  ok   listing row available at 0x1010
+  ok   assembler apply updates listing and pseudo-C across JNI
+  ok   listing row available at 0x1010
+  ok   assembler patch undo restores original native instruction
+  ok   listing row available at 0x1010
+  ok   assembler patch redo replays persisted overlay
+  ok   unknown assembler mnemonic fails closed across JNI (IllegalArgumentException)
+  ok   assembler 1024-byte bound enforced across JNI (IllegalArgumentException)
+  ok   unaligned AArch64 assembly rejected across JNI (IllegalArgumentException)
+  ok   failed assembly leaves accepted patch overlay unchanged
+  ok   bounded Lua structured read-only API reaches JNI without filesystem/process capabilities
+  ok   read-only Lua cannot persist edits across JNI
+  ok   Lua rejects u64 overflow and floating-point addresses across JNI
+  ok   Lua runaway script is stopped by instruction budget through JNI
+  ok   Lua cancellation crosses JNI before any edit
+  ok   JNI cancellation belongs to the given token
+  ok   explicit Lua edit permission writes the same persistent Program
+  ok   Lua undo/redo share Program transactions through JNI
+  ok   Lua failures leave the JNI session usable
+  ok   native plugin load requires explicit trust before touching code (IllegalStateException)
+  ok   unknown plugin command rejected through JNI (IllegalStateException)
+  ok   failed plugin request preserves command registry
+  ok   registry states the trusted and isolated plugin boundaries
+  ok   debugger has no implicit connection or target launch
+  ok   debugger DNS endpoint refused before network through JNI (IllegalStateException)
+  ok   unauthenticated remote debugger needs explicit acknowledgement through JNI (IllegalStateException)
+  ok   debugger port bounds checked across JNI (IllegalStateException)
+  ok   disconnected debugger cannot operate target through JNI (IllegalStateException)
+  ok   debugger read budget enforced across JNI (IllegalStateException)
+  ok   explicit local debugger disconnect remains safe when disconnected
+  ok   comparison cannot create competing writers for the source project (IllegalStateException)
+  ok   semantic comparison consumes target persistent patch overlay without automatic transfer
+  ok   semantic diff retains changed constants rather than treating distinct patched functions as exact matches
+  ok   diff candidates alone never authorize annotation transfer
+  ok   manual match requires an actual target function entry (IllegalStateException)
+  ok   explicit one-to-one manual match recorded through JNI
+  ok   version tracking state is persisted through JNI
+  ok   tracking save refuses to overwrite existing state through JNI (IllegalStateException)
+  ok   corrupted tracking checksum rejected through JNI (IllegalStateException)
+  ok   failed tracking load preserves confirmed manual authorization
+  ok   cold source reopen restores authored signature/type libraries through JNI
+  ok   listing row available at 0x1010
+  ok   cold source reopen restores assembler and Lua/edit state before comparison
+  ok   tracking file reopens against exact current source and target Programs
+  ok   transfer preview maps exact instruction offsets and preserves target conflicts
+  ok   confirmed transfer applies only two comments and an entry prototype through JNI
+  ok   persisted matches reject target prototype/config changes after transfer (IllegalStateException)
+  ok   version transfer never rewrites source annotations
+  ok   transferred function/instruction comments survive target reopen
+  ok   target user edits win annotation conflicts across cold reopen
+  ok   confirmed prototype transfer reaches target decompiler after reopen
+  ok   listing row available at 0x1010
+  ok   transfer preserves distinct target patch and excludes source type library
+  ok   all advanced JNI workflows preserve original source/target files
+  ok   Lua u64 address strings preserve all JNI high bits without number rounding
+  ok   actual stack local identity exposed through JNI
+  ok   local rename/type persisted to the authoritative Program
+  ok   local override reaches actual pseudo-C emitter
+  ok   local width change rejected without reinterpretation (IllegalStateException)
+  ok   rejected local edit preserves accepted override
+  ok   local override shares Program undo
+  ok   AAPCS64 ninth argument has explicit stack storage in JNI report
+  ok   local identity/rename/type reopen into the same native function/emitter
+  ok   explicit ABI declaration survives Program reopen
+  ok   local and prototype edits never modify source bytes
+  ok   x86-32 parameters have callee-entry stack slots not SysV64 registers
+  ok   explicit Windows64 storage includes shadow space and fifth-argument stack slot
+  ok   a fresh analysis starts without history
+  ok   both batch records cross JNI
+  ok   a two-record batch costs one undo step across JNI
+  ok   one undo reverts both batch records across JNI
+  ok   the undo consumed one step and left one redo
+  ok   the second undo has nothing left, so the batch really was one step (IllegalStateException)
+  ok   the batch undo persists exactly the revision two separate edits and two undos reach
+  ok   one redo reapplies the whole batch and persists the batched revision
+  ok   a second record that overlaps the first refuses the batch across JNI (IllegalArgumentException)
+  ok   a refused batch leaves no record, no history entry and the same bytes
+  ok   an unknown kind refuses the batch across JNI (IllegalArgumentException)
+  ok   the reopen keeps the committed overlay and the undone batch stays out
+  ok   a reopen starts with no history
+  ok   a reopen reports nothing to undo instead of replaying pre-reopen edits (IllegalStateException)
+  ok   a reopen has no redo either (IllegalStateException)
+  ok   the recovery note states the session-only history and its depth across JNI
+  ok   JNI loopback accepts reordered qSupported features
+  ok   JNI loopback requires multiprocess advertisement
+  ok   explicit runtime mapping crosses JNI without guessing image slide
+  ok   image memory read sends the mapped runtime address to actual loopback transport
+  ok   image breakpoint reaches exact mapped runtime address and instruction width
+  ok   unmapped image reads fail before any new remote request (IllegalStateException)
+  ok   JNI loopback mock verified exact protocol requests without operating a real debugger
+  ok   explicit JNI selects second ARM universal slice, not first supported x64
+  ok   selected nonfirst-slice semantics reach actual JNI IR
+  ok   comparison factory preserves explicitly selected Mach-O architecture
+  ok   JNI cold reopen retains selected-slice typed Program and overlay
+  ok   default universal import still uses first supported slice
+  ok   first-slice import rejects second-slice Program identity (IOException)
+  ok   JNI exported full universal container changes only exact second-slice instruction bytes
+  ok   JNI selected-slice patch never modifies original input
+  ok   JNI selected-slice factory reopens exported whole container with patched semantics
+  ok   explicit absent Mach-O CPU does not silently use another slice (IOException)
+-- optional native fixture: /var/folders/y9/fqz0qqpn2qxb527vs1w642lc0000gn/T/mint-platform-jni-9929926227666891430/synthetic-elf32.elf --
+format=ELF32
+arch=x86-32
+soname=-
+entry=4096
+pie=no
+stripped=yes
+size=262
+sections=0
+symbols=0
+relocations=0
+needed=
+  ok   native container format name crosses JNI
+  ok   optional native fixture analysis discovers functions
+  ok   optional native image Program reports cross JNI
+  ok   bounded DWARF capability/limitations report crosses JNI
+-- optional native fixture: /var/folders/y9/fqz0qqpn2qxb527vs1w642lc0000gn/T/mint-platform-jni-9929926227666891430/synthetic-pe32.exe --
+format=PE32
+arch=x86-32
+soname=-
+entry=4198400
+pie=no
+stripped=yes
+size=1024
+sections=1
+symbols=0
+relocations=0
+needed=
+  ok   native container format name crosses JNI
+  ok   optional native fixture analysis discovers functions
+  ok   optional native image Program reports cross JNI
+  ok   incomplete container semantics are explicitly warned
+  ok   PE pseudo-C discloses authoritative ABI storage requirement
+  ok   PE signature libraries refuse foreign calling convention through JNI (IllegalStateException)
+  ok   PE32 explicit Windows stack convention reports exact callee-entry storage
+  ok   bounded DWARF capability/limitations report crosses JNI
+platform JNI contracts: 270 checks, 0 failures

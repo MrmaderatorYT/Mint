@@ -48,6 +48,8 @@ struct IrInsn {
     // machine target; optional operand b snapshots the index before its register
     // is overwritten. Repeated targets retain distinct case values.
     std::vector<IrSwitchCase> switchCases{};
+    // kBranchInd only: the block's successors are every target the branch can take.
+    bool targetsProven = false;
     // Explicit physical inputs selected by a verified narrow prototype contract.
     // Empty alone never establishes a zero-argument source signature.
     std::vector<Varnode> tailInputs{};

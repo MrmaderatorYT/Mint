@@ -1,0 +1,38 @@
+FAIL arm64 switch: normal: proved cases complete the function
+FAIL arm64 switch: byte table: proved cases complete the function
+FAIL arm64 switch: inverted guard: proved cases complete the function
+FAIL arm64 switch: signed word: proved cases complete the function
+FAIL arm64 switch: copied index: proved cases complete the function
+FAIL arm64 switch: extended index: proved cases complete the function
+FAIL arm64 switch: lower-than guard: proved cases complete the function
+FAIL arm64 switch: distant guard: proved cases complete the function
+FAIL arm64 switch: no guard: function stays incomplete
+FAIL arm64 switch: no guard: no edge is published
+FAIL arm64 switch: bypassed guard: function stays incomplete
+FAIL arm64 switch: bypassed guard: no edge is published
+FAIL arm64 switch: changed index: function stays incomplete
+FAIL arm64 switch: changed index: no edge is published
+FAIL arm64 switch: wrong guard edge: function stays incomplete
+FAIL arm64 switch: wrong guard edge: no edge is published
+FAIL arm64 switch: signed guard: function stays incomplete
+FAIL arm64 switch: signed guard: no edge is published
+FAIL arm64 switch: unknown high bits: function stays incomplete
+FAIL arm64 switch: unknown high bits: no edge is published
+FAIL arm64 switch: writable table: function stays incomplete
+FAIL arm64 switch: writable table: no edge is published
+FAIL arm64 switch: short table: function stays incomplete
+FAIL arm64 switch: short table: no edge is published
+FAIL arm64 switch: relocated table: function stays incomplete
+FAIL arm64 switch: relocated table: no edge is published
+FAIL arm64 switch: re-entered dispatcher: function stays incomplete
+FAIL arm64 switch: re-entered dispatcher: no edge is published
+FAIL arm64 switch: the closed graph re-proves its own switch
+FAIL arm64 switch: limit 3 returns no switch
+FAIL arm64 switch: restored labels come from the image
+FAIL arm64 switch: pseudo-C switches on the index
+FAIL arm64 switch: permuted cases: status follows the proof
+FAIL arm64 switch: retargeted case: status follows the proof
+FAIL arm64 switch: narrowed guard: status follows the proof
+FAIL arm64 switch: flipped condition: status follows the proof
+FAIL arm64 switch: clobbered index: status follows the proof
+4637 arm64 switch checks, 37 failures

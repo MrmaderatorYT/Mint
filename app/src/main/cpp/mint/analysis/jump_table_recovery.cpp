@@ -205,7 +205,10 @@ bool recoverRelativeTable(const ElfImage& image, const IrFunction& function,
     for (u32 index = 0; index < count; ++index) {
         u64 raw = 0;
         const Address slot = tableBase + u64(index) * table->entryWidth;
-        if (!readUnsigned(image.memory(), slot, table->entryWidth, &raw)) {
+        // A writable slot can hold anything at run time.
+        const MemorySegment* segment = image.memory().segmentAt(slot);
+        if (!segment || segment->writable() ||
+            !readUnsigned(image.memory(), slot, table->entryWidth, &raw)) {
             return false;
         }
         const i64 entry = signedEntry ? signExtend(raw, table->entryWidth)
@@ -240,10 +243,10 @@ Status recoverJumpTables(const ElfImage& image, const IrFunction& function,
 
         JumpTable table;
         table.block = block.id;
-        if(function.arch==Arch::kX86_64) {
+        if(function.arch==Arch::kX86_64 || function.arch==Arch::kAArch64) {
             // The old local backwards scan cannot prove a dominating range
-            // guard. x86 switch edges/labels come exclusively from the early
-            // checked proof (general SSA indirect targets remain independent).
+            // guard. Switch edges/labels come exclusively from the early checked
+            // proof (general SSA indirect targets remain independent).
             for(const auto& item:terminator.switchCases)
                 if(std::find(table.targets.begin(),table.targets.end(),item.target)==table.targets.end())table.targets.push_back(item.target);
             if(!table.targets.empty()){table.entryWidth=4;++result->recoveredJumps;result->tables.push_back(std::move(table));}
@@ -251,40 +254,6 @@ Status recoverJumpTables(const ElfImage& image, const IrFunction& function,
         }
         if (recoverRelativeTable(
                 image, function, terminatorIndex, terminator.a, &table)) {
-            ++result->recoveredJumps;
-            result->tables.push_back(std::move(table));
-            continue;
-        }
-
-        Address tableAddress = 0;
-        if (!resolveConstant(function.insns, terminatorIndex,
-                             terminator.a, &tableAddress)) continue;
-        // A direct constant branch is not a jump table. The useful pattern is a
-        // load whose address expression resolved to a read-only table; the final
-        // value is recovered below by trying the candidate as a table start.
-        table = {};
-        table.block = block.id;
-        table.table = tableAddress;
-        for (u32 index = 0; index < 256; ++index) {
-            Address target = 0;
-            const Address slot = tableAddress + index * table.entryWidth;
-            bool pointerRead = image.resolvePointer(slot, &target) || image.memory().readInt(slot, &target);
-            if (!pointerRead || !image.memory().isExecutable(target)) {
-                // Compilers often use signed 32-bit offsets in read-only jump
-                // tables, especially for PIEs where an absolute pointer would
-                // need a relocation per case.
-                i32 relative = 0;
-                if (!image.memory().readInt(tableAddress + index * 4, &relative)) break;
-                const Address relativeTarget = tableAddress + static_cast<i64>(relative);
-                if (!image.memory().isExecutable(relativeTarget)) break;
-                target = relativeTarget;
-                table.entryWidth = 4;
-            }
-            if (!image.memory().isExecutable(target) ||
-                !targetInFunction(function, target)) break;
-            if (std::find(table.targets.begin(), table.targets.end(), target) == table.targets.end()) table.targets.push_back(target);
-        }
-        if (table.targets.size() >= 2) {
             ++result->recoveredJumps;
             result->tables.push_back(std::move(table));
         }
@@ -333,6 +302,7 @@ u32 augmentIrCfg(IrFunction* function, const JumpTableRecovery& recovery) {
             }
             if (targetId == ~u32(0) || std::find(block->successors.begin(), block->successors.end(), targetId) != block->successors.end()) continue;
             block->successors.push_back(targetId);
+            if (block->insnCount) function->insns[block->firstInsn + block->insnCount - 1].targetsProven = false;
             ++added;
         }
     }

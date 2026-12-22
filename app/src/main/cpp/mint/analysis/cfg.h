@@ -96,6 +96,9 @@ struct ResolvedIndirectJump {
     u64 selectorRegister=0;
     u8 selectorWidth=0;
     Address table=kNoAddress;
+    // The targets are the whole finite set the branch can take. Transient like
+    // the case metadata: only a fresh proof over effective bytes sets it.
+    bool targetsProven=false;
 };
 
 /// Drops every instruction that is only reachable through one of `cut`.

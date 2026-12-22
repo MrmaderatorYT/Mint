@@ -88,16 +88,26 @@ void ElfImage::collectMetadataRegions() const {
 
     // The header itself. Its counts drive everything the loader built; a patch
     // there is allowed but must stay visible as a boundary.
-    u64 phoff = 0, shoff = 0;
-    u16 phentsize = 0, phnum = 0, shentsize = 0, shnum = 0;
-    if ((format_ == ImageFormat::kElf64 || format_ == ImageFormat::kElf32) &&
-        originalFile_.read<u64>(0x20, &phoff) && originalFile_.read<u64>(0x28, &shoff) &&
-        originalFile_.read<u16>(0x36, &phentsize) && originalFile_.read<u16>(0x38, &phnum) &&
-        originalFile_.read<u16>(0x3a, &shentsize) && originalFile_.read<u16>(0x3c, &shnum) &&
-        format_ == ImageFormat::kElf64) {
-        addFileRange(0, sizeof(elf::Ehdr), true, "ELF64 header");
-        addFileRange(phoff, u64(phnum) * phentsize, true, "program header table");
-        addFileRange(shoff, u64(shnum) * shentsize, true, "section header table");
+    if (format_ == ImageFormat::kElf64) {
+        u64 phoff = 0, shoff = 0;
+        u16 phentsize = 0, phnum = 0, shentsize = 0, shnum = 0;
+        if (originalFile_.read<u64>(0x20, &phoff) && originalFile_.read<u64>(0x28, &shoff) &&
+            originalFile_.read<u16>(0x36, &phentsize) && originalFile_.read<u16>(0x38, &phnum) &&
+            originalFile_.read<u16>(0x3a, &shentsize) && originalFile_.read<u16>(0x3c, &shnum)) {
+            addFileRange(0, sizeof(elf::Ehdr), true, "ELF64 header");
+            addFileRange(phoff, u64(phnum) * phentsize, true, "program header table");
+            addFileRange(shoff, u64(shnum) * shentsize, true, "section header table");
+        }
+    } else if (format_ == ImageFormat::kElf32) {
+        u32 phoff = 0, shoff = 0;
+        u16 phentsize = 0, phnum = 0, shentsize = 0, shnum = 0;
+        if (originalFile_.read<u32>(0x1c, &phoff) && originalFile_.read<u32>(0x20, &shoff) &&
+            originalFile_.read<u16>(0x2a, &phentsize) && originalFile_.read<u16>(0x2c, &phnum) &&
+            originalFile_.read<u16>(0x2e, &shentsize) && originalFile_.read<u16>(0x30, &shnum)) {
+            addFileRange(0, 0x34, true, "ELF32 header");
+            addFileRange(phoff, u64(phnum) * phentsize, true, "program header table");
+            addFileRange(shoff, u64(shnum) * shentsize, true, "section header table");
+        }
     } else if (format_ == ImageFormat::kPe64) {
         u64 first = ~u64{0};
         for (const ElfSection& section : sections_) {

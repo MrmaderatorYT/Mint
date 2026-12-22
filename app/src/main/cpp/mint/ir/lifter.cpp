@@ -1,5 +1,6 @@
 #include "mint/ir/lifter.h"
 
+#include <algorithm>
 #include <map>
 
 #include "mint/base/log.h"
@@ -13,6 +14,39 @@ namespace {
 /// Longest instruction either architecture can produce. x86-64 tops out at 15
 /// bytes; AArch64 is always 4.
 constexpr size_t kMaxInstructionBytes = 16;
+
+/// An unmodelled instruction can still be a branch the disassembler classified
+/// (`loop`, `jrcxz`, `tbb`). Without a terminator op the block would read as plain
+/// fall-through, so the CFG's own edges supply the transfer with an unknown operand.
+void closeUnmodelledTransfer(const ControlFlowGraph& cfg, const BasicBlock& block, u32 first, IrBuilder* builder) {
+    const auto& insns = builder->function()->insns;
+    if (insns.size() <= first || opInfo(insns.back().op).terminator) return;
+    const auto edge = [&](EdgeKind kind) {
+        return std::find_if(block.successors.begin(), block.successors.end(),
+                            [&](const CfgEdge& item) { return item.kind == kind; });
+    };
+    const auto none = block.successors.end();
+    const Arch arch = builder->function()->arch;
+    MintArchitectureSemanticsV2 custom{};
+    const u8 width = architecturePluginAbi(arch, &custom) ? custom.pointer_size
+        : arch == Arch::kArm32 || arch == Arch::kThumb || arch == Arch::kX86_32 || arch == Arch::kRiscV32 ? 4 : 8;
+    const auto unknown = [&](u8 size) {
+        const auto value = builder->newTemp(size);
+        builder->emit(MintOp::kUndefined, value);
+        return value;
+    };
+    const auto known = [&](u32 target) { return Varnode::constant(cfg.blocks()[target].start, width); };
+    const auto taken = edge(EdgeKind::kTaken), jump = edge(EdgeKind::kJump);
+    if (taken != none || edge(EdgeKind::kNotTaken) != none) {
+        const auto condition = unknown(1);
+        const auto target = taken != none ? known(taken->target) : unknown(width);
+        builder->emit(MintOp::kCondBranch, {}, condition, target);
+    } else if (edge(EdgeKind::kResolvedIndirect) != none) {
+        builder->emit(MintOp::kBranchInd, {}, unknown(width));
+    } else if (jump != none) {
+        builder->emit(MintOp::kBranch, {}, known(jump->target));
+    }
+}
 
 }  // namespace
 
@@ -224,6 +258,19 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                     for(const auto& arm:resolved->second->switchCases)branch.switchCases.push_back({arm.value,arm.target});
                 }
             }
+            // A default is unreachable only when every proved target is an edge here
+            // and nothing else about the function's flow is open.
+            if(!function.incomplete && !out->insns.empty() && out->insns.back().op==MintOp::kBranchInd && out->insns.back().address==cursor)
+                for(const auto& jump:function.resolvedIndirectJumps) {
+                    if(jump.branch!=cursor)continue;
+                    out->insns.back().targetsProven=jump.targetsProven && !jump.targets.empty() &&
+                        std::all_of(jump.targets.begin(),jump.targets.end(),[&](Address target) {
+                            return std::any_of(machineBlock.successors.begin(),machineBlock.successors.end(),[&](const CfgEdge& edge) {
+                                return function.cfg.blocks()[edge.target].start==target;
+                            });
+                        });
+                    break;
+                }
             const auto tail=tailCalls.find(cursor);
             if(tail!=tailCalls.end() && !out->insns.empty() && machineBlock.successors.empty()) {
                 auto& branch=out->insns.back();
@@ -234,6 +281,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             ++out->machineInsnCount;
         }
 
+        closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
         block.insnCount = builder.insnCount() - block.firstInsn;
         for (const CfgEdge& edge : machineBlock.successors) {
             block.successors.push_back(edge.target);

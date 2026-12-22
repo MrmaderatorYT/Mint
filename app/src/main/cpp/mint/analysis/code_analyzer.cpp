@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/guarded_switch.h"
 #include "mint/analysis/x86_switch_recovery.h"
 
 #include <algorithm>
@@ -6,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <set>
 #include <utility>
 
 #include "mint/base/log.h"
@@ -26,99 +28,6 @@ const std::vector<Address> kNoCallers;
 bool isJniExport(const std::string& name) {
     if (name == "JNI_OnLoad" || name == "JNI_OnUnload") return true;
     return name.compare(0, 5, "Java_") == 0;
-}
-
-std::string cleanOperand(std::string value) {
-    while (!value.empty() &&
-           (std::isspace(static_cast<unsigned char>(value.front())) ||
-            value.front() == '[')) {
-        value.erase(value.begin());
-    }
-    while (!value.empty() &&
-           (std::isspace(static_cast<unsigned char>(value.back())) ||
-            value.back() == ']')) {
-        value.pop_back();
-    }
-    return value;
-}
-
-std::vector<std::string> commaFields(const std::string& operands) {
-    std::vector<std::string> fields;
-    size_t start = 0;
-    while (start <= operands.size()) {
-        const size_t comma = operands.find(',', start);
-        fields.push_back(cleanOperand(
-            operands.substr(start, comma == std::string::npos
-                                       ? std::string::npos : comma - start)));
-        if (comma == std::string::npos) break;
-        start = comma + 1;
-    }
-    return fields;
-}
-
-bool registerNumber(const std::string& operand, unsigned* number) {
-    const std::string value = cleanOperand(operand);
-    if (value.size() < 2 || (value[0] != 'x' && value[0] != 'w')) return false;
-    char* end = nullptr;
-    const unsigned long parsed = std::strtoul(value.c_str() + 1, &end, 10);
-    if (end == value.c_str() + 1 || *end != '\0' || parsed > 30) return false;
-    *number = static_cast<unsigned>(parsed);
-    return true;
-}
-
-bool immediateValue(const std::string& operand, u64* value) {
-    std::string text = cleanOperand(operand);
-    if (!text.empty() && text[0] == '#') text.erase(text.begin());
-    char* end = nullptr;
-    const unsigned long long parsed = std::strtoull(text.c_str(), &end, 0);
-    if (end == text.c_str() || *end != '\0') return false;
-    *value = static_cast<u64>(parsed);
-    return true;
-}
-
-bool shiftAmount(const std::string& operand, unsigned* shift) {
-    const std::string text = cleanOperand(operand);
-    if (text.compare(0, 3, "lsl") != 0) return false;
-    const size_t marker = text.find('#');
-    if (marker == std::string::npos) return false;
-    u64 value = 0;
-    if (!immediateValue(text.substr(marker), &value) || value >= 63) return false;
-    *shift = static_cast<unsigned>(value);
-    return true;
-}
-
-struct ArmWindowInsn {
-    Address address = 0;
-    std::string mnemonic;
-    std::vector<std::string> operands;
-};
-
-bool functionExtent(const ElfImage& image, Address entry,
-                    Address* low, Address* high) {
-    const ElfSymbol* best = nullptr;
-    for (const ElfSymbol& symbol : image.symbols()) {
-        if (!symbol.isFunction() || symbol.undefined || symbol.value != entry ||
-            symbol.size == 0) {
-            continue;
-        }
-        if (best == nullptr || symbol.size < best->size) best = &symbol;
-    }
-    if (best == nullptr ||
-        best->value > std::numeric_limits<Address>::max() - best->size) {
-        return false;
-    }
-    *low = best->value;
-    *high = best->value + best->size;
-    return true;
-}
-
-i64 signedTableEntry(u64 value, u32 width) {
-    if (width == 0 || width >= 8) return static_cast<i64>(value);
-    const unsigned bits = width * 8;
-    const u64 sign = u64(1) << (bits - 1);
-    const u64 mask = (u64(1) << bits) - 1;
-    value &= mask;
-    return static_cast<i64>((value ^ sign) - sign);
 }
 
 /// A RIP-relative branch through an immutable pointer slot is independent of
@@ -157,183 +66,6 @@ bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
         image.memory().viewAt(slot, image.pointerSize()).size() != image.pointerSize() ||
         !image.resolvePointer(slot, target)) return false;
     return image.memory().isExecutable(*target);
-}
-
-/// Recovers the compact AArch64 PIC switch emitted by Clang:
-///
-///   cmp   wIndex, #max
-///   adr   xTable, table
-///   adr   xBase, case0
-///   ldrh  wEntry, [xTable, xIndex, lsl #1]
-///   add   xTarget, xBase, xEntry, lsl #2
-///   br    xTarget
-///
-/// This runs during descent, before CodeMap is finalised, so following the
-/// targets brings the case bodies into the function instead of discovering a
-/// table only after the CFG has already lost them.
-bool recoverArm64PicSwitch(const ElfImage& image, Disassembler* disassembler,
-                           Address functionEntry, Address branch,
-                           std::vector<Address>* targets) {
-    targets->clear();
-    if (image.arch() != Arch::kAArch64 || branch < 4) return false;
-
-    DecodedInsn branchInsn;
-    ByteView branchBytes = image.memory().viewAt(branch, 4);
-    if (branchBytes.size() < 4 ||
-        !disassembler->decodeVerbose(branch, branchBytes, &branchInsn) ||
-        branchInsn.mnemonic != "br") {
-        return false;
-    }
-    const std::vector<std::string> branchFields =
-        commaFields(branchInsn.operands);
-    unsigned targetRegister = 0;
-    if (branchFields.size() != 1 ||
-        !registerNumber(branchFields[0], &targetRegister)) {
-        return false;
-    }
-
-    std::vector<ArmWindowInsn> window;
-    constexpr unsigned kWindow = 20;
-    const Address earliest =
-        branch >= kWindow * 4 ? branch - kWindow * 4 : 0;
-    for (Address address = earliest; address < branch; address += 4) {
-        DecodedInsn decoded;
-        ByteView bytes = image.memory().viewAt(address, 4);
-        if (bytes.size() < 4 ||
-            !disassembler->decodeVerbose(address, bytes, &decoded)) {
-            continue;
-        }
-        window.push_back(
-            ArmWindowInsn{address, decoded.mnemonic,
-                          commaFields(decoded.operands)});
-    }
-
-    int addPosition = -1;
-    unsigned baseRegister = 0;
-    unsigned entryRegister = 0;
-    unsigned targetShift = 0;
-    for (int i = static_cast<int>(window.size()) - 1; i >= 0; --i) {
-        const ArmWindowInsn& candidate = window[static_cast<size_t>(i)];
-        if (candidate.mnemonic != "add" || candidate.operands.size() != 4) {
-            continue;
-        }
-        unsigned destination = 0;
-        if (registerNumber(candidate.operands[0], &destination) &&
-            destination == targetRegister &&
-            registerNumber(candidate.operands[1], &baseRegister) &&
-            registerNumber(candidate.operands[2], &entryRegister) &&
-            shiftAmount(candidate.operands[3], &targetShift)) {
-            addPosition = i;
-            break;
-        }
-    }
-    if (addPosition < 0) return false;
-
-    int loadPosition = -1;
-    unsigned tableRegister = 0;
-    unsigned indexRegister = 0;
-    unsigned tableShift = 0;
-    u32 entryWidth = 0;
-    bool signedEntry = false;
-    for (int i = addPosition - 1; i >= 0; --i) {
-        const ArmWindowInsn& candidate = window[static_cast<size_t>(i)];
-        if (candidate.operands.size() != 4) continue;
-        if (candidate.mnemonic == "ldrb") entryWidth = 1;
-        else if (candidate.mnemonic == "ldrh") entryWidth = 2;
-        else if (candidate.mnemonic == "ldr") entryWidth = 4;
-        else if (candidate.mnemonic == "ldrsb") {
-            entryWidth = 1;
-            signedEntry = true;
-        } else if (candidate.mnemonic == "ldrsh") {
-            entryWidth = 2;
-            signedEntry = true;
-        } else if (candidate.mnemonic == "ldrsw") {
-            entryWidth = 4;
-            signedEntry = true;
-        } else {
-            continue;
-        }
-        unsigned destination = 0;
-        if (registerNumber(candidate.operands[0], &destination) &&
-            destination == entryRegister &&
-            registerNumber(candidate.operands[1], &tableRegister) &&
-            registerNumber(candidate.operands[2], &indexRegister) &&
-            shiftAmount(candidate.operands[3], &tableShift)) {
-            loadPosition = i;
-            break;
-        }
-        entryWidth = 0;
-        signedEntry = false;
-    }
-    if (loadPosition < 0 || entryWidth == 0 ||
-        (u64(1) << tableShift) < entryWidth) {
-        return false;
-    }
-
-    Address tableBase = 0;
-    Address targetBase = 0;
-    bool haveTableBase = false;
-    bool haveTargetBase = false;
-    u32 count = 0;
-    for (int i = loadPosition - 1; i >= 0; --i) {
-        const ArmWindowInsn& candidate = window[static_cast<size_t>(i)];
-        if (candidate.mnemonic == "adr" && candidate.operands.size() == 2) {
-            unsigned destination = 0;
-            u64 immediate = 0;
-            if (!registerNumber(candidate.operands[0], &destination) ||
-                !immediateValue(candidate.operands[1], &immediate)) {
-                continue;
-            }
-            if (!haveTableBase && destination == tableRegister) {
-                tableBase = immediate;
-                haveTableBase = true;
-            }
-            if (!haveTargetBase && destination == baseRegister) {
-                targetBase = immediate;
-                haveTargetBase = true;
-            }
-        }
-        if (candidate.mnemonic == "cmp" && candidate.operands.size() == 2) {
-            unsigned compared = 0;
-            u64 maximum = 0;
-            if (registerNumber(candidate.operands[0], &compared) &&
-                compared == indexRegister &&
-                immediateValue(candidate.operands[1], &maximum) &&
-                maximum < 256) {
-                count = static_cast<u32>(maximum + 1);
-            }
-        }
-    }
-    if (!haveTableBase || !haveTargetBase || count < 2) return false;
-
-    Address functionLow = 0;
-    Address functionHigh = 0;
-    if (!functionExtent(image, functionEntry, &functionLow, &functionHigh)) {
-        return false;
-    }
-
-    const u64 tableStride = u64(1) << tableShift;
-    const u64 targetScale = u64(1) << targetShift;
-    for (u32 index = 0; index < count; ++index) {
-        u64 raw = 0;
-        const Address slot = tableBase + u64(index) * tableStride;
-        if (!image.memory().read(slot, &raw, entryWidth)) return false;
-        const i64 entry = signedEntry ? signedTableEntry(raw, entryWidth)
-                                      : static_cast<i64>(raw);
-        const Address target = static_cast<Address>(
-            static_cast<i64>(targetBase) +
-            entry * static_cast<i64>(targetScale));
-        if (target < functionLow || target >= functionHigh ||
-            !image.memory().isExecutable(target)) {
-            targets->clear();
-            return false;
-        }
-        if (std::find(targets->begin(), targets->end(), target) ==
-            targets->end()) {
-            targets->push_back(target);
-        }
-    }
-    return targets->size() >= 2;
 }
 
 }  // namespace
@@ -586,9 +318,12 @@ bool CodeAnalyzer::recoverBranchTargets(const ElfImage& image, Address functionE
     else if (const auto* proven = provenIndirectSite(functionEntry, record.address, false)) {
         for (const auto& target : proven->targets) targets->push_back(target.address);
     }
-    else if (!recoverArm64PicSwitch(image, &disassembler_, functionEntry, record.address, targets)) return false;
-    targets->erase(std::remove_if(targets->begin(), targets->end(),
-                  [this](Address target) { return excluded(target); }), targets->end());
+    // Dropping an excluded target would present a partial edge set as resolved.
+    if (targets->empty() || std::any_of(targets->begin(), targets->end(),
+                                        [this](Address target) { return excluded(target); })) {
+        targets->clear();
+        return false;
+    }
     return true;
 }
 
@@ -771,11 +506,14 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
                 {
                     std::vector<Address> targets;
                     if (recoverBranchTargets(image, function.entry, record, &targets)) {
-                        if (const auto* proven = provenIndirectSite(function.entry, record.address, false))
-                            for (const auto& target : proven->targets) branchModeHints_[target.address] = target.decodeArch;
                         ResolvedIndirectJump jump; jump.branch=record.address;jump.targets=targets;
-                        if(const auto* proven=provenIndirectSite(function.entry,record.address,false))
-                            if(!proven->switchTable.switchCases.empty()) {jump=proven->switchTable;jump.targets=targets;}
+                        if (const auto* proven = provenIndirectSite(function.entry, record.address, false)) {
+                            for (const auto& target : proven->targets) branchModeHints_[target.address] = target.decodeArch;
+                            // Candidate edges bring case bodies in; they never close the CFG.
+                            if (proven->candidate) function.incomplete = true;
+                            else if (!proven->switchTable.switchCases.empty()) {jump=proven->switchTable;jump.targets=targets;}
+                            jump.targetsProven = proven->complete && !proven->candidate && !proven->discoveryOnly;
+                        }
                         function.resolvedIndirectJumps.push_back(std::move(jump));
                         for (Address target : targets) follow(target);
                     } else {
@@ -1506,23 +1244,24 @@ const IndirectFlowSite* CodeAnalyzer::provenIndirectSite(Address entry, Address 
     const auto report = indirectFlowReports_.find(entry);
     if (report == indirectFlowReports_.end()) return nullptr;
     for (const auto& site : report->second.sites)
-        if (site.address == address && site.call == call && site.complete && !site.targets.empty()) return &site;
+        if (site.address == address && site.call == call && (site.complete || site.candidate) && !site.targets.empty()) return &site;
     return nullptr;
 }
 
 bool CodeAnalyzer::sameProvenFlow(const IndirectFlowReport& a, const IndirectFlowReport& b) {
-    using Key = std::tuple<Address, bool, Address, Arch, bool>;
+    using Key = std::tuple<Address, bool, Address, Arch, bool, bool>;
     auto keys = [](const IndirectFlowReport& report) {
         std::vector<Key> result;
-        for (const auto& site : report.sites) if (site.complete)
-            for (const auto& target : site.targets) result.emplace_back(site.address, site.call, target.address, target.decodeArch,site.discoveryOnly);
+        for (const auto& site : report.sites) if (site.complete || site.candidate)
+            for (const auto& target : site.targets)
+                result.emplace_back(site.address, site.call, target.address, target.decodeArch, site.discoveryOnly, site.candidate);
         std::sort(result.begin(), result.end());
         return result;
     };
     auto cases=[](const IndirectFlowReport& report) {
         using CaseKey=std::tuple<Address,Address,u64,u8,Address,u64,Address>;
         std::vector<CaseKey> result;
-        for(const auto& site:report.sites)if(site.complete)for(const auto& item:site.switchTable.switchCases)
+        for(const auto& site:report.sites)if(site.complete||site.candidate)for(const auto& item:site.switchTable.switchCases)
             result.emplace_back(site.address,site.switchTable.selectorAddress,site.switchTable.selectorRegister,
                 site.switchTable.selectorWidth,site.switchTable.table,item.value,item.target);
         std::sort(result.begin(),result.end());return result;
@@ -1622,24 +1361,152 @@ Status CodeAnalyzer::proveIndirectFlow(const ElfImage& image, const Function& fu
         const auto old=std::find_if(report->sites.begin(),report->sites.end(),[&](const auto& other){return !other.call&&other.address==site.address;});
         if(old==report->sites.end())report->sites.push_back(std::move(site));else *old=std::move(site);
     }
+    bool weakened = false;
+    if (function.decodeArch == Arch::kAArch64 && function.indirectJumps != 0) {
+        const auto publish = [&](GuardedSwitch table, const char* reason) {
+            IndirectFlowSite site;
+            site.address = table.jump.branch;
+            site.candidate = true;
+            site.confidence = IndirectFlowConfidence::kPartial;
+            site.dependencies = std::move(table.dependencies);
+            for (Address target : table.jump.targets) site.targets.push_back({target, target, Arch::kAArch64});
+            site.switchTable = std::move(table.jump);
+            site.provenance = {"guarded AArch64 switch table"};
+            site.reason = reason;
+            const auto old = std::find_if(report->sites.begin(), report->sites.end(),
+                [&](const auto& other) { return !other.call && other.address == site.address; });
+            if (old == report->sites.end()) report->sites.push_back(std::move(site)); else *old = std::move(site);
+        };
+        std::vector<GuardedSwitch> guarded;
+        const bool searched = recoverGuardedSwitches(image, ssa, &guarded).ok();
+        if (searched) for (auto& table : guarded)
+            publish(std::move(table), "guarded immutable table; the function around it is not closed");
+        // Case bodies can defeat a proof that held before they were known, for
+        // example through an instruction with unmodelled register effects. The
+        // table is then still worth following, but it can no longer be complete.
+        constexpr unsigned kMaxReducedGraphs = 8;
+        unsigned reduced = 0;
+        if (searched) for (const auto& jump : function.resolvedIndirectJumps) {
+            const auto* record = code_.find(jump.branch);
+            if (!record || record->hasKnownTarget() ||
+                std::any_of(report->sites.begin(), report->sites.end(), [&](const auto& site) {
+                    return !site.call && site.address == jump.branch && (site.complete || site.candidate);
+                })) continue;
+            weakened = true;
+            if (++reduced > kMaxReducedGraphs) break;
+            Function without = withoutIndirectEdges(checked, jump.branch);
+            IrFunction reducedIr;
+            SsaFunction reducedSsa;
+            if (!lifter.liftFunction(without, image.memory(), &reducedIr).ok() || !reducedIr.verify().empty()) continue;
+            normalizeRegisterAccesses(&reducedIr);
+            if (!buildSsa(reducedIr, &reducedSsa).ok() || !reducedSsa.verify().empty() ||
+                !recoverGuardedSwitches(image, reducedSsa, &guarded).ok()) continue;
+            for (auto& table : guarded) if (table.jump.branch == jump.branch)
+                publish(std::move(table), "guarded immutable table; its case bodies defeat the dominance or value proof");
+        }
+    }
     for (auto& site : report->sites) {
         const auto* record = code_.find(site.address);
-        if (!record || (site.call ? record->flow != FlowKind::kIndirectCall : record->flow != FlowKind::kIndirectJump)) site.complete = false;
+        if (!record || (site.call ? record->flow != FlowKind::kIndirectCall : record->flow != FlowKind::kIndirectJump)) site.complete = site.candidate = false;
         for (const auto& target : site.targets) {
             const auto mode = instructionArchitectures_.find(target.address);
             if (excluded(target.address) || (mode != instructionArchitectures_.end() && mode->second != target.decodeArch) ||
-                (!site.switchTable.switchCases.empty()&&target.address!=function.entry&&functionBoundaries_.count(target.address))) site.complete = false;
+                (!site.switchTable.switchCases.empty()&&target.address!=function.entry&&functionBoundaries_.count(target.address))) site.complete = site.candidate = false;
         }
         if (!site.complete && site.confidence == IndirectFlowConfidence::kProven) {
             site.confidence = IndirectFlowConfidence::kPartial;
             site.reason = "target conflicts with authoritative data, instruction ownership or decode mode";
         }
     }
+    // A guard dominates its dispatcher only on a graph with no missing edge, so
+    // all guarded tables of a function are accepted together or not at all.
+    if (!weakened && std::any_of(report->sites.begin(), report->sites.end(), [](const auto& site) { return site.candidate; }) &&
+        closedOverIndirectJumps(function, *report)) {
+        for (auto& site : report->sites) if (site.candidate) {
+            site.candidate = false;
+            site.complete = true;
+            site.confidence = IndirectFlowConfidence::kProven;
+            site.reason = "dominating guard, immutable table and every case decoded in a closed CFG";
+        }
+    }
     return Status::success();
+}
+
+Function CodeAnalyzer::withoutIndirectEdges(const Function& function, Address branch) const {
+    Function result = function;
+    result.resolvedIndirectJumps.erase(
+        std::remove_if(result.resolvedIndirectJumps.begin(), result.resolvedIndirectJumps.end(),
+                       [&](const auto& jump) { return jump.branch == branch; }),
+        result.resolvedIndirectJumps.end());
+    const auto& blocks = function.cfg.blocks();
+    std::vector<u8> seen(blocks.size(), 0);
+    std::vector<u32> pending;
+    const auto visit = [&](u32 id) {
+        if (id < seen.size() && !seen[id]) { seen[id] = 1; pending.push_back(id); }
+    };
+    for (const auto& block : blocks) if (block.contains(function.entry)) visit(block.id);
+    while (!pending.empty()) {
+        const auto& block = blocks[pending.back()];
+        pending.pop_back();
+        for (const auto& edge : block.exceptionSuccessors) visit(edge.target);
+        if (block.terminator == FlowKind::kIndirectJump && block.contains(branch)) continue;
+        for (const auto& edge : block.successors) visit(edge.target);
+    }
+    const auto reached = [&](Address address) {
+        return std::any_of(blocks.begin(), blocks.end(),
+                           [&](const auto& block) { return seen[block.id] && block.contains(address); });
+    };
+    result.instructions.clear();
+    for (const auto& block : blocks) {
+        if (!seen[block.id]) continue;
+        const auto first = std::lower_bound(function.instructions.begin(), function.instructions.end(), block.start);
+        const auto last = std::lower_bound(first, function.instructions.end(), block.end);
+        result.instructions.insert(result.instructions.end(), first, last);
+    }
+    std::sort(result.instructions.begin(), result.instructions.end());
+    result.exceptionRegions.erase(
+        std::remove_if(result.exceptionRegions.begin(), result.exceptionRegions.end(),
+                       [&](const auto& region) { return !reached(region.landingPad); }),
+        result.exceptionRegions.end());
+    result.cfg = ControlFlowGraph::build(code_, result.instructions, result.entry,
+                                         result.resolvedIndirectJumps, result.exceptionRegions);
+    return result;
+}
+
+bool CodeAnalyzer::closedOverIndirectJumps(const Function& function, const IndirectFlowReport& report) const {
+    if (stats_.reachedInstructionLimit || function.undecodableSites ||
+        (function.exceptionSupport != ExceptionSupport::kAbsent &&
+         function.exceptionSupport != ExceptionSupport::kDecoded)) return false;
+    for (Address address : function.instructions) {
+        const auto* record = code_.find(address);
+        if (!record) return false;
+        if (record->flow != FlowKind::kIndirectJump) continue;
+        std::vector<Address> targets;
+        if (record->hasKnownTarget()) targets.push_back(record->target);
+        else {
+            const auto site = std::find_if(report.sites.begin(), report.sites.end(),
+                [&](const auto& item) { return !item.call && item.address == address; });
+            if (site == report.sites.end() || (!site->complete && !site->candidate)) return false;
+            for (const auto& target : site->targets) {
+                if (site->candidate && !std::binary_search(function.instructions.begin(),
+                                                           function.instructions.end(), target.address)) return false;
+                targets.push_back(target.address);
+            }
+        }
+        // The proof ran on this graph, so its edges must already be in it.
+        const auto edges = std::find_if(function.resolvedIndirectJumps.begin(), function.resolvedIndirectJumps.end(),
+            [&](const auto& jump) { return jump.branch == address; });
+        if (edges == function.resolvedIndirectJumps.end() || edges->targets != targets) return false;
+    }
+    return true;
 }
 
 Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
     std::map<Address, IndirectFlowReport> proofs;
+    // Guarded AArch64 tables that vanished once other tables' case bodies were
+    // known. Proposing one again would only repeat the same discovery until the
+    // round limit.
+    std::set<std::pair<Address, Address>> refuted;
     Options effective = options;
     // Discovery can repeat when proven SSA edges expose previously unseen
     // blocks. Expose phase progress instead of prematurely reporting 100%.
@@ -1669,6 +1536,23 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
             }
             if (!report.sites.empty() || !report.tailCalls.empty()) current.emplace(function.entry, std::move(report));
         }
+        const auto guardedTable = [](const IndirectFlowSite& site) {
+            return (site.complete || site.candidate) && !site.switchTable.switchCases.empty() &&
+                   !site.targets.empty() && site.targets.front().decodeArch == Arch::kAArch64;
+        };
+        for (const auto& pair : proofs) for (const auto& site : pair.second.sites) {
+            if (!guardedTable(site)) continue;
+            const auto found = current.find(pair.first);
+            if (found == current.end() || std::none_of(found->second.sites.begin(), found->second.sites.end(),
+                    [&](const auto& now) { return now.address == site.address && guardedTable(now); }))
+                refuted.emplace(pair.first, site.address);
+        }
+        if (!refuted.empty()) for (auto& pair : current) for (auto& site : pair.second.sites)
+            if (guardedTable(site) && refuted.count({pair.first, site.address})) {
+                site.complete = site.candidate = false;
+                site.confidence = IndirectFlowConfidence::kUnknown;
+                site.reason = "the table proof does not hold once its case bodies are in the CFG";
+            }
         bool changed = false;
         const IndirectFlowReport empty;
         for (const auto& pair : proofs) {
@@ -1681,6 +1565,7 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
         }
         indirectFlowReports_ = current;
         if (!changed) {
+            if (!refuted.empty()) discardedSwitchProposals_ = true;
             bool provisional=false;
             for(const auto& entry:current)for(const auto& site:entry.second.sites)provisional|=site.complete&&site.discoveryOnly;
             if(provisional) {

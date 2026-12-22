@@ -122,3 +122,19 @@ $ python3 docs/user/check_links.py
   patch overwrote — the mark says "stale", it does not re-derive.
 - Header patches are never refused, so an invalid `e_phoff`/`e_shoff` lands as-is; only the
   original values stay in force until re-import.
+
+
+## Lead review and current-tree rerun · 2026-12-22
+
+Lead review found two defects that the report above missed; both were reproduced by new tests first (7 failures):
+
+- `classifyPatch` binary-searched on region ends while regions are sorted by start. With nested regions
+  (tables inside a header range or `__LINKEDIT`) a patch could lose its mark. Now a bounded linear walk.
+- ELF32 header, program header table and section header table were never recorded, contrary to the ELF32
+  bullet under "Limits". They are now exact ranges, and that bullet no longer applies.
+
+Tests: `nestedRegionTests`, `patchBoundaryElf32Tests`. `mint_native_loader_test`: 2305 checks, 0 failures.
+
+Full host ctest on this tree (ASan+UBSan): 115/117. The two failures, `production_upstream_elf64_{aarch64,x86_64}`,
+need the unfetched upstream corpus manifest and failed identically before these edits.
+Per-test list: `quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log`. JNI suite: 270 checks, 0 failures.

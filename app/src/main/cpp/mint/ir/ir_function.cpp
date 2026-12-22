@@ -398,7 +398,10 @@ std::vector<std::string> IrFunction::verify() const {
                 break;
             case MintOp::kCondBranch:
                 if (a.size != 1) report(i, "branch condition is not 1 byte");
-                if (!b.isConstant()) report(i, "branch target is not constant");
+                // A conditional computed transfer (`bxeq r1`) carries its target in a
+                // temporary; anything else here is a lifter defect.
+                if (!b.isConstant() && !(b.isTemp() && b.size == pointerWidth))
+                    report(i, "branch target is neither constant nor a computed address");
                 break;
             default:
                 break;

@@ -53,7 +53,6 @@ private:
     Fact evaluate(SsaId id);
     Fact operation(const SsaInsn& instruction,u8 width);
     bool readOnly(Address at,u8 width,u64* output,bool* relocated);
-    bool binary(MintOp operation,u64 a,u64 b,u8 inputWidth,u8 outputWidth,u64* result);
 };
 bool Recovery::readOnly(Address address,u8 width,u64* output,bool* relocated){
     if(!width || width>8 || address>std::numeric_limits<Address>::max()-width)return false;
@@ -73,24 +72,6 @@ bool Recovery::readOnly(Address address,u8 width,u64* output,bool* relocated){
     }
     u64 result=0;if(!image_.memory().readUnsigned(address,width,&result))return false;
     *output=result&mask(width);return true;
-}
-bool Recovery::binary(MintOp op,u64 a,u64 b,u8 width,u8 outputWidth,u64* result){
-    a&=mask(width);b&=mask(width);u64 value=0;const unsigned bits=width*8;
-    switch(op){
-        case MintOp::kAdd:value=a+b;break;case MintOp::kSub:value=a-b;break;case MintOp::kMul:value=a*b;break;
-        case MintOp::kAnd:value=a&b;break;case MintOp::kOr:value=a|b;break;case MintOp::kXor:value=a^b;break;
-        case MintOp::kEqual:value=a==b;break;case MintOp::kNotEqual:value=a!=b;break;
-        case MintOp::kLessU:value=a<b;break;case MintOp::kLessEqU:value=a<=b;break;
-        case MintOp::kLessS:value=signedValue(a,width)<signedValue(b,width);break;
-        case MintOp::kLessEqS:value=signedValue(a,width)<=signedValue(b,width);break;
-        case MintOp::kShl:value=b>=bits?0:a<<b;break;case MintOp::kShrU:value=b>=bits?0:a>>b;break;
-        case MintOp::kShrS:{const i64 s=signedValue(a,width);value=b>=bits?(s<0?~u64{0}:0):static_cast<u64>(s>>b);break;}
-        case MintOp::kRotL:case MintOp::kRotR:{const unsigned shift=static_cast<unsigned>(b%bits);value=!shift?a:(op==MintOp::kRotL?(a<<shift)|(a>>(bits-shift)):(a>>shift)|(a<<(bits-shift)));break;}
-        case MintOp::kDivU:if(!b)return false;value=a/b;break;case MintOp::kRemU:if(!b)return false;value=a%b;break;
-        case MintOp::kDivS:case MintOp::kRemS:{const i64 sa=signedValue(a,width),sb=signedValue(b,width);if(!sb)return false;if(sa==std::numeric_limits<i64>::min() && sb==-1)return false;value=static_cast<u64>(op==MintOp::kDivS?sa/sb:sa%sb);break;}
-        default:return false;
-    }
-    *result=value&mask(outputWidth);return true;
 }
 Fact Recovery::operation(const SsaInsn& instruction,u8 width){
     if(instruction.dead)return Fact{{},{},0,true};
@@ -130,7 +111,7 @@ Fact Recovery::operation(const SsaInsn& instruction,u8 width){
     const u8 inputWidth=sourceWidth(instruction.use[0]);
     if(!inputWidth || inputWidth>8 || !sourceWidth(instruction.use[1]) || sourceWidth(instruction.use[1])>8)return Fact{{},{},0,true};
     evidence(&out,a);evidence(&out,b);out.provenance|=kArithmetic;
-    for(u64 left:a.values){for(u64 right:b.values){if(!work()){out.unknown=true;break;}u64 result=0;if(binary(instruction.op,left,right,inputWidth,width,&result))out.values.push_back(result);else out.unknown=true;}if(workLimit_)break;}
+    for(u64 left:a.values){for(u64 right:b.values){if(!work()){out.unknown=true;break;}u64 result=0;if(foldIntegerBinary(instruction.op,left,right,inputWidth,width,&result))out.values.push_back(result);else out.unknown=true;}if(workLimit_)break;}
     bound(&out);return out;
 }
 Fact Recovery::evaluate(SsaId id){
@@ -225,6 +206,24 @@ Status Recovery::run(IndirectFlowReport* output){
 }
 }
 
+bool foldIntegerBinary(MintOp op,u64 a,u64 b,u8 width,u8 outputWidth,u64* result){
+    a&=mask(width);b&=mask(width);u64 value=0;const unsigned bits=width*8;
+    switch(op){
+        case MintOp::kAdd:value=a+b;break;case MintOp::kSub:value=a-b;break;case MintOp::kMul:value=a*b;break;
+        case MintOp::kAnd:value=a&b;break;case MintOp::kOr:value=a|b;break;case MintOp::kXor:value=a^b;break;
+        case MintOp::kEqual:value=a==b;break;case MintOp::kNotEqual:value=a!=b;break;
+        case MintOp::kLessU:value=a<b;break;case MintOp::kLessEqU:value=a<=b;break;
+        case MintOp::kLessS:value=signedValue(a,width)<signedValue(b,width);break;
+        case MintOp::kLessEqS:value=signedValue(a,width)<=signedValue(b,width);break;
+        case MintOp::kShl:value=b>=bits?0:a<<b;break;case MintOp::kShrU:value=b>=bits?0:a>>b;break;
+        case MintOp::kShrS:{const i64 s=signedValue(a,width);value=b>=bits?(s<0?~u64{0}:0):static_cast<u64>(s>>b);break;}
+        case MintOp::kRotL:case MintOp::kRotR:{const unsigned shift=static_cast<unsigned>(b%bits);value=!shift?a:(op==MintOp::kRotL?(a<<shift)|(a>>(bits-shift)):(a>>shift)|(a<<(bits-shift)));break;}
+        case MintOp::kDivU:if(!b)return false;value=a/b;break;case MintOp::kRemU:if(!b)return false;value=a%b;break;
+        case MintOp::kDivS:case MintOp::kRemS:{const i64 sa=signedValue(a,width),sb=signedValue(b,width);if(!sb)return false;if(sa==std::numeric_limits<i64>::min() && sb==-1)return false;value=static_cast<u64>(op==MintOp::kDivS?sa/sb:sa%sb);break;}
+        default:return false;
+    }
+    *result=value&mask(outputWidth);return true;
+}
 Status recoverIndirectFlow(const ElfImage& image,const SsaFunction& function,IndirectFlowReport* output,const IndirectFlowOptions& options){
     if(!output || !image.loaded())return Status::error(ErrorCode::kBadFormat,"indirect flow requires a loaded image and output");
     if(options.maxSetSize==0 || options.maxSetSize>256 || options.maxDependencies==0 || options.maxDependencies>4096 ||

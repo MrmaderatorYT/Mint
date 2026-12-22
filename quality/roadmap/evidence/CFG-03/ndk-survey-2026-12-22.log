@@ -1,0 +1,46 @@
+NDK 28.2.13676358 aarch64 libraries, Release build without sanitizers, T = branch, unique targets, proved cases
+== before (47478ea)
+T a0d04 36 0
+T a6048 13 0
+T a779c 24 0
+T f8444 24 0
+T fa18c 24 0
+T 1276c8 49 0
+libc++_shared.so: ok=1 1.19s functions=2885 incomplete=1138 instructions=136628 tables=6 closed=0 labelled=0 cases=0
+T 4ba58 49 0
+libclang_rt.hwasan-aarch64-android.so: ok=1 0.14s functions=954 incomplete=274 instructions=44842 tables=1 closed=0 labelled=0 cases=0
+T f542c 49 0
+libclang_rt.tsan-aarch64-android.so: ok=1 0.53s functions=3107 incomplete=1047 instructions=147912 tables=1 closed=0 labelled=0 cases=0
+T 3d870 36 0
+T 42bb4 13 0
+T 44308 24 0
+T 57c84 49 0
+libclang_rt.ubsan_standalone-aarch64-android.so: ok=1 0.37s functions=967 incomplete=302 instructions=51695 tables=4 closed=0 labelled=0 cases=0
+== after
+T a0d04 36 58
+T a17b0 18 55
+T a6048 13 13
+T a779c 24 57
+T e9310 17 124
+T f8444 24 85
+T fa18c 24 85
+T 1262e4 27 48
+T 1276c8 49 0
+libc++_shared.so: ok=1 2.24s functions=2885 incomplete=1136 instructions=137503 tables=9 closed=3 labelled=8 cases=525
+T 3d37c 16 79
+T 4a674 27 48
+T 4ba58 49 0
+libclang_rt.hwasan-aarch64-android.so: ok=1 0.39s functions=954 incomplete=274 instructions=45715 tables=3 closed=0 labelled=2 cases=127
+T 76e50 16 79
+T d2708 16 16
+T f4048 27 48
+T f542c 49 0
+libclang_rt.tsan-aarch64-android.so: ok=1 1.50s functions=3107 incomplete=1046 instructions=149809 tables=4 closed=1 labelled=3 cases=143
+T 30fa8 16 79
+T 3d870 36 58
+T 3e31c 18 55
+T 42bb4 13 13
+T 44308 24 57
+T 568a0 27 48
+T 57c84 49 0
+libclang_rt.ubsan_standalone-aarch64-android.so: ok=1 0.67s functions=967 incomplete=301 instructions=52767 tables=7 closed=2 labelled=6 cases=310

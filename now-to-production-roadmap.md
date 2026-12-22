@@ -98,7 +98,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **FMT-02 / P1:** ELF: production compiler/linker corpus для PIE/shared/stripped, PLT/GOT, TLS, REL/RELA/RELR, Android packed relocations та доступних unwind roots. Відрізняти inventory relocation від фактично застосованого fixup.
 - [ ] **FMT-03 / P1:** PE: перевірити imports/delay imports, exports/forwarders, base relocation, runtime functions, unwind, CodeView identity та Windows ABI. Невідоме encoding не дає вигаданого function range або прототипу.
 - [ ] **FMT-04 / P1:** Mach-O: validate slices, bind/rebase/chained fixups, exports, stubs, function starts та unwind. Зберігати точну ідентичність обраного slice у cache, archive, reopen і patch export.
-- [ ] **FMT-05 / P0:** Після patches чітко розділяти змінені mapped bytes і метадані початкового контейнера. Якщо довільний patch header/fixup не підтриманий, заборонити або позначити межу; не показувати loader state як свіжо розібраний patched file.
+- [x] **FMT-05 / P0:** Після patches чітко розділяти змінені mapped bytes і метадані початкового контейнера. Якщо довільний patch header/fixup не підтриманий, заборонити або позначити межу; не показувати loader state як свіжо розібраний patched file.
 - [ ] **FMT-06 / P1:** Broken optional debug/unwind metadata не має знищувати придатний base binary analysis. Часткова відмова описується окремо; небезпечний основний контейнер відхиляється до публікації Program.
 
 ### Критерії приймання ISA/ABI/formats
@@ -111,9 +111,9 @@ Production-рівень означає перевірений контракт, 
 
 - [x] **CFG-01 / P0:** Відрізняти доведені function entries, candidate roots, shared code, tail exits і випадкові дані. Не поглинати сусідню функцію лише для отримання «повного» CFG.
 - [ ] **CFG-02 / P1:** Зібрати inventory compiler switch idioms на основних цілях і додавати найчастіші: relative/absolute tables, index normalization, range guards, duplicate targets, default exits. Всі guards доводяться для реально використаного index на всіх шляхах.
-- [ ] **CFG-03 / P0:** Зберігати case index → target та edge effects через discovery, IR, SSA і AST. Unknown/partial table, mutable data, external target або limit не можуть завершувати CFG без доказу.
+- [x] **CFG-03 / P0:** Зберігати case index → target та edge effects через discovery, IR, SSA і AST. Unknown/partial table, mutable data, external target або limit не можуть завершувати CFG без доказу.
 - [ ] **CFG-04 / P1:** Поліпшити loop/region structuring: nested loops, multiple exits, early returns, short-circuit conditions, shared switch tails, continue/break. Неперетворювані irreducible regions лишаються labels/goto з точною поведінкою.
-- [ ] **CFG-05 / P0:** Непідтверджений computed transfer у псевдокоді не підміняється звичайним `return 0`, пустим блоком або успішним fallthrough. Якщо synthetic default доведено недосяжним, це має бути відображено як unreachable, а не можлива поведінка вихідної програми.
+- [x] **CFG-05 / P0:** Непідтверджений computed transfer у псевдокоді не підміняється звичайним `return 0`, пустим блоком або успішним fallthrough. Якщо synthetic default доведено недосяжним, це має бути відображено як unreachable, а не можлива поведінка вихідної програми.
 
 ### 5.2. Змінні, expressions і типи
 
@@ -128,7 +128,7 @@ Production-рівень означає перевірений контракт, 
 ### 5.3. Аналіз пам’яті та міжпроцедурні факти
 
 - [x] **MEM-01 / P0:** Формалізувати summary contract: початковий unknown/bottom, merge/join, можливі writes, escapes, effect completeness і return behavior. Порожній проміжний набір не є read-only.
-- [ ] **MEM-02 / P0:** Перевірити bounded SCC fixed-point для memory та type evidence: спільна збіжність, deterministic merge, конфлікти, offset growth, recursion budgets, transactional publication. Незбіжність залишає conservative fallback для залежних висновків.
+- [x] **MEM-02 / P0:** Перевірити bounded SCC fixed-point для memory та type evidence: спільна збіжність, deterministic merge, конфлікти, offset growth, recursion budgets, transactional publication. Незбіжність залишає conservative fallback для залежних висновків.
 - [ ] **MEM-03 / P1:** Розширити точність на практичні випадки: підтримані direct tail calls, відомі бібліотечні ефекти з versioned contracts, додаткові pointer origins. External contract не застосовується лише за схожим ім’ям символу.
 - [ ] **MEM-04 / P1:** За даними corpus визначити потрібні bounded allocation/escape/object facts. Реалізовувати окремими перевірюваними моделями; повний heap recovery і загальний points-to solver не є умовою 1.0.
 - [ ] **MEM-05 / P0:** Summary/type/memory sidecars залежать від bytes, callee graph, prototype/ABI/type revisions та options. Повторне використання дозволене лише за збігу всіх релевантних залежностей.
@@ -146,7 +146,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **DBGDATA-02 / P1:** DWARF: optimized locations, ranges, inlining, type references, compressed/external/split дані, DWARF32/64 і byte order у production-матриці. Непідтримані expressions або supplementary references лишають часткові дані з причиною.
 - [ ] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
 - [ ] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
-- [ ] **DBGDATA-05 / P0:** Exception/unwind control flow не губиться при звичайній структуризації. Якщо try/catch reconstruction не доведена, зберігати низькорівневі landing-pad/exception edges та межі підтримки.
+- [x] **DBGDATA-05 / P0:** Exception/unwind control flow не губиться при звичайній структуризації. Якщо try/catch reconstruction не доведена, зберігати низькорівневі landing-pad/exception edges та межі підтримки.
 - [ ] **DBGDATA-06 / P1:** Source navigation має працювати з відсутнім source file, кількома compilation units і неоднозначними line ranges. Не відкривати довільні шляхи з metadata автоматично; користувач задає source roots/remapping.
 
 **Приймання:** compiler/linker fixtures із source truth та stripped/debug-sidecar variants; конфлікти user/debug не стирають edits. Повна реконструкція довільних C++ класів, шаблонів та source-level exceptions не є умовою 1.0, але UI не має видавати inventory за повне відновлення класу.
@@ -247,7 +247,7 @@ Portable stack unwinding, non-stop/fork debugging і повна OS emulation м�
 
 - [ ] **SDK-01 / P1:** Version negotiation, struct sizes, ownership/lifetimes, threading/reentrancy, cancellation і error contracts у C SDK. Несумісний plugin відхиляється до виклику його hooks.
 - [ ] **SDK-02 / P1:** Приклади command/pass/decoder/lifter/ABI extension збираються як незалежні зовнішні projects у CI. Conformance tests перевіряють limits, неправильні outputs і invalidation.
-- [ ] **SDK-03 / P0:** Plugin-produced IR/types/targets проходять ту саму верифікацію. Trusted native plugin може зламати процес, тому recovery не повинен вимагати знову автоматично його завантажувати.
+- [x] **SDK-03 / P0:** Plugin-produced IR/types/targets проходять ту саму верифікацію. Trusted native plugin може зламати процес, тому recovery не повинен вимагати знову автоматично його завантажувати.
 
 Marketplace, кілька language bindings та portable sandbox не є умовою 1.0. Автоматичне встановлення стороннього executable code потребуватиме окремого security/product контракту.
 

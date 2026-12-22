@@ -120,3 +120,14 @@ Commands (ASan+UBSan host build, `MINT_HOST_SANITIZE=ON`, no sanitizer report):
   component reports `kBudget` but not which edge was cut.
 - Behaviour on a real corpus is unchanged (no new facts); this task only made the existing
   bounds, determinism and fallbacks explicit and tested.
+
+
+## Lead review and current-tree rerun · 2026-12-22
+
+Lead review of `solveComponent`/`worstReason` found no defect; no code changed.
+Rerun: `mint_interprocedural_memory_tests` 4844 checks, `mint_interprocedural_types_test` 272 checks; all pass.
+`program_recovery` and `real_exception_metadata`, listed above as failing in other lanes, now pass.
+
+Full host ctest on this tree (ASan+UBSan): 115/117. The two failures, `production_upstream_elf64_{aarch64,x86_64}`,
+need the unfetched upstream corpus manifest and failed identically before these edits.
+Per-test list: `quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log`. JNI suite: 270 checks, 0 failures.

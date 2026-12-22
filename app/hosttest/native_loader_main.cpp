@@ -879,6 +879,81 @@ void patchBoundaryTests() {
     expect(edge.patchedMetadata().empty() && !edge.patchedHeader(), "reset clears the boundary marks");
 }
 
+// Regions nest in real containers: `.debug_*` inside __LINKEDIT, or a header
+// range that spans the tables behind it. Sorting by start says nothing about the
+// ends, so a nested short region must not hide the long one that covers a patch.
+void nestedRegionTests() {
+    const std::vector<ContainerRegion> regions{
+        {0x1000, 0x2000, "outer header", true},
+        {0x1040, 0x1080, "inner table", false},
+        {0x1100, 0x1140, "second table", false},
+        {0x3000, 0x3010, "far table", false}};
+    const auto outerOnly = classifyPatch(regions, 0x1800, 4);
+    expect(outerOnly.header && outerOnly.regions == std::vector<std::string>{"outer header"},
+           "a patch behind nested regions still marks the region that covers it");
+    const auto both = classifyPatch(regions, 0x1050, 1);
+    expect(both.header && both.regions == std::vector<std::string>({"outer header", "inner table"}),
+           "a patch inside a nested region marks both");
+    expect(!classifyPatch(regions, 0x2000, 0x1000).metadata(),
+           "the gap between regions stays unmarked");
+    expect(!classifyPatch(regions, 0x3010, 1).metadata(), "region ends are exclusive");
+    expect(classifyPatch(regions, 0x3000, 1).regions == std::vector<std::string>{"far table"},
+           "a region after nested ones is found");
+}
+
+// ELF32 has different header offsets from ELF64; its header and both tables are
+// the same boundary.
+void patchBoundaryElf32Tests() {
+    std::vector<u8> bytes(0x600, 0);
+    std::memcpy(bytes.data(), elf::kMagic, sizeof(elf::kMagic));
+    bytes[elf::kEiClass] = 1;
+    bytes[elf::kEiData] = elf::kElfData2Lsb;
+    bytes[6] = 1;
+    put<u16>(bytes, 0x10, elf::kEtDyn);
+    put<u16>(bytes, 0x12, 3);
+    put<u32>(bytes, 0x14, 1);
+    put<u32>(bytes, 0x18, 0x1100);
+    put<u32>(bytes, 0x1c, 0x34);
+    put<u32>(bytes, 0x20, 0x400);
+    put<u16>(bytes, 0x28, 0x34);
+    put<u16>(bytes, 0x2a, 32);
+    put<u16>(bytes, 0x2c, 1);
+    put<u16>(bytes, 0x2e, 40);
+    put<u16>(bytes, 0x30, 2);
+    put<u32>(bytes, 0x34, elf::kPtLoad);
+    put<u32>(bytes, 0x3c, 0x1000);
+    put<u32>(bytes, 0x44, 0x600);
+    put<u32>(bytes, 0x48, 0x600);
+    put<u32>(bytes, 0x4c, elf::kPfR | elf::kPfX);
+    put<u32>(bytes, 0x42c, elf::kShtProgBits);
+    put<u32>(bytes, 0x430, elf::kShfAlloc | elf::kShfExecInstr);
+    put<u32>(bytes, 0x434, 0x1100);
+    put<u32>(bytes, 0x438, 0x100);
+    put<u32>(bytes, 0x43c, 0x40);
+    bytes[0x100] = 0xc3;
+    const u8 one[] = {0xaa};
+    const struct { Address address; const char* name; } headers[] = {
+        {0x1018, "ELF32 header"}, {0x1033, "ELF32 header"},
+        {0x1034, "program header table"}, {0x1053, "program header table"},
+        {0x1400, "section header table"}, {0x144f, "section header table"}};
+    for (const auto& item : headers) {
+        ElfImage image;
+        expect(image.load(view(bytes)).ok() && image.format() == ImageFormat::kElf32,
+               "ELF32 boundary fixture loads");
+        expect(image.applyPatch(item.address, ByteView(one, 1)).ok(), "ELF32 header patch applies");
+        expect(image.patchedHeader() && marksRegion(image, item.name),
+               "ELF32 header patch is marked as a boundary");
+        expect(image.entryPoint() == 0x1100, "ELF32 entry point is still the original file's");
+    }
+    for (Address address : {Address{0x1054}, Address{0x1110}, Address{0x1450}}) {
+        ElfImage image;
+        expect(image.load(view(bytes)).ok() && image.applyPatch(address, ByteView(one, 1)).ok(),
+               "ELF32 non-metadata patch applies");
+        expect(!image.patchedHeader() && image.patchedMetadata().empty(),
+               "ELF32 bytes outside the header and tables stay unmarked");
+    }
+}
+
 // The mark must be recomputed from the persisted patch list on reopen, and it
 // must reach the surface a user reads load results from.
 void patchBoundarySessionTests() {
@@ -976,6 +1051,8 @@ int main(int argc, char** argv) {
     elfFormatTests();
     elfPatchTests();
     patchBoundaryTests();
+    nestedRegionTests();
+    patchBoundaryElf32Tests();
     patchBoundarySessionTests();
     selectedMachOSessionTests();
     if (argc > 1) {

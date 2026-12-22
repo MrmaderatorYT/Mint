@@ -66,6 +66,13 @@ A body with an exception edge is reported `partial` with the diagnostic
 reconstructed` (`analysis=exception`, worst site first). Both ends are marked in the text,
 so a reader can follow the edge without leaving pseudo-C.
 
+## Regions that span several blocks
+
+One LSDA call site routinely covers a whole `try` body with branches in it. Every block that
+holds a decoded call inside the range gets its own edge to the pad; blocks in the range without
+a call, and calls outside it, get none. Only when no overlapping block holds a decoded call does
+the first overlapping block keep the edge.
+
 ## Rules
 
 1. A validated pad address is a block leader. A pad is never absorbed into the block
@@ -94,7 +101,7 @@ pad; that is what the phi is for.
 ### Known approximation: the edge is block-scoped
 
 `ExceptionCfgEdge` carries no source instruction. The LSDA region carries a start address,
-and `cfg.cpp` resolves it to the block that contains it, but the block-level edge does not
+and `cfg.cpp` resolves it to the blocks with a call inside the range, but the block-level edge does not
 retain the offset. Consequences:
 
 - the argument is attributed to the block's **first** call, which is the region start when
@@ -117,7 +124,5 @@ which register value is live across the unwinder, only a well-formed join.
   `try`/`catch` nesting: pads are inventoried, not matched.
 - ARM EHABI, SjLj and SEH. Only the Itanium LSDA encodings above are read.
 - Runtime unwinding, cleanup execution and rethrow behaviour.
-- Regions whose protected range spans several blocks are attributed to the first block
-  only; the range end is kept in the region record.
 - A pad that is also another function's entry stays shared code and can end up unresolved
   for the protector, counted rather than guessed.

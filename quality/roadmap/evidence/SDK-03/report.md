@@ -189,3 +189,14 @@ codes of the commands named in §4.
 Unfinished: nothing in SDK-03 itself. Not run here: Android/JNI paths (descriptor-based
 `android_dlopen_ext` loading is compiled but not exercised on a device), and the
 marketplace/binding scope explicitly outside 1.0.
+
+
+## Lead review and current-tree rerun · 2026-12-22
+
+Lead review found no defect; no code changed. No path loads a plugin automatically on reopen; on Android,
+plugins are loaded by explicit request inside `SandboxPluginService`.
+Rerun: Plugin SDK 98 checks, Architecture C SDK 138 checks; all pass. Not exercised on an Android device.
+
+Full host ctest on this tree (ASan+UBSan): 115/117. The two failures, `production_upstream_elf64_{aarch64,x86_64}`,
+need the unfetched upstream corpus manifest and failed identically before these edits.
+Per-test list: `quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log`. JNI suite: 270 checks, 0 failures.

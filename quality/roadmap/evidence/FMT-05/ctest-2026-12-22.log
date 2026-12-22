@@ -1,0 +1,119 @@
+  1/117 Test  #88: production_upstream_elf64_x86_64 .....***Failed    0.36 sec
+  2/117 Test  #87: production_upstream_elf64_aarch64 ....***Failed    0.36 sec
+  3/117 Test  #57: arm_neon_semantics ...................   Passed    5.98 sec
+  4/117 Test #116: project_process_death ................   Passed    6.67 sec
+  5/117 Test  #22: program_state ........................   Passed    7.54 sec
+  6/117 Test  #71: elf64_production_semantics_x86_64 ....   Passed    8.63 sec
+  7/117 Test  #93: scope04_elf64_riscv64_corpus .........   Passed    7.12 sec
+  8/117 Test #102: native_compiler_corpus ...............   Passed    5.76 sec
+  9/117 Test  #94: scope04_elf64_aarch64_be_corpus ......   Passed    6.81 sec
+ 10/117 Test  #92: scope04_elf32_riscv32_corpus .........   Passed    7.40 sec
+ 11/117 Test  #72: elf64_reproducibility_x86_64 .........   Passed    5.57 sec
+ 12/117 Test  #91: scope04_elf32_x86_corpus .............   Passed    7.10 sec
+ 13/117 Test  #90: scope04_elf32_thumb_corpus ...........   Passed    7.06 sec
+ 14/117 Test #101: scope04_macho32_x86_32_corpus ........   Passed    5.10 sec
+ 15/117 Test  #79: determinism_compiler_corpus ..........   Passed    3.10 sec
+ 16/117 Test  #69: elf64_reproducibility_aarch64 ........   Passed    4.24 sec
+ 17/117 Test  #89: scope04_elf32_arm_corpus .............   Passed    6.18 sec
+ 18/117 Test  #12: headless_batch .......................   Passed   25.76 sec
+ 19/117 Test  #52: optimization_soundness_c .............   Passed    1.63 sec
+ 20/117 Test  #32: debugger_protocols ...................   Passed    5.43 sec
+ 21/117 Test  #98: scope04_macho64_aarch64_corpus .......   Passed    3.88 sec
+ 22/117 Test #100: scope04_macho32_arm_corpus ...........   Passed    4.19 sec
+ 23/117 Test  #99: scope04_macho64_x86_64_corpus ........   Passed    4.75 sec
+ 24/117 Test  #96: scope04_pe32plus_x64_corpus ..........   Passed    4.82 sec
+ 25/117 Test  #95: scope04_pe32_x86_corpus ..............   Passed    4.70 sec
+ 26/117 Test  #21: program_migration ....................   Passed    2.97 sec
+ 27/117 Test  #97: scope04_pe32plus_a64_corpus ..........   Passed    4.98 sec
+ 28/117 Test  #61: x86_pic_switch .......................   Passed    5.24 sec
+ 29/117 Test  #68: elf64_production_semantics_aarch64 ...   Passed    5.74 sec
+ 30/117 Test #109: program_migration_debug ..............   Passed    4.35 sec
+ 31/117 Test  #73: x86_pic_switch_compiler_corpus .......   Passed    5.15 sec
+ 32/117 Test  #40: signature_libraries ..................   Passed    2.77 sec
+ 33/117 Test  #70: elf64_semantics_x86_64 ...............   Passed    2.46 sec
+ 34/117 Test  #62: x86_tail_calls .......................   Passed    3.57 sec
+ 35/117 Test  #67: elf64_semantics_aarch64 ..............   Passed    2.39 sec
+ 36/117 Test  #28: assembler ............................   Passed    0.56 sec
+ 37/117 Test  #18: program_cache ........................   Passed   14.45 sec
+ 38/117 Test  #75: x86_tail_call_compiler_corpus ........   Passed    3.27 sec
+ 39/117 Test  #46: floating_atomic_semantics ............   Passed    2.43 sec
+ 40/117 Test  #59: interprocedural_memory_effects .......   Passed    3.23 sec
+ 41/117 Test  #78: riscv_abi_compiler_corpus ............   Passed    1.40 sec
+ 42/117 Test  #30: plugin_sdk ...........................   Passed    0.43 sec
+ 43/117 Test  #11: annotation_merge .....................   Passed    1.26 sec
+ 44/117 Test  #66: interprocedural_type_session .........   Passed    2.77 sec
+ 45/117 Test  #38: stage_boundary_generated_c ...........   Passed    0.98 sec
+ 46/117 Test  #43: external_debug .......................   Passed    0.80 sec
+ 47/117 Test  #54: arm_vfp_semantics ....................   Passed    0.56 sec
+ 48/117 Test  #31: architecture_sdk .....................   Passed    0.32 sec
+ 49/117 Test  #58: interprocedural_session_memory .......   Passed    1.57 sec
+ 50/117 Test  #82: determinism ..........................   Passed    0.86 sec
+ 51/117 Test  #49: riscv_calling_conventions ............   Passed    0.44 sec
+ 52/117 Test  #33: version_tracking .....................   Passed    0.58 sec
+ 53/117 Test  #39: function_origin ......................   Passed    0.46 sec
+ 54/117 Test   #7: big_endian_external_4_64 .............   Passed    0.63 sec
+ 55/117 Test  #19: program_recovery .....................   Passed    2.43 sec
+ 56/117 Test #108: external_debug_integration ...........   Passed    0.57 sec
+ 57/117 Test  #20: invalidation .........................   Passed    0.72 sec
+ 58/117 Test   #6: big_endian_external_4_32 .............   Passed    0.59 sec
+ 59/117 Test  #25: dwarf ................................   Passed    0.54 sec
+ 60/117 Test #117: invalidation_headless ................   Passed    0.72 sec
+ 61/117 Test  #27: lua ..................................   Passed    0.31 sec
+ 62/117 Test   #8: big_endian_external_5_32 .............   Passed    0.61 sec
+ 63/117 Test   #9: big_endian_external_5_64 .............   Passed    0.53 sec
+ 64/117 Test #106: dwarf_program_integration ............   Passed    0.52 sec
+ 65/117 Test  #81: security_open_contract ...............   Passed    0.59 sec
+ 66/117 Test  #15: unwind ...............................   Passed    0.63 sec
+ 67/117 Test  #65: tail_call_generated_c ................   Passed    0.81 sec
+ 68/117 Test  #80: loader_depth .........................   Passed    0.59 sec
+ 69/117 Test #105: big_endian_compiler_corpus ...........   Passed    0.83 sec
+ 70/117 Test  #24: elf32 ................................   Passed    0.78 sec
+ 71/117 Test #114: headless_script ......................   Passed    1.45 sec
+ 72/117 Test  #42: pe32 .................................   Passed    0.75 sec
+ 73/117 Test  #55: debugger_portability .................   Passed    0.49 sec
+ 74/117 Test  #34: indirect_flow ........................   Passed    0.47 sec
+ 75/117 Test  #13: types ................................   Passed    0.41 sec
+ 76/117 Test #111: pdb_program_integration ..............   Passed    0.61 sec
+ 77/117 Test  #14: ssa_opaque_join ......................   Passed    0.72 sec
+ 78/117 Test  #16: native_loaders .......................   Passed    0.87 sec
+ 79/117 Test  #86: function_origin_probe ................   Passed    0.75 sec
+ 80/117 Test #104: big_endian_exceptions ................   Passed    0.80 sec
+ 81/117 Test #113: feature_demo .........................   Passed    0.84 sec
+ 82/117 Test  #77: aapcs_aggregate_compiler_corpus ......   Passed    0.71 sec
+ 83/117 Test  #53: pdb_omap_mapping .....................   Passed    0.87 sec
+ 84/117 Test  #29: native_isa ...........................   Passed    0.87 sec
+ 85/117 Test  #56: microsoft_rtti .......................   Passed    0.76 sec
+ 86/117 Test  #60: interprocedural_type_evidence ........   Passed    0.74 sec
+ 87/117 Test  #23: stack_analysis .......................   Passed    0.68 sec
+ 88/117 Test  #48: codeview_source_lines ................   Passed    0.62 sec
+ 89/117 Test  #76: microsoft_rtti_compiler_corpus .......   Passed    0.11 sec
+ 90/117 Test  #63: tail_call_state ......................   Passed    0.65 sec
+ 91/117 Test #110: cxx_group_reconstruction .............   Passed    0.69 sec
+ 92/117 Test #115: support_matrix_mirror ................   Passed    0.17 sec
+ 93/117 Test  #44: debug_identity_contract ..............   Passed    0.71 sec
+ 94/117 Test  #51: memory_phi_semantics .................   Passed    0.81 sec
+ 95/117 Test #107: real_exception_metadata ..............   Passed    0.26 sec
+ 96/117 Test  #50: aapcs_aggregate_storage ..............   Passed    0.12 sec
+ 97/117 Test  #17: program_platform .....................   Passed    0.76 sec
+ 98/117 Test  #45: analysis_depth .......................   Passed    0.78 sec
+ 99/117 Test #112: headless_summary .....................   Passed    0.14 sec
+100/117 Test  #41: platform_extensions ..................   Passed    0.21 sec
+101/117 Test   #2: big_endian_dwarf_3_32 ................   Passed    0.13 sec
+102/117 Test  #35: interprocedural_prototypes ...........   Passed    0.50 sec
+103/117 Test  #74: x86_pic_switch_copy_elided_corpus ....   Passed    0.18 sec
+104/117 Test   #1: big_endian_dwarf_2_32 ................   Passed    0.11 sec
+105/117 Test  #85: production_corpus_manifest_files .....   Passed    0.08 sec
+106/117 Test  #47: type_recovery_semantics ..............   Passed    0.63 sec
+107/117 Test  #64: tail_call_ir .........................   Passed    0.18 sec
+108/117 Test   #3: big_endian_dwarf_3_64 ................   Passed    0.12 sec
+109/117 Test   #4: big_endian_dwarf_4_64 ................   Passed    0.12 sec
+110/117 Test #103: big_endian_cxx .......................   Passed    0.11 sec
+111/117 Test   #5: big_endian_dwarf_5_64 ................   Passed    0.11 sec
+112/117 Test  #84: production_corpus_manifest ...........   Passed    0.06 sec
+113/117 Test  #10: production_support_matrix ............   Passed    0.06 sec
+114/117 Test  #26: big_endian ...........................   Passed    0.14 sec
+115/117 Test  #36: exception_metadata ...................   Passed    0.11 sec
+116/117 Test  #37: control_flow_ast .....................   Passed    0.44 sec
+117/117 Test  #83: production_elf64_corpus ..............   Passed   74.39 sec
+98% tests passed, 2 tests failed out of 117
+Total Test time (real) =  74.40 sec

@@ -566,6 +566,15 @@ void Arm32Lifter::lift() {
     }
 }
 }
+static bool writesPc(const cs_insn& instruction) {
+    const auto& arm=instruction.detail->arm;
+    if(instruction.id==ARM_INS_BX || instruction.id==ARM_INS_BXJ)return true;
+    for(unsigned n=0;n<arm.op_count;++n) {
+        const auto& operand=arm.operands[n];
+        if(operand.type==ARM_OP_REG && operand.reg==ARM_REG_PC && (operand.access&CS_AC_WRITE))return true;
+    }
+    return false;
+}
 void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     builder.setAddress(instruction.address);
     if(!instruction.detail){builder.emitIntrinsic(static_cast<u16>(instruction.id));return;}
@@ -584,6 +593,32 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     bool safe=fragment.intrinsicCount==0;
     for(const auto& insn:fragment.insns)
         safe &= insn.dest.valid() && !opInfo(insn.op).terminator && insn.op!=MintOp::kLoad && insn.op!=MintOp::kStore && insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd && insn.op!=MintOp::kIntrinsic && insn.op!=MintOp::kTrap;
+    if(!safe && writesPc(instruction)) {
+        // The skipped path changes nothing and continues; the taken path leaves
+        // through a computed target. Only a target free of loads and register
+        // writes may be evaluated before the test, otherwise it stays unknown.
+        bool pure=fragment.intrinsicCount==0 && !fragment.insns.empty() &&
+            (fragment.insns.back().op==MintOp::kBranchInd || fragment.insns.back().op==MintOp::kReturn);
+        for(size_t n=0;pure && n+1<fragment.insns.size();++n) {
+            const auto& insn=fragment.insns[n];
+            pure=insn.dest.isTemp() && !opInfo(insn.op).terminator && insn.op!=MintOp::kLoad;
+        }
+        const auto taken=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
+        const auto target=builder.newTemp(4);
+        if(pure) {
+            const auto base=builder.function()->tempCount;
+            builder.function()->tempCount+=fragment.tempCount;
+            const auto moved=[&](Varnode value){if(value.isTemp())value.offset+=base;return value;};
+            for(size_t n=0;n+1<fragment.insns.size();++n) {
+                const auto& insn=fragment.insns[n];
+                builder.emit(insn.op,moved(insn.dest),moved(insn.a),moved(insn.b),moved(insn.c));
+                builder.function()->insns.back().laneWidth=insn.laneWidth;
+            }
+            builder.emit(MintOp::kCopy,target,moved(fragment.insns.back().a));
+        } else builder.emit(MintOp::kUndefined,target);
+        builder.emit(MintOp::kCondBranch,{},taken,target);
+        return;
+    }
     if(!safe){builder.emitIntrinsic(static_cast<u16>(instruction.id));return;}
     const auto predicate=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
     const auto temporaryBase=builder.function()->tempCount;

@@ -11,13 +11,10 @@ PatchBoundary classifyPatch(const std::vector<ContainerRegion>& regions, Address
     if (length > ~Address{0} - address) return boundary;
 
     const Address end = address + length;
-    // First region that can still intersect: one that ends at or before the
-    // patch start cannot, and everything before it is earlier still.
-    auto it = std::lower_bound(regions.begin(), regions.end(), address,
-                               [](const ContainerRegion& region, Address value) {
-                                   return region.end <= value;
-                               });
-    for (; it != regions.end() && it->start < end; ++it) {
+    // Regions nest (`.debug_*` inside __LINKEDIT, tables inside a header range),
+    // so sorting by start leaves the ends unordered and only the upper bound can
+    // stop the walk early.
+    for (auto it = regions.begin(); it != regions.end() && it->start < end; ++it) {
         if (it->end <= address) continue;
         if (it->header) boundary.header = true;
         if (std::find(boundary.regions.begin(), boundary.regions.end(), it->name) ==

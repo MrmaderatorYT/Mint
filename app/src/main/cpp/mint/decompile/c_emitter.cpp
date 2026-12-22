@@ -812,13 +812,17 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
     const auto emitUnresolved = [&](u32 id, const std::string& indent, bool switchDefault) {
         const auto& block = function.blocks[id];
         const auto* term = block.insnCount ? &function.insns[block.firstInsn + block.insnCount - 1] : nullptr;
-        // An indexed table has a proved domain. Its defensive default is not
-        // a real path of the original program.
-        if (switchDefault && term && !term->switchCases.empty()) {
-            out << indent << "__builtin_unreachable(); /* outside proven switch domain */\n";
+        // An indexed table or a finite target set has a proved domain. Its
+        // defensive default is not a real path of the original program.
+        if (switchDefault && term && (!term->switchCases.empty() || term->targetsProven)) {
+            out << indent << "__builtin_unreachable(); /* outside proven "
+                << (term->switchCases.empty() ? "target set" : "switch domain") << " */\n";
             return;
         }
-        const char* reason = term && term->op == MintOp::kBranchInd ? "Unresolved indirect transfer"
+        // `bxeq r1`: the skipped side is known, the taken side is computed.
+        const bool computed = term && term->op == MintOp::kCondBranch && term->use[1] < function.values.size() &&
+            function.values[term->use[1]].def != SsaDef::kConstant && block.successors.size() == 1;
+        const char* reason = computed || (term && term->op == MintOp::kBranchInd) ? "Unresolved indirect transfer"
             : term && term->op == MintOp::kBranch ? "Branch leaves the recovered function"
             : term && term->op == MintOp::kCondBranch ? "Missing conditional successor"
             : "Missing continuation after recovered block";
@@ -827,6 +831,7 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
         out << indent << "/* " << reason << " */\n";
         if (term && !switchDefault && (term->op == MintOp::kBranchInd || term->op == MintOp::kBranch))
             out << indent << "(void)(" << expr.value(term->use[0]) << "); /* transfer target */\n";
+        if (computed) out << indent << "(void)(" << expr.value(term->use[1]) << "); /* transfer target */\n";
         out << indent << "__builtin_trap(); /* stop at the edge of the recovered code */\n";
     };
 
@@ -953,9 +958,30 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
                     out << "    }\n";
                     continue;
                 }
-                case MintOp::kBranchInd:
-                    emitUnresolved(block.id, "    ", false);
+                case MintOp::kBranchInd: {
+                    if (block.successors.empty()) {
+                        emitUnresolved(block.id, "    ", false);
+                        continue;
+                    }
+                    // The labelled form keeps the same known targets as the AST.
+                    const bool indexed = !insn.switchCases.empty();
+                    out << "    switch ((" << (indexed ? "uint64_t" : "uintptr_t") << ")("
+                        << expr.value(insn.use[indexed ? 1 : 0]) << ")) {\n";
+                    for (u32 successor : block.successors) {
+                        const Address target = function.blocks[successor].start;
+                        if (indexed) {
+                            for (const auto& arm : insn.switchCases)
+                                if (arm.target == target) out << "    case " << arm.value << "ULL:\n";
+                        } else out << "    case 0x" << std::hex << target << std::dec << "ULL:\n";
+                        out << "    {\n";
+                        emitEdgeCopies(block, successor);
+                        out << "        goto " << blockLabel(successor) << ";\n    }\n";
+                    }
+                    out << "    default:\n";
+                    emitUnresolved(block.id, "        ", true);
+                    out << "    }\n";
                     continue;
+                }
                 case MintOp::kAtomicStore:
                     out << "    __atomic_store_n((uint" << unsigned(widthOf(insn.use[1]))*8 << "_t*)(uintptr_t)(" << expr.value(insn.use[0]) << "), " << expr.value(insn.use[1]) << ", __ATOMIC_RELEASE);\n";
                     continue;
@@ -1223,11 +1249,12 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
         const bool ends =
             block.insnCount != 0 &&
             isTerminator(function.insns[block.firstInsn + block.insnCount - 1].op);
-        if (controlFlow && !ends && !block.successors.empty()) {
+        if (controlFlow && !ends && block.successors.size() == 1) {
             emitEdgeCopies(block, block.successors.front());
             out << "    goto " << blockLabel(block.successors.front()) << ";\n";
         }
-        if (controlFlow && !ends && block.successors.empty()) emitUnresolved(block.id, "    ", false);
+        // Several edges without a terminator cannot be a fall-through.
+        if (controlFlow && !ends && block.successors.size() != 1) emitUnresolved(block.id, "    ", false);
         const auto end = static_cast<size_t>(out.tellp());
         if (end > first) addSourceRange(first, end, block);
     };

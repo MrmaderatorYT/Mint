@@ -103,3 +103,18 @@ mint_analysis_depth_tests mint_memory_phi_tests
   pad is inventoried but gains no edge.
 - x86-64 `noexcept` body currently has no call-ending block, so the plain-call negative case
   is exercised on AArch64 and x86-32 only.
+
+
+## Lead review and current-tree rerun · 2026-12-22
+
+Lead review found one lost-edge defect, reproduced by a failing test first: a protected range spanning several
+blocks produced an edge only from its first block. `ControlFlowGraph::build` now attaches an edge from every
+block holding a decoded call inside the range. The "attributed to the first overlapping block" limit above no
+longer applies; the first-block and preceding-block fallbacks remain for ranges with no decoded call.
+
+Test: `multiBlockRegion`. Synthetic 1298 checks; compiler binaries 1598; big-endian AArch64 1394; all pass.
+Still a limit: SSA state on the edge is taken at the block's first call (see the boundary document).
+
+Full host ctest on this tree (ASan+UBSan): 115/117. The two failures, `production_upstream_elf64_{aarch64,x86_64}`,
+need the unfetched upstream corpus manifest and failed identically before these edits.
+Per-test list: `quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log`. JNI suite: 270 checks, 0 failures.

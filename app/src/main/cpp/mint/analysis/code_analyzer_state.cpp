@@ -180,7 +180,7 @@ CodeAnalyzer::Snapshot CodeAnalyzer::snapshot() const {
         function.exitedTo.clear();
         function.entryEvidence = EntryEvidence::kCandidate;
         for(auto& jump:function.resolvedIndirectJumps) {
-            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;
+            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=false;
         }
     }
     result.warnings = warnings_;
@@ -228,6 +228,8 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         if (warning.size() > 4096 || warning.find('\0') != std::string::npos) return invalidState("invalid warning text");
     }
     CodeAnalyzer prepared;
+    // A truncated body never closes a guarded table, here as in discovery.
+    prepared.stats_.reachedInstructionLimit = state.reachedInstructionLimit ? 1 : 0;
     std::vector<Root> roots;
     Status status = prepared.prepareState(image, options, &roots);
     if (!status.ok()) return status;
@@ -372,7 +374,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             relations += jump.targets.size();
         }
         for(auto& jump:function.resolvedIndirectJumps) {
-            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;
+            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=false;
         }
         // Saved targets only describe a candidate CFG. Re-lift exact current
         // bytes and prove its finite target sets before any cached edge or
@@ -388,7 +390,9 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         // Selector/case metadata is transient. Even an in-memory snapshot may
         // not supply trusted labels; reconstruct them from the same fresh proof.
         for(auto& jump:function.resolvedIndirectJumps) {
-            for(const auto& site:proof.sites)if(site.complete&&!site.call&&site.address==jump.branch&&!site.switchTable.switchCases.empty()) {
+            for(const auto& site:proof.sites)if(site.complete&&!site.call&&site.address==jump.branch) {
+                jump.targetsProven = !site.discoveryOnly && !site.candidate;
+                if(site.switchTable.switchCases.empty())break;
                 const auto& table = site.switchTable;
                 jump.switchCases = table.switchCases;
                 jump.selectorAddress = table.selectorAddress;
@@ -399,7 +403,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             }
         }
         if (!proof.sites.empty() || !proof.tailCalls.empty()) {
-            for (const auto& site : proof.sites) if (site.complete)
+            for (const auto& site : proof.sites) if (site.complete || site.candidate)
                 for (const auto& target : site.targets) prepared.branchModeHints_[target.address] = target.decodeArch;
             prepared.indirectFlowReports_[function.entry] = std::move(proof);
         }
@@ -471,8 +475,10 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     follow(record.next()); break;
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
-                    if (jump == resolved.end()) incomplete = true;
-                    else for (Address target : jump->second) follow(target);
+                    if (jump == resolved.end()) { incomplete = true; break; }
+                    if (const auto* site = prepared.provenIndirectSite(function.entry, address, false))
+                        incomplete |= site->candidate;
+                    for (Address target : jump->second) follow(target);
                     break;
                 }
                 case FlowKind::kInvalid: incomplete = true; break;
@@ -600,9 +606,9 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         const auto saved = indirectFlowReports_.find(function.entry);
         // A failed table proof has no complete dependency set. In particular,
         // undo can repair an invalid entry outside all known instructions.
-        // Recheck unresolved x86 dispatchers even for otherwise data-only edits;
+        // Recheck unresolved dispatchers even for otherwise data-only edits;
         // a newly valid proposal must trigger ordinary full case discovery.
-        bool unknownExit = function.decodeArch == Arch::kX86_64 &&
+        bool unknownExit = (function.decodeArch == Arch::kX86_64 || function.decodeArch == Arch::kAArch64) &&
             function.indirectJumps > function.resolvedIndirectJumps.size();
         if(function.decodeArch==Arch::kX86_64)for(auto address:function.instructions) {
             const auto* insn=code_.find(address);

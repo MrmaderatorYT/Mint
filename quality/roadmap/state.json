@@ -64,8 +64,8 @@
       "status": "open"
     }
   },
-  "revision": 174,
-  "roadmap_sha256": "936385565621660b703b675e5db2ba90444ea64a628e6133e479c3b3fc518788",
+  "revision": 188,
+  "roadmap_sha256": "09a6d3de541ccefe0fa9398a8c349b21b9680831f4ace40cb1c40cca1247c9e0",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
@@ -177,10 +177,31 @@
     },
     "CFG-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/CFG-03/report.md",
+        "quality/roadmap/evidence/CFG-03/arm64-switch-before-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-03/arm64-switch-after-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-03/ctest-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-03/jni-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-03/ndk-survey-2026-12-22.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T00:18:56+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:38:16+00:00",
+          "note": "",
+          "owner": "roadmap_c_cfg_03",
+          "status": "in_progress"
+        }
+      ],
+      "note": "AArch64 guarded tables proved over SSA with case maps through IR/SSA/AST; unproved tables stay incomplete candidates. ctest 117/119 (two upstream-corpus tests lack their corpus), JNI 270/0.",
+      "owner": "roadmap_c_cfg_03",
+      "status": "done"
     },
     "CFG-04": {
       "blocked_by": [],
@@ -191,10 +212,29 @@
     },
     "CFG-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/CFG-05/report.md",
+        "quality/roadmap/evidence/CFG-05/computed-transfers-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-05/ctest-2026-12-22.log",
+        "quality/roadmap/evidence/CFG-05/jni-2026-12-22.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T00:39:50+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:47:23+00:00",
+          "note": "",
+          "owner": "roadmap_c_cfg_05",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Unproved computed transfers trap with a reason; proved target sets have an unreachable default; ARM32 conditional PC writes, x86 loop/jrcxz/xbegin/iretq no longer read as fall-through",
+      "owner": "roadmap_c_cfg_05",
+      "status": "done"
     },
     "CORE-01": {
       "blocked_by": [],
@@ -439,18 +479,28 @@
     },
     "DBGDATA-05": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/DBGDATA-05/report.md",
+        "quality/roadmap/evidence/DBGDATA-05/exception-synthetic-2026-12-22.log",
+        "quality/roadmap/evidence/DBGDATA-05/exception-binaries-2026-12-22.log"
+      ],
       "history": [
         {
           "at": "2026-12-14T01:58:05+00:00",
           "note": "",
           "owner": null,
           "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:18:03+00:00",
+          "note": "",
+          "owner": "roadmap_b_dbgdata_05",
+          "status": "in_progress"
         }
       ],
-      "note": "",
+      "note": "Exception edges survive structuring; review fixed lost edges for multi-block protected ranges. Synthetic and four compiler-binary suites pass.",
       "owner": "roadmap_b_dbgdata_05",
-      "status": "in_progress"
+      "status": "done"
     },
     "DBGDATA-06": {
       "blocked_by": [],
@@ -593,18 +643,28 @@
     },
     "FMT-05": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/FMT-05/report.md",
+        "quality/roadmap/evidence/FMT-05/native-loader-2026-12-22.log",
+        "quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log"
+      ],
       "history": [
         {
           "at": "2026-12-14T09:54:58+00:00",
           "note": "",
           "owner": null,
           "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:18:03+00:00",
+          "note": "",
+          "owner": "roadmap_b_fmt_05",
+          "status": "in_progress"
         }
       ],
-      "note": "",
+      "note": "Patched bytes and container metadata are separate marked layers; review fixed nested-region and ELF32 header marks. Loader suite 2305 checks pass.",
       "owner": "roadmap_b_fmt_05",
-      "status": "in_progress"
+      "status": "done"
     },
     "FMT-06": {
       "blocked_by": [],
@@ -701,18 +761,28 @@
     },
     "MEM-02": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/MEM-02/report.md",
+        "quality/roadmap/evidence/MEM-02/memory-2026-12-22.log",
+        "quality/roadmap/evidence/MEM-02/types-2026-12-22.log"
+      ],
       "history": [
         {
           "at": "2026-12-14T09:54:46+00:00",
           "note": "",
           "owner": null,
           "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:18:03+00:00",
+          "note": "",
+          "owner": "roadmap_b_mem_02",
+          "status": "in_progress"
         }
       ],
-      "note": "",
+      "note": "Bounded SCC fixed point is order-independent and transactional with conservative fallback; 4844 memory and 272 type checks pass.",
       "owner": "roadmap_b_mem_02",
-      "status": "in_progress"
+      "status": "done"
     },
     "MEM-03": {
       "blocked_by": [],
@@ -1200,18 +1270,28 @@
     },
     "SDK-03": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/SDK-03/report.md",
+        "quality/roadmap/evidence/SDK-03/plugin-2026-12-22.log",
+        "quality/roadmap/evidence/SDK-03/architecture-2026-12-22.log"
+      ],
       "history": [
         {
           "at": "2026-12-14T02:18:47+00:00",
           "note": "",
           "owner": null,
           "status": "pending"
+        },
+        {
+          "at": "2026-12-22T00:18:03+00:00",
+          "note": "",
+          "owner": "roadmap_b_sdk_03",
+          "status": "in_progress"
         }
       ],
-      "note": "",
+      "note": "Plugin IR/types/targets pass host verification; recovery never auto-loads. Plugin 98 and architecture 138 checks pass on host.",
       "owner": "roadmap_b_sdk_03",
-      "status": "in_progress"
+      "status": "done"
     },
     "SEC-01": {
       "blocked_by": [],
@@ -1927,5 +2007,5 @@
       "status": "pending"
     }
   },
-  "updated": "2026-12-21T18:29:27+00:00"
+  "updated": "2026-12-22T00:47:23+00:00"
 }

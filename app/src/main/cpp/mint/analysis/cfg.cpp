@@ -210,45 +210,61 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
     // never affect the static successors wired above.
     for (const ExceptionRegion& region : exceptionRegions) {
         const u32 to = cfg.blockAt(region.landingPad);
-        // The protecting block is the first block that overlaps the protected
-        // range. Blocks are not contiguous (a terminator or a cut ends one), so a
-        // range can legitimately start after its body ended — the LSDA belongs to
-        // the unwind frame, not to the analysis cut. Those fall back to the block
-        // the range starts in, or to the last block before it, so the edge is kept
-        // instead of being dropped by a body boundary the metadata never saw.
+        // Every block with a call inside the protected range can unwind, so each of
+        // them owns an edge: one call site routinely covers a whole `try` body with
+        // branches in it. When no overlapping block holds a decoded call, the first
+        // overlapping one keeps the edge. Blocks are not contiguous (a terminator or
+        // a cut ends one), so a range can also start after its body ended — the LSDA
+        // belongs to the unwind frame, not to the analysis cut. That falls back to
+        // the last block before it, so the edge is kept instead of being dropped by
+        // a body boundary the metadata never saw.
         const auto overlap = std::lower_bound(
             cfg.blocks_.begin(), cfg.blocks_.end(), region.start,
             [](const BasicBlock& block, Address address) { return block.end <= address; });
-        u32 from = kNoBlock;
-        if (overlap != cfg.blocks_.end() && overlap->start < region.end) {
-            from = overlap->id;
-        } else {
-            const u32 exact = cfg.blockAt(region.start);
-            if (exact != kNoBlock) {
-                from = exact;
+        std::vector<u32> sources;
+        const auto& records = code.instructions();
+        for (auto block = overlap; block != cfg.blocks_.end() && block->start < region.end; ++block) {
+            for (u32 i = 0; i < block->insnCount && block->firstInsn + i < records.size(); ++i) {
+                const InsnRecord& insn = records[block->firstInsn + i];
+                if (insn.address >= region.end) break;
+                if (insn.next() <= region.start) continue;
+                if (insn.flow != FlowKind::kCall && insn.flow != FlowKind::kIndirectCall) continue;
+                sources.push_back(block->id);
+                break;
+            }
+        }
+        if (sources.empty()) {
+            if (overlap != cfg.blocks_.end() && overlap->start < region.end) {
+                sources.push_back(overlap->id);
             } else if (overlap != cfg.blocks_.begin()) {
-                from = (overlap - 1)->id;
+                sources.push_back((overlap - 1)->id);
                 ++cfg.fallbackExceptionEdges_;
             }
         }
-        if (from == kNoBlock || to == kNoBlock || from == to) {
+        if (sources.empty() || to == kNoBlock) {
             ++cfg.unresolvedExceptionEdges_;
             continue;
         }
-        cfg.blocks_[to].landingPad = true;
-        bool duplicate = false;
-        for (ExceptionCfgEdge& edge : cfg.blocks_[from].exceptionSuccessors) {
-            if (edge.target != to) continue;
-            duplicate = true;
-            edge.actions.cleanup |= region.actions.cleanup;
-            edge.actions.catchType |= region.actions.catchType;
-            edge.actions.catchAll |= region.actions.catchAll;
-            edge.actions.exceptionSpecification |= region.actions.exceptionSpecification;
-            break;
-        }
-        if (!duplicate) {
-            cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions});
-            cfg.blocks_[to].exceptionPredecessors.push_back(from);
+        for (const u32 from : sources) {
+            if (from == to) {
+                ++cfg.unresolvedExceptionEdges_;
+                continue;
+            }
+            cfg.blocks_[to].landingPad = true;
+            bool duplicate = false;
+            for (ExceptionCfgEdge& edge : cfg.blocks_[from].exceptionSuccessors) {
+                if (edge.target != to) continue;
+                duplicate = true;
+                edge.actions.cleanup |= region.actions.cleanup;
+                edge.actions.catchType |= region.actions.catchType;
+                edge.actions.catchAll |= region.actions.catchAll;
+                edge.actions.exceptionSpecification |= region.actions.exceptionSpecification;
+                break;
+            }
+            if (!duplicate) {
+                cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions});
+                cfg.blocks_[to].exceptionPredecessors.push_back(from);
+            }
         }
     }
 

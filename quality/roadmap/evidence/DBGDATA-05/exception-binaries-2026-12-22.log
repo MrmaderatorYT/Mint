@@ -1,0 +1,8 @@
+104: <repo>/build/hosttest/corpus/aarch64-be-exceptions.so: 5 frames, 3 LSDAs, 5 landing pads, 0 cleanup actions, 5 exception edges
+104: exception metadata: 1394 checks passed
+107: <repo>/build/hosttest/corpus/aarch64-exceptions.so: 5 frames, 3 LSDAs, 5 landing pads, 0 cleanup actions, 5 exception edges
+107: <repo>/build/hosttest/corpus/x86_64-exceptions.so: 5 frames, 3 LSDAs, 5 landing pads, 0 cleanup actions, 5 exception edges
+107: <repo>/build/hosttest/corpus/x86_32-exceptions.so: 5 frames, 3 LSDAs, 5 landing pads, 0 cleanup actions, 5 exception edges
+107: exception metadata: 1598 checks passed
+The following tests passed:
+100% tests passed out of 2

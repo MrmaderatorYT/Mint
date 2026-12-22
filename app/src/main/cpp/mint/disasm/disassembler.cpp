@@ -427,7 +427,19 @@ void Disassembler::classifyX86(const void* raw, InsnRecord* out) const {
         case X86_INS_RETF:
         case X86_INS_RETFQ:
         case X86_INS_IRET:
+        case X86_INS_IRETD:
+        case X86_INS_IRETQ:
             out->flow = FlowKind::kReturn;
+            return;
+
+        // Capstone puts these in the relative-branch group only, not in the jump
+        // group. XBEGIN continues at its operand when the transaction aborts.
+        case X86_INS_LOOP:
+        case X86_INS_LOOPE:
+        case X86_INS_LOOPNE:
+        case X86_INS_XBEGIN:
+            out->flow = FlowKind::kCondJump;
+            out->target = immediateTarget();
             return;
 
         case X86_INS_UD0:
@@ -442,7 +454,7 @@ void Disassembler::classifyX86(const void* raw, InsnRecord* out) const {
             break;
     }
 
-    // Every Jcc has its own instruction id, as do loop and jrcxz, so anything
+    // Every Jcc has its own instruction id, as does jrcxz, so anything
     // left in the jump group after the switch above is conditional.
     if (hasGroup(insn, X86_GRP_JUMP)) {
         out->flow = FlowKind::kCondJump;

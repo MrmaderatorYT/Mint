@@ -150,6 +150,40 @@ void supportBoundary(){
         both[0x1010].support==ExceptionSupport::kAbsent,
         "one decoded frame does not make a neighbour's absence decoded");
 }
+// One LSDA call site may cover several blocks: `try { if (x) a(); b(); }`. Every
+// block with a call inside the range can unwind, not just the first one.
+void multiBlockRegion(){
+    CodeMap code;std::vector<Address> addresses;
+    const auto add=[&](Address address,FlowKind flow,Address target=kNoAddress){
+        InsnRecord insn;insn.address=address;insn.size=4;insn.flow=flow;insn.target=target;
+        code.insert(insn);addresses.push_back(address);};
+    add(0x1000,FlowKind::kCondJump,0x100c);           // block 0, before the range
+    add(0x1004,FlowKind::kCall,0x9000);               // block 1, protected call
+    add(0x1008,FlowKind::kJump,0x1010);
+    add(0x100c,FlowKind::kNormal);                // block 2, protected, cannot throw
+    add(0x1010,FlowKind::kIndirectCall);              // block 3, protected call
+    add(0x1014,FlowKind::kJump,0x101c);
+    add(0x1018,FlowKind::kReturn);
+    add(0x101c,FlowKind::kCall,0x9000);               // outside the range
+    add(0x1020,FlowKind::kReturn);
+    add(0x1024,FlowKind::kReturn);                    // landing pad
+    code.finalize();
+    ExceptionRegion region;region.start=0x1004;region.end=0x1014;region.landingPad=0x1024;region.actions.cleanup=true;
+    const auto cfg=ControlFlowGraph::build(code,addresses,0x1000,{},{region});
+    const u32 pad=cfg.blockAt(0x1024);
+    const auto unwinds=[&](Address address){
+        const auto& edges=cfg.blocks()[cfg.blockAt(address)].exceptionSuccessors;
+        return edges.size()==1&&edges[0].target==pad&&edges[0].actions.cleanup;};
+    require(cfg.blocks()[pad].landingPad,"multi-block region keeps its landing pad");
+    require(unwinds(0x1004),"first protected call unwinds to the pad");
+    require(unwinds(0x1010),"a protected call in a later block unwinds to the pad too");
+    require(cfg.blocks()[cfg.blockAt(0x1000)].exceptionSuccessors.empty()&&
+        cfg.blocks()[cfg.blockAt(0x100c)].exceptionSuccessors.empty()&&
+        cfg.blocks()[cfg.blockAt(0x101c)].exceptionSuccessors.empty(),
+        "blocks without a protected call gain no exception edge");
+    require(cfg.exceptionEdgeCount()==2&&cfg.blocks()[pad].exceptionPredecessors.size()==2&&
+        cfg.unresolvedExceptionEdges()==0,"both ends of every exception edge agree");
+}
 void real(const char* path){
     MappedFile file;success(file.open(path),"open real clang C++ fixture");ElfImage image;success(image.load(file.view()),"load linked throw/catch ELF");
     std::vector<std::string> warnings;const auto frames=collectUnwindFrames(image,200000,&warnings);
@@ -343,5 +377,5 @@ void real(const char* path){
                 path,frames.size(),report.functions.size(),landing,cleanup,edges);
 }
 } // namespace
-int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();for(int i=1;i<argc;++i)real(argv[i]);
+int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();for(int i=1;i<argc;++i)real(argv[i]);
     if(argc>1)require(filesWithPlainCalls>0,"at least one fixture has a plain call in a no-LSDA body");std::printf("exception metadata: %zu checks passed\n",checks);return 0;}

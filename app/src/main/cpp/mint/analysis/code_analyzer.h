@@ -213,6 +213,11 @@ private:
                               const InsnRecord& record, std::vector<Address>* targets);
     const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;
     Status proveIndirectFlow(const ElfImage& image, const Function& function, IndirectFlowReport* report) const;
+    /// The part of a function reachable when one indirect jump leads nowhere.
+    Function withoutIndirectEdges(const Function& function, Address branch) const;
+    /// True when every indirect jump of the function has its proved targets in the
+    /// graph and no other code of the function is missing from it.
+    bool closedOverIndirectJumps(const Function& function, const IndirectFlowReport& report) const;
     Status analyzeDiscovery(const ElfImage& image, const Options& options,
                            const std::map<Address, IndirectFlowReport>& proven);
     static bool sameProvenFlow(const IndirectFlowReport& a, const IndirectFlowReport& b);
