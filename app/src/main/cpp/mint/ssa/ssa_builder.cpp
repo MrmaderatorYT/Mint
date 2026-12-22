@@ -86,6 +86,9 @@ private:
     std::vector<std::unordered_set<u32>> defBlocks_;
     std::vector<std::vector<u32>> phiVariables_;
     std::vector<std::vector<SsaId>> stacks_;
+    /// Variables in the order they were pushed onto `stacks_`, so leaving a subtree
+    /// undoes exactly its own definitions.
+    std::vector<u32> definitions_;
     std::unordered_map<VarKey, SsaId, VarKeyHash> entryValues_;
     std::unordered_map<ConstantKey, SsaId, ConstantKeyHash> constants_;
     /// Variable indices a call destroys — only those the function mentions at all.
@@ -109,7 +112,9 @@ private:
     void computeVariableLiveness();
     void placePhis();
     void materializePhis();
-    void renameBlock(u32 block, std::vector<u8>* visited);
+    void define(u32 variable, SsaId value);
+    void renameTree(u32 root, std::vector<u8>* visited);
+    void renameBlock(u32 block);
     void fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal);
     void fillExceptionPhiArguments(u32 block);
     void simplifyAliases();
@@ -431,13 +436,45 @@ void Builder::fillExceptionPhiArguments(u32 block) {
     }
 }
 
-void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
-    if (block >= input_.blocks.size() || (*visited)[block] != 0) return;
-    (*visited)[block] = 1;
+void Builder::define(u32 variable, SsaId value) {
+    stacks_[variable].push_back(value);
+    definitions_.push_back(variable);
+}
 
-    std::vector<size_t> stackSizes(stacks_.size());
-    for (size_t i = 0; i < stacks_.size(); ++i) stackSizes[i] = stacks_[i].size();
+/// Preorder walk of the dominator tree. Iterative for the same reason `postorder` in
+/// dominance.cpp is: a long chain of blocks is as deep as it is long, and the thread
+/// analysis runs on has about a megabyte of stack.
+void Builder::renameTree(u32 root, std::vector<u8>* visited) {
+    struct Frame {
+        u32 block;
+        size_t nextChild;
+        size_t definitions;  // Size of definitions_ before the block was renamed.
+    };
+    std::vector<Frame> pending;
+    const auto enter = [&](u32 block) {
+        if (block >= input_.blocks.size() || (*visited)[block] != 0) return;
+        (*visited)[block] = 1;
+        pending.push_back({block, 0, definitions_.size()});
+        renameBlock(block);
+    };
+    enter(root);
+    while (!pending.empty()) {
+        Frame& frame = pending.back();
+        const std::vector<u32>& children = dominance_.children[frame.block];
+        if (frame.nextChild < children.size()) {
+            enter(children[frame.nextChild++]);  // May reallocate `pending`.
+            continue;
+        }
+        // The subtree is done: its definitions stop reaching anything else.
+        while (definitions_.size() > frame.definitions) {
+            stacks_[definitions_.back()].pop_back();
+            definitions_.pop_back();
+        }
+        pending.pop_back();
+    }
+}
 
+void Builder::renameBlock(u32 block) {
     for (u32 variable : phiVariables_[block]) {
         // Phis are materialized for every block before renaming starts. This is
         // important for a DFS order: a predecessor can fill the incoming edge of
@@ -449,7 +486,7 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
             const Varnode& storage = output_->values[phi.dest].storage;
             if (storage.space == key.space && storage.offset == key.offset &&
                 storage.size == key.size) {
-                stacks_[variable].push_back(phi.dest);
+                define(variable, phi.dest);
                 break;
             }
         }
@@ -479,7 +516,7 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
             const u32 variable = variableFor(inputInsn.dest, true);
             const SsaId dest = newValue(inputInsn.dest, SsaDef::kInsn, instructionIndex);
             insn.dest = dest;
-            stacks_[variable].push_back(dest);
+            define(variable, dest);
         }
         if (insn.op == MintOp::kReturn) {
             const Varnode result = resultRegister(input_.arch);
@@ -506,7 +543,7 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
                 const Varnode storage{key.space, key.size, key.offset};
                 const SsaId value = newValue(storage, SsaDef::kInsn, instructionIndex);
                 insn.clobbers.push_back(value);
-                stacks_[variable].push_back(value);
+                define(variable, value);
             }
         }
         // The exception edge leaves the call: its argument is the state at this
@@ -532,9 +569,6 @@ void Builder::renameBlock(u32 block, std::vector<u8>* visited) {
         }
         fillPhiArgument(block, successor, static_cast<u32>(occurrence));
     }
-
-    for (u32 child : dominance_.children[block]) renameBlock(child, visited);
-    for (size_t i = 0; i < stacks_.size(); ++i) stacks_[i].resize(stackSizes[i]);
 }
 
 SsaId Builder::findAlias(SsaId id, std::vector<SsaId>* parent) const {
@@ -697,9 +731,9 @@ Status Builder::run() {
     materializePhis();
 
     std::vector<u8> visited(input_.blocks.size(), 0);
-    if (!dominance_.rpo.empty()) renameBlock(dominance_.rpo.front(), &visited);
+    if (!dominance_.rpo.empty()) renameTree(dominance_.rpo.front(), &visited);
     for (u32 block = 0; block < input_.blocks.size(); ++block) {
-        if (!visited[block]) renameBlock(block, &visited);
+        if (!visited[block]) renameTree(block, &visited);
     }
     simplifyAliases();
     recalculateUses();
