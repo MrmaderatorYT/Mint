@@ -506,9 +506,19 @@ public final class MintSession implements Closeable {
     public String cxxMetadata() { checkOpen(); return nativeProgramInfo(handle,3,0); }
     public String debugInfo() { checkOpen(); return nativeProgramInfo(handle,4,0); }
     public String sourceLocation(long address) { checkOpen(); return nativeProgramInfo(handle,5,address); }
+    /** Every source place for an address; see {@link SourcePlace#parse}. */
+    public String sourceNavigation(long address) { checkOpen(); return nativeProgramInfo(handle,8,address); }
+    /** Maps a recorded path prefix to a folder that the user chose. An empty folder removes the rule. */
+    public void setSourceRoot(@NonNull String from, @NonNull String folder) { checkOpen(); nativeSetSourceRoot(handle,from,folder); }
     public String typesCHeader() { checkOpen();return nativeProgramInfo(handle,6,0); }
     public String interproceduralPrototypes() {checkOpen();return nativeProgramInfo(handle,7,0);}
     public String locals(long function) {checkOpen();return nativePower(handle,"local-list","","",function,0,false);}
+    /** Layouts seen through pointers: identity, pointer, type name, declaration or "withheld", notes. */
+    public String layouts(long function) {checkOpen();return nativePower(handle,"layout-list","","",function,0,false);}
+    /** Adds the suggested type and types the pointer with it, as one edit. */
+    public void acceptLayout(long function,@NonNull String identity,@NonNull String name) {
+        checkOpen();nativePower(handle,"layout-accept",identity,name,function,0,false);
+    }
     public String abi(long function) {checkOpen();return nativePower(handle,"abi","","",function,0,false);}
     public String importDebug(String path,boolean allowUnverified) {checkOpen();return nativePower(handle,"debug-import",path,"",0,0,allowUnverified);}
     public void editLocal(long function,String identity,String name,String type) {
@@ -546,6 +556,7 @@ public final class MintSession implements Closeable {
     private static native long nativeOpenMachO(String path,String architecture);
     private static native String[] nativeRawArchitectures();
     private static native String nativeProgramInfo(long handle,int kind,long address);
+    private static native void nativeSetSourceRoot(long handle,String from,String folder);
     private static native String nativeScript(long handle,String source,boolean allowEdits,java.util.concurrent.atomic.AtomicBoolean cancelToken);
     private static native String nativeAssemble(long handle,long address,String source,boolean apply);
     private static native String nativePower(long handle,String operation,String text,String arguments,long address,long value,boolean flag);

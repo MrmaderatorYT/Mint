@@ -8,7 +8,7 @@
 #include "mint/loader/elf_image.h"
 
 namespace mint {
-enum class SignatureAbi : u8 { kUnknown, kAapcs64, kSysV64, kAapcs32, kRiscV32, kRiscV64, kCdecl32, kWindows64, kStdcall32, kRiscV32F, kRiscV64F, kRiscV32D, kRiscV64D };
+enum class SignatureAbi : u8 { kUnknown, kAapcs64, kSysV64, kAapcs32, kRiscV32, kRiscV64, kCdecl32, kWindows64, kStdcall32, kRiscV32F, kRiscV64F, kRiscV32D, kRiscV64D, kAapcs32Vfp };
 const char* signatureAbiName(SignatureAbi abi);
 struct SignatureDefinition { std::string symbol, declaration; UserPrototype prototype; };
 

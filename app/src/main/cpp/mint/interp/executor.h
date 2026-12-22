@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ struct InterpOptions {
     // Explicit assumption: IEEE32/64 nearest-even, no FTZ/default-NaN/traps.
     // Disabled by default because target FPCR/MXCSR are not generally known.
     bool assumeDefaultFloatingPoint = false;
+    // When set, collects the ids of the blocks that were entered.
+    std::set<u32>* enteredBlocks = nullptr;
 };
 
 Status executeIr(const IrFunction& function, InterpState* state,

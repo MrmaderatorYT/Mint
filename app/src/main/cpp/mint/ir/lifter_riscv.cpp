@@ -81,6 +81,7 @@ private:
     void storeFp(unsigned n, unsigned base, i64 offset, u8 size) {
         b_.emit(MintOp::kStore, {}, b_.binary(MintOp::kAdd, reg(base), imm(offset)), fp(n, size));
     }
+    bool bitmanip(unsigned opcode, unsigned destination, unsigned fn, unsigned source, unsigned second, unsigned extended, u32 word);
     void classify(unsigned destination, unsigned source, u8 size) {
         const auto value = fpValue(source, size);
         const u64 signMask = u64{1} << (size * 8 - 1);
@@ -142,6 +143,66 @@ private:
     }
     void compressed(u16 word);
 };
+
+/// Zba, Zbb and Zbs, which the Android RISC-V baseline includes.
+bool RiscVLifter::bitmanip(unsigned opcode, unsigned destination, unsigned fn, unsigned source, unsigned second, unsigned extended, u32 word) {
+    const bool narrow = opcode == 0x3b || opcode == 0x1b, immediate = opcode == 0x13 || opcode == 0x1b;
+    const u8 size = narrow ? 4 : width_;
+    const auto left = reg(source, size), right = reg(second, size);
+    const auto put = [&](const Varnode& value) { write(destination, value, narrow); return true; };
+    const auto rotate = [&](MintOp operation, const Varnode& count) { return put(b_.binary(operation, left, count)); };
+    const auto single = [&](unsigned kind, const Varnode& position) {  // Zbs: 0 clear, 1 extract, 2 invert, 3 set.
+        if (kind == 1) return put(b_.binary(MintOp::kAnd, b_.binary(MintOp::kShrU, left, position), imm(1)));
+        const auto bit = b_.binary(MintOp::kShl, imm(1), position);
+        if (kind == 0) return put(b_.binary(MintOp::kAnd, left, b_.unary(MintOp::kNot, bit, size)));
+        return put(b_.binary(kind == 2 ? MintOp::kXor : MintOp::kOr, left, bit));
+    };
+    if (immediate) {
+        const unsigned value = word >> 20, high = word >> 26, position = value & (size == 8 ? 63 : 31);
+        if (fn == 1 && value >= 0x600 && value <= 0x605 && value != 0x603) {
+            if (value >= 0x604) return !narrow && put(b_.resize(reg(source, value == 0x604 ? 1 : 2), size, true));
+            return put(b_.unary(value == 0x600 ? MintOp::kClz : value == 0x601 ? MintOp::kCtz : MintOp::kPopCount, left, size));
+        }
+        if (fn == 1 && narrow && high == 2) {  // slli.uw
+            write(destination, b_.binary(MintOp::kShl, b_.resize(reg(source, 4), 8, false), imm(value & 63, 1)));
+            return true;
+        }
+        if (fn == 5 && !narrow && value == (width_ == 8 ? 0x6b8u : 0x698u)) return put(b_.unary(MintOp::kByteSwap, left, size));
+        if (size == 4 && (value & 32) != 0) return false;
+        if (fn == 5 && high == 0x18) return rotate(MintOp::kRotR, imm(position));
+        if (narrow) return false;
+        if (fn == 5 && high == 0x12) return single(1, imm(position, 1));
+        if (fn == 1 && (high == 0x12 || high == 0x1a || high == 0x0a)) return single(high == 0x12 ? 0 : high == 0x1a ? 2 : 3, imm(position, 1));
+        return false;
+    }
+    const auto count = [&] { return b_.binary(MintOp::kAnd, right, imm(size * 8 - 1, size)); };
+    if (extended == 0x10 && (fn == 2 || fn == 4 || fn == 6)) {  // shNadd, shNadd.uw
+        const auto base = narrow ? b_.resize(reg(source, 4), 8, false) : left;
+        write(destination, b_.binary(MintOp::kAdd, b_.binary(MintOp::kShl, base, imm(fn / 2, 1)), reg(second)));
+        return true;
+    }
+    if (extended == 4 && fn == 0 && narrow) {  // add.uw
+        write(destination, b_.binary(MintOp::kAdd, b_.resize(reg(source, 4), 8, false), reg(second)));
+        return true;
+    }
+    if (extended == 4 && fn == 4 && second == 0 && narrow == (width_ == 8)) {  // zext.h
+        write(destination, b_.resize(reg(source, 2), width_, false));
+        return true;
+    }
+    if (extended == 0x30 && (fn == 1 || fn == 5)) return rotate(fn == 1 ? MintOp::kRotL : MintOp::kRotR, count());
+    if (narrow) return false;
+    if (extended == 0x20 && (fn == 4 || fn == 6 || fn == 7)) {
+        const auto inverted = b_.unary(MintOp::kNot, right, size);
+        return put(b_.binary(fn == 4 ? MintOp::kXor : fn == 6 ? MintOp::kOr : MintOp::kAnd, left, inverted));
+    }
+    if (extended == 5 && fn >= 4) {
+        const auto less = b_.binary((fn & 1) != 0 ? MintOp::kLessU : MintOp::kLessS, left, right);
+        return put(fn < 6 ? choose(less, left, right) : choose(less, right, left));
+    }
+    if (extended == 0x24 && (fn == 1 || fn == 5)) return single(fn == 1 ? 0 : 1, count());
+    if (fn == 1 && (extended == 0x34 || extended == 0x14)) return single(extended == 0x34 ? 2 : 3, count());
+    return false;
+}
 
 void RiscVLifter::lift() {
     if (i_.size == 2) { u16 word = 0; std::memcpy(&word, i_.bytes, 2); compressed(word); return; }
@@ -213,15 +274,24 @@ void RiscVLifter::lift() {
                 flagsUnknown();write(destination,value);return;
             }
             if ((extended == 0x60 || extended == 0x61) && second <= 3 && (second < 2 || width_ == 8)) {
-                if (fn != 1 && fn != 7) return fail(); // FloatToInt explicitly truncates.
+                if (fn != 7 && fn > 4) return fail();
                 const u8 integerSize = second < 2 ? 4 : 8;
-                auto value = b_.unary(second & 1 ? MintOp::kFloatToIntU : MintOp::kFloatToInt, fpValue(source,size), integerSize);
+                // FloatToInt truncates; any other static mode rounds in the FP format first.
+                auto operand = fpValue(source, size);
+                if (fn != 1 && fn != 7) {
+                    constexpr u8 modes[] = {0, 3, 1, 2, 4};  // RNE, RTZ, RDN, RUP, RMM as kFloatRound names them.
+                    operand = b_.binary(MintOp::kFloatRound, operand, imm(modes[fn], 1));
+                }
+                auto value = b_.unary(second & 1 ? MintOp::kFloatToIntU : MintOp::kFloatToInt, operand, integerSize);
                 value = rounded(value,fn,1); flagsUnknown();write(destination,value,integerSize==4);return;
             }
             if ((extended == 0x68 || extended == 0x69) && second <= 3 && (second < 2 || width_ == 8)) {
-                if (fn != 0 && fn != 7) return fail();
+                // A 32-bit integer is exact in a double, so its rounding mode does not matter.
+                const bool exact = size == 8 && second < 2;
+                if (!exact && fn != 0 && fn != 7) return fail();
                 auto value = b_.unary(second & 1 ? MintOp::kIntToFloatU : MintOp::kIntToFloat, reg(source,second < 2 ? 4 : 8), size);
-                value = rounded(value,fn);flagsUnknown();writeFp(destination,value);return;
+                if (!exact) value = rounded(value,fn);
+                flagsUnknown();writeFp(destination,value);return;
             }
             if ((extended == 0x20 && second == 1) || (extended == 0x21 && second == 0)) {
                 if (fn != 0 && fn != 7) return fail();
@@ -262,6 +332,7 @@ void RiscVLifter::lift() {
         case 0x1b: {
             const bool narrow = opcode == 0x1b;
             if (narrow && width_ != 8) return fail();
+            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size);
             auto right = imm(immediate, size);
@@ -288,6 +359,7 @@ void RiscVLifter::lift() {
         case 0x3b: {
             const bool narrow = opcode == 0x3b;
             if (narrow && width_ != 8) return fail();
+            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size), right = reg(second, size);
             MintOp operation = MintOp::kInvalid;

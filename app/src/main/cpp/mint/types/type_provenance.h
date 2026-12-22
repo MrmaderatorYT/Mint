@@ -37,6 +37,9 @@ enum TypeProvenanceCaveat : u8 {
     // The metadata names a type whose storage this build cannot represent; the
     // fact carries no declaration, only the name.
     kCaveatUnsupportedEncoding = 2,
+    // The layout holds the fields that code was seen to use. Other fields and the
+    // full size are unknown.
+    kCaveatObservedFields = 4,
 };
 
 // What a consumer may do with the effective fact of one subject. The bound is

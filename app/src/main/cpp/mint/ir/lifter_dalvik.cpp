@@ -52,6 +52,7 @@ Status liftDalvik(const DexMethod& method, IrFunction* out) {
     out->tempCount = 0; // Dalvik locals use fixed register slots; SSA versions them later.
     for (size_t bi = 0; bi + 1 < boundaries.size(); ++bi) {
         IrBlock& block = out->blocks[bi];
+        block.firstInsn = static_cast<u32>(out->insns.size());
         IrBuilder builder(out);
         u32 pc = boundaries[bi]; const u32 end = boundaries[bi + 1];
         while (pc < end && pc < method.code.size()) {
@@ -101,6 +102,7 @@ Status liftDalvik(const DexMethod& method, IrFunction* out) {
         else if (last.op == MintOp::kCondBranch) { const Address target = last.b.offset; const auto it = blockByPc.find(static_cast<u32>((target - 0xd0000000ull) / 2)); if (it != blockByPc.end()) block.successors.push_back(it->second); const auto fall = blockByPc.find(static_cast<u32>((block.end - 0xd0000000ull) / 2)); if (fall != blockByPc.end()) block.successors.push_back(fall->second); }
         else if (last.op != MintOp::kReturn) { const auto fall = blockByPc.find(static_cast<u32>((block.end - 0xd0000000ull) / 2)); if (fall != blockByPc.end()) block.successors.push_back(fall->second); }
     }
+    separateEntryBlock(out);
     for (IrBlock& block : out->blocks) for (u32 target : block.successors) if (target < out->blocks.size()) out->blocks[target].predecessors.push_back(block.id);
     out->machineInsnCount = static_cast<u32>(method.code.size());
     return Status::success();

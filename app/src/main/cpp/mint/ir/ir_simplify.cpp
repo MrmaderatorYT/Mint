@@ -1,6 +1,7 @@
 #include "mint/ir/ir_simplify.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -153,21 +154,31 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
     // hasSideEffect() anyway (see readsImplicitState, ir_op.h).
     const bool hasImplicitRegisterRead = std::any_of(function->insns.begin(), function->insns.end(),
         [](const IrInsn& insn) { return readsImplicitState(insn.op); });
+    // Which operation reads each storage byte: its index, or kSeveral. One pass over
+    // the operands keeps this linear in the size of the function.
+    constexpr size_t kSeveral = ~size_t{0};
+    std::unordered_map<u64, size_t> readers;
+    const auto byteKey = [](const Varnode& value, u64 offset) {
+        return (static_cast<u64>(value.space) << 56) ^ offset;
+    };
+    for (size_t j = 0; j < function->insns.size(); ++j)
+        for (unsigned slot = 0; slot < 3+function->insns[j].callInputs.size(); ++slot) {
+            const Varnode& source = function->insns[j].source(slot);
+            if (!source.isRegister() && !source.isTemp()) continue;
+            for (u64 byte = 0; byte < source.size; ++byte) {
+                const auto [entry, added] = readers.emplace(byteKey(source, source.offset + byte), j);
+                if (!added && entry->second != j) entry->second = kSeveral;
+            }
+        }
     std::vector<u8> removed(function->insns.size(), 0);
     for (size_t i = 0; i < function->insns.size(); ++i) {
         IrInsn& insn = function->insns[i];
         if (!insn.dest.valid() || hasSideEffect(insn.op)) continue;
         bool used=(hasImplicitRegisterRead && insn.dest.isRegister()) ||
             (hasNativeReturn && std::any_of(nativeResults.begin(),nativeResults.end(),[&](const auto& result){return insn.dest.overlaps(result);}));
-        for (size_t j = 0; j < function->insns.size() && !used; ++j) {
-            if (i == j) continue;
-            for (unsigned slot = 0; slot < 3+function->insns[j].tailInputs.size(); ++slot) {
-                const Varnode& source = function->insns[j].source(slot);
-                if (insn.dest.overlaps(source)) {
-                    used = true;
-                    break;
-                }
-            }
+        for (u64 byte = 0; byte < insn.dest.size && !used; ++byte) {
+            const auto reader = readers.find(byteKey(insn.dest, insn.dest.offset + byte));
+            used = reader != readers.end() && reader->second != i;
         }
         if (!used) {
             removed[i] = 1;
@@ -270,7 +281,7 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     }
     for (SsaInsn& insn : function->insns) {
         for (SsaId& use : insn.use) use = find(use);
-        for(auto& use:insn.tailInputs)use=find(use);
+        for(auto& use:insn.callInputs)use=find(use);
     }
     for (SsaPhi& phi : function->phis) {
         for (SsaId& argument : phi.args) argument = find(argument);
@@ -280,7 +291,8 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     // return values are operands too, in every sense that matters, so they have to
     // follow. And a returned value counts as used even though no instruction names
     // it — the caller reads it — or elimination would delete the one definition the
-    // function exists to produce.    for (auto& entry : function->returnValues) entry.second = find(entry.second);
+    // function exists to produce.
+    for (auto& entry : function->returnValues) entry.second = find(entry.second);
     for(auto& entry:function->abiReturnValues)entry.value=find(entry.value);
 
     std::vector<u32> uses(function->values.size(), 0);
@@ -292,7 +304,7 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
         for (SsaId use : insn.use) {
             if (use != kNoValue) ++uses[use];
         }
-        for(auto use:insn.tailInputs)if(use<uses.size())++uses[use];
+        for(auto use:insn.callInputs)if(use<uses.size())++uses[use];
     }
     for (const SsaPhi& phi : function->phis) {
         for (SsaId argument : phi.args) {

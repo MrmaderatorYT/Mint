@@ -1,0 +1,19 @@
+FAIL: an escaped byte named bool is still stored as a byte
+192 type/memory contract checks, 1 failures
+== generated C -O0
+bool changed 2: stored 1 returned 1
+bool changed 255: stored 1 returned 1
+bool changed 128: stored 1 returned 1
+i8 changed 255: stored 255 returned ffffffffffffffff
+i8 changed 128: stored 128 returned ffffffffffffff80
+char changed 255: stored 255 returned ffffffffffffffff
+char changed 128: stored 128 returned ffffffffffffff80
+== generated C -O2
+distinct struct types were treated as noalias
+bool changed 2: stored 1 returned 1
+bool changed 255: stored 1 returned 1
+bool changed 128: stored 1 returned 1
+i8 changed 255: stored 255 returned ffffffffffffffff
+i8 changed 128: stored 128 returned ffffffffffffff80
+char changed 255: stored 255 returned ffffffffffffffff
+char changed 128: stored 128 returned ffffffffffffff80

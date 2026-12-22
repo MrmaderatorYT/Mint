@@ -174,7 +174,7 @@ private:
     /// entries that are not branch targets of the body: a jumped-to entry is
     /// shared code and stays. Requires a finalized code map and every function
     /// already discovered.
-    void detachAbsorbedEntries();
+    void detachAbsorbedEntries(const ElfImage& image);
 
     /// Captures LSDA evidence from the validated unwind frames and decodes each
     /// landing pad into the body that protects it. Pads are entered by the
@@ -209,6 +209,8 @@ private:
     size_t decodeLimit(Address address, size_t requested) const;
     bool decodeRecord(const ElfImage& image, Address address, InsnRecord* record,
                       Address functionEntry = kNoAddress, Arch functionArch = Arch::kUnknown);
+    /// Records an indirect jump that ends a path of the function and returns its known targets.
+    std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
     const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;

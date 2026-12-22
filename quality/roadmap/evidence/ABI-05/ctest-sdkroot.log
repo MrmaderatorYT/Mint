@@ -1,0 +1,15 @@
+Internal ctest changing into directory: <repo>/build/abi05
+Test project <repo>/build/abi05
+    Start 30: stage_boundary_generated_c
+    Start 44: optimization_soundness_c
+    Start 59: tail_call_generated_c
+1/3 Test #59: tail_call_generated_c ............   Passed    0.71 sec
+2/3 Test #30: stage_boundary_generated_c .......   Passed    0.86 sec
+3/3 Test #44: optimization_soundness_c .........   Passed    1.02 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Label Time Summary:
+prod006    =   1.02 sec*proc (1 test)
+
+Total Test time (real) =   1.03 sec

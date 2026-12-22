@@ -77,29 +77,29 @@ Production-рівень означає перевірений контракт, 
 
 ### 4.1. Інструкції й машинний стан
 
-- [ ] **ISA-01 / P1:** Побудувати instruction-family coverage inventory для всіх семи modes. Відокремити decode, lift, optimizer understanding, interpreter та assembler. Прив’язати кожне правило до тестів widths/flags/aliasing та compiler usage.
-- [ ] **ISA-02 / P1:** Для основних AArch64/x86-64 закрити звичайні compiler-generated scalar, prologue/epilogue, address calculation, calls/returns, stack protection та position-independent idioms. Вимірювати частоту intrinsic fallback у corpus за причиною й сімейством, а не одним загальним відсотком.
-- [ ] **ISA-03 / P1:** Довести семантику поширених FP/SIMD families: lane widths, permutations, conversions, NaN, signed zero, rounding і статусні прапори. Там, де floating environment не змодельовано, зберігати явну операцію й відповідні effects.
+- [x] **ISA-01 / P1:** Побудувати instruction-family coverage inventory для всіх семи modes. Відокремити decode, lift, optimizer understanding, interpreter та assembler. Прив’язати кожне правило до тестів widths/flags/aliasing та compiler usage.
+- [x] **ISA-02 / P1:** Для основних AArch64/x86-64 закрити звичайні compiler-generated scalar, prologue/epilogue, address calculation, calls/returns, stack protection та position-independent idioms. Вимірювати частоту intrinsic fallback у corpus за причиною й сімейством, а не одним загальним відсотком.
+- [x] **ISA-03 / P1:** Довести семантику поширених FP/SIMD families: lane widths, permutations, conversions, NaN, signed zero, rounding і статусні прапори. Там, де floating environment не змодельовано, зберігати явну операцію й відповідні effects.
 - [x] **ISA-04 / P0:** Atomic/exclusive/LOCK operations не спрощуються до звичайних незалежних loads/stores. Unsupported weak-memory/reservation/system behavior лишається бар’єром. Не заявляти еквівалентність багатопотокових програм за sequential interpreter tests.
-- [ ] **ISA-05 / P1:** ARM/Thumb predication та mode transitions: перевірити IT blocks, conditional memory/call/PC writes, interworking і pointer tags. Для RISC-V — XLEN, compressed forms, ABI flags і FP register representation. Непідтримані розширення визначати явно.
-- [ ] **ISA-06 / P1:** Наскрізна перевірка byte order: loader, memory reads, relocation, ABI, types/debug, interpreter, patches і exports. Розрізняти порядок даних та коду там, де вони різні.
+- [x] **ISA-05 / P1:** ARM/Thumb predication та mode transitions: перевірити IT blocks, conditional memory/call/PC writes, interworking і pointer tags. Для RISC-V — XLEN, compressed forms, ABI flags і FP register representation. Непідтримані розширення визначати явно.
+- [x] **ISA-06 / P1:** Наскрізна перевірка byte order: loader, memory reads, relocation, ABI, types/debug, interpreter, patches і exports. Розрізняти порядок даних та коду там, де вони різні.
 
 ### 4.2. ABI та виклики
 
-- [ ] **ABI-01 / P1:** Для production ABI реалізувати й перевірити register/stack placement, alignment, narrow values, saved registers, return storage, FP/SIMD arguments, supported aggregates і hidden result pointers. Окремо фіксувати можливості авторитетних декларацій та автоматичної inference.
+- [x] **ABI-01 / P1:** Для production ABI реалізувати й перевірити register/stack placement, alignment, narrow values, saved registers, return storage, FP/SIMD arguments, supported aggregates і hidden result pointers. Окремо фіксувати можливості авторитетних декларацій та автоматичної inference.
 - [x] **ABI-02 / P0:** Call-input binding має доводити відповідність значення, ширини й місця зберігання. Register number, сусідня assignment чи зручний predecessor не є достатнім доказом.
-- [ ] **ABI-03 / P1:** Розширювати inference до returns, stack arguments і типових FP/aggregate cases на основних ABI. Кожен новий клас — через compiler fixtures з register exhaustion, spills, phis та conflicting callers. Variadic unknown arguments не домислювати.
-- [ ] **ABI-04 / P1:** Для tail calls розширювати лише доведені контракти: stack/FP/aggregate forwarding, додаткові ABI, потім indirect targets. Спершу — machine exit proof, потім argument/return proof. Підтримка всіх цих випадків не є передумовою безпечного fallback у 1.0.
-- [ ] **ABI-05 / P0:** Prototype/type edits мають одразу перебудовувати залежні bindings і псевдокод. Неправильний явний прототип не можна непомітно «виправляти» іншою ABI або застосовувати до несумісної цілі.
+- [x] **ABI-03 / P1:** Розширювати inference до returns, stack arguments і типових FP/aggregate cases на основних ABI. Кожен новий клас — через compiler fixtures з register exhaustion, spills, phis та conflicting callers. Variadic unknown arguments не домислювати.
+- [x] **ABI-04 / P1:** Для tail calls розширювати лише доведені контракти: stack/FP/aggregate forwarding, додаткові ABI, потім indirect targets. Спершу — machine exit proof, потім argument/return proof. Підтримка всіх цих випадків не є передумовою безпечного fallback у 1.0.
+- [x] **ABI-05 / P0:** Prototype/type edits мають одразу перебудовувати залежні bindings і псевдокод. Неправильний явний прототип не можна непомітно «виправляти» іншою ABI або застосовувати до несумісної цілі.
 
 ### 4.3. Loaders та platform metadata
 
 - [x] **FMT-01 / P0:** Checked arithmetic для offsets, sizes, virtual ranges і decompression; коректна обробка overlap, sparse mappings, truncated sections, executable/data permissions і file-backed проти zero-fill memory.
-- [ ] **FMT-02 / P1:** ELF: production compiler/linker corpus для PIE/shared/stripped, PLT/GOT, TLS, REL/RELA/RELR, Android packed relocations та доступних unwind roots. Відрізняти inventory relocation від фактично застосованого fixup.
-- [ ] **FMT-03 / P1:** PE: перевірити imports/delay imports, exports/forwarders, base relocation, runtime functions, unwind, CodeView identity та Windows ABI. Невідоме encoding не дає вигаданого function range або прототипу.
-- [ ] **FMT-04 / P1:** Mach-O: validate slices, bind/rebase/chained fixups, exports, stubs, function starts та unwind. Зберігати точну ідентичність обраного slice у cache, archive, reopen і patch export.
+- [x] **FMT-02 / P1:** ELF: production compiler/linker corpus для PIE/shared/stripped, PLT/GOT, TLS, REL/RELA/RELR, Android packed relocations та доступних unwind roots. Відрізняти inventory relocation від фактично застосованого fixup.
+- [x] **FMT-03 / P1:** PE: перевірити imports/delay imports, exports/forwarders, base relocation, runtime functions, unwind, CodeView identity та Windows ABI. Невідоме encoding не дає вигаданого function range або прототипу.
+- [x] **FMT-04 / P1:** Mach-O: validate slices, bind/rebase/chained fixups, exports, stubs, function starts та unwind. Зберігати точну ідентичність обраного slice у cache, archive, reopen і patch export.
 - [x] **FMT-05 / P0:** Після patches чітко розділяти змінені mapped bytes і метадані початкового контейнера. Якщо довільний patch header/fixup не підтриманий, заборонити або позначити межу; не показувати loader state як свіжо розібраний patched file.
-- [ ] **FMT-06 / P1:** Broken optional debug/unwind metadata не має знищувати придатний base binary analysis. Часткова відмова описується окремо; небезпечний основний контейнер відхиляється до публікації Program.
+- [x] **FMT-06 / P1:** Broken optional debug/unwind metadata не має знищувати придатний base binary analysis. Часткова відмова описується окремо; небезпечний основний контейнер відхиляється до публікації Program.
 
 ### Критерії приймання ISA/ABI/formats
 
@@ -110,19 +110,19 @@ Production-рівень означає перевірений контракт, 
 ### 5.1. Discovery та control flow
 
 - [x] **CFG-01 / P0:** Відрізняти доведені function entries, candidate roots, shared code, tail exits і випадкові дані. Не поглинати сусідню функцію лише для отримання «повного» CFG.
-- [ ] **CFG-02 / P1:** Зібрати inventory compiler switch idioms на основних цілях і додавати найчастіші: relative/absolute tables, index normalization, range guards, duplicate targets, default exits. Всі guards доводяться для реально використаного index на всіх шляхах.
+- [x] **CFG-02 / P1:** Зібрати inventory compiler switch idioms на основних цілях і додавати найчастіші: relative/absolute tables, index normalization, range guards, duplicate targets, default exits. Всі guards доводяться для реально використаного index на всіх шляхах.
 - [x] **CFG-03 / P0:** Зберігати case index → target та edge effects через discovery, IR, SSA і AST. Unknown/partial table, mutable data, external target або limit не можуть завершувати CFG без доказу.
-- [ ] **CFG-04 / P1:** Поліпшити loop/region structuring: nested loops, multiple exits, early returns, short-circuit conditions, shared switch tails, continue/break. Неперетворювані irreducible regions лишаються labels/goto з точною поведінкою.
+- [x] **CFG-04 / P1:** Поліпшити loop/region structuring: nested loops, multiple exits, early returns, short-circuit conditions, shared switch tails, continue/break. Неперетворювані irreducible regions лишаються labels/goto з точною поведінкою.
 - [x] **CFG-05 / P0:** Непідтверджений computed transfer у псевдокоді не підміняється звичайним `return 0`, пустим блоком або успішним fallthrough. Якщо synthetic default доведено недосяжним, це має бути відображено як unreachable, а не можлива поведінка вихідної програми.
 
 ### 5.2. Змінні, expressions і типи
 
 - [ ] **TYPE-01 / P1:** Стабільне відновлення локальних змінних: live ranges, split/reused stack slots, spills, overlapping accesses, pointer escapes. Promoted locals мають зберігати memory semantics та debug/user bindings.
-- [ ] **TYPE-02 / P1:** Зменшити шум temporaries, flag calculations, зайвих casts і low-level ABI helpers там, де є доведена заміна. Не прибирати statements лише тому, що вони погано виглядають.
+- [x] **TYPE-02 / P1:** Зменшити шум temporaries, flag calculations, зайвих casts і low-level ABI helpers там, де є доведена заміна. Не прибирати statements лише тому, що вони погано виглядають.
 - [x] **TYPE-03 / P0:** Пріоритет і provenance: user declaration → підтримані authoritative debug facts → analysis evidence → heuristic suggestion. Конфлікт зберігати та показувати; imported metadata теж може бути stale або непідтриманою.
 - [ ] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
 - [ ] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
-- [ ] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
+- [x] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
 - [ ] **TYPE-07 / P1:** Стабільні function/local names та code-to-pseudo mapping після локальних правок; cross-navigation до відповідних instructions/IR/CFG nodes. При неоднозначній mapping показувати range/невизначеність.
 
 ### 5.3. Аналіз пам’яті та міжпроцедурні факти
@@ -131,7 +131,7 @@ Production-рівень означає перевірений контракт, 
 - [x] **MEM-02 / P0:** Перевірити bounded SCC fixed-point для memory та type evidence: спільна збіжність, deterministic merge, конфлікти, offset growth, recursion budgets, transactional publication. Незбіжність залишає conservative fallback для залежних висновків.
 - [ ] **MEM-03 / P1:** Розширити точність на практичні випадки: підтримані direct tail calls, відомі бібліотечні ефекти з versioned contracts, додаткові pointer origins. External contract не застосовується лише за схожим ім’ям символу.
 - [ ] **MEM-04 / P1:** За даними corpus визначити потрібні bounded allocation/escape/object facts. Реалізовувати окремими перевірюваними моделями; повний heap recovery і загальний points-to solver не є умовою 1.0.
-- [ ] **MEM-05 / P0:** Summary/type/memory sidecars залежать від bytes, callee graph, prototype/ABI/type revisions та options. Повторне використання дозволене лише за збігу всіх релевантних залежностей.
+- [x] **MEM-05 / P0:** Summary/type/memory sidecars залежать від bytes, callee graph, prototype/ABI/type revisions та options. Повторне використання дозволене лише за збігу всіх релевантних залежностей.
 
 ### Критерії приймання DECOMP
 
@@ -268,7 +268,7 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 - [x] **QA-03 / P1:** Зберігати manifest corpus: origin/license, checksum, ISA/ABI/format, compiler/linker versions/options, debug/stripped status, expected properties, limits і причина включення. Закриті/користувацькі binaries не потрапляють у публічні artifacts.
 - [ ] **QA-04 / P1:** Початковий мінімум production corpus: 200 різних source programs/projects; принаймні 60 для кожної основної ISA та 10 для кожної додаткової production format/ISA/ABI-комбінації. Один source у 20 optimization variants рахується як одна програма; перетини підмножин у manifest позначаються явно. За потреби загальна кількість зростає, щоб виконати всі квоти.
 - [ ] **QA-05 / P1:** Окремо compiler matrix: щонайменше два сімейства compiler/linker для основних production цілей, де вони реально доступні; `O0/O1/O2/O3/Os`, LTO і без LTO, PIE/shared, stripped/debug. Для Android/Linux це включає Clang та GCC corpus; для qualified Windows — MSVC/clang-cl.
-- [ ] **QA-06 / P0:** Semantic suite охоплює branch/phi/loop/switch edge effects, signed widths, ABI spill/exhaustion, alias, recursion, unknown calls, exceptions/fallback, patches і resource limits. Новий pass не приймається лише за snapshot тексту.
+- [x] **QA-06 / P0:** Semantic suite охоплює branch/phi/loop/switch edge effects, signed widths, ABI spill/exhaustion, alias, recursion, unknown calls, exceptions/fallback, patches і resource limits. Новий pass не приймається лише за snapshot тексту.
 - [x] **QA-07 / P0:** Stateful Program suite: редагування, prototype/type changes, code/table patches, undo/redo, cache corruptions, migration, archive/reopen та incremental-vs-full equivalence.
 - [ ] **QA-08 / P1:** Android unit/JNI/instrumentation та physical-device matrix; обидва shipping app ABIs (`arm64-v8a`, `x86_64`) проходять build/native smoke, ARM64 — фізичні acceptance journeys. Emulated target ISA не плутати з ABI самого Android-застосунку.
 - [ ] **QA-09 / P1:** Versioned baselines для coverage, latency/memory і reviewed pseudo-C. Кожне погіршення має пояснення; автоматичне оновлення snapshots не закриває semantic regression.

@@ -1,5 +1,6 @@
 #include "mint/ir/ir_function.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
 
@@ -115,6 +116,27 @@ Varnode IrBuilder::resize(const Varnode& value, u8 size, bool signExtend) {
 
 // ----------------------------------------------------------------- IrFunction
 
+void separateEntryBlock(IrFunction* function, u32 entry) {
+    std::vector<IrBlock>& blocks = function->blocks;
+    if (entry >= blocks.size()) return;
+    const bool entered = std::any_of(blocks.begin(), blocks.end(), [&](const IrBlock& block) {
+        return std::find(block.successors.begin(), block.successors.end(), entry) != block.successors.end() ||
+               std::any_of(block.exceptionSuccessors.begin(), block.exceptionSuccessors.end(),
+                           [&](const ExceptionCfgEdge& edge) { return edge.target == entry; });
+    });
+    if (entry == 0 && !entered) return;
+    for (IrBlock& block : blocks) {
+        ++block.id;
+        for (u32& successor : block.successors) if (successor != kNoBlock) ++successor;
+        for (ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target != kNoBlock) ++edge.target;
+    }
+    IrBlock front;
+    front.id = 0;
+    front.start = front.end = blocks[entry].start;
+    front.successors.push_back(entry + 1);
+    blocks.insert(blocks.begin(), std::move(front));
+}
+
 const IrBlock* IrFunction::blockAt(Address address) const {
     for (const IrBlock& block : blocks) {
         if (address >= block.start && address < block.end) return &block;
@@ -169,7 +191,7 @@ std::vector<std::string> IrFunction::verify() const {
                 if(!cases.insert(arm.value).second || (insn.b.size<8 && insn.b.size && arm.value>>unsigned(insn.b.size*8)))report(i,"duplicate or out-of-width switch case value");
             }
         }
-        if(insn.tailInputs.size()>6 || (!insn.tailInputs.empty()&&insn.op!=MintOp::kTailCall))report(i,"invalid tail input metadata");
+        if(!validCallInputs(insn.op,insn.callInputs.size()))report(i,"invalid call input metadata");
 
         auto checkStorage = [&](const Varnode& node, const char* role) {
             if (!node.valid()) return;
@@ -195,7 +217,7 @@ std::vector<std::string> IrFunction::verify() const {
         checkStorage(insn.dest, "dest");
         checkStorage(insn.a, "a");
         checkStorage(insn.b, "b");
-        for(const auto& input:insn.tailInputs){checkStorage(input,"tail input");if(!input.valid()||input.size>8)report(i,"invalid tail input operand");}
+        for(const auto& input:insn.callInputs){checkStorage(input,"call input");if(!input.valid()||(input.size>8&&insn.op==MintOp::kTailCall))report(i,"invalid call input operand");}
         checkStorage(insn.c, "c");
 
         const Varnode& d = insn.dest;
@@ -294,7 +316,12 @@ std::vector<std::string> IrFunction::verify() const {
             case MintOp::kPopCount:
             case MintOp::kClz:
             case MintOp::kCtz:
+            case MintOp::kBitReverse:
                 if (d.size != a.size) report(i, "operand widths disagree");
+                break;
+            case MintOp::kByteSwap:
+                if (d.size != a.size) report(i, "operand widths disagree");
+                if (a.size != 2 && a.size != 4 && a.size != 8) report(i, "byte swap needs 2, 4 or 8 bytes");
                 break;
             case MintOp::kShl:
             case MintOp::kShrU:
@@ -338,6 +365,9 @@ std::vector<std::string> IrFunction::verify() const {
             case MintOp::kFloatAbs:
             case MintOp::kFloatNeg:
                 if (d.size != a.size) report(i, "floating-point unary width disagrees");
+                break;
+            case MintOp::kFloatRound:
+                if (d.size != a.size || !b.isConstant() || b.offset > 4) report(i, "invalid floating-point rounding");
                 break;
             case MintOp::kFloatCmp:
                 if (d.size != 4) report(i, "packed floating-point flags are not 4 bytes");
@@ -491,7 +521,7 @@ std::string IrFunction::toText() const {
             const auto name = intrinsicNames.find(insn.intrinsicId);
             if (name != intrinsicNames.end()) line += " " + name->second;
         }
-        if(!insn.tailInputs.empty()){line+=" [inputs";for(const auto& input:insn.tailInputs)line+=" "+describeVarnode(input,arch);line+="]";}
+        if(!insn.callInputs.empty()){line+=" [inputs";for(const auto& input:insn.callInputs)line+=" "+describeVarnode(input,arch);line+="]";}
         return line;
     };
 

@@ -154,8 +154,7 @@ enum class MintOp : u8 {
     /// be modelled as a truncating narrow.
     kVectorPackS,
     kVectorPackU,
-    /// Widen the low lanes of `a` into fewer, wider lanes. laneWidth is the source
-    /// lane; the destination lane is implied by the count.
+    /// Widen the low half of `a` into lanes twice as wide. laneWidth is the source lane.
     kVectorExtendS,
     kVectorExtendU,
     /// `dest = a` with lane `c` replaced by scalar `b`.
@@ -164,7 +163,8 @@ enum class MintOp : u8 {
     kVectorExtract,
     /// Per-lane select: `dest[i] = mask[i] ? b[i] : a[i]`, mask in `c`.
     kVectorSelect,
-    /// Table-driven shuffle across three vectors, as AArch64's TBL does.
+    /// Byte n of dest is byte c[n] of the pair b:a, with a holding bytes 0 to 15, and
+    /// zero for an index of 32 or more. Every fixed permutation lifts to this.
     kVectorShuffle,
     /// Lane permutation by an immediate control word, as x86's PSHUFD does. Kept
     /// apart from kVectorShuffle because it takes two sources rather than three,
@@ -271,6 +271,11 @@ enum class MintOp : u8 {
     kAtomicMaxU,
     kFloatFma, ///< IEEE fused a*b+c, one rounding at the declared precision.
     kTailCall, ///< Direct terminal transfer; no CALL push, RET pop or result def.
+    kByteSwap,   ///< dest = a with its bytes in the opposite order, 2, 4 or 8 bytes
+    kBitReverse, ///< dest = a with its bits in the opposite order
+    /// IEEE value rounded to an integral IEEE value of the same width. b is a constant:
+    /// 0 nearest with ties to even, 1 down, 2 up, 3 toward zero, 4 nearest with ties away.
+    kFloatRound,
 };
 
 /// How much is known about one dimension of an opcode's effect.

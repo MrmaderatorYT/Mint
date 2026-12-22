@@ -1,0 +1,155 @@
+Test project <repo>/build/abi05
+      Start 56: x86_tail_calls
+      Start  3: headless_batch
+      Start 10: program_cache
+ 1/73 Test #56: x86_tail_calls ...................   Passed    7.24 sec
+      Start 14: program_state
+ 2/73 Test #10: program_cache ....................   Passed   21.80 sec
+      Start 49: arm_neon_semantics
+ 3/73 Test #14: program_state ....................   Passed   20.03 sec
+      Start 72: project_process_death
+ 4/73 Test #49: arm_neon_semantics ...............   Passed   14.40 sec
+      Start 24: debugger_protocols
+ 5/73 Test #72: project_process_death ............   Passed   12.21 sec
+      Start 51: interprocedural_memory_effects
+ 6/73 Test #24: debugger_protocols ...............   Passed    6.85 sec
+      Start 11: program_recovery
+ 7/73 Test  #3: headless_batch ...................   Passed   44.68 sec
+      Start 60: interprocedural_type_session
+ 8/73 Test #51: interprocedural_memory_effects ...   Passed    7.27 sec
+      Start 38: floating_atomic_semantics
+ 9/73 Test #11: program_recovery .................   Passed    7.50 sec
+      Start 53: x86_pic_switch
+10/73 Test #60: interprocedural_type_session .....   Passed    7.05 sec
+      Start 13: program_migration
+11/73 Test #38: floating_atomic_semantics ........   Passed    7.78 sec
+      Start  6: ssa_depth
+12/73 Test #13: program_migration ................   Passed    5.81 sec
+      Start 54: arm64_guarded_switch
+13/73 Test #53: x86_pic_switch ...................   Passed    8.26 sec
+      Start 32: signature_libraries
+14/73 Test  #6: ssa_depth ........................   Passed    7.38 sec
+      Start 55: computed_transfers
+15/73 Test #54: arm64_guarded_switch .............   Passed    6.99 sec
+      Start 63: memory_dependencies
+16/73 Test #32: signature_libraries ..............   Passed    6.06 sec
+      Start 44: optimization_soundness_c
+17/73 Test #55: computed_transfers ...............   Passed    6.53 sec
+      Start 64: type_memory_generated_c
+18/73 Test #64: type_memory_generated_c ..........   Passed    7.22 sec
+      Start 50: interprocedural_session_memory
+19/73 Test #44: optimization_soundness_c .........   Passed   10.97 sec
+      Start 70: headless_script
+20/73 Test #63: memory_dependencies ..............   Passed   11.56 sec
+      Start  2: annotation_merge
+21/73 Test #70: headless_script ..................   Passed    8.31 sec
+      Start 30: stage_boundary_generated_c
+22/73 Test  #2: annotation_merge .................   Passed    8.16 sec
+      Start 67: determinism
+23/73 Test #50: interprocedural_session_memory ...   Passed    9.73 sec
+      Start 61: prototype_edit
+24/73 Test #30: stage_boundary_generated_c .......   Passed    5.93 sec
+      Start 12: invalidation
+25/73 Test #61: prototype_edit ...................   Passed    5.55 sec
+      Start 59: tail_call_generated_c
+26/73 Test #67: determinism ......................   Passed    7.00 sec
+      Start 17: dwarf
+27/73 Test #59: tail_call_generated_c ............   Passed    2.62 sec
+      Start 41: riscv_calling_conventions
+28/73 Test #12: invalidation .....................   Passed    4.56 sec
+      Start 69: feature_demo
+29/73 Test #17: dwarf ............................   Passed    4.15 sec
+      Start 35: external_debug
+30/73 Test #69: feature_demo .....................   Passed    2.07 sec
+      Start 25: version_tracking
+31/73 Test #41: riscv_calling_conventions ........   Passed    3.96 sec
+      Start 46: arm_vfp_semantics
+32/73 Test #35: external_debug ...................   Passed    3.10 sec
+      Start  8: native_loaders
+33/73 Test #25: version_tracking .................   Passed    4.19 sec
+      Start  9: program_platform
+34/73 Test #46: arm_vfp_semantics ................   Passed    3.95 sec
+      Start 20: assembler
+35/73 Test  #8: native_loaders ...................   Passed    4.08 sec
+      Start 16: elf32
+36/73 Test  #9: program_platform .................   Passed    2.48 sec
+      Start 73: invalidation_headless
+37/73 Test #20: assembler ........................   Passed    2.19 sec
+      Start 29: control_flow_ast
+38/73 Test #16: elf32 ............................   Passed    1.82 sec
+      Start 43: memory_phi_semantics
+39/73 Test #29: control_flow_ast .................   Passed    1.77 sec
+      Start 52: interprocedural_type_evidence
+40/73 Test #73: invalidation_headless ............   Passed    2.13 sec
+      Start 62: type_memory_contract
+41/73 Test #43: memory_phi_semantics .............   Passed    1.27 sec
+      Start 21: native_isa
+42/73 Test #52: interprocedural_type_evidence ....   Passed    1.44 sec
+      Start 31: function_origin
+43/73 Test #21: native_isa .......................   Passed    1.51 sec
+      Start 45: pdb_omap_mapping
+44/73 Test #62: type_memory_contract .............   Passed    1.68 sec
+      Start 22: plugin_sdk
+45/73 Test #31: function_origin ..................   Passed    0.93 sec
+      Start 34: pe32
+46/73 Test #45: pdb_omap_mapping .................   Passed    2.12 sec
+      Start 26: indirect_flow
+47/73 Test #22: plugin_sdk .......................   Passed    2.48 sec
+      Start 37: analysis_depth
+48/73 Test #34: pe32 .............................   Passed    1.96 sec
+      Start 33: platform_extensions
+49/73 Test #37: analysis_depth ...................   Passed    1.81 sec
+      Start 47: debugger_portability
+50/73 Test #26: indirect_flow ....................   Passed    2.26 sec
+      Start 23: architecture_sdk
+51/73 Test #33: platform_extensions ..............   Passed    1.89 sec
+      Start 19: lua
+52/73 Test #47: debugger_portability .............   Passed    1.01 sec
+      Start  4: types
+53/73 Test #23: architecture_sdk .................   Passed    1.20 sec
+      Start  7: unwind
+54/73 Test #19: lua ..............................   Passed    1.58 sec
+      Start 66: security_open_contract
+55/73 Test  #4: types ............................   Passed    0.96 sec
+      Start 36: debug_identity_contract
+56/73 Test  #7: unwind ...........................   Passed    1.13 sec
+      Start  5: ssa_opaque_join
+57/73 Test #66: security_open_contract ...........   Passed    1.16 sec
+      Start 15: stack_analysis
+58/73 Test #36: debug_identity_contract ..........   Passed    1.27 sec
+      Start 48: microsoft_rtti
+59/73 Test  #5: ssa_opaque_join ..................   Passed    1.21 sec
+      Start 18: big_endian
+60/73 Test #15: stack_analysis ...................   Passed    1.24 sec
+      Start 28: exception_metadata
+61/73 Test #48: microsoft_rtti ...................   Passed    1.21 sec
+      Start 57: tail_call_state
+62/73 Test #18: big_endian .......................   Passed    1.37 sec
+      Start 42: aapcs_aggregate_storage
+63/73 Test #28: exception_metadata ...............   Passed    1.02 sec
+      Start 40: codeview_source_lines
+64/73 Test #57: tail_call_state ..................   Passed    1.15 sec
+      Start 27: interprocedural_prototypes
+65/73 Test #42: aapcs_aggregate_storage ..........   Passed    1.08 sec
+      Start 39: type_recovery_semantics
+66/73 Test #40: codeview_source_lines ............   Passed    1.19 sec
+      Start 65: loader_depth
+67/73 Test #27: interprocedural_prototypes .......   Passed    1.32 sec
+      Start 58: tail_call_ir
+68/73 Test #39: type_recovery_semantics ..........   Passed    1.17 sec
+      Start 71: support_matrix_mirror
+69/73 Test #65: loader_depth .....................   Passed    1.29 sec
+      Start 68: headless_summary
+70/73 Test #58: tail_call_ir .....................   Passed    0.75 sec
+      Start  1: production_support_matrix
+71/73 Test  #1: production_support_matrix ........   Passed    0.31 sec
+72/73 Test #71: support_matrix_mirror ............   Passed    0.84 sec
+73/73 Test #68: headless_summary .................   Passed    0.40 sec
+
+100% tests passed, 0 tests failed out of 73
+
+Label Time Summary:
+prod003    = 112.14 sec*proc (15 tests)
+prod006    =  17.97 sec*proc (2 tests)
+
+Total Test time (real) = 119.71 sec

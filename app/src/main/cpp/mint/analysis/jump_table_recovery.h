@@ -11,8 +11,6 @@ namespace mint {
 
 struct JumpTable {
     u32 block = kNoBlock;
-    Address table = 0;
-    u32 entryWidth = 8;
     std::vector<Address> targets;
 };
 

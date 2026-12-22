@@ -118,6 +118,19 @@ void memory(){
             for(unsigned n=0;n<count;++n)require(same(load?values.registerValue(arm32::kV0+16+n*width,width):values.memory().read((decrement?0x4ff0:0x5000)+n*width,width),0x87654321+n),"VFP multiple ordered content");}
     }
 }
+void vcmpFlags(Arch arch){
+    // N Z C V of VCMP: less, equal, greater, unordered. Only the flag byte becomes known.
+    const float nan=std::numeric_limits<float>::quiet_NaN();
+    const auto ir=lift(arch,fixture("compare"));
+    struct Case{float left,right;u32 flags;};
+    for(const Case& c:{Case{1,2,8},Case{2,2,6},Case{3,2,2},Case{nan,2,3},Case{2,nan,3},Case{0.0f,-0.0f,6}}){
+        InterpState state(arch);setup(state,4,0,0,bits(1.0f));
+        state.setRegister(arm32::kV0,bits(c.left),4);state.setRegister(arm32::kV0+16,bits(c.right),4);
+        execute(ir,state);
+        const auto top=state.registerValue(arm32::kFpscr+3,1);
+        require(top.concreteLike()&&(top.bits>>4)==c.flags,"VCMP sets FPSCR NZCV for "+std::to_string(c.left)+" and "+std::to_string(c.right));
+    }
+}
 void statusAndPredication(){
     for(auto arch:{Arch::kArm32,Arch::kThumb}){
         require(canonicalUnit(arch,arm32::kFpscr,4).offset==arm32::kFpscr&&canonicalUnit(arch,arm32::kFpscr,4).size==4,"FPSCR has non-overlapping canonical storage");
@@ -127,11 +140,18 @@ void statusAndPredication(){
         auto nzcv=lift(arch,fixture("status_nzcv"));for(unsigned flags=0;flags<16;++flags){InterpState state(arch);state.setRegister(arm32::kFpscr,(u64(flags)<<28)|0x1234,4);execute(nzcv,state,false);
             require(same(state.registerValue(arm32::kFlagN,1),(flags>>3)&1)&&same(state.registerValue(arm32::kFlagZ,1),(flags>>2)&1)&&same(state.registerValue(arm32::kFlagC,1),(flags>>1)&1)&&same(state.registerValue(arm32::kFlagV,1),flags&1),"VMRS APSR_NZCV copies only floating status flags");}
         const auto clobbers=abiCallerSavedRegisters(arch);require(std::any_of(clobbers.begin(),clobbers.end(),[](const auto& n){return n==Varnode::reg(arm32::kFpscr,4);}),"opaque calls clobber unproven FPSCR evidence");
-        for(const std::string name:{"vcvtr","fixed","neon","compare","status_write"})lift(arch,fixture(name),0,1);
+        for(const std::string name:{"vcvtr","fixed","neon","status_write"})lift(arch,fixture(name),0,1);
+        vcmpFlags(arch);
     }
     auto bytes=fixture("vadd4").arm;bytes[3]&=15;auto predicated=lift(Arch::kArm32,bytes,"conditional VADD",0,4);
     for(bool taken:{false,true}){InterpState state(Arch::kArm32);setup(state,4,9,4,2);state.setRegister(arm32::kFlagZ,taken,1);execute(predicated,state);require(same(state.registerValue(arm32::kV0,4),bits(taken?6.0f:9.0f)),"ARM predicated VFP register result");require(taken?state.registerValue(arm32::kFpscr,4).isUnknown():same(state.registerValue(arm32::kFpscr,4),0x40000003),"untaken VFP instruction preserves floating status");}
-    auto load=fixture("load_plus4").arm;load[3]&=15;lift(Arch::kArm32,load,"conditional VFP load remains nonspeculative",1);
+    auto load=fixture("load_plus4").arm;load[3]&=15;const auto guarded=lift(Arch::kArm32,load,"conditional VFP load is nonspeculative",0);
+    for(bool taken:{false,true}){
+        InterpState state(Arch::kArm32);setup(state,4,9,4,2);state.setRegister(arm32::kFlagZ,taken,1);
+        // The address is known only when the load runs.
+        if(taken){state.setRegister(arm32::kRn(2),0x3000,4);const u32 value=bits(6.0f);for(unsigned n=0;n<4;++n)state.memory().writeByte(0x300c+n,static_cast<u8>(value>>(n*8)));}
+        execute(guarded,state);require(same(state.registerValue(arm32::kV0,4),bits(taken?6.0f:9.0f)),"ARM predicated VFP load follows APSR predicate");
+    }
     auto it=fixture("vadd4").thumb;it.insert(it.begin(),{0x08,0xbf});auto thumb=lift(Arch::kThumb,it,"Thumb IT guarded VADD",0,4);
     require(std::count_if(thumb.insns.begin(),thumb.insns.end(),[](const auto& i){return i.op==MintOp::kSelect;})>=2,"Thumb IT predicate retained on pure VFP writes");
     for(bool taken:{false,true}){InterpState state(Arch::kThumb);setup(state,4,9,4,2);state.setRegister(arm32::kFlagZ,taken,1);execute(thumb,state);require(same(state.registerValue(arm32::kV0,4),bits(taken?6.0f:9.0f)),"Thumb IT VFP result follows APSR predicate");}
@@ -181,8 +201,12 @@ void scalarNegativeMemory(){
     }
     for(auto arch:{Arch::kArm32,Arch::kThumb})for(const std::string name:{"ldr_neg","str_neg"}) {
         auto bytes=encoding(fixture(name),arch);if(arch==Arch::kArm32)bytes[3]&=15;else bytes.insert(bytes.begin(),{0x08,0xbf});
-        const auto ir=lift(arch,bytes,"predicated negative memory remains nonspeculative",1);
-        require(std::none_of(ir.insns.begin(),ir.insns.end(),[](const auto& i){return i.op==MintOp::kLoad||i.op==MintOp::kStore;}),"predicated negative memory emits no speculative side effect");
+        const auto ir=lift(arch,bytes,"predicated negative memory is guarded",0);
+        for(const auto& block:ir.blocks)for(u32 n=0;n<block.insnCount;++n) {
+            const auto op=ir.insns[block.firstInsn+n].op;
+            if(op==MintOp::kLoad||op==MintOp::kStore)require(block.id!=0&&block.predecessors.size()==1,"predicated negative memory emits no speculative side effect");
+        }
+        require(ir.insns[ir.blocks[0].firstInsn+ir.blocks[0].insnCount-1].op==MintOp::kCondBranch,"predicated negative memory is reached through its condition");
     }
     for(auto arch:{Arch::kArm32,Arch::kThumb})for(const std::string name:{"ldr_pre","str_pre"}) {
         auto bytes=encoding(fixture(name),arch);const unsigned index=arch==Arch::kArm32?1:3;

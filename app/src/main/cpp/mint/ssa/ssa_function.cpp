@@ -163,7 +163,7 @@ std::vector<std::string> SsaFunction::verify() const {
     }
     for (size_t index = 0; index < insns.size(); ++index) {
         const SsaInsn& insn = insns[index];
-        if(insn.tailInputs.size()>6 || (!insn.tailInputs.empty()&&insn.op!=MintOp::kTailCall))report("invalid tail input metadata");
+        if(!validCallInputs(insn.op,insn.callInputs.size()))report("invalid call input metadata");
         if(insn.op==MintOp::kTailCall){
             if(arch!=Arch::kX86_64||insn.dest!=kNoValue||!insn.clobbers.empty()||insn.use[1]!=kNoValue||insn.use[2]!=kNoValue||insn.use[0]>=values.size()||values[insn.use[0]].def!=SsaDef::kConstant||!values[insn.use[0]].storage.isConstant()||values[insn.use[0]].storage.size!=8)report("invalid direct terminal x86-64 tail transfer");
             if(insn.block<blocks.size()){const auto& block=blocks[insn.block];if(!block.successors.empty()||index+1!=u64(block.firstInsn)+block.insnCount)report("tail transfer is not a terminal CFG exit");}
@@ -221,10 +221,10 @@ std::vector<std::string> SsaFunction::verify() const {
                        std::to_string(index));
             }
         }
-        for(auto use:insn.tailInputs){
-            if(use>=values.size()){report("invalid tail input use");continue;}
-            ++observedUses[use];if(!dominatesValue(*this,dominance,use,insn.block,static_cast<u32>(index),0,false))report("tail input does not dominate transfer");
-            if(!values[use].storage.size||values[use].storage.size>8)report("invalid tail input width");
+        for(auto use:insn.callInputs){
+            if(use>=values.size()){report("invalid call input use");continue;}
+            ++observedUses[use];if(!dominatesValue(*this,dominance,use,insn.block,static_cast<u32>(index),0,false))report("call input does not dominate transfer");
+            if(!values[use].storage.size||(values[use].storage.size>8&&insn.op==MintOp::kTailCall))report("invalid call input width");
         }
     }
 
@@ -340,7 +340,7 @@ std::string SsaFunction::toText() const {
                     out += "]";
                 }
             }
-            if(!insn.tailInputs.empty()){out+=" [inputs";for(auto input:insn.tailInputs)out+=" "+valueText(input);out+="]";}
+            if(!insn.callInputs.empty()){out+=" [inputs";for(auto input:insn.callInputs)out+=" "+valueText(input);out+="]";}
             out += "\n";
         }
     }

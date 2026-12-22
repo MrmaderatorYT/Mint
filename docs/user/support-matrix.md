@@ -39,16 +39,16 @@ Even these carry limits that a user meets on the first session. From the cells
 themselves:
 
 - `elf64_scalar_lift` — scalar integer and register/stack/branch/call idioms
-  only. For x86 shifts with a non-zero effective count, carry, overflow and
-  auxiliary flags stay unknown. FP, SIMD and other families are outside.
+  only. For x86 shifts, the auxiliary flag and the overflow flag of a count above one
+  stay unknown. FP and SIMD are lifted for common families, outside this contract.
 - `elf64_scalar_decompile` — supported scalar functions reached through verified
   IR and SSA. Unknown calls and memory effects limit simplification; general
   alias and heap recovery are outside.
 - `elf64_aapcs64_storage` / `elf64_sysv64_storage` — authoritative **scalar
   integer and pointer** declarations. FP, aggregate, unnamed variadic and
   automatic stack argument recovery are outside these scalar contracts.
-- `cfg_x64` — bounded ELF64 PIC signed-`rel32` switches with proven guards,
-  label groups and supported direct tail transfers. Unknown bounds or
+- `cfg_x64` — jump tables of up to 256 entries with proven guards, label groups
+  and supported direct tail transfers. Unknown bounds or
   undecodable sites leave incomplete edges.
 - `elf64_patch_export` — bounded file-backed replacements and an independent
   copy. No insertion, no write into virtual zero-fill, no metadata rewrite and
@@ -82,9 +82,10 @@ Examples that surprise people, spelled out:
 - PE32+ AArch64 can load, list and decompile code, but
   `typed_abi_storage: windows_arm64` is **unsupported**; the Windows64 matcher is
   x86-64 only. Generic AAPCS64 storage does not make it a Windows ARM64 ABI.
-- ARM/Thumb declarations select `aapcs32` (experimental, integer only).
-  `aapcs32-vfp` is **unsupported**: the ABI model rejects it even though some
-  VFP opcodes are lifted.
+- ARM/Thumb declarations select `aapcs32` (experimental). An ELF that declares
+  hard float selects `aapcs32-vfp` (experimental): `f32`, `f64` and aggregates of
+  up to four of them use VFP registers. Undeclared functions show no VFP
+  parameters.
 - RISC-V E/Q flags are recognised and rejected; `riscv_eq` is **unsupported**.
 - Mach-O load is experimental and there is no dSYM binding: `macho_debug` is
   **unsupported**, so an external debug reader takes ELF or PE-bound PDB

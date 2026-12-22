@@ -44,6 +44,9 @@ public:
     const char* instructionName(u16 id) const;
 
 private:
+    bool liftProgramCounterPush(Address address, ByteView bytes, IrBuilder* builder);
+    bool liftProgramCounterPop(Address address, ByteView bytes, IrBuilder* builder);
+    bool liftProgramCounterThunk(Address address, ByteView bytes, const MemoryMap& memory, IrBuilder* builder);
     /// Capstone's csh is a size_t typedef; holding it as one keeps Capstone's
     /// headers out of this interface, which every pass above the IR includes.
     size_t handle_ = 0;

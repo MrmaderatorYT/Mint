@@ -1,0 +1,500 @@
+{
+ "schema": 1,
+ "about": "Which executing or model-based test covers each semantic class (QA-06) and each pass. Text snapshots do not count.",
+ "tests": {
+  "semantic_differential": {
+   "kind": "recovered-c",
+   "proof": "compiles source for both ISAs at five levels, runs the recovered C beside the source"
+  },
+  "semantic_differential_fp": {
+   "kind": "recovered-c",
+   "proof": "the same for floating point and vectorized loops"
+  },
+  "elf64_production_semantics_aarch64": {
+   "kind": "recovered-c",
+   "proof": "runs recovered C against oracles written from the ISA manual"
+  },
+  "elf64_production_semantics_x86_64": {
+   "kind": "recovered-c",
+   "proof": "runs recovered C against oracles written from the ISA manual"
+  },
+  "optimization_soundness_c": {
+   "kind": "recovered-c",
+   "proof": "runs the C of hand-built SSA before and after simplification"
+  },
+  "expression_reduction_c": {
+   "kind": "recovered-c",
+   "proof": "runs the shortened C of random computations and compares it with their computed results"
+  },
+  "stage_boundary_generated_c": {
+   "kind": "recovered-c",
+   "proof": "runs structured and labelled C of one function and compares"
+  },
+  "tail_call_generated_c": {
+   "kind": "recovered-c",
+   "proof": "runs recovered tail transfers with a recording callee"
+  },
+  "type_memory_generated_c": {
+   "kind": "recovered-c",
+   "proof": "runs typed and untyped memory accesses and compares"
+  },
+  "floating_atomic_semantics": {
+   "kind": "executed-ir",
+   "proof": "interprets lifted code and compares with known answers"
+  },
+  "arm_vfp_semantics": {
+   "kind": "executed-ir",
+   "proof": "interprets ARM32 floating-point code"
+  },
+  "arm_neon_semantics": {
+   "kind": "executed-ir",
+   "proof": "interprets ARM32 vector code"
+  },
+  "riscv_calling_conventions": {
+   "kind": "executed-ir",
+   "proof": "interprets RISC-V calls and memory"
+  },
+  "aapcs_aggregate_storage": {
+   "kind": "executed-ir",
+   "proof": "interprets aggregate passing on ARM32"
+  },
+  "tail_call_ir": {
+   "kind": "executed-ir",
+   "proof": "interprets terminal transfers"
+  },
+  "control_flow_ast": {
+   "kind": "model",
+   "proof": "walks the structured tree and the CFG with the same branch choices and compares traces"
+  },
+  "memory_phi_semantics": {
+   "kind": "model",
+   "proof": "compares memory versions with an independent path enumeration"
+  },
+  "memory_dependencies": {
+   "kind": "model",
+   "proof": "compares dependencies with an independent byte model"
+  },
+  "interprocedural_memory_effects": {
+   "kind": "model",
+   "proof": "checks summary soundness on constructed callees"
+  },
+  "exception_metadata": {
+   "kind": "model",
+   "proof": "decodes unwinder tables and checks each landing pad edge"
+  },
+  "program_state": {
+   "kind": "model",
+   "proof": "compares incremental state with a full analysis after edits and undo"
+  },
+  "computed_transfers": {
+   "kind": "model",
+   "proof": "resolves transfers whose targets are known by construction"
+  },
+  "x86_pic_switch": {
+   "kind": "model",
+   "proof": "checks tables with known cases and refuses broken guards"
+  },
+  "switch_matrix": {
+   "kind": "executed-ir",
+   "proof": "runs lifted code of every table and compares results and labels with the source"
+  },
+  "arm64_guarded_switch": {
+   "kind": "model",
+   "proof": "checks tables with known cases and refuses broken guards"
+  },
+  "indirect_flow": {
+   "kind": "model",
+   "proof": "resolves targets known by construction"
+  },
+  "stack_analysis": {
+   "kind": "model",
+   "proof": "checks slots, versions and escapes on constructed frames"
+  },
+  "type_recovery_semantics": {
+   "kind": "model",
+   "proof": "checks recovered types on constructed accesses"
+  },
+  "interprocedural_type_evidence": {
+   "kind": "model",
+   "proof": "checks evidence on constructed callers and callees"
+  },
+  "interprocedural_prototypes": {
+   "kind": "model",
+   "proof": "checks register effects on constructed callees"
+  },
+  "analysis_depth": {
+   "kind": "model",
+   "proof": "checks local edits and their identities"
+  },
+  "ssa_opaque_join": {
+   "kind": "model",
+   "proof": "checks SSA construction against replayed definitions"
+  },
+  "native_isa": {
+   "kind": "model",
+   "proof": "checks decoding and lifting of each supported ISA"
+  },
+  "control_flow_random_c": {
+   "kind": "recovered-c",
+   "proof": "compiles the structured C of random control-flow graphs and compares its block trace with a direct walk"
+  }
+ },
+ "classes": [
+  {
+   "id": "branch",
+   "title": "branch, join and loop edge effects",
+   "tests": [
+    "semantic_differential",
+    "control_flow_ast"
+   ],
+   "functions": [
+    "branch_phi",
+    "short_circuit",
+    "swap_phi",
+    "rotate_phi",
+    "entry_loop",
+    "below_entry",
+    "loop_nested",
+    "loop_exits",
+    "collatz_max",
+    "conditional_chain"
+   ]
+  },
+  {
+   "id": "switch",
+   "title": "switch edges, dense and sparse",
+   "tests": [
+    "semantic_differential",
+    "x86_pic_switch",
+    "arm64_guarded_switch",
+    "switch_matrix",
+    "computed_transfers"
+   ],
+   "functions": [
+    "switch_dense",
+    "switch_sparse",
+    "bit_mask_switch"
+   ]
+  },
+  {
+   "id": "widths",
+   "title": "signed, narrow and wide integers",
+   "tests": [
+    "semantic_differential",
+    "elf64_production_semantics_aarch64",
+    "elf64_production_semantics_x86_64"
+   ],
+   "functions": [
+    "signed_widths",
+    "signed_wide",
+    "signed_divide",
+    "divide_narrow",
+    "divide_constant",
+    "wide_add",
+    "wide_shift",
+    "wide_compare",
+    "narrow_mix",
+    "multiply_high"
+   ]
+  },
+  {
+   "id": "abi",
+   "title": "argument exhaustion, stack arguments and spills",
+   "tests": [
+    "semantic_differential",
+    "semantic_differential_fp",
+    "riscv_calling_conventions",
+    "aapcs_aggregate_storage"
+   ],
+   "functions": [
+    "many_arguments",
+    "calls_many",
+    "spill_across",
+    "f64_mixed",
+    "f64_call"
+   ]
+  },
+  {
+   "id": "alias",
+   "title": "overlapping and aliased memory",
+   "tests": [
+    "semantic_differential",
+    "type_memory_generated_c",
+    "memory_dependencies"
+   ],
+   "functions": [
+    "alias_words",
+    "alias_bytes",
+    "array_shift",
+    "local_array"
+   ]
+  },
+  {
+   "id": "recursion",
+   "title": "self and mutual recursion",
+   "tests": [
+    "semantic_differential"
+   ],
+   "functions": [
+    "recurse",
+    "mutual_even",
+    "mutual_odd"
+   ]
+  },
+  {
+   "id": "unknown-call",
+   "title": "calls with no known target",
+   "tests": [
+    "semantic_differential",
+    "floating_atomic_semantics"
+   ],
+   "functions": [
+    "unknown_call"
+   ]
+  },
+  {
+   "id": "floating",
+   "title": "floating point and vectors",
+   "tests": [
+    "semantic_differential_fp",
+    "floating_atomic_semantics"
+   ],
+   "functions": [
+    "f64_compare",
+    "f32_branches",
+    "f64_to_i32",
+    "f64_round_modes",
+    "f64_floor_to_i64",
+    "i64_fixed_point",
+    "f32_axpy",
+    "shuffle_bytes",
+    "sum_bytes"
+   ]
+  },
+  {
+   "id": "fallback",
+   "title": "exceptions, unmodelled instructions and undefined flags",
+   "tests": [
+    "elf64_production_semantics_aarch64",
+    "elf64_production_semantics_x86_64",
+    "exception_metadata",
+    "stage_boundary_generated_c"
+   ],
+   "functions": []
+  },
+  {
+   "id": "patch",
+   "title": "code patches and their undo",
+   "tests": [
+    "semantic_differential",
+    "program_state"
+   ],
+   "functions": [
+    "patched_xor",
+    "constant_table"
+   ]
+  },
+  {
+   "id": "limits",
+   "title": "results under an exhausted budget",
+   "tests": [
+    "stage_boundary_generated_c",
+    "control_flow_ast"
+   ],
+   "functions": []
+  }
+ ],
+ "passes": {
+  "app/src/main/cpp/mint/analysis/abi_model.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "riscv_calling_conventions",
+   "aapcs_aggregate_storage"
+  ],
+  "app/src/main/cpp/mint/analysis/cfg.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp"
+  ],
+  "app/src/main/cpp/mint/analysis/code_analyzer.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp"
+  ],
+  "app/src/main/cpp/mint/analysis/guarded_switch.cpp": [
+   "semantic_differential",
+   "switch_matrix",
+   "arm64_guarded_switch",
+   "x86_pic_switch"
+  ],
+  "app/src/main/cpp/mint/analysis/indirect_flow.cpp": [
+   "semantic_differential",
+   "indirect_flow",
+   "computed_transfers"
+  ],
+  "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "interprocedural_prototypes"
+  ],
+  "app/src/main/cpp/mint/analysis/jump_table_recovery.cpp": [
+   "semantic_differential",
+   "computed_transfers"
+  ],
+  "app/src/main/cpp/mint/analysis/local_variables.cpp": [
+   "semantic_differential",
+   "analysis_depth"
+  ],
+  "app/src/main/cpp/mint/decompile/c_emitter.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "stage_boundary_generated_c"
+  ],
+  "app/src/main/cpp/mint/decompile/cfg_structurer.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "control_flow_ast",
+   "control_flow_random_c"
+  ],
+  "app/src/main/cpp/mint/decompile/control_flow_ast.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "control_flow_ast",
+   "control_flow_random_c"
+  ],
+  "app/src/main/cpp/mint/decompile/decompiler.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "stage_boundary_generated_c"
+  ],
+  "app/src/main/cpp/mint/decompile/expr_builder.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "optimization_soundness_c"
+  ],
+  "app/src/main/cpp/mint/decompile/tail_call.cpp": [
+   "tail_call_generated_c"
+  ],
+  "app/src/main/cpp/mint/interp/executor.cpp": [
+   "floating_atomic_semantics",
+   "arm_vfp_semantics"
+  ],
+  "app/src/main/cpp/mint/interp/memory.cpp": [
+   "floating_atomic_semantics"
+  ],
+  "app/src/main/cpp/mint/interp/state.cpp": [
+   "floating_atomic_semantics"
+  ],
+  "app/src/main/cpp/mint/interp/value.cpp": [
+   "floating_atomic_semantics"
+  ],
+  "app/src/main/cpp/mint/ir/dominance.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "ssa_opaque_join"
+  ],
+  "app/src/main/cpp/mint/ir/interprocedural_types.cpp": [
+   "type_memory_generated_c",
+   "interprocedural_type_evidence"
+  ],
+  "app/src/main/cpp/mint/ir/ir_simplify.cpp": [
+   "optimization_soundness_c",
+   "semantic_differential",
+   "semantic_differential_fp"
+  ],
+  "app/src/main/cpp/mint/ir/lifter.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "native_isa"
+  ],
+  "app/src/main/cpp/mint/ir/lifter_arm32.cpp": [
+   "arm_vfp_semantics",
+   "arm_neon_semantics",
+   "aapcs_aggregate_storage"
+  ],
+  "app/src/main/cpp/mint/ir/lifter_arm64.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "floating_atomic_semantics",
+   "elf64_production_semantics_aarch64"
+  ],
+  "app/src/main/cpp/mint/ir/lifter_riscv.cpp": [
+   "riscv_calling_conventions",
+   "floating_atomic_semantics"
+  ],
+  "app/src/main/cpp/mint/ir/lifter_x86.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "floating_atomic_semantics",
+   "elf64_production_semantics_x86_64"
+  ],
+  "app/src/main/cpp/mint/ir/memory_analysis.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "memory_phi_semantics",
+   "interprocedural_memory_effects"
+  ],
+  "app/src/main/cpp/mint/ir/normalize.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "optimization_soundness_c"
+  ],
+  "app/src/main/cpp/mint/ir/stack_analysis.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "stack_analysis"
+  ],
+  "app/src/main/cpp/mint/ir/storage.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp"
+  ],
+  "app/src/main/cpp/mint/ir/tail_call_analysis.cpp": [
+   "tail_call_generated_c",
+   "tail_call_ir"
+  ],
+  "app/src/main/cpp/mint/ir/tail_exits.cpp": [
+   "semantic_differential",
+   "computed_transfers"
+  ],
+  "app/src/main/cpp/mint/ir/type_recovery.cpp": [
+   "type_memory_generated_c",
+   "type_recovery_semantics"
+  ],
+  "app/src/main/cpp/mint/ssa/ssa_builder.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp",
+   "optimization_soundness_c",
+   "ssa_opaque_join"
+  ],
+  "app/src/main/cpp/mint/ssa/ssa_function.cpp": [
+   "semantic_differential",
+   "semantic_differential_fp"
+  ],
+  "app/src/main/cpp/mint/ssa/ssa_reduce.cpp": [
+   "semantic_differential",
+   "expression_reduction_c",
+   "optimization_soundness_c"
+  ]
+ },
+ "not_passes": {
+  "app/src/main/cpp/mint/ir/dataflow.cpp": "generic solver; its clients are listed",
+  "app/src/main/cpp/mint/ir/ir_function.cpp": "verifier and printer; changes no code",
+  "app/src/main/cpp/mint/ir/ir_op.cpp": "opcode names and arity; no transformation",
+  "app/src/main/cpp/mint/ir/lifter_dalvik.cpp": "Dalvik is outside the ELF64 contract and has no executing test",
+  "app/src/main/cpp/mint/ir/registers.cpp": "register tables",
+  "app/src/main/cpp/mint/ir/registers_capstone.cpp": "register tables",
+  "app/src/main/cpp/mint/ir/varnode.cpp": "value type"
+ },
+ "governed": [
+  "app/src/main/cpp/mint/decompile/*.cpp",
+  "app/src/main/cpp/mint/ir/*.cpp",
+  "app/src/main/cpp/mint/ssa/*.cpp",
+  "app/src/main/cpp/mint/interp/*.cpp",
+  "app/src/main/cpp/mint/analysis/*switch*.cpp",
+  "app/src/main/cpp/mint/analysis/*table*.cpp",
+  "app/src/main/cpp/mint/analysis/abi_model.cpp",
+  "app/src/main/cpp/mint/analysis/cfg.cpp",
+  "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+  "app/src/main/cpp/mint/analysis/indirect_flow.cpp",
+  "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp",
+  "app/src/main/cpp/mint/analysis/local_variables.cpp"
+ ]
+}

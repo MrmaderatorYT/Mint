@@ -12,22 +12,6 @@ namespace mint {
 class ElfImage;
 
 struct DwarfRange { Address low = 0, high = 0; };
-struct DwarfFunction {
-    u64 dieOffset = 0;
-    Address entry = kNoAddress;
-    std::string name, linkageName, prototype;
-    std::string frameBaseExpression;
-    std::vector<DwarfRange> ranges;
-    bool declaration = false;
-};
-struct DwarfType {
-    u64 dieOffset = 0;
-    std::string name;
-    // DataTypeManager DSL, empty when DWARF describes unsupported/ambiguous
-    // storage. Do not turn an empty declaration into an invented opaque type.
-    std::string declaration;
-    u64 byteSize = 0;
-};
 struct DwarfLocation {
     enum class Kind { kUnknown, kAddress, kRegister, kFrameBaseOffset, kRegisterOffset, kValue, kComposite, kSymbolic };
     Kind kind = Kind::kUnknown;
@@ -39,6 +23,24 @@ struct DwarfLocation {
     std::vector<Piece> pieces;
     bool needsRuntime = false;
 };
+struct DwarfFunction {
+    u64 dieOffset = 0;
+    Address entry = kNoAddress;
+    std::string name, linkageName, prototype;
+    std::string frameBaseExpression;
+    DwarfLocation frameBase;
+    std::vector<DwarfRange> ranges;
+    bool declaration = false;
+};
+struct DwarfType {
+    u64 dieOffset = 0;
+    std::string name;
+    // DataTypeManager DSL, empty when DWARF describes unsupported/ambiguous
+    // storage. Do not turn an empty declaration into an invented opaque type.
+    std::string declaration;
+    u64 byteSize = 0;
+    std::vector<std::string> bitfields{}; // Name, storage field and bits; the declaration holds the storage only.
+};
 struct DwarfVariable {
     u64 dieOffset = 0, scopeDie = 0;
     Address scope = kNoAddress;
@@ -47,6 +49,16 @@ struct DwarfVariable {
     DwarfLocation location;
     struct LocatedRange { DwarfRange range; DwarfLocation location; };
     std::vector<LocatedRange> locations;
+};
+/// A call that the compiler replaced with the body of the callee.
+struct DwarfInlined {
+    u64 dieOffset = 0;
+    std::string name;
+    Address scope = kNoAddress;  // Entry of the function that holds the code.
+    unsigned depth = 0;          // 1 for a call written in that function, more inside another inlined body.
+    std::vector<DwarfRange> ranges;
+    std::string callFile;        // Empty and 0 when the producer left them out.
+    u32 callLine = 0, callColumn = 0;
 };
 struct DwarfSourceRow {
     Address address = 0;
@@ -69,6 +81,12 @@ struct DwarfIdentity {
 const char* dwarfIdentityName(DwarfIdentity::Kind kind);
 const char* dwarfIdentityStateName(DwarfIdentity::State state);
 
+/// What a split unit takes from its skeleton unit: section bases, code base and line-table files.
+struct DwarfSplitBase {
+    u64 addresses = kNoAddress, ranges = 0;
+    Address low = 0;
+    std::vector<std::string> files;
+};
 struct DwarfReport {
     std::string format = "DWARF";
     size_t units = 0, dies = 0;
@@ -79,11 +97,12 @@ struct DwarfReport {
     std::vector<DwarfFunction> functions;
     std::vector<DwarfType> types;
     std::vector<DwarfVariable> variables;
+    std::vector<DwarfInlined> inlined;
     std::vector<DwarfSourceRow> sources;
     std::vector<std::string> warnings;
     bool partial = false;
     std::vector<u64> splitIds;
-    std::map<u64, u64> splitAddressBases;
+    std::map<u64, DwarfSplitBase> splitBases;
     // Empty for embedded-only reads. Present decisions, in evaluation order.
     std::vector<DwarfIdentity> identities;
     bool identityVerified = false;
@@ -96,7 +115,7 @@ struct DwarfSections {
     ByteView ranges, rangeLists, locations, locationLists;
     bool split = false;
     u64 splitAddressesBase = kNoAddress;
-    std::map<u64, u64> splitAddressBases;
+    std::map<u64, DwarfSplitBase> splitBases;
 };
 
 // Bounded little/big-endian DWARF 2--5 reader (DWARF32/64 offsets), including zlib-compressed sections

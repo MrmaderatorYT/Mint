@@ -1,0 +1,4019 @@
+{
+ "comment": "rules: mnemonic -> family. tests: only for what machine_execution does not measure, a named ctest or the reason it does not apply. modes: baseline, written by isa_inventory_test.py ... --update.",
+ "rules": {
+  "aarch64": {
+   "integer": "adcs?|adds?|and|ands|asr|bfi|bfxil|bics?|eon|eor|extr|lsl|lsr|m(?:add|neg|sub|ul|vn|ov|ovk|ovn|ovz)|negs?|ngcs?|orr|orn|ror|sbcs?|sbfi?[xz]|sdiv|smaddl|smnegl|smsubl|smulh|smull|subs?|sxt[bhw]|uxt[bh]|ubfi?[xz]|udiv|umaddl|umnegl|umsubl|umulh|umull",
+   "bit_manipulation": "cl[sz]|rbit|rev(?:16|32)?|cnt",
+   "compare_select": "cmp|cmn|tst|ccmp|ccmn|csel|cset|csetm|cs(?:inc|inv|neg)|cinc|cinv|cneg",
+   "address": "adrp?",
+   "control": "b(?:\\.\\w+)?|cbn?z|tbn?z|br|ret|bl|blr|bti|nop|hint|brk|udf|paciasp|autiasp",
+   "memory": "(?:ld|st)(?:[pu]|n?p)?r?(?:sw|s?[bh])?|ldpsw|ld[tu]rsw",
+   "system": "m[rs][rs]",
+   "atomic": "ld[ax]\\w*|st[lx]\\w*|cas\\w*|swp\\w*|ld(?:add|clr|eor|set|[su]m(?:ax|in))\\w*|dmb|dsb|isb|clrex",
+   "scalar_float": "f(?:abs|add|div|max(?:nm)?|min(?:nm)?|n?m(?:add|sub)|n?mul|neg|sqrt|sub|mov|csel|c?cmpe?|cvt\\w*|rint\\w)|[su]cvtf",
+   "vector": "add[vp]|cm(?:eq|hi|hs|gt|ge|le|lt|tst)|dup|ext|f(?:mla|mls)|ld1r?|st1|mla|mls|movi|mvni|(?:[su])(?:add|sub|mull?|mla|mls|shl?l?|shr|sra|xtl|max|min|qadd|qsub|addl?v|addl|addw|subl|subw|maxv|minv|mlal|mlsl|shll|xtl)2?|[su]addw2?|shl|shrn2?|tb[lx]|trn[12]|uzp[12]|zip[12]|xtn2?|rev64|bif|bit|bsl|ins|[su]mov|[su]addlp"
+  },
+  "x86": {
+   "integer": "adc|add|and|cdqe?|cqo|cwde?|cbw|dec|i?div|imul|inc|lea|mov|movabs|movs(?:x|xd)|movzx|mul|neg|not|or|ro[lr]|sa[lr]|sbb|sh[lr]d?|sub|xor|xchg",
+   "bit_manipulation": "bs[fr]|bswap|bt[crs]?|[lt]zcnt|popcnt",
+   "compare_select": "cmp|test|cmov\\w+|set\\w+",
+   "stack": "push|pop|leave|enter",
+   "control": "j\\w+|call|ret|nop|int3|ud2|hlt|endbr(?:32|64)",
+   "string": "rep\\w*\\s+(?:movs|stos|cmps|scas|lods)[bwdq]|(?:movs|stos|cmps|scas|lods)[bwq]|(?:stos|scas|lods)d",
+   "atomic": "lock\\s+.*|cmpxchg\\w*|xadd|[lsm]fence|pause",
+   "x87": "f(?:i?ld\\w*|i?stp?|isttp|i?add\\w*|i?mul\\w*|i?subr?p?|i?divr?p?|chs|abs|xch|u?comi?p?p?i?|nstcw|ldcw|nstsw|wait|sqrt|rndint)",
+   "scalar_float": "(?:add|sub|mul|div|sqrt|min|max|round|u?comi)s[sd]|cmp\\w+s[sd]|cvt\\w+|movs[sd]",
+   "packed_float": "(?:add|sub|mul|div|sqrt|min|max|round|shuf|unpck[hl]|andn?|x?or|cmp\\w+)p[sd]|mov(?:[au]p[sd]|hlps|lhps|[hl]p[sd]|s[hl]dup|ddup|mskp[sd])",
+   "packed_integer": "p(?!op|ush|ause)\\w+|movd|movq|movdq[au]"
+  },
+  "riscv": {
+   "bit_manipulation": "c[lt]zw?|cpopw?|rev8|ro[lr]i?w?|sh[123]add(?:\\.uw)?|add\\.uw|slli\\.uw|(?:max|min)u?|sext\\.[bh]|zext\\.h|andn|orn|xnor|b(?:set|clr|inv|ext)i?|orc\\.b",
+   "integer": "(?:add|sub|sll|srl|sra)i?w?|slti?u?|(?:and|or|xor)i?|li|lui|mv|neg|negw|not|se[qx]\\w*(?:\\.w)?|snez|s[gl]tz|zext\\.\\w",
+   "multiply_divide": "mul(?:hs?u?|w)?|(?:div|rem)u?w?",
+   "address": "auipc|la",
+   "memory": "l[bhw]u?|ld|s[bhwd]",
+   "control": "b\\w+|j|jal|jalr|jr|ret|call|tail|nop|ebreak|ecall|unimp",
+   "atomic": "amo\\w+(?:\\.\\w+)*|(?:lr|sc)\\.\\w+(?:\\.\\w+)*|fence\\S*",
+   "scalar_float": "f(?!ence)\\w+(?:\\.\\w+)*",
+   "vector": "v\\w+(?:\\.\\w+)*",
+   "system": "csr\\w+"
+  },
+  "arm": {
+   "integer": "(?:adc|add|addw|and|asr|bic|eor|lsl|lsr|mov|movs|movt|movw|mvn|orn|orr|ror|rrx|rsb|rsc|sbc|sub|subw|adr|[us]xt(?:a?[bh])|mul|mla|mls|[us]m(?:ul|la)l|sm\\w+|[us]div|umaal|umull)s?(?:\\.w)?",
+   "bit_manipulation": "(?:bfc|bfi|[us]bfx|clz|rbit|rev\\w*)(?:\\.w)?",
+   "compare": "(?:cmp|cmn|teq|tst)(?:\\.w)?",
+   "memory": "(?:ldr|str|ldm|stm|push|pop)(?:s?[bhd]|ia|ib|da|db)?(?:\\.w)?",
+   "control": "b(?:l|x|lx)?(?:\\.w)?|b{cc}(?:\\.w)?|cbn?z|tb[bh]|nop(?:\\.w)?|bkpt|udf|hint|svc",
+   "predicated_control": "bl{cc}(?:\\.w)?|bl?x{cc}",
+   "it_block": "it[te]{0,3}",
+   "predicated_memory": "(?:ldr|str|ldm|stm|push|pop)(?:s?[bhd]|ia|ib|da|db)?{cc}(?:\\.w)?",
+   "predicated_float": "v\\w+{cc}(?:\\.\\w+)*",
+   "predicated_integer": "[a-u]\\w*s?{cc}s?(?:\\.w)?",
+   "atomic": "(?:ldrex|strex|lda|stl)\\w*|dmb|dsb|isb|clrex|swpb?",
+   "float_memory": "v(?:ldr|str|ldm|stm)(?:ia|db)?|vpush|vpop",
+   "scalar_float": "v(?:abs|add|cmpe?|cvt[a-z]?|div|mla|mls|mul|neg|nmla|nmls|nmul|fma|fms|fnma|fnms|sqrt|sub|mov)(?:\\.[fsu]\\d+){1,2}|vmrs|vmsr",
+   "vector_memory": "v(?:ld|st)[1-4](?:\\.\\d+)?",
+   "vector": "v\\w+(?:\\.\\w+)*"
+  }
+ },
+ "tests": {
+  "aarch64": {
+   "address": {
+    "flags": "not applicable: the family neither reads nor writes status flags",
+    "aliasing": "not applicable: no register source"
+   },
+   "control": {
+    "aliasing": "not applicable: writes no general register"
+   },
+   "bit_manipulation": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "memory": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "vector": {
+    "flags": [
+     "floating_atomic_semantics"
+    ]
+   },
+   "system": {
+    "widths": [
+     "compiler_idioms"
+    ],
+    "aliasing": [
+     "compiler_idioms"
+    ],
+    "compiler": [
+     "compiler_idioms"
+    ],
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "atomic": {
+    "widths": [
+     "floating_atomic_semantics"
+    ],
+    "flags": [
+     "floating_atomic_semantics"
+    ],
+    "aliasing": [
+     "floating_atomic_semantics"
+    ],
+    "compiler": [
+     "isa_inventory"
+    ]
+   }
+  },
+  "arm": {
+   "control": {
+    "aliasing": "not applicable: writes no general register"
+   },
+   "predicated_control": {
+    "aliasing": "not applicable: writes no general register"
+   },
+   "compare": {
+    "aliasing": "not applicable: writes no general register"
+   },
+   "bit_manipulation": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "memory": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "float_memory": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "vector": {
+    "flags": [
+     "arm_vfp_semantics"
+    ]
+   },
+   "vector_memory": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "predicated_float": {
+    "flags": [
+     "arm_vfp_semantics"
+    ]
+   },
+   "it_block": {
+    "widths": "not applicable: only sets the condition of the next instructions",
+    "flags": [
+     "native_isa"
+    ],
+    "aliasing": "not applicable: writes no general register"
+   },
+   "atomic": {
+    "widths": "not supported: LDREX, STREX, CLREX and DMB stay explicit intrinsics; there is no exclusive monitor model for ARMv7",
+    "flags": "not supported: LDREX, STREX, CLREX and DMB stay explicit intrinsics; there is no exclusive monitor model for ARMv7",
+    "aliasing": "not supported: LDREX, STREX, CLREX and DMB stay explicit intrinsics; there is no exclusive monitor model for ARMv7",
+    "compiler": "not supported: LDREX, STREX, CLREX and DMB stay explicit intrinsics; there is no exclusive monitor model for ARMv7"
+   }
+  },
+  "riscv": {
+   "integer": {
+    "flags": "not applicable: RISC-V has no integer status flags"
+   },
+   "bit_manipulation": {
+    "flags": "not applicable: RISC-V has no integer status flags"
+   },
+   "multiply_divide": {
+    "flags": "not applicable: RISC-V has no integer status flags"
+   },
+   "memory": {
+    "flags": "not applicable: RISC-V has no integer status flags"
+   },
+   "address": {
+    "flags": "not applicable: RISC-V has no integer status flags",
+    "aliasing": "not applicable: no register source"
+   },
+   "control": {
+    "flags": "not applicable: RISC-V has no integer status flags",
+    "aliasing": [
+     "native_isa"
+    ]
+   },
+   "atomic": {
+    "widths": [
+     "floating_atomic_semantics"
+    ],
+    "flags": "not applicable: RISC-V has no integer status flags",
+    "aliasing": [
+     "floating_atomic_semantics"
+    ],
+    "compiler": [
+     "isa_inventory"
+    ]
+   },
+   "vector": {
+    "widths": "not supported: the V extension is decoded as explicit intrinsics",
+    "flags": "not supported: the V extension is decoded as explicit intrinsics",
+    "aliasing": "not supported: the V extension is decoded as explicit intrinsics",
+    "compiler": "not supported: the V extension is decoded as explicit intrinsics"
+   },
+   "system": {
+    "widths": [
+     "floating_atomic_semantics"
+    ],
+    "flags": [
+     "floating_atomic_semantics"
+    ],
+    "aliasing": [
+     "floating_atomic_semantics"
+    ],
+    "compiler": "not supported: compilers emit only CSRR of vlenb, part of the V extension; it stays an explicit intrinsic"
+   }
+  },
+  "x86": {
+   "packed_float": {
+    "flags": [
+     "floating_atomic_semantics"
+    ]
+   },
+   "packed_integer": {
+    "flags": [
+     "floating_atomic_semantics"
+    ]
+   },
+   "stack": {
+    "flags": "not applicable: the family neither reads nor writes status flags"
+   },
+   "atomic": {
+    "widths": [
+     "floating_atomic_semantics"
+    ],
+    "flags": [
+     "floating_atomic_semantics"
+    ],
+    "aliasing": [
+     "floating_atomic_semantics"
+    ],
+    "compiler": [
+     "isa_inventory"
+    ]
+   },
+   "x87": {
+    "widths": "not supported: x87 stays explicit intrinsics",
+    "flags": "not supported: x87 stays explicit intrinsics",
+    "aliasing": "not supported: x87 stays explicit intrinsics",
+    "compiler": "not supported: x87 stays explicit intrinsics"
+   }
+  }
+ },
+ "modes": {
+  "aarch64": {
+   "integer": {
+    "mnemonics": 45,
+    "uses": 20317,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "rw",
+     "aliasing": 34
+    },
+    "missing": {
+     "assembled": [
+      "adc",
+      "adcs",
+      "and",
+      "ands",
+      "asr",
+      "bfi",
+      "bfxil",
+      "extr",
+      "lsl",
+      "lsr",
+      "mvn",
+      "neg",
+      "negs",
+      "ror",
+      "sbc",
+      "sbcs",
+      "sbfiz",
+      "sbfx",
+      "sdiv",
+      "smaddl",
+      "smulh",
+      "smull",
+      "sxtb",
+      "sxth",
+      "sxtw",
+      "ubfiz",
+      "ubfx",
+      "udiv",
+      "umaddl",
+      "umulh",
+      "umull"
+     ],
+     "verified": [
+      "bfxil",
+      "bics",
+      "smaddl",
+      "ubfiz"
+     ]
+    }
+   },
+   "vector": {
+    "mnemonics": 34,
+    "uses": 417,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 23
+    },
+    "missing": {
+     "assembled": [
+      "addv",
+      "cmeq",
+      "cmhi",
+      "cmtst",
+      "dup",
+      "ext",
+      "fmla",
+      "ld1r",
+      "mla",
+      "movi",
+      "rev64",
+      "saddw",
+      "saddw2",
+      "shl",
+      "smlal",
+      "sshll",
+      "sshll2",
+      "sshr",
+      "ssra",
+      "tbl",
+      "trn1",
+      "trn2",
+      "uaddlv",
+      "umax",
+      "umlal",
+      "umlal2",
+      "umull2",
+      "ushll",
+      "ushll2",
+      "ushr",
+      "uzp1",
+      "uzp2",
+      "zip1",
+      "zip2"
+     ],
+     "verified": [
+      "cmtst",
+      "fmla",
+      "saddw",
+      "saddw2",
+      "sshll",
+      "sshll2"
+     ]
+    }
+   },
+   "address": {
+    "mnemonics": 2,
+    "uses": 984,
+    "shown": {
+     "widths": [
+      8
+     ],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "adr",
+      "adrp"
+     ]
+    }
+   },
+   "control": {
+    "mnemonics": 23,
+    "uses": 12476,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "r",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "b",
+      "b.eq",
+      "b.ge",
+      "b.gt",
+      "b.hi",
+      "b.hs",
+      "b.le",
+      "b.lo",
+      "b.ls",
+      "b.lt",
+      "b.mi",
+      "b.ne",
+      "b.pl",
+      "b.vs",
+      "bl",
+      "cbnz",
+      "cbz",
+      "tbnz",
+      "tbz"
+     ],
+     "verified": [
+      "b.lt",
+      "bl",
+      "blr",
+      "br",
+      "tbnz"
+     ],
+     "executed": [
+      "bl",
+      "blr"
+     ]
+    }
+   },
+   "compare_select": {
+    "mnemonics": 11,
+    "uses": 3962,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 3
+    },
+    "missing": {
+     "assembled": [
+      "ccmn",
+      "ccmp",
+      "cinc",
+      "cmn",
+      "cneg",
+      "csel",
+      "cset",
+      "csinc",
+      "csinv",
+      "tst"
+     ],
+     "verified": [
+      "ccmn"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 4,
+    "uses": 30,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 4
+    },
+    "missing": {
+     "assembled": [
+      "clz",
+      "cnt",
+      "rbit",
+      "rev"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 7,
+    "uses": 9,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "dmb",
+      "ldar",
+      "ldarb",
+      "ldarh",
+      "stlr",
+      "stlrb",
+      "stlrh"
+     ],
+     "verified": [
+      "dmb",
+      "ldar",
+      "ldarb",
+      "ldarh",
+      "stlr",
+      "stlrb",
+      "stlrh"
+     ],
+     "executed": [
+      "ldar",
+      "ldarb",
+      "ldarh"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 25,
+    "uses": 611,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "rw",
+     "aliasing": 15
+    },
+    "missing": {
+     "assembled": [
+      "fabs",
+      "fadd",
+      "fccmp",
+      "fcmp",
+      "fcsel",
+      "fcvt",
+      "fcvtms",
+      "fcvtps",
+      "fcvtzs",
+      "fcvtzu",
+      "fdiv",
+      "fmadd",
+      "fmov",
+      "fmsub",
+      "fmul",
+      "fneg",
+      "fnmsub",
+      "frintm",
+      "frintp",
+      "frintx",
+      "frintz",
+      "fsqrt",
+      "fsub",
+      "scvtf",
+      "ucvtf"
+     ],
+     "verified": [
+      "fmadd",
+      "fmsub",
+      "fnmsub"
+     ]
+    }
+   },
+   "memory": {
+    "mnemonics": 20,
+    "uses": 15543,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 7
+    },
+    "missing": {
+     "assembled": [
+      "ldrsb",
+      "ldrsh",
+      "ldrsw",
+      "ldur",
+      "ldurb",
+      "ldurh",
+      "ldursb",
+      "ldursh",
+      "ldursw",
+      "stur",
+      "sturb",
+      "sturh"
+     ],
+     "verified": [
+      "ldurb",
+      "ldurh",
+      "ldursb",
+      "ldursh",
+      "ldursw",
+      "sturb",
+      "sturh"
+     ]
+    }
+   }
+  },
+  "arm32": {
+   "integer": {
+    "mnemonics": 46,
+    "uses": 24334,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 34
+    },
+    "missing": {
+     "assembled": [
+      "adc",
+      "adcs",
+      "asr",
+      "bic",
+      "lsl",
+      "lsr",
+      "lsrs",
+      "mla",
+      "mls",
+      "mul",
+      "ror",
+      "rrx",
+      "rsb",
+      "rsbs",
+      "rsc",
+      "rscs",
+      "sbc",
+      "sbcs",
+      "smlabb",
+      "smlal",
+      "smmla",
+      "smmul",
+      "smulbb",
+      "sxtah",
+      "sxtb",
+      "sxth",
+      "umlal",
+      "umull",
+      "uxtab",
+      "uxtah",
+      "uxtb",
+      "uxth"
+     ],
+     "verified": [
+      "eors",
+      "mls",
+      "rrx",
+      "rsbs",
+      "rsc",
+      "rscs",
+      "smmla",
+      "sxtah",
+      "uxtah"
+     ]
+    }
+   },
+   "predicated_integer": {
+    "mnemonics": 97,
+    "uses": 934,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 45
+    },
+    "missing": {
+     "assembled": [
+      "addeq",
+      "addge",
+      "addhi",
+      "addhs",
+      "addle",
+      "addlo",
+      "addls",
+      "addlt",
+      "addne",
+      "addpl",
+      "andeq",
+      "andne",
+      "andsne",
+      "asreq",
+      "asrge",
+      "asrgt",
+      "asrlt",
+      "clzeq",
+      "clzne",
+      "cmneq",
+      "cmnls",
+      "cmnne",
+      "cmpeq",
+      "cmpge",
+      "cmphi",
+      "cmple",
+      "cmpls",
+      "cmpne",
+      "eoreq",
+      "eorhs",
+      "eorne",
+      "lsleq",
+      "lslgt",
+      "lslle",
+      "lsllt",
+      "lslne",
+      "lslpl",
+      "lsreq",
+      "lsrne",
+      "lsrpl",
+      "moveq",
+      "movge",
+      "movgt",
+      "movhi",
+      "movhs",
+      "movle",
+      "movlo",
+      "movls",
+      "movlt",
+      "movmi",
+      "movne",
+      "movpl",
+      "movvs",
+      "movweq",
+      "movwge",
+      "movwgt",
+      "movwhi",
+      "movwhs",
+      "movwlo",
+      "movwls",
+      "movwlt",
+      "movwmi",
+      "movwne",
+      "movwpl",
+      "movwvc",
+      "mulhi",
+      "mullt",
+      "mvneq",
+      "mvnhs",
+      "mvnlo",
+      "mvnlt",
+      "mvnne",
+      "orreq",
+      "orrge",
+      "orrgt",
+      "orrhs",
+      "orrlo",
+      "orrls",
+      "orrmi",
+      "orrne",
+      "orrpl",
+      "orrseq",
+      "orrvs",
+      "rsblt",
+      "rsbmi",
+      "subeq",
+      "subge",
+      "subgt",
+      "subhi",
+      "subhs",
+      "subls",
+      "submi",
+      "subne",
+      "subseq",
+      "tsteq",
+      "tstne",
+      "ubfxne"
+     ],
+     "verified": [
+      "addhs",
+      "addle",
+      "addlo",
+      "addls",
+      "addpl",
+      "andeq",
+      "andne",
+      "andsne",
+      "asreq",
+      "asrge",
+      "asrgt",
+      "asrlt",
+      "clzeq",
+      "cmneq",
+      "cmnls",
+      "cmnne",
+      "cmpeq",
+      "cmpge",
+      "cmple",
+      "cmpls",
+      "cmpne",
+      "eorhs",
+      "eorne",
+      "lslgt",
+      "lslle",
+      "lsllt",
+      "lslne",
+      "lsrne",
+      "movhs",
+      "movwge",
+      "movwhs",
+      "movwls",
+      "mulhi",
+      "mullt",
+      "mvneq",
+      "mvnlo",
+      "mvnlt",
+      "orrhs",
+      "orrmi",
+      "orrseq",
+      "subeq",
+      "subge",
+      "subgt",
+      "subhs",
+      "subls",
+      "submi",
+      "subne",
+      "subseq",
+      "tsteq",
+      "tstne",
+      "ubfxne"
+     ]
+    }
+   },
+   "control": {
+    "mnemonics": 18,
+    "uses": 10939,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "b",
+      "beq",
+      "bge",
+      "bgt",
+      "bhi",
+      "bhs",
+      "bl",
+      "ble",
+      "blo",
+      "bls",
+      "blt",
+      "bmi",
+      "bne",
+      "bpl",
+      "bvs"
+     ],
+     "executed": [
+      "bl",
+      "blx"
+     ],
+     "verified": [
+      "bl",
+      "blt",
+      "blx",
+      "bvs",
+      "nop"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 7,
+    "uses": 142,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 6
+    },
+    "missing": {
+     "assembled": [
+      "bfc",
+      "bfi",
+      "clz",
+      "rbit",
+      "rev",
+      "sbfx",
+      "ubfx"
+     ]
+    }
+   },
+   "predicated_control": {
+    "mnemonics": 11,
+    "uses": 83,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "bleq",
+      "blne",
+      "bxeq",
+      "bxhi",
+      "bxhs",
+      "bxle",
+      "bxlo",
+      "bxlt",
+      "bxmi",
+      "bxne",
+      "bxvs"
+     ],
+     "verified": [
+      "bleq",
+      "blne",
+      "bxhi",
+      "bxhs",
+      "bxle",
+      "bxlo",
+      "bxlt",
+      "bxmi"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 8,
+    "uses": 73,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "lifted": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "optimized": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "executed": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "assembled": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "verified": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ]
+    }
+   },
+   "compare": {
+    "mnemonics": 4,
+    "uses": 4529,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "w",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "cmn",
+      "teq",
+      "tst"
+     ],
+     "verified": [
+      "teq"
+     ]
+    }
+   },
+   "memory": {
+    "mnemonics": 16,
+    "uses": 16876,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4
+     ],
+     "flags": "",
+     "aliasing": 9
+    },
+    "missing": {
+     "assembled": [
+      "ldm",
+      "ldmib",
+      "ldrb",
+      "ldrd",
+      "ldrh",
+      "ldrsb",
+      "ldrsh",
+      "pop",
+      "push",
+      "stm",
+      "stmib",
+      "strb",
+      "strd",
+      "strh"
+     ],
+     "verified": [
+      "ldmib",
+      "stm",
+      "strd"
+     ]
+    }
+   },
+   "predicated_memory": {
+    "mnemonics": 35,
+    "uses": 384,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 1
+    },
+    "missing": {
+     "assembled": [
+      "ldrbeq",
+      "ldrbge",
+      "ldrbls",
+      "ldrbne",
+      "ldrdeq",
+      "ldrdmi",
+      "ldrdne",
+      "ldreq",
+      "ldrge",
+      "ldrheq",
+      "ldrhne",
+      "ldrhs",
+      "ldrle",
+      "ldrmi",
+      "ldrne",
+      "ldrsheq",
+      "ldrshne",
+      "popeq",
+      "popgt",
+      "pople",
+      "poplo",
+      "popne",
+      "strbeq",
+      "strbge",
+      "strbhi",
+      "strbls",
+      "strbne",
+      "strdeq",
+      "strdhs",
+      "strdne",
+      "streq",
+      "strheq",
+      "strle",
+      "strlo",
+      "strne"
+     ],
+     "verified": [
+      "ldrbeq",
+      "ldrbge",
+      "ldrbls",
+      "ldrbne",
+      "ldrdeq",
+      "ldrdmi",
+      "ldrdne",
+      "ldreq",
+      "ldrheq",
+      "ldrhne",
+      "ldrhs",
+      "ldrle",
+      "ldrmi",
+      "ldrsheq",
+      "ldrshne",
+      "popeq",
+      "popgt",
+      "pople",
+      "poplo",
+      "strbeq",
+      "strbge",
+      "strbhi",
+      "strbls",
+      "strbne",
+      "strdeq",
+      "strdhs",
+      "strdne",
+      "streq",
+      "strheq",
+      "strle",
+      "strlo"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 29,
+    "uses": 670,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 17
+    },
+    "missing": {
+     "assembled": [
+      "vabs.f32",
+      "vabs.f64",
+      "vadd.f32",
+      "vadd.f64",
+      "vcmp.f32",
+      "vcmp.f64",
+      "vcvt.f32.f64",
+      "vcvt.f32.s32",
+      "vcvt.f32.u32",
+      "vcvt.f64.f32",
+      "vcvt.f64.s32",
+      "vcvt.f64.u32",
+      "vcvt.s32.f64",
+      "vcvt.u32.f64",
+      "vdiv.f32",
+      "vdiv.f64",
+      "vmla.f32",
+      "vmla.f64",
+      "vmov.f32",
+      "vmov.f64",
+      "vmrs",
+      "vmul.f32",
+      "vmul.f64",
+      "vneg.f32",
+      "vneg.f64",
+      "vsqrt.f32",
+      "vsqrt.f64",
+      "vsub.f32",
+      "vsub.f64"
+     ],
+     "verified": [
+      "vcvt.f64.s32",
+      "vcvt.f64.u32",
+      "vsqrt.f64"
+     ],
+     "lifted": [
+      "vmul.f32"
+     ]
+    }
+   },
+   "vector": {
+    "mnemonics": 36,
+    "uses": 630,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 27
+    },
+    "missing": {
+     "assembled": [
+      "vadd.i32",
+      "vadd.i64",
+      "vadd.i8",
+      "vand",
+      "vbsl",
+      "vdup.32",
+      "vdup.8",
+      "veor",
+      "vext.32",
+      "vext.64",
+      "vext.8",
+      "vmax.u8",
+      "vmla.i32",
+      "vmlal.s16",
+      "vmlal.u16",
+      "vmov",
+      "vmov.32",
+      "vmov.i16",
+      "vmov.i32",
+      "vmovl.s16",
+      "vmovl.s8",
+      "vmovl.u16",
+      "vmovl.u8",
+      "vorr",
+      "vrev64.32",
+      "vrev64.8",
+      "vshl.i16",
+      "vshrn.i16",
+      "vsra.s16",
+      "vsub.i8",
+      "vtrn.8",
+      "vtst.16",
+      "vuzp.32",
+      "vuzp.8",
+      "vzip.32",
+      "vzip.8"
+     ],
+     "verified": [
+      "vmov.i16",
+      "vmovl.s16",
+      "vmovl.s8",
+      "vtst.16"
+     ]
+    }
+   },
+   "predicated_float": {
+    "mnemonics": 9,
+    "uses": 25,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "r",
+     "aliasing": 6
+    },
+    "missing": {
+     "assembled": [
+      "vceq.i16",
+      "vcgt.u32",
+      "vmoveq.f64",
+      "vmovgt.f64",
+      "vmovhi.f32",
+      "vmovmi.f32",
+      "vmovmi.f64",
+      "vmovne.f64",
+      "vnmls.f64"
+     ],
+     "verified": [
+      "vmoveq.f64",
+      "vmovne.f64",
+      "vnmls.f64"
+     ],
+     "lifted": [
+      "vnmls.f64"
+     ],
+     "optimized": [
+      "vnmls.f64"
+     ],
+     "executed": [
+      "vnmls.f64"
+     ]
+    }
+   },
+   "vector_memory": {
+    "mnemonics": 8,
+    "uses": 211,
+    "shown": {
+     "widths": [
+      1,
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 5
+    },
+    "missing": {
+     "assembled": [
+      "vld1.16",
+      "vld1.32",
+      "vld1.64",
+      "vld1.8",
+      "vst1.16",
+      "vst1.32",
+      "vst1.64",
+      "vst1.8"
+     ]
+    }
+   },
+   "float_memory": {
+    "mnemonics": 6,
+    "uses": 639,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 2
+    },
+    "missing": {
+     "assembled": [
+      "vldmia",
+      "vldr",
+      "vpop",
+      "vpush",
+      "vstmia",
+      "vstr"
+     ],
+     "verified": [
+      "vpop",
+      "vpush"
+     ]
+    }
+   }
+  },
+  "riscv32": {
+   "integer": {
+    "mnemonics": 25,
+    "uses": 3706,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 21
+    },
+    "missing": {
+     "assembled": [
+      "addi",
+      "mv",
+      "neg",
+      "not",
+      "seqz",
+      "snez"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 9,
+    "uses": 32,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "executed": [
+      "amoadd.w.aqrl",
+      "amoand.w",
+      "amoor.w.aq",
+      "amoswap.w.aqrl",
+      "amoxor.w.rl",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.w.rl"
+     ],
+     "assembled": [
+      "amoadd.w.aqrl",
+      "amoand.w",
+      "amoor.w.aq",
+      "amoswap.w.aqrl",
+      "amoxor.w.rl",
+      "fence",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.w.rl"
+     ],
+     "verified": [
+      "amoadd.w.aqrl",
+      "amoand.w",
+      "amoor.w.aq",
+      "amoswap.w.aqrl",
+      "amoxor.w.rl",
+      "fence",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.w.rl"
+     ],
+     "lifted": [
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.w.rl"
+     ],
+     "optimized": [
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.w.rl"
+     ]
+    }
+   },
+   "address": {
+    "mnemonics": 1,
+    "uses": 71,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {}
+   },
+   "control": {
+    "mnemonics": 16,
+    "uses": 1281,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "beq",
+      "beqz",
+      "bge",
+      "bgeu",
+      "bgez",
+      "blez",
+      "blt",
+      "bltu",
+      "bltz",
+      "bne",
+      "bnez",
+      "j",
+      "jal",
+      "jalr",
+      "jr",
+      "ret"
+     ],
+     "executed": [
+      "jal",
+      "jalr"
+     ],
+     "verified": [
+      "jal",
+      "jalr"
+     ]
+    }
+   },
+   "multiply_divide": {
+    "mnemonics": 7,
+    "uses": 224,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 6
+    },
+    "missing": {
+     "assembled": [
+      "div",
+      "divu",
+      "mul",
+      "mulh",
+      "mulhu",
+      "rem",
+      "remu"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 38,
+    "uses": 666,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 14
+    },
+    "missing": {
+     "assembled": [
+      "fabs.d",
+      "fabs.s",
+      "fadd.d",
+      "fadd.s",
+      "fcvt.d.s",
+      "fcvt.d.w",
+      "fcvt.d.wu",
+      "fcvt.s.d",
+      "fcvt.s.w",
+      "fcvt.s.wu",
+      "fcvt.w.d",
+      "fcvt.w.s",
+      "fcvt.wu.d",
+      "fdiv.d",
+      "fdiv.s",
+      "feq.d",
+      "feq.s",
+      "fld",
+      "fle.d",
+      "fle.s",
+      "flt.d",
+      "flt.s",
+      "flw",
+      "fmadd.d",
+      "fmadd.s",
+      "fmsub.d",
+      "fmul.d",
+      "fmul.s",
+      "fmv.d",
+      "fmv.s",
+      "fmv.w.x",
+      "fneg.d",
+      "fneg.s",
+      "fsd",
+      "fsgnj.s",
+      "fsub.d",
+      "fsub.s",
+      "fsw"
+     ],
+     "executed": [
+      "fadd.s",
+      "fcvt.d.s",
+      "fcvt.w.s",
+      "fdiv.s",
+      "fmadd.s",
+      "fmul.s",
+      "fsub.s"
+     ],
+     "verified": [
+      "fcvt.d.wu",
+      "fcvt.w.s",
+      "fmadd.d",
+      "fmadd.s",
+      "fmsub.d",
+      "fsgnj.s"
+     ],
+     "lifted": [
+      "fcvt.s.w"
+     ]
+    }
+   },
+   "memory": {
+    "mnemonics": 8,
+    "uses": 3607,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4
+     ],
+     "flags": "",
+     "aliasing": 4
+    },
+    "missing": {}
+   }
+  },
+  "riscv64": {
+   "integer": {
+    "mnemonics": 38,
+    "uses": 24124,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 28
+    },
+    "missing": {
+     "assembled": [
+      "addi",
+      "mv",
+      "neg",
+      "negw",
+      "not",
+      "or",
+      "seqz",
+      "sext.w",
+      "sgtz",
+      "slliw",
+      "sllw",
+      "snez",
+      "sraiw",
+      "srli",
+      "srliw",
+      "srlw",
+      "zext.w"
+     ],
+     "verified": [
+      "neg",
+      "sgtz",
+      "sllw",
+      "slti",
+      "sra",
+      "srlw"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 35,
+    "uses": 912,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 26
+    },
+    "missing": {
+     "assembled": [
+      "add.uw",
+      "andn",
+      "bclr",
+      "bclri",
+      "bext",
+      "bexti",
+      "binv",
+      "binvi",
+      "bset",
+      "bseti",
+      "clz",
+      "clzw",
+      "cpop",
+      "cpopw",
+      "ctz",
+      "ctzw",
+      "max",
+      "maxu",
+      "min",
+      "minu",
+      "orn",
+      "rev8",
+      "rolw",
+      "rori",
+      "roriw",
+      "sext.b",
+      "sext.h",
+      "sh1add",
+      "sh1add.uw",
+      "sh2add",
+      "sh2add.uw",
+      "sh3add",
+      "sh3add.uw",
+      "slli.uw",
+      "zext.h"
+     ],
+     "verified": [
+      "andn",
+      "bclri",
+      "binvi",
+      "orn",
+      "rori",
+      "sh1add.uw",
+      "sh3add.uw",
+      "slli.uw"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 16,
+    "uses": 41,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "executed": [
+      "amoadd.d.aqrl",
+      "amoadd.w.aqrl",
+      "amoand.d",
+      "amoand.w",
+      "amoor.d.aq",
+      "amoor.w.aq",
+      "amoswap.d.aqrl",
+      "amoswap.w.aqrl",
+      "amoxor.d.rl",
+      "amoxor.w.rl",
+      "lr.d.aq",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.d.rl",
+      "sc.w.rl"
+     ],
+     "assembled": [
+      "amoadd.d.aqrl",
+      "amoadd.w.aqrl",
+      "amoand.d",
+      "amoand.w",
+      "amoor.d.aq",
+      "amoor.w.aq",
+      "amoswap.d.aqrl",
+      "amoswap.w.aqrl",
+      "amoxor.d.rl",
+      "amoxor.w.rl",
+      "fence",
+      "lr.d.aq",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.d.rl",
+      "sc.w.rl"
+     ],
+     "verified": [
+      "amoadd.d.aqrl",
+      "amoadd.w.aqrl",
+      "amoand.d",
+      "amoand.w",
+      "amoor.d.aq",
+      "amoor.w.aq",
+      "amoswap.d.aqrl",
+      "amoswap.w.aqrl",
+      "amoxor.d.rl",
+      "amoxor.w.rl",
+      "fence",
+      "lr.d.aq",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.d.rl",
+      "sc.w.rl"
+     ],
+     "lifted": [
+      "lr.d.aq",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.d.rl",
+      "sc.w.rl"
+     ],
+     "optimized": [
+      "lr.d.aq",
+      "lr.w.aq",
+      "lr.w.aqrl",
+      "sc.d.rl",
+      "sc.w.rl"
+     ]
+    }
+   },
+   "address": {
+    "mnemonics": 1,
+    "uses": 1227,
+    "shown": {
+     "widths": [
+      8
+     ],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {}
+   },
+   "control": {
+    "mnemonics": 17,
+    "uses": 11931,
+    "shown": {
+     "widths": [
+      8
+     ],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "beq",
+      "beqz",
+      "bge",
+      "bgeu",
+      "bgez",
+      "bgtz",
+      "blez",
+      "blt",
+      "bltu",
+      "bltz",
+      "bne",
+      "bnez",
+      "j",
+      "jal",
+      "jalr",
+      "jr",
+      "ret"
+     ],
+     "verified": [
+      "bgtz",
+      "jal",
+      "jalr"
+     ],
+     "executed": [
+      "jal",
+      "jalr"
+     ]
+    }
+   },
+   "system": {
+    "mnemonics": 1,
+    "uses": 56,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "lifted": [
+      "csrr"
+     ],
+     "optimized": [
+      "csrr"
+     ],
+     "executed": [
+      "csrr"
+     ],
+     "assembled": [
+      "csrr"
+     ],
+     "verified": [
+      "csrr"
+     ]
+    }
+   },
+   "multiply_divide": {
+    "mnemonics": 12,
+    "uses": 140,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 8
+    },
+    "missing": {
+     "assembled": [
+      "div",
+      "divu",
+      "divuw",
+      "divw",
+      "mul",
+      "mulh",
+      "mulhu",
+      "mulw",
+      "rem",
+      "remu",
+      "remuw",
+      "remw"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 49,
+    "uses": 1135,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 15
+    },
+    "missing": {
+     "assembled": [
+      "fabs.d",
+      "fabs.s",
+      "fadd.d",
+      "fadd.s",
+      "fclass.d",
+      "fcvt.d.l",
+      "fcvt.d.lu",
+      "fcvt.d.s",
+      "fcvt.d.w",
+      "fcvt.d.wu",
+      "fcvt.l.d",
+      "fcvt.s.d",
+      "fcvt.s.w",
+      "fcvt.s.wu",
+      "fcvt.w.d",
+      "fcvt.w.s",
+      "fcvt.wu.d",
+      "fdiv.d",
+      "fdiv.s",
+      "feq.d",
+      "feq.s",
+      "fld",
+      "fle.d",
+      "fle.s",
+      "flt.d",
+      "flt.s",
+      "flw",
+      "fmadd.d",
+      "fmadd.s",
+      "fmsub.d",
+      "fmul.d",
+      "fmul.s",
+      "fmv.d",
+      "fmv.d.x",
+      "fmv.s",
+      "fmv.w.x",
+      "fmv.x.d",
+      "fneg.d",
+      "fneg.s",
+      "fsd",
+      "fsgnj.d",
+      "fsgnj.s",
+      "fsqrt.d",
+      "fsqrt.s",
+      "fsrm",
+      "fsrmi",
+      "fsub.d",
+      "fsub.s",
+      "fsw"
+     ],
+     "executed": [
+      "fadd.s",
+      "fcvt.d.s",
+      "fcvt.w.s",
+      "fdiv.s",
+      "fmadd.s",
+      "fmul.s",
+      "fsqrt.s",
+      "fsub.s"
+     ],
+     "verified": [
+      "fclass.d",
+      "fcvt.d.wu",
+      "fcvt.w.s",
+      "fmadd.d",
+      "fmadd.s",
+      "fmsub.d",
+      "fmv.x.d",
+      "fsgnj.d",
+      "fsgnj.s",
+      "fsqrt.d",
+      "fsrm",
+      "fsrmi"
+     ],
+     "lifted": [
+      "fcvt.d.l",
+      "fcvt.s.w"
+     ]
+    }
+   },
+   "memory": {
+    "mnemonics": 11,
+    "uses": 18183,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 6
+    },
+    "missing": {}
+   },
+   "vector": {
+    "mnemonics": 68,
+    "uses": 671,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "lifted": [
+      "vadd.vi",
+      "vadd.vv",
+      "vadd.vx",
+      "vand.vi",
+      "vfabs.v",
+      "vfadd.vv",
+      "vfcvt.f.x.v",
+      "vfcvt.x.f.v",
+      "vfmul.vv",
+      "vfmv.f.s",
+      "vfsgnj.vv",
+      "vfwcvt.f.f.v",
+      "vid.v",
+      "vl1r.v",
+      "vl1re16.v",
+      "vl2r.v",
+      "vl2re16.v",
+      "vl2re32.v",
+      "vle32.v",
+      "vle64.v",
+      "vle8.v",
+      "vmacc.vv",
+      "vmacc.vx",
+      "vmadd.vx",
+      "vmaxu.vv",
+      "vmerge.vim",
+      "vmerge.vvm",
+      "vmflt.vf",
+      "vmseq.vv",
+      "vmsltu.vv",
+      "vmsltu.vx",
+      "vmsne.vi",
+      "vmv.s.x",
+      "vmv.v.i",
+      "vmv.v.v",
+      "vmv.v.x",
+      "vmv.x.s",
+      "vmv1r.v",
+      "vmv2r.v",
+      "vnsrl.wi",
+      "vredsum.vs",
+      "vrgather.vi",
+      "vrgather.vv",
+      "vrsub.vi",
+      "vs1r.v",
+      "vs2r.v",
+      "vs8r.v",
+      "vsaddu.vx",
+      "vse32.v",
+      "vse64.v",
+      "vse8.v",
+      "vsetivli",
+      "vsetvli",
+      "vsext.vf4",
+      "vslidedown.vi",
+      "vslideup.vi",
+      "vsll.vi",
+      "vsra.vi",
+      "vsrl.vi",
+      "vsse64.v",
+      "vsse8.v",
+      "vsub.vx",
+      "vwaddu.vv",
+      "vwmacc.vv",
+      "vwmaccu.vv",
+      "vwmaccu.vx",
+      "vxor.vv",
+      "vzext.vf4"
+     ],
+     "optimized": [
+      "vadd.vi",
+      "vadd.vv",
+      "vadd.vx",
+      "vand.vi",
+      "vfabs.v",
+      "vfadd.vv",
+      "vfcvt.f.x.v",
+      "vfcvt.x.f.v",
+      "vfmul.vv",
+      "vfmv.f.s",
+      "vfsgnj.vv",
+      "vfwcvt.f.f.v",
+      "vid.v",
+      "vl1r.v",
+      "vl1re16.v",
+      "vl2r.v",
+      "vl2re16.v",
+      "vl2re32.v",
+      "vle32.v",
+      "vle64.v",
+      "vle8.v",
+      "vmacc.vv",
+      "vmacc.vx",
+      "vmadd.vx",
+      "vmaxu.vv",
+      "vmerge.vim",
+      "vmerge.vvm",
+      "vmflt.vf",
+      "vmseq.vv",
+      "vmsltu.vv",
+      "vmsltu.vx",
+      "vmsne.vi",
+      "vmv.s.x",
+      "vmv.v.i",
+      "vmv.v.v",
+      "vmv.v.x",
+      "vmv.x.s",
+      "vmv1r.v",
+      "vmv2r.v",
+      "vnsrl.wi",
+      "vredsum.vs",
+      "vrgather.vi",
+      "vrgather.vv",
+      "vrsub.vi",
+      "vs1r.v",
+      "vs2r.v",
+      "vs8r.v",
+      "vsaddu.vx",
+      "vse32.v",
+      "vse64.v",
+      "vse8.v",
+      "vsetivli",
+      "vsetvli",
+      "vsext.vf4",
+      "vslidedown.vi",
+      "vslideup.vi",
+      "vsll.vi",
+      "vsra.vi",
+      "vsrl.vi",
+      "vsse64.v",
+      "vsse8.v",
+      "vsub.vx",
+      "vwaddu.vv",
+      "vwmacc.vv",
+      "vwmaccu.vv",
+      "vwmaccu.vx",
+      "vxor.vv",
+      "vzext.vf4"
+     ],
+     "executed": [
+      "vadd.vi",
+      "vadd.vv",
+      "vadd.vx",
+      "vand.vi",
+      "vfabs.v",
+      "vfadd.vv",
+      "vfcvt.f.x.v",
+      "vfcvt.x.f.v",
+      "vfmul.vv",
+      "vfmv.f.s",
+      "vfsgnj.vv",
+      "vfwcvt.f.f.v",
+      "vid.v",
+      "vl1r.v",
+      "vl1re16.v",
+      "vl2r.v",
+      "vl2re16.v",
+      "vl2re32.v",
+      "vle32.v",
+      "vle64.v",
+      "vle8.v",
+      "vmacc.vv",
+      "vmacc.vx",
+      "vmadd.vx",
+      "vmaxu.vv",
+      "vmerge.vim",
+      "vmerge.vvm",
+      "vmflt.vf",
+      "vmseq.vv",
+      "vmsltu.vv",
+      "vmsltu.vx",
+      "vmsne.vi",
+      "vmv.s.x",
+      "vmv.v.i",
+      "vmv.v.v",
+      "vmv.v.x",
+      "vmv.x.s",
+      "vmv1r.v",
+      "vmv2r.v",
+      "vnsrl.wi",
+      "vredsum.vs",
+      "vrgather.vi",
+      "vrgather.vv",
+      "vrsub.vi",
+      "vs1r.v",
+      "vs2r.v",
+      "vs8r.v",
+      "vsaddu.vx",
+      "vse32.v",
+      "vse64.v",
+      "vse8.v",
+      "vsetivli",
+      "vsetvli",
+      "vsext.vf4",
+      "vslidedown.vi",
+      "vslideup.vi",
+      "vsll.vi",
+      "vsra.vi",
+      "vsrl.vi",
+      "vsse64.v",
+      "vsse8.v",
+      "vsub.vx",
+      "vwaddu.vv",
+      "vwmacc.vv",
+      "vwmaccu.vv",
+      "vwmaccu.vx",
+      "vxor.vv",
+      "vzext.vf4"
+     ],
+     "assembled": [
+      "vadd.vi",
+      "vadd.vv",
+      "vadd.vx",
+      "vand.vi",
+      "vfabs.v",
+      "vfadd.vv",
+      "vfcvt.f.x.v",
+      "vfcvt.x.f.v",
+      "vfmul.vv",
+      "vfmv.f.s",
+      "vfsgnj.vv",
+      "vfwcvt.f.f.v",
+      "vid.v",
+      "vl1r.v",
+      "vl1re16.v",
+      "vl2r.v",
+      "vl2re16.v",
+      "vl2re32.v",
+      "vle32.v",
+      "vle64.v",
+      "vle8.v",
+      "vmacc.vv",
+      "vmacc.vx",
+      "vmadd.vx",
+      "vmaxu.vv",
+      "vmerge.vim",
+      "vmerge.vvm",
+      "vmflt.vf",
+      "vmseq.vv",
+      "vmsltu.vv",
+      "vmsltu.vx",
+      "vmsne.vi",
+      "vmv.s.x",
+      "vmv.v.i",
+      "vmv.v.v",
+      "vmv.v.x",
+      "vmv.x.s",
+      "vmv1r.v",
+      "vmv2r.v",
+      "vnsrl.wi",
+      "vredsum.vs",
+      "vrgather.vi",
+      "vrgather.vv",
+      "vrsub.vi",
+      "vs1r.v",
+      "vs2r.v",
+      "vs8r.v",
+      "vsaddu.vx",
+      "vse32.v",
+      "vse64.v",
+      "vse8.v",
+      "vsetivli",
+      "vsetvli",
+      "vsext.vf4",
+      "vslidedown.vi",
+      "vslideup.vi",
+      "vsll.vi",
+      "vsra.vi",
+      "vsrl.vi",
+      "vsse64.v",
+      "vsse8.v",
+      "vsub.vx",
+      "vwaddu.vv",
+      "vwmacc.vv",
+      "vwmaccu.vv",
+      "vwmaccu.vx",
+      "vxor.vv",
+      "vzext.vf4"
+     ],
+     "verified": [
+      "vadd.vi",
+      "vadd.vv",
+      "vadd.vx",
+      "vand.vi",
+      "vfabs.v",
+      "vfadd.vv",
+      "vfcvt.f.x.v",
+      "vfcvt.x.f.v",
+      "vfmul.vv",
+      "vfmv.f.s",
+      "vfsgnj.vv",
+      "vfwcvt.f.f.v",
+      "vid.v",
+      "vl1r.v",
+      "vl1re16.v",
+      "vl2r.v",
+      "vl2re16.v",
+      "vl2re32.v",
+      "vle32.v",
+      "vle64.v",
+      "vle8.v",
+      "vmacc.vv",
+      "vmacc.vx",
+      "vmadd.vx",
+      "vmaxu.vv",
+      "vmerge.vim",
+      "vmerge.vvm",
+      "vmflt.vf",
+      "vmseq.vv",
+      "vmsltu.vv",
+      "vmsltu.vx",
+      "vmsne.vi",
+      "vmv.s.x",
+      "vmv.v.i",
+      "vmv.v.v",
+      "vmv.v.x",
+      "vmv.x.s",
+      "vmv1r.v",
+      "vmv2r.v",
+      "vnsrl.wi",
+      "vredsum.vs",
+      "vrgather.vi",
+      "vrgather.vv",
+      "vrsub.vi",
+      "vs1r.v",
+      "vs2r.v",
+      "vs8r.v",
+      "vsaddu.vx",
+      "vse32.v",
+      "vse64.v",
+      "vse8.v",
+      "vsetivli",
+      "vsetvli",
+      "vsext.vf4",
+      "vslidedown.vi",
+      "vslideup.vi",
+      "vsll.vi",
+      "vsra.vi",
+      "vsrl.vi",
+      "vsse64.v",
+      "vsse8.v",
+      "vsub.vx",
+      "vwaddu.vv",
+      "vwmacc.vv",
+      "vwmaccu.vv",
+      "vwmaccu.vx",
+      "vxor.vv",
+      "vzext.vf4"
+     ]
+    }
+   }
+  },
+  "thumb": {
+   "integer": {
+    "mnemonics": 78,
+    "uses": 24415,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 49
+    },
+    "missing": {
+     "assembled": [
+      "adc",
+      "adc.w",
+      "adcs",
+      "adcs.w",
+      "add.w",
+      "adds.w",
+      "addw",
+      "adr",
+      "adr.w",
+      "and",
+      "and.w",
+      "ands",
+      "asr.w",
+      "asrs",
+      "bic",
+      "bic.w",
+      "bics",
+      "eor",
+      "eor.w",
+      "eors",
+      "eors.w",
+      "lsl.w",
+      "lsls",
+      "lsls.w",
+      "lsr.w",
+      "lsrs",
+      "lsrs.w",
+      "mla",
+      "mls",
+      "mov.w",
+      "mul",
+      "muls",
+      "mvn",
+      "mvn.w",
+      "mvns",
+      "orn",
+      "orr",
+      "orr.w",
+      "orrs",
+      "orrs.w",
+      "ror.w",
+      "rors",
+      "rrx",
+      "rsb",
+      "rsb.w",
+      "rsbs",
+      "rsbs.w",
+      "sbc",
+      "sbc.w",
+      "sbcs",
+      "sbcs.w",
+      "smlabb",
+      "smlal",
+      "smmla",
+      "smmul",
+      "smull",
+      "sub.w",
+      "subs.w",
+      "subw",
+      "sxtah",
+      "sxtb",
+      "sxth",
+      "umlal",
+      "umull",
+      "uxtab",
+      "uxtah",
+      "uxtb",
+      "uxtb.w",
+      "uxth",
+      "uxth.w"
+     ],
+     "verified": [
+      "addw",
+      "adr.w",
+      "eors.w",
+      "lsrs.w",
+      "mls",
+      "orn",
+      "rrx",
+      "rsbs.w",
+      "sbc.w",
+      "sbcs",
+      "smmla",
+      "subw",
+      "sxtah",
+      "uxtah",
+      "uxtb.w",
+      "uxth.w"
+     ]
+    }
+   },
+   "predicated_integer": {
+    "mnemonics": 115,
+    "uses": 957,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 39
+    },
+    "missing": {
+     "assembled": [
+      "addeq",
+      "addeq.w",
+      "addge",
+      "addge.w",
+      "addgt",
+      "addhi",
+      "addhi.w",
+      "addhs",
+      "addhs.w",
+      "addle.w",
+      "addlo",
+      "addlo.w",
+      "addls",
+      "addlt",
+      "addlt.w",
+      "addmi",
+      "addne",
+      "addne.w",
+      "addpl",
+      "addpl.w",
+      "addseq.w",
+      "addsne.w",
+      "andeq",
+      "andeq.w",
+      "andmi",
+      "andne",
+      "andsne",
+      "asreq",
+      "asreq.w",
+      "asrge",
+      "asrgt",
+      "asrlt.w",
+      "clzeq",
+      "clzne",
+      "cmnls.w",
+      "cmpeq",
+      "cmpge",
+      "cmphi",
+      "cmple",
+      "cmpls",
+      "cmpne",
+      "cmpne.w",
+      "eoreq",
+      "eoreq.w",
+      "eorhs",
+      "eormi",
+      "eorne",
+      "eorne.w",
+      "lsleq",
+      "lslgt.w",
+      "lslle.w",
+      "lsllt.w",
+      "lslne",
+      "lslpl.w",
+      "lslsmi.w",
+      "lsreq",
+      "lsreq.w",
+      "lsrne.w",
+      "lsrpl.w",
+      "moveq",
+      "moveq.w",
+      "movge",
+      "movgt",
+      "movgt.w",
+      "movhi",
+      "movhi.w",
+      "movhs",
+      "movhs.w",
+      "movle",
+      "movlo",
+      "movlo.w",
+      "movls",
+      "movlt",
+      "movlt.w",
+      "movmi",
+      "movne",
+      "movne.w",
+      "movpl",
+      "movpl.w",
+      "movtlt",
+      "movvs",
+      "movweq",
+      "movwne",
+      "mulhi",
+      "mullt",
+      "mvneq",
+      "mvnge",
+      "mvnlo",
+      "orreq",
+      "orrge",
+      "orrhs",
+      "orrmi.w",
+      "orrne",
+      "orrne.w",
+      "orrpl",
+      "orrseq.w",
+      "orrvs",
+      "rsblt",
+      "rsbmi",
+      "rsbne.w",
+      "subeq.w",
+      "subge",
+      "subge.w",
+      "subhi",
+      "subhi.w",
+      "subls",
+      "subls.w",
+      "submi.w",
+      "subne",
+      "subne.w",
+      "subpl.w",
+      "subseq.w",
+      "tstne.w",
+      "ubfxne",
+      "uxtbhi.w"
+     ],
+     "verified": [
+      "addeq.w",
+      "addhi",
+      "addhs",
+      "addhs.w",
+      "addle.w",
+      "addlo.w",
+      "addlt.w",
+      "addmi",
+      "addpl",
+      "addpl.w",
+      "addseq.w",
+      "addsne.w",
+      "andeq",
+      "andeq.w",
+      "andmi",
+      "andne",
+      "andsne",
+      "asreq",
+      "asreq.w",
+      "asrge",
+      "asrgt",
+      "asrlt.w",
+      "clzeq",
+      "cmnls.w",
+      "cmpeq",
+      "cmpge",
+      "cmple",
+      "cmpls",
+      "cmpne",
+      "cmpne.w",
+      "eoreq.w",
+      "eorhs",
+      "eormi",
+      "eorne",
+      "eorne.w",
+      "lslgt.w",
+      "lslle.w",
+      "lsllt.w",
+      "lslne",
+      "lslsmi.w",
+      "lsreq",
+      "lsrne.w",
+      "moveq.w",
+      "movhi.w",
+      "movhs",
+      "movlt.w",
+      "movpl.w",
+      "movtlt",
+      "movweq",
+      "movwne",
+      "mulhi",
+      "mullt",
+      "mvneq",
+      "mvnge",
+      "mvnlo",
+      "orrge",
+      "orrhs",
+      "orrmi.w",
+      "orrne.w",
+      "orrseq.w",
+      "rsbne.w",
+      "subeq.w",
+      "subge",
+      "subge.w",
+      "subhi.w",
+      "subls",
+      "subls.w",
+      "submi.w",
+      "subne",
+      "subne.w",
+      "subpl.w",
+      "subseq.w",
+      "tstne.w",
+      "ubfxne",
+      "uxtbhi.w"
+     ]
+    }
+   },
+   "control": {
+    "mnemonics": 35,
+    "uses": 11411,
+    "shown": {
+     "widths": [
+      1,
+      4
+     ],
+     "flags": "r",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "b",
+      "b.w",
+      "beq",
+      "beq.w",
+      "bge",
+      "bge.w",
+      "bgt",
+      "bhi",
+      "bhi.w",
+      "bhs",
+      "bhs.w",
+      "bl",
+      "ble",
+      "ble.w",
+      "blo",
+      "blo.w",
+      "bls",
+      "bls.w",
+      "blt",
+      "blt.w",
+      "bmi",
+      "bmi.w",
+      "bne",
+      "bne.w",
+      "bpl",
+      "bpl.w",
+      "bvc",
+      "bvs",
+      "cbnz",
+      "cbz",
+      "tbb",
+      "tbh"
+     ],
+     "verified": [
+      "b.w",
+      "beq.w",
+      "bge.w",
+      "bhi.w",
+      "bhs.w",
+      "bl",
+      "ble.w",
+      "blo.w",
+      "bls.w",
+      "blt.w",
+      "blx",
+      "bmi.w",
+      "bne.w",
+      "bpl.w",
+      "bvs",
+      "nop",
+      "tbh"
+     ],
+     "executed": [
+      "bl",
+      "blx"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 8,
+    "uses": 150,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 6
+    },
+    "missing": {
+     "assembled": [
+      "bfc",
+      "bfi",
+      "clz",
+      "rbit",
+      "rev",
+      "rev.w",
+      "sbfx",
+      "ubfx"
+     ]
+    }
+   },
+   "predicated_control": {
+    "mnemonics": 16,
+    "uses": 123,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 0
+    },
+    "missing": {
+     "executed": [
+      "bleq",
+      "blle",
+      "blmi",
+      "blne",
+      "blpl",
+      "blxeq",
+      "blxne"
+     ],
+     "assembled": [
+      "bleq",
+      "blle",
+      "blmi",
+      "blne",
+      "blpl",
+      "blxeq",
+      "blxne",
+      "bxeq",
+      "bxhi",
+      "bxhs",
+      "bxle",
+      "bxlo",
+      "bxlt",
+      "bxmi",
+      "bxne",
+      "bxvs"
+     ],
+     "verified": [
+      "bleq",
+      "blle",
+      "blmi",
+      "blne",
+      "blpl",
+      "blxeq",
+      "blxne",
+      "bxhi",
+      "bxhs",
+      "bxle",
+      "bxlo",
+      "bxlt",
+      "bxmi"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 8,
+    "uses": 73,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "lifted": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "optimized": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "executed": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "assembled": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ],
+     "verified": [
+      "clrex",
+      "dmb",
+      "ldrex",
+      "ldrexb",
+      "ldrexh",
+      "strex",
+      "strexb",
+      "strexh"
+     ]
+    }
+   },
+   "compare": {
+    "mnemonics": 6,
+    "uses": 3437,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "w",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "cmn.w",
+      "cmp.w",
+      "teq.w",
+      "tst",
+      "tst.w"
+     ],
+     "verified": [
+      "cmn.w",
+      "teq.w",
+      "tst",
+      "tst.w"
+     ]
+    }
+   },
+   "it_block": {
+    "mnemonics": 10,
+    "uses": 971,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "assembled": [
+      "it",
+      "ite",
+      "itee",
+      "iteee",
+      "itete",
+      "itt",
+      "itte",
+      "ittee",
+      "ittt",
+      "itttt"
+     ],
+     "verified": [
+      "iteee",
+      "itete",
+      "itte",
+      "ittee",
+      "itttt"
+     ]
+    }
+   },
+   "memory": {
+    "mnemonics": 26,
+    "uses": 17201,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4
+     ],
+     "flags": "",
+     "aliasing": 14
+    },
+    "missing": {
+     "assembled": [
+      "ldm",
+      "ldm.w",
+      "ldr.w",
+      "ldrb",
+      "ldrb.w",
+      "ldrd",
+      "ldrh",
+      "ldrh.w",
+      "ldrsb",
+      "ldrsb.w",
+      "ldrsh",
+      "ldrsh.w",
+      "pop",
+      "pop.w",
+      "push",
+      "push.w",
+      "stm",
+      "stm.w",
+      "str.w",
+      "strb",
+      "strb.w",
+      "strd",
+      "strh",
+      "strh.w"
+     ],
+     "verified": [
+      "ldm",
+      "ldrsb",
+      "stm",
+      "stm.w"
+     ]
+    }
+   },
+   "predicated_memory": {
+    "mnemonics": 56,
+    "uses": 376,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 1
+    },
+    "missing": {
+     "assembled": [
+      "ldrbeq",
+      "ldrbeq.w",
+      "ldrbge.w",
+      "ldrbls.w",
+      "ldrbmi",
+      "ldrbmi.w",
+      "ldrbne",
+      "ldrbpl.w",
+      "ldrdeq",
+      "ldrdmi",
+      "ldrdne",
+      "ldreq",
+      "ldreq.w",
+      "ldrge",
+      "ldrge.w",
+      "ldrheq",
+      "ldrhne.w",
+      "ldrhs",
+      "ldrle",
+      "ldrls",
+      "ldrmi",
+      "ldrmi.w",
+      "ldrne",
+      "ldrne.w",
+      "ldrpl",
+      "ldrsheq.w",
+      "ldrshne.w",
+      "popeq",
+      "popeq.w",
+      "popgt",
+      "pople",
+      "poplo",
+      "poplo.w",
+      "popne",
+      "popne.w",
+      "poppl",
+      "strbeq",
+      "strbeq.w",
+      "strbge.w",
+      "strbhi",
+      "strbls.w",
+      "strbmi",
+      "strbmi.w",
+      "strbne",
+      "strbne.w",
+      "strdne",
+      "streq",
+      "streq.w",
+      "strheq",
+      "strheq.w",
+      "strlo",
+      "strlo.w",
+      "strne",
+      "strne.w",
+      "strpl",
+      "strpl.w"
+     ],
+     "verified": [
+      "ldrbeq",
+      "ldrbeq.w",
+      "ldrbge.w",
+      "ldrbls.w",
+      "ldrbmi",
+      "ldrbmi.w",
+      "ldrbne",
+      "ldrbpl.w",
+      "ldrdeq",
+      "ldrdmi",
+      "ldrdne",
+      "ldreq",
+      "ldreq.w",
+      "ldrge.w",
+      "ldrheq",
+      "ldrhne.w",
+      "ldrhs",
+      "ldrle",
+      "ldrls",
+      "ldrmi",
+      "ldrmi.w",
+      "ldrne.w",
+      "ldrpl",
+      "ldrsheq.w",
+      "ldrshne.w",
+      "popeq",
+      "popeq.w",
+      "popgt",
+      "pople",
+      "poplo",
+      "poplo.w",
+      "popne.w",
+      "poppl",
+      "strbeq",
+      "strbeq.w",
+      "strbge.w",
+      "strbhi",
+      "strbls.w",
+      "strbmi",
+      "strbmi.w",
+      "strbne",
+      "strbne.w",
+      "strdne",
+      "streq",
+      "streq.w",
+      "strheq",
+      "strheq.w",
+      "strlo",
+      "strlo.w",
+      "strne.w",
+      "strpl",
+      "strpl.w"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 29,
+    "uses": 670,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 17
+    },
+    "missing": {
+     "assembled": [
+      "vabs.f32",
+      "vabs.f64",
+      "vadd.f32",
+      "vadd.f64",
+      "vcmp.f32",
+      "vcmp.f64",
+      "vcvt.f32.f64",
+      "vcvt.f32.s32",
+      "vcvt.f32.u32",
+      "vcvt.f64.f32",
+      "vcvt.f64.s32",
+      "vcvt.f64.u32",
+      "vcvt.s32.f64",
+      "vcvt.u32.f64",
+      "vdiv.f32",
+      "vdiv.f64",
+      "vmla.f32",
+      "vmla.f64",
+      "vmov.f32",
+      "vmov.f64",
+      "vmrs",
+      "vmul.f32",
+      "vmul.f64",
+      "vneg.f32",
+      "vneg.f64",
+      "vsqrt.f32",
+      "vsqrt.f64",
+      "vsub.f32",
+      "vsub.f64"
+     ],
+     "verified": [
+      "vcvt.f64.s32",
+      "vcvt.f64.u32",
+      "vsqrt.f64"
+     ],
+     "lifted": [
+      "vmul.f32"
+     ]
+    }
+   },
+   "vector": {
+    "mnemonics": 36,
+    "uses": 620,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 27
+    },
+    "missing": {
+     "assembled": [
+      "vadd.i32",
+      "vadd.i64",
+      "vadd.i8",
+      "vand",
+      "vbsl",
+      "vdup.32",
+      "vdup.8",
+      "veor",
+      "vext.32",
+      "vext.64",
+      "vext.8",
+      "vmax.u8",
+      "vmla.i32",
+      "vmlal.s16",
+      "vmlal.u16",
+      "vmov",
+      "vmov.32",
+      "vmov.i16",
+      "vmov.i32",
+      "vmovl.s16",
+      "vmovl.s8",
+      "vmovl.u16",
+      "vmovl.u8",
+      "vorr",
+      "vrev64.32",
+      "vrev64.8",
+      "vshl.i16",
+      "vshrn.i16",
+      "vsra.s16",
+      "vsub.i8",
+      "vtrn.8",
+      "vtst.16",
+      "vuzp.32",
+      "vuzp.8",
+      "vzip.32",
+      "vzip.8"
+     ],
+     "verified": [
+      "vmov.i16",
+      "vmovl.s16",
+      "vmovl.s8",
+      "vtst.16"
+     ]
+    }
+   },
+   "predicated_float": {
+    "mnemonics": 9,
+    "uses": 25,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "r",
+     "aliasing": 6
+    },
+    "missing": {
+     "assembled": [
+      "vceq.i16",
+      "vcgt.u32",
+      "vmoveq.f64",
+      "vmovgt.f64",
+      "vmovhi.f32",
+      "vmovmi.f32",
+      "vmovmi.f64",
+      "vmovne.f64",
+      "vnmls.f64"
+     ],
+     "verified": [
+      "vmoveq.f64",
+      "vmovne.f64",
+      "vnmls.f64"
+     ],
+     "lifted": [
+      "vnmls.f64"
+     ],
+     "optimized": [
+      "vnmls.f64"
+     ],
+     "executed": [
+      "vnmls.f64"
+     ]
+    }
+   },
+   "vector_memory": {
+    "mnemonics": 8,
+    "uses": 211,
+    "shown": {
+     "widths": [
+      1,
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 5
+    },
+    "missing": {
+     "assembled": [
+      "vld1.16",
+      "vld1.32",
+      "vld1.64",
+      "vld1.8",
+      "vst1.16",
+      "vst1.32",
+      "vst1.64",
+      "vst1.8"
+     ]
+    }
+   },
+   "float_memory": {
+    "mnemonics": 6,
+    "uses": 589,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "",
+     "aliasing": 2
+    },
+    "missing": {
+     "assembled": [
+      "vldmia",
+      "vldr",
+      "vpop",
+      "vpush",
+      "vstmia",
+      "vstr"
+     ],
+     "verified": [
+      "vpop",
+      "vpush"
+     ]
+    }
+   }
+  },
+  "x86_32": {
+   "integer": {
+    "mnemonics": 29,
+    "uses": 37361,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 26
+    },
+    "missing": {
+     "assembled": [
+      "cdq",
+      "cwd",
+      "cwde",
+      "dec",
+      "div",
+      "idiv",
+      "imul",
+      "inc",
+      "movsx",
+      "movzx",
+      "mul",
+      "neg",
+      "not",
+      "rol",
+      "sar",
+      "shl",
+      "shld",
+      "shr",
+      "shrd",
+      "xchg"
+     ],
+     "executed": [
+      "xchg"
+     ],
+     "verified": [
+      "xchg"
+     ]
+    }
+   },
+   "packed_float": {
+    "mnemonics": 24,
+    "uses": 317,
+    "shown": {
+     "widths": [
+      4,
+      16
+     ],
+     "flags": "",
+     "aliasing": 7
+    },
+    "missing": {
+     "assembled": [
+      "addps",
+      "andnpd",
+      "andnps",
+      "andpd",
+      "andps",
+      "cmplepd",
+      "cmpltpd",
+      "cmpltps",
+      "movapd",
+      "movaps",
+      "movlhps",
+      "movlpd",
+      "movlps",
+      "movshdup",
+      "movups",
+      "mulps",
+      "orpd",
+      "orps",
+      "shufps",
+      "subpd",
+      "unpckhpd",
+      "unpcklps",
+      "xorpd",
+      "xorps"
+     ],
+     "verified": [
+      "addps",
+      "andnpd",
+      "andnps",
+      "cmplepd",
+      "cmpltpd",
+      "movlhps",
+      "movlpd",
+      "movlps",
+      "movshdup",
+      "mulps",
+      "orpd",
+      "orps",
+      "subpd",
+      "unpckhpd"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 26,
+    "uses": 1295,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "w",
+     "aliasing": 9
+    },
+    "missing": {
+     "assembled": [
+      "addsd",
+      "addss",
+      "cmpeqsd",
+      "cmpeqss",
+      "cmpltsd",
+      "cmpltss",
+      "cmpneqsd",
+      "cvtsd2ss",
+      "cvtsi2sd",
+      "cvtsi2ss",
+      "cvtss2sd",
+      "cvttsd2si",
+      "divsd",
+      "divss",
+      "maxsd",
+      "minss",
+      "movsd",
+      "movss",
+      "mulsd",
+      "mulss",
+      "sqrtsd",
+      "sqrtss",
+      "subsd",
+      "subss",
+      "ucomisd",
+      "ucomiss"
+     ],
+     "verified": [
+      "addsd",
+      "cmpltsd",
+      "cmpltss",
+      "cmpneqsd",
+      "cvtsd2ss",
+      "cvtsi2sd",
+      "divss",
+      "maxsd",
+      "sqrtsd",
+      "sqrtss",
+      "subss"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 5,
+    "uses": 38,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "w",
+     "aliasing": 4
+    },
+    "missing": {
+     "assembled": [
+      "bsf",
+      "bsr",
+      "bswap",
+      "bt",
+      "tzcnt"
+     ],
+     "verified": [
+      "bt"
+     ]
+    }
+   },
+   "control": {
+    "mnemonics": 19,
+    "uses": 15041,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "r",
+     "aliasing": 2
+    },
+    "missing": {
+     "verified": [
+      "int3",
+      "jns",
+      "js"
+     ],
+     "assembled": [
+      "ja",
+      "jae",
+      "jb",
+      "jbe",
+      "je",
+      "jg",
+      "jge",
+      "jl",
+      "jle",
+      "jne",
+      "jnp",
+      "jns",
+      "jp",
+      "js"
+     ]
+    }
+   },
+   "compare_select": {
+    "mnemonics": 29,
+    "uses": 4870,
+    "shown": {
+     "widths": [
+      1,
+      4
+     ],
+     "flags": "rw",
+     "aliasing": 10
+    },
+    "missing": {
+     "assembled": [
+      "cmova",
+      "cmovae",
+      "cmovb",
+      "cmovbe",
+      "cmove",
+      "cmovg",
+      "cmovge",
+      "cmovl",
+      "cmovle",
+      "cmovne",
+      "cmovno",
+      "cmovns",
+      "cmovs",
+      "seta",
+      "setae",
+      "setb",
+      "setbe",
+      "sete",
+      "setg",
+      "setge",
+      "setl",
+      "setle",
+      "setne",
+      "setnp",
+      "setns",
+      "seto",
+      "setp"
+     ],
+     "verified": [
+      "cmovge",
+      "cmovle",
+      "cmovns",
+      "setg",
+      "setle",
+      "setns"
+     ]
+    }
+   },
+   "x87": {
+    "mnemonics": 5,
+    "uses": 238,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "lifted": [
+      "fild",
+      "fisttp",
+      "fld",
+      "fst",
+      "fstp"
+     ],
+     "optimized": [
+      "fild",
+      "fisttp",
+      "fld",
+      "fst",
+      "fstp"
+     ],
+     "executed": [
+      "fild",
+      "fisttp",
+      "fld",
+      "fst",
+      "fstp"
+     ],
+     "assembled": [
+      "fild",
+      "fisttp",
+      "fld",
+      "fst",
+      "fstp"
+     ],
+     "verified": [
+      "fild",
+      "fisttp",
+      "fld",
+      "fst",
+      "fstp"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 3,
+    "uses": 16,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "executed": [
+      "lock cmpxchg",
+      "lock xadd"
+     ],
+     "assembled": [
+      "lock cmpxchg",
+      "lock xadd",
+      "mfence"
+     ],
+     "verified": [
+      "lock cmpxchg",
+      "lock xadd",
+      "mfence"
+     ]
+    }
+   },
+   "packed_integer": {
+    "mnemonics": 34,
+    "uses": 673,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 28
+    },
+    "missing": {
+     "assembled": [
+      "movd",
+      "movdqa",
+      "movdqu",
+      "movq",
+      "paddb",
+      "paddd",
+      "paddq",
+      "paddw",
+      "palignr",
+      "pand",
+      "pandn",
+      "pcmpeqb",
+      "pcmpeqd",
+      "pcmpgtd",
+      "pextrw",
+      "pmaddwd",
+      "pmaxub",
+      "pmullw",
+      "pmuludq",
+      "por",
+      "psadbw",
+      "pshufb",
+      "pshufd",
+      "psllw",
+      "psrad",
+      "psraw",
+      "psrlw",
+      "psubb",
+      "punpckhbw",
+      "punpcklbw",
+      "punpckldq",
+      "punpcklqdq",
+      "punpcklwd",
+      "pxor"
+     ],
+     "verified": [
+      "pextrw",
+      "psrad"
+     ]
+    }
+   },
+   "stack": {
+    "mnemonics": 2,
+    "uses": 13606,
+    "shown": {
+     "widths": [
+      4
+     ],
+     "flags": "",
+     "aliasing": 2
+    },
+    "missing": {}
+   }
+  },
+  "x86_64": {
+   "integer": {
+    "mnemonics": 32,
+    "uses": 31845,
+    "shown": {
+     "widths": [
+      1,
+      2,
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 27
+    },
+    "missing": {
+     "assembled": [
+      "cdq",
+      "cdqe",
+      "cqo",
+      "cwd",
+      "div",
+      "idiv",
+      "imul",
+      "movabs",
+      "movsx",
+      "movsxd",
+      "movzx",
+      "mul",
+      "neg",
+      "not",
+      "rol",
+      "sar",
+      "shl",
+      "shld",
+      "shr",
+      "shrd",
+      "xchg"
+     ],
+     "executed": [
+      "xchg"
+     ],
+     "verified": [
+      "xchg"
+     ]
+    }
+   },
+   "packed_float": {
+    "mnemonics": 23,
+    "uses": 404,
+    "shown": {
+     "widths": [
+      8,
+      16
+     ],
+     "flags": "",
+     "aliasing": 17
+    },
+    "missing": {
+     "assembled": [
+      "addps",
+      "andnpd",
+      "andnps",
+      "andpd",
+      "andps",
+      "cmplepd",
+      "cmpltpd",
+      "cmpltps",
+      "divps",
+      "movapd",
+      "movaps",
+      "movhlps",
+      "movshdup",
+      "movups",
+      "mulps",
+      "orpd",
+      "orps",
+      "roundps",
+      "shufps",
+      "subpd",
+      "unpckhpd",
+      "xorpd",
+      "xorps"
+     ],
+     "verified": [
+      "cmplepd",
+      "cmpltpd"
+     ],
+     "executed": [
+      "divps"
+     ]
+    }
+   },
+   "scalar_float": {
+    "mnemonics": 28,
+    "uses": 800,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "w",
+     "aliasing": 19
+    },
+    "missing": {
+     "assembled": [
+      "addsd",
+      "addss",
+      "cmpeqsd",
+      "cmpeqss",
+      "cmpltsd",
+      "cmpltss",
+      "cmpneqsd",
+      "cvtsd2ss",
+      "cvtsi2sd",
+      "cvtsi2ss",
+      "cvtss2sd",
+      "cvttsd2si",
+      "divsd",
+      "divss",
+      "maxsd",
+      "minss",
+      "movsd",
+      "movss",
+      "mulsd",
+      "mulss",
+      "roundsd",
+      "roundss",
+      "sqrtsd",
+      "sqrtss",
+      "subsd",
+      "subss",
+      "ucomisd",
+      "ucomiss"
+     ],
+     "verified": [
+      "cmpneqsd",
+      "sqrtsd"
+     ]
+    }
+   },
+   "bit_manipulation": {
+    "mnemonics": 8,
+    "uses": 42,
+    "shown": {
+     "widths": [
+      4,
+      8
+     ],
+     "flags": "w",
+     "aliasing": 7
+    },
+    "missing": {
+     "assembled": [
+      "bsr",
+      "bswap",
+      "bt",
+      "btc",
+      "btr",
+      "bts",
+      "popcnt",
+      "tzcnt"
+     ]
+    }
+   },
+   "control": {
+    "mnemonics": 19,
+    "uses": 11759,
+    "shown": {
+     "widths": [
+      8
+     ],
+     "flags": "r",
+     "aliasing": 1
+    },
+    "missing": {
+     "verified": [
+      "call",
+      "int3",
+      "jns",
+      "js"
+     ],
+     "assembled": [
+      "ja",
+      "jae",
+      "jb",
+      "jbe",
+      "je",
+      "jg",
+      "jge",
+      "jl",
+      "jle",
+      "jne",
+      "jnp",
+      "jns",
+      "jp",
+      "js",
+      "nop"
+     ]
+    }
+   },
+   "compare_select": {
+    "mnemonics": 29,
+    "uses": 5086,
+    "shown": {
+     "widths": [
+      1,
+      4,
+      8
+     ],
+     "flags": "rw",
+     "aliasing": 11
+    },
+    "missing": {
+     "assembled": [
+      "cmova",
+      "cmovae",
+      "cmovb",
+      "cmovbe",
+      "cmove",
+      "cmovg",
+      "cmovge",
+      "cmovl",
+      "cmovle",
+      "cmovne",
+      "cmovno",
+      "cmovns",
+      "cmovs",
+      "seta",
+      "setae",
+      "setb",
+      "setbe",
+      "sete",
+      "setg",
+      "setge",
+      "setl",
+      "setle",
+      "setne",
+      "setnp",
+      "setns",
+      "seto",
+      "setp"
+     ],
+     "verified": [
+      "cmovge",
+      "cmovle",
+      "setle",
+      "setns"
+     ]
+    }
+   },
+   "atomic": {
+    "mnemonics": 3,
+    "uses": 21,
+    "shown": {
+     "widths": [],
+     "flags": "",
+     "aliasing": 0
+    },
+    "missing": {
+     "executed": [
+      "lock cmpxchg",
+      "lock xadd"
+     ],
+     "assembled": [
+      "lock cmpxchg",
+      "lock xadd",
+      "mfence"
+     ],
+     "verified": [
+      "lock cmpxchg",
+      "lock xadd",
+      "mfence"
+     ]
+    }
+   },
+   "packed_integer": {
+    "mnemonics": 32,
+    "uses": 569,
+    "shown": {
+     "widths": [
+      4,
+      8,
+      16
+     ],
+     "flags": "w",
+     "aliasing": 24
+    },
+    "missing": {
+     "assembled": [
+      "movd",
+      "movdqa",
+      "movdqu",
+      "movq",
+      "paddb",
+      "paddd",
+      "paddw",
+      "palignr",
+      "pand",
+      "pblendw",
+      "pcmpeqb",
+      "pcmpeqd",
+      "pextrb",
+      "pmaddwd",
+      "pmaxub",
+      "pminud",
+      "pmovsxbd",
+      "pmovzxbd",
+      "pmovzxwd",
+      "pmulld",
+      "pshufb",
+      "pshufd",
+      "psllw",
+      "psraw",
+      "psrlw",
+      "psubb",
+      "ptest",
+      "punpckhbw",
+      "punpcklbw",
+      "punpckldq",
+      "punpcklqdq",
+      "pxor"
+     ],
+     "verified": [
+      "pextrb"
+     ]
+    }
+   },
+   "stack": {
+    "mnemonics": 2,
+    "uses": 5109,
+    "shown": {
+     "widths": [
+      8
+     ],
+     "flags": "",
+     "aliasing": 2
+    },
+    "missing": {}
+   }
+  }
+ }
+}

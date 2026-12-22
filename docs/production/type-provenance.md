@@ -71,7 +71,21 @@ caveated heuristic 8
 Every observation slot stays above every heuristic slot: a caveated sample is still a sample. A stale
 debug layout loses to analysis evidence and is never rendered as a heuristic, and an unsupported one
 keeps its name visible with `=<unsupported>` instead of an invented layout. Caveats are
-`kCaveatStaleImport` and `kCaveatUnsupportedEncoding`.
+`kCaveatStaleImport`, `kCaveatUnsupportedEncoding` and `kCaveatObservedFields`.
+
+## Accepting a layout that analysis suggests
+
+Pseudo-C lists the fields that a function uses through one pointer. `layouts ADDRESS` returns the same
+layouts as declarations, and nothing in the program uses them yet. `accept-layout ADDRESS ID [NAME]` adds
+one as a type and types the pointer with it. Both changes are one edit, so one undo removes them.
+
+An accepted layout stays analysis evidence with `kCaveatObservedFields`: the fields come from code, but other
+fields and the full size are unknown. A debug fact or a declaration of the user replaces it. Accesses then
+read `((Name*)(uintptr_t)p)->field_8`.
+
+A layout is withheld, with a reason, when accesses overlap or contradict each other. A taken name is refused.
+A pointer kept in a stack slot, and a function parameter that already has a prototype, get no field names this
+way. Fields that are not aligned keep raw accesses.
 
 ## Retention and conflicts
 

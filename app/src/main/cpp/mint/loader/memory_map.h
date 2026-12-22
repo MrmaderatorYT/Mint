@@ -43,6 +43,9 @@ class MemoryMap {
 public:
     ByteOrder byteOrder() const { return byteOrder_; }
     void setByteOrder(ByteOrder order) { byteOrder_=order; }
+    /// Calls between undeclared functions follow the Windows x64 convention, as the container says.
+    bool windowsAbi() const { return windowsAbi_; }
+    void setWindowsAbi(bool windows) { windowsAbi_=windows; }
     /// Segments must be added before any lookup. `name` is for display only.
     ///
     /// Returns false when the range cannot be represented and nothing was
@@ -100,6 +103,7 @@ private:
     bool hasOverlaps_ = false;
     bool finalized_ = false;
     ByteOrder byteOrder_ = ByteOrder::kLittle;
+    bool windowsAbi_ = false;
 };
 
 }  // namespace mint

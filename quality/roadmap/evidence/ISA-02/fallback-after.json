@@ -1,0 +1,45 @@
+{
+ "lua-aarch64-stripped.elf": {
+  "discovered": 696,
+  "plt_stubs": 86,
+  "functions": 696,
+  "states": {
+   "budget-exhausted": 411,
+   "partial": 208,
+   "complete": 77
+  },
+  "reasons": {
+   "Call signature is unverified": 597,
+   "Interprocedural type evidence did not finish within its bounds": 409,
+   "Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target": 25,
+   "Indirect call signature is unknown": 13,
+   "Unresolved indirect transfer": 8,
+   "Discovery could not follow every control-flow path": 8,
+   "Return value could not be proven for the ABI": 6,
+   "Indirect call target unproven: finite-set work limit reached": 4,
+   "Conflicting inferred type layouts were suppressed": 4,
+   "Branch leaves the recovered function": 1,
+   "Missing continuation after recovered block": 1
+  },
+  "unmodelled_instructions": {}
+ },
+ "lua-x86_64-stripped.elf": {
+  "discovered": 691,
+  "plt_stubs": 86,
+  "functions": 691,
+  "states": {
+   "partial": 617,
+   "complete": 74
+  },
+  "reasons": {
+   "Call signature is unverified": 579,
+   "Unresolved indirect transfer": 54,
+   "Discovery could not follow every control-flow path": 54,
+   "Indirect call signature is unknown": 13,
+   "Machine value is undefined or unmodeled": 6,
+   "Return value could not be proven for the ABI": 3,
+   "Missing continuation after recovered block": 2
+  },
+  "unmodelled_instructions": {}
+ }
+}

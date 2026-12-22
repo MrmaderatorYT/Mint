@@ -108,6 +108,7 @@
     <string name="ws_backup_new_destination">The selected file contains data. Choose a new file for the backup.</string>
     <string name="ws_pseudo_line">Pseudo-C line %1$d</string>
     <string name="ws_pseudo_lines">Matches highlighted in Pseudo-C lines %1$d–%2$d</string>
+    <string name="ws_pseudo_block">No line names this instruction. Its block is in Pseudo-C lines %1$d–%2$d</string>
     <string name="ws_cxx">C++ metadata</string>
     <string name="ws_dwarf_debug">DWARF debug information</string>
     <string name="ws_call_prototypes">Call-graph prototype constraints</string>
@@ -220,6 +221,14 @@
     <string name="ws_workspace_changed_backup">Workspace changed before backup</string>
     <string name="ws_no_output">No output.</string>
     <string name="ws_export_dest_failed">Cannot open export destination</string>
+    <string name="ws_layouts">Suggested structure layouts</string>
+    <string name="ws_layouts_none">No structure layout is seen in this function.</string>
+    <string name="ws_layout_row">%1$s · %2$s</string>
+    <string name="ws_layout_title">Layout behind %1$s</string>
+    <string name="ws_layout_withheld">No reliable layout</string>
+    <string name="ws_layout_name">Type name</string>
+    <string name="ws_layout_help">Mint saw these accesses in the code. Other fields and the full size are unknown. If you accept, the type is added and the fields appear in Pseudo-C. You can undo this.</string>
+    <string name="ws_layout_accept">Accept</string>
     <string name="ws_locals_title">Persistent local variables</string>
     <string name="ws_local_name">Local name (empty preserves inference)</string>
     <string name="ws_local_type">Type: i32, u64, named pointer… (empty preserves inference)</string>
@@ -240,4 +249,9 @@
         <item quantity="one">%1$,d instruction</item>
         <item quantity="other">%1$,d instructions</item>
     </plurals>
+    <string name="ws_ir_no_mapping">No IR for this address.</string>
+    <string name="ws_ir_lines">IR lines %1$d–%2$d</string>
+    <string name="ws_ir_block">This instruction has no IR of its own. Its block starts at line %1$d</string>
+    <string name="ws_cfg_no_mapping">No basic block contains this address.</string>
+    <string name="ws_cfg_blocks">Basic block: %1$s</string>
 </resources>

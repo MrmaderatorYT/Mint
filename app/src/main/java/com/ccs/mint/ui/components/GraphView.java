@@ -107,6 +107,9 @@ public final class GraphView extends View {
     private float lastY;
     private boolean dragging;
     private boolean fitPending;
+    /** The node that was asked for, or null. */
+    @Nullable
+    private Node focused;
 
     private float graphWidth;
     private float graphHeight;
@@ -174,9 +177,17 @@ public final class GraphView extends View {
         nodes.clear();
         byId.clear();
         backEdges.clear();
+        focused = null;
         if (input != null) nodes.addAll(input);
         for (Node node : nodes) byId.put(node.id, node);
         layout();
+        fitPending = true;
+        invalidate();
+    }
+
+    /** Marks one node and brings it to the middle at a readable size. */
+    public void focus(int id) {
+        focused = byId.get(id);
         fitPending = true;
         invalidate();
     }
@@ -423,6 +434,11 @@ public final class GraphView extends View {
         if (nodes.isEmpty()) return;
         if (fitPending && getWidth() > 0 && getHeight() > 0) {
             fitToView();
+            if (focused != null) {
+                zoom = Math.max(zoom, 1f);
+                panX = getWidth() / 2f - (focused.x + focused.width / 2) * zoom;
+                panY = getHeight() / 2f - (focused.y + focused.height / 2) * zoom;
+            }
             fitPending = false;
         }
 
@@ -473,7 +489,7 @@ public final class GraphView extends View {
             if (node.y > bottom || node.y + node.height < top) continue;
             box.set(node.x, node.y, node.x + node.width, node.y + node.height);
             canvas.drawRoundRect(box, radius, radius, fill);
-            canvas.drawRoundRect(box, radius, radius, stroke);
+            canvas.drawRoundRect(box, radius, radius, node == focused ? backEdge : stroke);
             if (labels && node.label != null) {
                 canvas.save();
                 canvas.clipRect(box);

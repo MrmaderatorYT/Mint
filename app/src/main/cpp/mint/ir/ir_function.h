@@ -19,6 +19,13 @@ struct IrSwitchCase { u64 value = 0; Address target = 0; };
 /// Three source slots because kSelect needs three and nothing needs four. Slots
 /// past an op's arity are left invalid, except for the proven switch selector
 /// in kBranchInd's second slot. The verifier checks that contract.
+/// The most argument registers one transfer can name.
+constexpr unsigned kMaxCallInputs = 32;
+/// Whether `op` may carry this many explicit inputs.
+inline bool validCallInputs(MintOp op, size_t count) {
+    return count == 0 || (op == MintOp::kTailCall ? count <= 6 : (op == MintOp::kCall || op == MintOp::kCallInd) && count <= kMaxCallInputs);
+}
+
 struct IrInsn {
     MintOp op = MintOp::kInvalid;
     Varnode dest;
@@ -50,12 +57,13 @@ struct IrInsn {
     std::vector<IrSwitchCase> switchCases{};
     // kBranchInd only: the block's successors are every target the branch can take.
     bool targetsProven = false;
-    // Explicit physical inputs selected by a verified narrow prototype contract.
+    // Argument registers a declared callee reads (and the stack pointer when it reads
+    // stack arguments). They are ordinary uses, so SSA merges them where paths join.
     // Empty alone never establishes a zero-argument source signature.
-    std::vector<Varnode> tailInputs{};
+    std::vector<Varnode> callInputs{};
 
     const Varnode& source(unsigned index) const {
-        if(index>=3)return tailInputs.at(index-3);
+        if(index>=3)return callInputs.at(index-3);
         switch (index) {
             case 0: return a;
             case 1: return b;
@@ -66,10 +74,9 @@ struct IrInsn {
 
 /// A straight-line run of IR ops, mirroring one machine basic block.
 ///
-/// IR blocks are deliberately one-to-one with machine blocks. Because no machine
-/// instruction lifts to something that branches internally — predication becomes
-/// kSelect instead — a machine block never needs splitting, so every CFG pass can
-/// be written once and used on either level.
+/// A machine block is one IR block unless it holds a predicated ARM instruction that
+/// may not run speculatively: a memory access, a call or an exit. Each of those adds
+/// a block for its body and one for what follows. Other predication becomes kSelect.
 struct IrBlock {
     u32 id = 0;
     Address start = 0;
@@ -97,6 +104,7 @@ struct IrFunction {
     std::string name;
     Arch arch = Arch::kUnknown;
     ByteOrder byteOrder = ByteOrder::kLittle; // Data accesses; instruction decoding is separate.
+    bool windowsAbi = false; // Windows x64 registers for undeclared calls.
 
     std::vector<IrInsn> insns;
     std::vector<IrBlock> blocks;
@@ -133,6 +141,15 @@ struct IrFunction {
     std::string toText() const;
 };
 
+/// Puts an empty block in front of block `entry` when it is not block 0 or when
+/// something jumps to it. Call it once successors are set and before predecessors are.
+///
+/// Every pass above starts at block 0 and gives entry values to it. That is wrong when
+/// code jumps back to the entry, because the first pass and the jump then meet without
+/// a join, and when the body reaches below its entry address. `buildSsa` rejects IR
+/// whose block 0 has a predecessor.
+void separateEntryBlock(IrFunction* function, u32 entry = 0);
+
 /// Accumulates IR ops for one function.
 ///
 /// Lifters talk to this rather than pushing onto the vector directly, so that
@@ -145,6 +162,7 @@ public:
     /// Sets the machine instruction subsequent ops are attributed to.
     void setAddress(Address address) { address_ = address; }
     Address address() const { return address_; }
+    const IrInsn& last() const { return function_->insns.back(); }
 
     /// A fresh temporary of the given width.
     Varnode newTemp(u8 size) {
@@ -183,12 +201,21 @@ public:
     /// Widens or narrows `value` to `size`, emitting nothing when it already fits.
     Varnode resize(const Varnode& value, u8 size, bool signExtend);
 
+    /// Runs `body` only when `condition` holds. The operations stay in one run, and the
+    /// caller that owns the blocks cuts them at `guards()`: test, body, continuation.
+    struct Guard { u32 body = 0, end = 0; Address next = 0; };
+    void allowGuards() { guardsAllowed_ = true; }
+    bool guardsAllowed() const { return guardsAllowed_; }
+    std::vector<Guard>& guards() { return guards_; }
+
     u32 insnCount() const { return static_cast<u32>(function_->insns.size()); }
     IrFunction* function() { return function_; }
 
 private:
     IrFunction* function_;
     Address address_ = 0;
+    bool guardsAllowed_ = false;
+    std::vector<Guard> guards_;
 };
 
 }  // namespace mint

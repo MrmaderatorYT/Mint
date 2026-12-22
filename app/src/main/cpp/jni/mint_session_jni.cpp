@@ -245,6 +245,14 @@ Java_com_ccs_mint_core_MintSession_nativeImageSummary(JNIEnv* env, jclass, jlong
             if (i != 0) out += ",";
             out += image.neededLibraries()[i];
         }
+        if (!image.exportForwarders().empty()) {
+            std::vector<std::string> forwarded;
+            for (const auto& entry : image.exportForwarders()) forwarded.push_back(entry.first + "->" + entry.second);
+            std::sort(forwarded.begin(), forwarded.end());
+            if (forwarded.size() > 64) forwarded.resize(64);
+            out += "\nforwarded=";
+            for (size_t i = 0; i < forwarded.size(); ++i) out += (i ? "," : "") + forwarded[i];
+        }
     }
     return mint::jni::toJava(env, out);
 }
@@ -748,7 +756,13 @@ Java_com_ccs_mint_core_MintSession_nativeReferences(JNIEnv* env,jclass,jlong han
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeProgramInfo(JNIEnv* env,jclass,jlong handle,jint kind,jlong address) {
     auto* session=asSession(handle);if(!session)return mint::jni::toJava(env,"");
-    return mint::jni::toJava(env,kind==0?session->typesText():kind==1?session->memoryBlocksText():kind==2?session->provenanceText(static_cast<Address>(address)):kind==4?session->debugInfoText():kind==5?session->sourceLocationText(static_cast<Address>(address)):kind==6?session->typesCHeaderText():kind==7?session->interproceduralText():mint::cxxMetadataText(session->image()));
+    return mint::jni::toJava(env,kind==0?session->typesText():kind==1?session->memoryBlocksText():kind==2?session->provenanceText(static_cast<Address>(address)):kind==4?session->debugInfoText():kind==5?session->sourceLocationText(static_cast<Address>(address)):kind==6?session->typesCHeaderText():kind==7?session->interproceduralText():kind==8?session->sourceNavigationText(static_cast<Address>(address)):mint::cxxMetadataText(session->image()));
+}
+JNIEXPORT void JNICALL
+Java_com_ccs_mint_core_MintSession_nativeSetSourceRoot(JNIEnv* env,jclass,jlong handle,jstring from,jstring folder) {
+    auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return;}
+    const auto status=session->setSourceRoot(mint::jni::fromJava(env,from),mint::jni::fromJava(env,folder));
+    if(!status.ok())mint::jni::throwIllegalArgument(env,status.toString());
 }
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeScript(JNIEnv* env,jclass,jlong handle,jstring source,jboolean allowEdits,jobject cancelToken) {
@@ -792,6 +806,8 @@ Java_com_ccs_mint_core_MintSession_nativePower(JNIEnv* env,jclass,jlong handle,j
         else {status=session->loadPluginDescriptor(static_cast<int>(address),flag);if(status.ok())output=session->pluginCommandsText();}
     }
     else if(op=="local-list")output=session->localVariablesText(static_cast<Address>(address));
+    else if(op=="layout-list")output=session->layoutSuggestionsText(static_cast<Address>(address));
+    else if(op=="layout-accept")status=session->acceptLayout(static_cast<Address>(address),first,second);
     else if(op=="abi")output=session->abiText(static_cast<Address>(address));
     else if(op=="debug-import"){status=session->importExternalDebug(first,flag);if(status.ok())output=session->debugInfoText();}
     else if(op=="local-edit") {

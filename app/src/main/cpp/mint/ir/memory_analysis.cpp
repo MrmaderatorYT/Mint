@@ -38,7 +38,7 @@ bool boundedGraph(const SsaFunction& function) {
     if(function.values.size()>250000 || function.insns.size()>250000 || function.phis.size()>250000 || function.blocks.size()>25000)return false;
     size_t links=0;
     auto take=[&](size_t count){if(count>4000000-links)return false;links+=count;return true;};
-    for(const auto& insn:function.insns)if(insn.switchCases.size()>256||insn.tailInputs.size()>6||!take(insn.clobbers.size()+3+insn.switchCases.size()*2+insn.tailInputs.size()))return false;
+    for(const auto& insn:function.insns)if(insn.switchCases.size()>256||!validCallInputs(insn.op,insn.callInputs.size())||!take(insn.clobbers.size()+3+insn.switchCases.size()*2+insn.callInputs.size()))return false;
     for(const auto& phi:function.phis)if(!take(phi.args.size()))return false;
     for(const auto& block:function.blocks)if(!take(block.successors.size())||!take(block.predecessors.size())||!take(block.phis.size()))return false;
     return true;
@@ -49,7 +49,7 @@ u64 fingerprint(const SsaFunction& function) {
     mix(function.entry);mix(static_cast<u8>(function.arch));mix(static_cast<u8>(function.byteOrder));
     mix(function.values.size());mix(function.insns.size());mix(function.phis.size());mix(function.blocks.size());
     for(const auto& value:function.values){mix(static_cast<u8>(value.def));mix(value.defIndex);mix(static_cast<u8>(value.storage.space));mix(value.storage.offset);mix(value.storage.size);}
-    for(const auto& insn:function.insns){mix(static_cast<u8>(insn.op));mix(insn.dest);for(auto use:insn.use)mix(use);mix(insn.dead);mix(insn.block);mix(insn.laneWidth);mix(insn.clobbers.size());for(auto clobber:insn.clobbers)mix(clobber);mix(insn.switchCases.size());for(const auto& item:insn.switchCases){mix(item.value);mix(item.target);}mix(insn.tailInputs.size());for(auto input:insn.tailInputs)mix(input);}
+    for(const auto& insn:function.insns){mix(static_cast<u8>(insn.op));mix(insn.dest);for(auto use:insn.use)mix(use);mix(insn.dead);mix(insn.block);mix(insn.laneWidth);mix(insn.clobbers.size());for(auto clobber:insn.clobbers)mix(clobber);mix(insn.switchCases.size());for(const auto& item:insn.switchCases){mix(item.value);mix(item.target);}mix(insn.callInputs.size());for(auto input:insn.callInputs)mix(input);}
     for(const auto& phi:function.phis){mix(phi.dest);mix(phi.block);mix(phi.dead);mix(phi.args.size());for(auto arg:phi.args)mix(arg);}
     for(const auto& block:function.blocks){mix(block.id);mix(block.start);mix(block.firstInsn);mix(block.insnCount);mix(block.phis.size());for(auto phi:block.phis)mix(phi);mix(block.successors.size());for(auto successor:block.successors)mix(successor);mix(block.predecessors.size());for(auto predecessor:block.predecessors)mix(predecessor);}
     return hash;
@@ -425,7 +425,7 @@ private:
         MemorySummaryReason reason=MemorySummaryReason::kNone;
         auto fail=[&](){return unknownSummary(reason);};
         std::set<SummaryRange> writes;std::vector<Varnode> preservedWrites;
-        const auto callerSaved=abiCallerSavedRegisters(arch);
+        const auto callerSaved=abiCallerSavedRegisters(arch,body->windowsAbi);
         for(const auto& insn:body->insns)if(insn.dest<body->values.size()) {
             if(!tick()){reason=MemorySummaryReason::kBudget;return fail();}
             const auto storage=body->values[insn.dest].storage;

@@ -42,6 +42,11 @@ InterpValue floating(MintOp op,const InterpValue& a,const InterpValue& b,u8 widt
         if(!std::isfinite(value) || value<(unsign?0:-limit) || value>=limit)return InterpValue::unknown(width);
         return InterpValue::concrete(unsign?static_cast<u64>(value):static_cast<u64>(static_cast<i64>(value)),width);
     }
+    if(op==MintOp::kFloatRound) {
+        if(std::isnan(x)||!b.concreteLike())return InterpValue::unknown(width);
+        const long double value=b.bits==0?std::nearbyint(x):b.bits==1?std::floor(x):b.bits==2?std::ceil(x):b.bits==3?std::trunc(x):std::round(x);
+        return floatingBits(value,width);
+    }
     if(op==MintOp::kFloatConvert)return std::isnan(x)?InterpValue::unknown(width):floatingBits(x,width);
     if(op==MintOp::kFloatSqrt)return x<0||std::isnan(x)?InterpValue::unknown(width):floatingBits(width==4 ? std::sqrt(static_cast<float>(x)) : std::sqrt(static_cast<double>(x)),width);
     if(!b.concreteLike() || a.width!=b.width)return InterpValue::unknown(width);
@@ -68,7 +73,43 @@ InterpValue vector(MintOp op,const InterpValue& a,const InterpValue& b,const Int
     if(op==MintOp::kVectorExtract) {if(!b.concreteLike()||b.bits>=lanes)return InterpValue::unknown(width);return wideValue((av>>(b.bits*laneBits))&mask,width);}
     if(op==MintOp::kVectorInsert) {if(!b.concreteLike()||!c.concreteLike()||c.bits>=lanes)return InterpValue::unknown(width);const unsigned shift=static_cast<unsigned>(c.bits*laneBits);return wideValue((av&~(mask<<shift))|((bv&mask)<<shift),16);}
     if(op==MintOp::kVectorSplat) {for(u32 n=0;n<lanes;++n)output|=(av&mask)<<(n*laneBits);return wideValue(output,16);}
+    if(op==MintOp::kVectorExtendU || op==MintOp::kVectorExtendS) {
+        for(u32 n=0;n<lanes/2;++n) {
+            Wide value=(av>>(n*laneBits))&mask;
+            if(op==MintOp::kVectorExtendS && ((value>>(laneBits-1))&1))value|=mask<<laneBits;
+            output|=value<<(n*laneBits*2);
+        }
+        return wideValue(output,16);
+    }
     if(!b.concreteLike())return InterpValue::unknown(width);
+    if(op==MintOp::kVectorShuffle) {
+        if(!c.concreteLike())return InterpValue::unknown(width);
+        for(u32 n=0;n<16;++n) {
+            const u32 from=static_cast<u32>(cv>>(n*8))&0xff;
+            if(from<32)output|=(((from<16?av:bv)>>((from&15)*8))&0xff)<<(n*8);
+        }
+        return wideValue(output,16);
+    }
+    if(op==MintOp::kVectorPackS || op==MintOp::kVectorPackU) {
+        if(lane!=2 && lane!=4)return InterpValue::unknown(width);
+        const i64 half=i64{1}<<(laneBits/2-1),high=op==MintOp::kVectorPackS?half-1:half*2-1,low=op==MintOp::kVectorPackS?-half:0;
+        for(u32 n=0;n<lanes*2;++n) {
+            u64 raw=static_cast<u64>(((n<lanes?av:bv)>>(n%lanes*laneBits))&mask);
+            if(raw>>(laneBits-1))raw|=~static_cast<u64>(mask);
+            const i64 value=std::clamp(static_cast<i64>(raw),low,high);
+            output|=(Wide(static_cast<u64>(value))&(mask>>(laneBits/2)))<<(n*laneBits/2);
+        }
+        return wideValue(output,16);
+    }
+    if(op==MintOp::kVectorMulWideU || op==MintOp::kVectorMulWideS) {
+        if(lane!=4)return InterpValue::unknown(width);
+        for(u32 n=0;n<2;++n) {
+            const u32 x=static_cast<u32>(av>>(n*64)),y=static_cast<u32>(bv>>(n*64));
+            const u64 product=op==MintOp::kVectorMulWideU?u64(x)*y:static_cast<u64>(i64(static_cast<i32>(x))*static_cast<i32>(y));
+            output|=Wide(product)<<(n*64);
+        }
+        return wideValue(output,16);
+    }
     for(u32 n=0;n<lanes;++n) {
         const u64 x=static_cast<u64>((av>>(n*laneBits))&mask),y=static_cast<u64>((bv>>(n*laneBits))&mask),m=static_cast<u64>(mask);u64 value=0;
         const auto signedLane=[&](u64 v){return static_cast<i64>((v&(u64{1}<<(laneBits-1)))?v|~m:v);};
@@ -127,6 +168,12 @@ InterpValue binary(MintOp op, const InterpValue& a, const InterpValue& b, u8 wid
         }
         case MintOp::kMul: return InterpValue::concrete((av * bv) & m, width);
         case MintOp::kMulHiU: return InterpValue::concrete(static_cast<u64>((static_cast<unsigned __int128>(av) * bv) >> (width * 8)), width);
+        case MintOp::kMulHiS: {
+            const auto extended = [&](u64 value) {
+                return static_cast<__int128>((value >> (width * 8 - 1)) & 1 ? static_cast<i64>(value | ~m) : static_cast<i64>(value));
+            };
+            return InterpValue::concrete(static_cast<u64>((extended(av) * extended(bv)) >> (width * 8)) & m, width);
+        }
         case MintOp::kDivU: return bv == 0 ? InterpValue::unknown(width) : InterpValue::concrete(av / bv, width);
         case MintOp::kRemU: return bv == 0 ? InterpValue::unknown(width) : InterpValue::concrete(av % bv, width);
         case MintOp::kDivS: {
@@ -208,6 +255,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
     u32 steps = 0;
     while (steps++ < options.maxSteps && blockId < function.blocks.size()) {
         const IrBlock& block = function.blocks[blockId];
+        if (options.enteredBlocks != nullptr) options.enteredBlocks->insert(static_cast<u32>(blockId));
         bool advanced = false;
         for (u32 i = 0; i < block.insnCount; ++i) {
             const IrInsn& insn = function.insns[block.firstInsn + i];
@@ -245,7 +293,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
                 case MintOp::kTrunc: value = a.concreteLike() ? wideValue(bits(a), insn.dest.size) : unknownLike(insn.dest); break;
                 case MintOp::kFloatAdd:case MintOp::kFloatSub:case MintOp::kFloatMul:case MintOp::kFloatDiv:case MintOp::kFloatSqrt:
                 case MintOp::kFloatAbs:case MintOp::kFloatNeg:case MintOp::kFloatCmp:case MintOp::kFloatEqual:case MintOp::kFloatLess:case MintOp::kFloatUnordered:
-                case MintOp::kFloatToInt:case MintOp::kFloatToIntU:case MintOp::kFloatConvert:
+                case MintOp::kFloatToInt:case MintOp::kFloatToIntU:case MintOp::kFloatConvert:case MintOp::kFloatRound:
                     value=floating(insn.op,a,b,insn.dest.size,options.assumeDefaultFloatingPoint);break;
                 case MintOp::kFloatFma:
                     if(a.concreteLike() && b.concreteLike() && c.concreteLike() && a.width==b.width && b.width==c.width &&
@@ -272,6 +320,8 @@ Status executeIr(const IrFunction& function, InterpState* state,
                 case MintOp::kVectorMinU:case MintOp::kVectorMinS:case MintOp::kVectorMaxU:case MintOp::kVectorMaxS:
                 case MintOp::kVectorShl:case MintOp::kVectorShrU:case MintOp::kVectorShrS:case MintOp::kVectorSelect:case MintOp::kVectorSplat:
                 case MintOp::kVectorInsert:case MintOp::kVectorExtract:case MintOp::kVectorPermute:
+                case MintOp::kVectorExtendU:case MintOp::kVectorExtendS:case MintOp::kVectorShuffle:
+                case MintOp::kVectorPackS:case MintOp::kVectorPackU:case MintOp::kVectorMulWideU:case MintOp::kVectorMulWideS:
                     value=vector(insn.op,a,b,c,insn.laneWidth,insn.dest.size);break;
                 case MintOp::kVectorLoad:value=a.concreteLike()?state->memory().read(a.bits,insn.dest.size):unknownLike(insn.dest);break;
                 case MintOp::kVectorStore:if(a.concreteLike())state->memory().write(a.bits,b,insn.b.size);else state->memory().clear();break;
@@ -304,7 +354,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
                     break;
                 }
                 case MintOp::kAnd: case MintOp::kOr: case MintOp::kXor: case MintOp::kAdd: case MintOp::kSub:
-                case MintOp::kMul: case MintOp::kMulHiU: case MintOp::kDivU: case MintOp::kDivS: case MintOp::kRemU: case MintOp::kRemS:
+                case MintOp::kMul: case MintOp::kMulHiU: case MintOp::kMulHiS: case MintOp::kDivU: case MintOp::kDivS: case MintOp::kRemU: case MintOp::kRemS:
                 case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS: case MintOp::kRotL: case MintOp::kRotR:
                 case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kLessU: case MintOp::kLessS:
                 case MintOp::kLessEqU: case MintOp::kLessEqS:
@@ -377,13 +427,13 @@ Status executeIr(const IrFunction& function, InterpState* state,
                     // Continuing past an opaque call is observation, not callee
                     // execution. Its return registers, flags and aliased memory
                     // cannot retain the concrete pre-call evidence.
-                    for(const auto& unit:abiCallerSavedRegisters(function.arch))state->write(unit,InterpValue::unknown(unit.size));
+                    for(const auto& unit:abiCallerSavedRegisters(function.arch,function.windowsAbi))state->write(unit,InterpValue::unknown(unit.size));
                     state->memory().clear();
                     break;
                 }
                 case MintOp::kTailCall: {
                     InterpCall call;call.target=a.concreteLike()?a.bits:kNoAddress;call.address=insn.address;
-                    for(const auto& input:insn.tailInputs)call.arguments.push_back(state->read(input));
+                    for(const auto& input:insn.callInputs)call.arguments.push_back(state->read(input));
                     result->calls.push_back(std::move(call));result->stoppedOnCall=true;result->stopReason="tail transfer";
                     return Status::success(); // No native execution, CALL push or RET pop.
                 }
@@ -393,6 +443,15 @@ Status executeIr(const IrFunction& function, InterpState* state,
                     value = a.concreteLike() ? InterpValue::concrete(a.bits ? static_cast<u64>(__builtin_clzll(a.bits) - (8 - a.width) * 8) : a.width * 8, insn.dest.size) : unknownLike(insn.dest); break;
                 case MintOp::kCtz:
                     value = a.concreteLike() ? InterpValue::concrete(a.bits ? static_cast<u64>(__builtin_ctzll(a.bits)) : a.width * 8, insn.dest.size) : unknownLike(insn.dest); break;
+                case MintOp::kByteSwap:
+                case MintOp::kBitReverse: {
+                    if (!a.concreteLike()) { value = unknownLike(insn.dest); break; }
+                    const unsigned unit = insn.op == MintOp::kByteSwap ? 8 : 1;
+                    u64 reversed = 0;
+                    for (unsigned bit = 0; bit < unsigned(a.width) * 8; bit += unit)
+                        reversed = (reversed << unit) | ((a.bits >> bit) & ((u64(1) << unit) - 1));
+                    value = InterpValue::concrete(reversed, insn.dest.size); break;
+                }
                 case MintOp::kReturn:
                     result->returned = true; result->returnValue = insn.a.valid() ? state->read(insn.a) : state->registerValue(0, 8);
                     result->stopReason = "return"; return Status::success();

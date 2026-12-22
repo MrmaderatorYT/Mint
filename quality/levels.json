@@ -177,6 +177,10 @@
     ],
     [
      "python3",
+     "tools/mint_check_semantic_coverage.py"
+    ],
+    [
+     "python3",
      "tools/mint_verify_dependencies.py"
     ],
     [
@@ -192,6 +196,27 @@
      "unittest",
      "-v",
      "tools.tests.test_mint_check_opencode"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_check_semantic_coverage"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_fallback_report"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_isa_inventory"
     ],
     [
      "python3",

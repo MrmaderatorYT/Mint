@@ -1,0 +1,12 @@
+test_feedback_beats_garbage (__main__.Wiring.test_feedback_beats_garbage) ... ok
+test_garbage_does_not_crash (__main__.Wiring.test_garbage_does_not_crash) ... ok
+test_limits_declared (__main__.Wiring.test_limits_declared) ... ok
+test_missing_binary_is_reported (__main__.Wiring.test_missing_binary_is_reported) ... ok
+test_regression_set_is_live (__main__.Wiring.test_regression_set_is_live) ... ok
+test_seeds_are_deterministic (__main__.Wiring.test_seeds_are_deterministic) ... ok
+test_verdict_classification (__main__.Wiring.test_verdict_classification) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 12.737s
+
+OK

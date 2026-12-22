@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 
 #include "mint/analysis/jump_table_recovery.h"
+#include "mint/analysis/no_return.h"
+#include "mint/ir/tail_exits.h"
 #include "mint/base/log.h"
 #include "mint/ir/lifter_dalvik.h"
 #include "mint/ir/registers.h"
@@ -404,6 +406,14 @@ DecompileReport Session::decompileReportFor(Address address) {
         return slot.report;
     }
     auto report = renderReport(address);
+    // A stop request withholds every callee body, so this evidence is weaker than
+    // its inputs allow. Storing it would serve it to requests nobody cancelled.
+    if (analyzed_ && cancel_.load(std::memory_order_relaxed)) {
+        report.note(DecompileStatus::kPartial, "Stopped: callee memory and type evidence was not collected",
+                    owner, "decompile");
+        renderedReports_.erase({address, owner});
+        return report;
+    }
     if (analyzed_) {
         slot = {artifactEpoch(invalidation::Artifact::kPseudoC), report};
         ++artifactBuilds_[artifactIndex(invalidation::Artifact::kPseudoC)];
@@ -475,6 +485,7 @@ DecompileReport Session::renderReport(Address address) {
     JumpTableRecovery recovery;
     recoverJumpTables(image_, ir, &recovery);
     augmentIrCfg(&ir, recovery);
+    lowerExits(&ir);
     DecompileResult result;
     const DeobfuscationResult obfuscation = deobfuscate(&ir);
     ir.name = nameAt(ir.entry);
@@ -486,7 +497,8 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address target) { return prototypeAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
         [this](Address entry) {return program_.locals(entry);},
-        decompilerMemoryFunctions());
+        decompilerMemoryFunctions(),
+        [this](Address entry) {return debugLocals(entry);});
     if (!status.ok()) {
         if (result.report.diagnostics.empty()) return failure(status, "decompiler failed");
         result.report.stampScope(completenessScope("decompile"));
@@ -545,6 +557,28 @@ DecompileReport Session::renderReport(Address address) {
     result.report.sourcePrefixBytes = result.cSource.size() - sourceBytes;
     result.report.cSource = std::move(result.cSource);
     return std::move(result.report);
+}
+
+void Session::lowerExits(IrFunction* ir) const {
+    endBlocksAtNoReturnCalls(ir, [this](Address target) {
+        const Function* callee = analyzer_.functionAt(target);
+        return callee != nullptr && callee->noReturn;
+    });
+    // A tail transfer whose two prototypes have a typed contract keeps its stronger form.
+    // Everything else is a call and a return, with the arguments a call takes.
+    const UserPrototype caller = prototypeAt(ir->entry);
+    const AbiTypeResolver layouts = [this](const std::string& type, DataTypeLayout* layout) {
+        return program_.types().resolve(type, layout);
+    };
+    lowerTailExits(ir, [&](Address target) {
+                       return analyzer_.functionAt(target) != nullptr &&
+                              tailTransferForwards(ir->arch, ir->byteOrder, caller, prototypeAt(target), layouts);
+                   },
+                   [&](Address target) {
+                       TailCallContract contract;
+                       return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
+                                                                      layouts, &contract).ok();
+                   });
 }
 
 std::string Session::cfgTextFor(Address address) {
@@ -844,6 +878,7 @@ void Session::buildPrototypes() {
         const Function& function = functions[i];
         IrFunction ir;
         if (!lifter_.liftFunction(function, image_.memory(), &ir).ok()) continue;
+        lowerExits(&ir);
         ir.name = nameAt(function.entry);
 
         DecompileResult result;
@@ -928,6 +963,7 @@ std::string Session::writeMapText(Address address) {
     JumpTableRecovery recovery;
     recoverJumpTables(image_, ir, &recovery);
     augmentIrCfg(&ir, recovery);
+    lowerExits(&ir);
 
     // Reuses the decompiler's path rather than calling buildSsa directly. Raw lifted
     // IR contains overlapping register windows that SSA construction rejects, and

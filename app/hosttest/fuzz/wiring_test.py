@@ -34,13 +34,14 @@ LIMIT_KEYS = ("seed", "max_total_time", "rss_limit_mb", "timeout", "max_len")
 BUILD = None
 
 
-def digests():
+def digests(root=None):
+    root = root or driver.SEEDS
     result = {}
-    for base, _, files in os.walk(driver.SEEDS):
+    for base, _, files in os.walk(root):
         for name in files:
             path = os.path.join(base, name)
             with open(path, "rb") as handle:
-                result[os.path.relpath(path, driver.SEEDS)] = hashlib.sha256(handle.read()).hexdigest()
+                result[os.path.relpath(path, root)] = hashlib.sha256(handle.read()).hexdigest()
     return result
 
 
@@ -69,10 +70,12 @@ class Wiring(unittest.TestCase):
 
     def test_seeds_are_deterministic(self):
         before = digests()
+        regressions = digests(driver.REGRESSION)
         completed = subprocess.run([sys.executable, os.path.join(HERE, "make_seeds.py")],
                                    capture_output=True, text=True)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(digests(), before, "make_seeds.py reproduces the committed corpus")
+        self.assertEqual(digests(driver.REGRESSION), regressions, "regeneration never drops a kept regression input")
 
     def test_garbage_does_not_crash(self):
         with tempfile.TemporaryDirectory() as garbage:

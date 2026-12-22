@@ -1,13 +1,19 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "mint/ssa/ssa_function.h"
 
 namespace mint {
+
+/// Operations whose value depends only on their operands, and which can therefore be
+/// moved to the point of use without changing what the program computes.
+bool isPure(MintOp op);
 
 /// Turns SSA values into C expressions.
 ///
@@ -20,13 +26,20 @@ namespace mint {
 /// to afterwards by name, which keeps them in the order the machine had them.
 class ExprBuilder {
 public:
-    explicit ExprBuilder(const SsaFunction& function);
+    /// `pinned` marks the values a copy must not be looked through; it outlives the builder.
+    explicit ExprBuilder(const SsaFunction& function, const std::vector<bool>* pinned = nullptr);
 
     /// Overrides the printed name of a value — used to call the entry value of the
     /// first argument register `a0` rather than `arg_0`, which reads as an offset.
     void setName(SsaId id, const std::string& name) { names_[id] = name; }
     void setNumericPointer(SsaId id) { numericPointers_.insert(id); }
     void materialize(SsaId id) { materialized_.insert(id); }
+    /// The value is declared with a user type whose C conversions differ from the
+    /// machine's: reads go through the unsigned type of its storage width.
+    void setReinterpreted(SsaId id) { reinterpreted_.insert(id); }
+
+    /// The C type `id` is declared with. Without it every read of the name is cast.
+    void setDeclared(SsaId id, const std::string& type);
 
     /// Renders an address value as a struct field access — `p->field_18` — instead
     /// of `(p + 0x18)`.
@@ -45,16 +58,59 @@ public:
         return found == fields_.end() ? std::string() : found->second;
     }
 
+    /// An expression with the bits of `id` at the width of `id`.
     std::string value(SsaId id);
+    /// The same for the right side of an assignment, where C converts the type itself.
+    std::string assigned(SsaId id);
+    /// The value as a test, or its negation, without outer parentheses.
+    std::string condition(SsaId id, bool negated);
+    /// value() for a comment: it needs no statement that computes it.
+    std::string describe(SsaId id);
     std::string instruction(const SsaInsn& insn);
     std::string name(SsaId id) const;
+    /// True when the expression for `id` reads the variable of one of `variables`.
+    bool reads(SsaId id, const std::set<SsaId>& variables) const;
+    /// Instructions computed inside the text rendered since the last call.
+    std::set<Address> takeRendered() { return std::exchange(rendered_, {}); }
+    /// Values that were read although their use count says that nothing reads them.
+    const std::set<SsaId>& uncounted() const { return uncounted_; }
     const std::vector<Address>& renderedUndefinedValues() const { return renderedUndefinedValues_; }
 
     /// True when `id` is emitted as its own statement rather than folded into its use.
     bool needsStatement(SsaId id) const;
 
 private:
-    std::string operation(const SsaInsn& insn);
+    /// What is known about the C type of an expression.
+    enum class CType : u8 {
+        kUnknown,
+        kUnsigned,  ///< Unsigned, `width` bytes: at most the width of the value, with the same value.
+        kSigned,    ///< Signed, exactly the width of the value.
+        kSmall,     ///< Any integer type; never negative and within the width of the value.
+    };
+    struct Text {
+        std::string code;
+        CType type = CType::kUnknown;
+        u8 width = 0;
+        bool cast = false;  ///< The parentheses hold a cast, which binds tighter than any operator.
+    };
+    static std::string operand(const Text& text);
+    Text render(SsaId id);
+    Text operation(const SsaInsn& insn);
+    Text comparison(MintOp op, SsaId a, SsaId b);
+    static bool keepsValue(const Text& text) { return text.type == CType::kUnsigned || text.type == CType::kSmall; }
+    /// The expression in the unsigned type of `bytes`.
+    static std::string unsignedText(const Text& text, unsigned bytes);
+    /// The value read as signed, in a type of at least its width.
+    std::string signedText(SsaId id);
+    /// `a symbol b`, computed in the unsigned type of `bytes`.
+    static std::string arithmetic(const Text& a, const std::string& symbol, const Text& b, unsigned bytes);
+    SsaId source(SsaId id) const;
+    /// The helper for an opcode C has no operator for, with its widths in the name.
+    /// docs/user/mint_pseudo_c.h defines each of these.
+    std::string helperName(const SsaInsn& insn) const;
+    /// Carry, overflow, high-multiply, rotate and bit-count opcodes in plain C.
+    /// Empty when the opcode is none of these or its width has no host integer.
+    Text bitOperation(const SsaInsn& insn);
     u8 valueWidth(SsaId id) const;
 
     const SsaFunction& function_;
@@ -63,8 +119,12 @@ private:
     std::unordered_map<SsaId, std::string> fields_;
     std::unordered_set<SsaId> numericPointers_;
     std::unordered_set<SsaId> materialized_;
+    std::unordered_set<SsaId> reinterpreted_;
     std::vector<Address> renderedUndefinedValues_;
-    std::vector<bool> liveFlagInputs_;
+    std::unordered_map<SsaId, Text> declared_;
+    std::set<SsaId> uncounted_;
+    std::set<Address> rendered_;
+    const std::vector<bool>* pinned_;
 };
 
 }  // namespace mint

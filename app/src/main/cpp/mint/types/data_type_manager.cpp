@@ -435,7 +435,10 @@ Status DataTypeManager::cHeader(std::string* output) const {
         if(node->kind==Node::kArray)return declaration(node->child,name+"["+std::to_string(node->count)+"]",result,depth+1);
         if(node->kind==Node::kEnum)return declaration(node->child,name,result,depth+1);
         DataTypeLayout layout;auto status=resolver.layout(node,&layout);if(!status.ok())return status;
-        std::ostringstream body;body<<(node->kind==Node::kUnion?"union":"struct")<<" __attribute__((packed, aligned("<<layout.alignment<<"))) {\n";
+        // may_alias: two declared layouts can describe the same bytes. Without
+        // it a C compiler assumes that accesses through different struct types
+        // never overlap, a noalias claim no Mint type makes.
+        std::ostringstream body;body<<(node->kind==Node::kUnion?"union":"struct")<<" __attribute__((may_alias, packed, aligned("<<layout.alignment<<"))) {\n";
         std::set<std::string> fields;for(const auto& field:node->fields) {
             if(!userIdentifier(field.name))return bad("field name is not a C identifier: "+field.name);
             fields.insert(field.name);

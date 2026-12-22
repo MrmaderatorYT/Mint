@@ -78,31 +78,34 @@ IrFunction makeCallerFunction() {
 IrFunction makeLoopFunction() {
     IrFunction function;
     function.entry = 0x3000; function.name = "loop_sample"; function.arch = Arch::kX86_64;
-    function.blocks.resize(3);
-    for (u32 i = 0; i < 3; ++i) {
+    function.blocks.resize(4);
+    for (u32 i = 0; i < 4; ++i) {
         function.blocks[i].id = i;
         function.blocks[i].start = 0x3000 + i * 0x10;
         function.blocks[i].end = function.blocks[i].start + 0x10;
     }
-    function.blocks[0].successors = {1, 2};
-    function.blocks[1].successors = {0};
-    function.blocks[2].successors = {};
+    function.blocks[0].successors = {1};
+    function.blocks[1].successors = {2, 3};
+    function.blocks[2].successors = {1};
+    function.blocks[3].successors = {};
     const Varnode condition = Varnode::temp(0, 1);
     const Varnode value = Varnode::reg(x86::kRax, 8);
     function.insns = {
-        {MintOp::kNotEqual, condition, Varnode::reg(x86::kRdi, 8), Varnode::constant(0, 8), {}, 0x3000, 0},
-        {MintOp::kCondBranch, {}, condition, Varnode::constant(0x3010, 8), {}, 0x3004, 0},
-        {MintOp::kAdd, value, value, Varnode::constant(1, 8), {}, 0x3010, 0},
-        {MintOp::kBranch, {}, Varnode::constant(0x3000, 8), {}, {}, 0x3014, 0},
-        {MintOp::kReturn, {}, value, {}, {}, 0x3020, 0},
+        {MintOp::kBranch, {}, Varnode::constant(0x3010, 8), {}, {}, 0x3000, 0},
+        {MintOp::kNotEqual, condition, Varnode::reg(x86::kRdi, 8), Varnode::constant(0, 8), {}, 0x3010, 0},
+        {MintOp::kCondBranch, {}, condition, Varnode::constant(0x3020, 8), {}, 0x3014, 0},
+        {MintOp::kAdd, value, value, Varnode::constant(1, 8), {}, 0x3020, 0},
+        {MintOp::kBranch, {}, Varnode::constant(0x3010, 8), {}, {}, 0x3024, 0},
+        {MintOp::kReturn, {}, value, {}, {}, 0x3030, 0},
     };
-    function.blocks[0].firstInsn = 0; function.blocks[0].insnCount = 2;
-    function.blocks[1].firstInsn = 2; function.blocks[1].insnCount = 2;
-    function.blocks[2].firstInsn = 4; function.blocks[2].insnCount = 1;
+    function.blocks[0].firstInsn = 0; function.blocks[0].insnCount = 1;
+    function.blocks[1].firstInsn = 1; function.blocks[1].insnCount = 2;
+    function.blocks[2].firstInsn = 3; function.blocks[2].insnCount = 2;
+    function.blocks[3].firstInsn = 5; function.blocks[3].insnCount = 1;
     for (u32 from = 0; from < function.blocks.size(); ++from)
         for (u32 target : function.blocks[from].successors)
             function.blocks[target].predecessors.push_back(from);
-    function.tempCount = 1; function.machineInsnCount = 5;
+    function.tempCount = 1; function.machineInsnCount = 6;
     return function;
 }
 
@@ -120,7 +123,7 @@ IrFunction makeDoWhileFunction() {
     const Varnode value = Varnode::reg(x86::kRax, 8);
     const Varnode condition = Varnode::temp(0, 1);
     function.insns = {
-        {MintOp::kAdd, value, value, Varnode::constant(1, 8), {}, 0x4000, 0},
+        {MintOp::kStore, {}, Varnode::reg(x86::kRsi, 8), Varnode::reg(x86::kRdi, 8), {}, 0x4000, 0},
         {MintOp::kBranch, {}, Varnode::constant(0x4010, 8), {}, {}, 0x4004, 0},
         {MintOp::kNotEqual, condition, Varnode::reg(x86::kRdi, 8),
          Varnode::constant(0, 8), {}, 0x4010, 0},
@@ -131,6 +134,7 @@ IrFunction makeDoWhileFunction() {
     function.blocks[0].firstInsn = 0; function.blocks[0].insnCount = 2;
     function.blocks[1].firstInsn = 2; function.blocks[1].insnCount = 2;
     function.blocks[2].firstInsn = 4; function.blocks[2].insnCount = 1;
+    separateEntryBlock(&function);
     for (u32 from = 0; from < function.blocks.size(); ++from)
         for (u32 target : function.blocks[from].successors)
             function.blocks[target].predecessors.push_back(from);
@@ -288,6 +292,11 @@ int main(int argc, char** argv) {
     dalvik.code = {0x0112, 0x000f};
     IrFunction dalvikIr;
     if (!check(liftDalvik(dalvik, &dalvikIr).ok(), "Dalvik lifting")) return 1;
+    DexMethod dalvikLoop; dalvikLoop.classDescriptor = "LTest;"; dalvikLoop.name = "spin"; dalvikLoop.registersSize = 2;
+    dalvikLoop.code = {0x0038, 0x0000, 0x000f};  // if-eqz v0, itself; return v0
+    IrFunction dalvikLoopIr; DecompileResult dalvikLoopText;
+    if (!check(liftDalvik(dalvikLoop, &dalvikLoopIr).ok() && dalvikLoopIr.blocks[0].predecessors.empty() &&
+                   decompileIr(dalvikLoopIr, &dalvikLoopText).ok(), "a Dalvik loop may start at the method entry")) return 1;
     if (!check(dalvikIr.arch == Arch::kDalvik && !dalvikIr.insns.empty(), "Dalvik IR exists")) return 1;
     if (!check(dalvikIr.verify().empty(), "Dalvik IR verifies")) return 1;
 

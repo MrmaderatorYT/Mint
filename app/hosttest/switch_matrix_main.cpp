@@ -1,0 +1,117 @@
+// Checks recovered jump tables by execution. Input lines: function, selector, value, expected result, recovered
+// index or -1, number of cases. The interpreter runs the lifted code; it knows nothing about the range proof.
+#include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+
+#include "mint/interp/emulator.h"
+#include "mint/ir/lifter.h"
+#include "mint/ir/registers.h"
+#include "mint/session.h"
+
+using namespace mint;
+namespace {
+constexpr Address kStack = 0x6000000, kBuffer = 0x6100000;
+
+struct Body { const Function* function = nullptr; IrFunction ir; std::string text; };
+
+std::vector<u64> argumentRegisters(Arch arch, bool windows) {
+    if (arch == Arch::kAArch64) return {arm64::kXn(0), arm64::kXn(1), arm64::kXn(2)};
+    if (arch == Arch::kArm32 || arch == Arch::kThumb) return {arm32::kRn(0), arm32::kRn(1), arm32::kRn(2)};
+    if (arch == Arch::kRiscV32 || arch == Arch::kRiscV64) return {riscv::kXn(10), riscv::kXn(11), riscv::kXn(12)};
+    if (arch == Arch::kX86_64 && windows) return {x86::kRcx, x86::kRdx, x86::kGpr(8)};
+    if (arch == Arch::kX86_64) return {x86::kRdi, x86::kRsi, x86::kRdx};
+    return {};
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    Session session;
+    if (!session.openPath(argv[1]).ok() || !session.analyze().ok()) { std::cerr << "cannot analyze " << argv[1] << '\n'; return 2; }
+    std::map<std::string, Body> bodies;
+    for (const auto& function : session.analyzer().functions()) {
+        Lifter lifter;
+        Body body;
+        body.function = &function;
+        if (!lifter.open(function.decodeArch).ok() || !lifter.liftFunction(function, session.image().memory(), &body.ir).ok() ||
+            !body.ir.verify().empty()) continue;
+        body.text = session.decompiledCFor(function.entry);
+        std::string name = session.nameAt(function.entry);
+        if (name.size() > 1 && name[0] == '_') name.erase(0, 1);  // Mach-O and i386 COFF decoration.
+        bodies.emplace(std::move(name), std::move(body));
+    }
+    unsigned runs = 0, failures = 0;
+    std::map<std::string, std::set<u64>> seen;
+    std::set<std::string> reported;
+    std::ifstream table(argv[2]);
+    for (std::string line; std::getline(table, line);) {
+        std::istringstream fields(line);
+        std::string name;
+        i64 selector = 0, value = 0, expected = 0, index = 0;
+        size_t cases = 0;
+        fields >> name >> selector >> value >> expected >> index >> cases;
+        const auto fail = [&](const std::string& why) {
+            ++failures;
+            if (reported.insert(name + why).second) std::cout << "wrong\t" << name << "\tselector " << selector << ": " << why << '\n';
+        };
+        const auto found = bodies.find(name);
+        if (found == bodies.end()) { fail("function not lifted"); continue; }
+        const Body& body = found->second;
+        const ResolvedIndirectJump* jump = nullptr;
+        for (const auto& item : body.function->resolvedIndirectJumps) if (item.switchCases.size() == cases) jump = &item;
+        if (!jump || body.function->incomplete) {
+            // Nothing may be claimed about a table without a proof.
+            if (reported.insert(name).second) std::cout << "open\t" << name << '\t' << (body.text.find("proven table indices") != std::string::npos ? "CLAIMED" : "partial") << '\n';
+            continue;
+        }
+        if (body.text.find("proven table indices") == std::string::npos) fail("no indexed switch in pseudo-C");
+        const Arch arch = body.function->decodeArch;
+        Emulator emulator(arch);
+        InterpState& state = emulator.state();
+        state.memory().map(session.image().memory());
+        for (u64 at = 0; at < registerFileSize(arch); ++at) state.setRegister(at, 0, 1);
+        const u8 word = session.image().pointerSize();
+        const u64 stack = arch == Arch::kAArch64 ? arm64::kSp : arch == Arch::kArm32 || arch == Arch::kThumb ? arm32::kSp :
+            arch == Arch::kRiscV32 || arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
+        state.setRegister(stack, kStack, word);
+        for (u64 at = 0; at < 0x200; ++at) state.memory().writeByte(kStack - 0x100 + at, 0);
+        for (u64 n = 0; n < 8; ++n)
+            state.memory().write(kBuffer + n * 4, InterpValue::concrete(static_cast<u32>((selector + i64(n) * 3) & 31), 4), 4);
+        const u64 values[] = {static_cast<u64>(selector), static_cast<u64>(value), kBuffer};
+        const auto registers = argumentRegisters(arch, session.image().memory().windowsAbi());
+        for (unsigned n = 0; n < 3; ++n) {
+            // The upper half of a 32-bit argument is not defined by any 64-bit convention here.
+            const bool narrow = word == 8 && n < 2 && name != "wide";
+            const u64 bits = arch == Arch::kRiscV64 && narrow ? u64(i64(static_cast<i32>(values[n])))
+                : narrow ? (values[n] & 0xffffffff) | u64{0xa5a5a5a5} << 32 : values[n];
+            if (registers.empty()) state.memory().write(kStack + 4 + n * 4, InterpValue::concrete(static_cast<u32>(bits), 4), 4);
+            else state.setRegister(registers[n], bits, word);
+        }
+        std::set<u32> entered;
+        InterpOptions options;
+        options.enteredBlocks = &entered;
+        InterpResult result;
+        const Status status = emulator.run(body.ir, options, &result);
+        ++runs;
+        if (!status.ok() || !result.returned) { fail("did not return: " + result.stopReason); continue; }
+        const bool x86 = arch == Arch::kX86_32 || arch == Arch::kX86_64;
+        const InterpValue got = state.registerValue(x86 ? x86::kRax : registers.front(), 4);
+        if (!got.concreteLike() || static_cast<i32>(got.bits) != static_cast<i32>(expected)) fail("another result than the source");
+        const auto visits = [&](Address address) {
+            return std::any_of(entered.begin(), entered.end(), [&](u32 id) { return body.ir.blocks[id].start == address; });
+        };
+        if (index < 0) continue;
+        const auto& arm = jump->switchCases[static_cast<size_t>(index)];
+        if (arm.value != static_cast<u64>(index) || !visits(arm.target)) fail("the label of this index names another block");
+        seen[name].insert(static_cast<u64>(index));
+    }
+    unsigned labels = 0;
+    for (const auto& [name, indices] : seen) labels += static_cast<unsigned>(indices.size());
+    std::cout << "passed\t" << runs << '\t' << labels << '\t' << seen.size() << '\n';
+    return failures != 0;
+}

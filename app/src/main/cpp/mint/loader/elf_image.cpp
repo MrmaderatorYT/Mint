@@ -271,6 +271,8 @@ std::string ElfImage::defaultCallingConvention() const {
         if(elfFlags_&8)return convention+"e";
         switch(elfFlags_&6){case 2:return convention+"f";case 4:return convention+"d";case 6:return convention+"q";default:return convention;}
     }
+    // EF_ARM_ABI_FLOAT_HARD is defined for EABI version 5. Without it nothing is claimed.
+    if(format_==ImageFormat::kElf32 && (arch_==Arch::kArm32 || arch_==Arch::kThumb) && elfFlags_>>24==5 && (elfFlags_&0x400))return "aapcs32-vfp";
     return {};
 }
 
@@ -303,6 +305,7 @@ void ElfImage::parseProgramHeaders(ByteView file) {
     for (u64 i = 0; i < count; ++i, offset += header.phentsize) {
         Phdr segment{};
         if (!readElfRecord(file, offset, &segment)) break;
+        if (segment.type == kPtGnuEhFrame) { ehFrameHeader_ = segment.vaddr; ehFrameHeaderSize_ = segment.filesz; }
         if (segment.type != kPtLoad) continue;
         if (segment.memsz == 0) continue;
 
@@ -561,6 +564,12 @@ bool ElfImage::resolvePointer(Address at, Address* out) const {
             return *out != 0 && *out != kNoAddress;
         }
 
+        // R_*_COPY asks for the contents of the imported object. The slot is that object, not a pointer.
+        if ((arch_ == Arch::kAArch64 && reloc.type == 1024) ||
+            ((arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32) && reloc.type == 5) ||
+            ((arch_ == Arch::kArm32 || arch_ == Arch::kThumb) && reloc.type == 20) ||
+            ((arch_ == Arch::kRiscV32 || arch_ == Arch::kRiscV64) && reloc.type == 4)) return false;
+
         const bool isRelative =
             (arch_ == Arch::kAArch64 && (reloc.type == kRAArch64Relative || reloc.type == kRAArch64IRelative)) ||
             (arch_ == Arch::kX86_64 && (reloc.type == kRX86_64Relative || reloc.type == kRX86_64IRelative)) ||
@@ -696,6 +705,29 @@ void ElfImage::readSymbolTable(ByteView table, ByteView strings, bool fromDynsym
     }
 }
 
+u64 ElfImage::hashedSymbolCount(Address sysvHash, Address gnuHash) const {
+    u32 count = 0;
+    if (sysvHash && memory_.readInt(sysvHash + 4, &count) && count && count <= kMaxSymbols) return count;
+    u32 buckets = 0, first = 0, bloom = 0;
+    if (!gnuHash || !memory_.readInt(gnuHash, &buckets) || !memory_.readInt(gnuHash + 4, &first) ||
+        !memory_.readInt(gnuHash + 8, &bloom) || buckets > 1000000 || bloom > 1000000 || first > kMaxSymbols) return 0;
+    const Address bucketTable = gnuHash + 16 + u64{bloom} * pointerSize();
+    u32 last = 0;
+    for (u32 i = 0; i < buckets; ++i) {
+        u32 bucket = 0;
+        if (!memory_.readInt(bucketTable + u64{i} * 4, &bucket)) return 0;
+        last = std::max(last, bucket);
+    }
+    if (last == 0) return first;  // Imports only.
+    if (last < first) return 0;
+    for (u64 index = last; index < kMaxSymbols; ++index) {
+        u32 chain = 0;
+        if (!memory_.readInt(bucketTable + u64{buckets} * 4 + (index - first) * 4, &chain)) return 0;
+        if (chain & 1) return index + 1;
+    }
+    return 0;
+}
+
 void ElfImage::parseSymbolTables(ByteView file) {
     // .dynsym first, and contiguously, so relocation symbol indices map to
     // positions in symbols_ by simple addition.
@@ -723,13 +755,21 @@ void ElfImage::parseSymbolTables(ByteView file) {
         }
         readSymbolTable(dynsym->data, strings, /*fromDynsym=*/true);
     } else if (dynSymTabAddr_ != 0 && dynStrTabAddr_ != 0) {
-        // Section table gone. The dynamic segment gives us the symbol table's
-        // address but no count, because the count lives in the hash table. The
-        // linker lays .dynsym immediately before .dynstr in every toolchain we
-        // care about, so the gap between them bounds the table. This is a
-        // heuristic and is recorded as one.
+        // Section table gone. The dynamic segment gives the address of the symbol
+        // table; its length is in the hash tables the dynamic linker uses. Without
+        // them the gap to .dynstr bounds it, which is a heuristic and recorded as
+        // one: linkers place version and hash tables there too.
         ByteView strings = memory_.viewAt(dynStrTabAddr_, dynStrTabSize_);
-        if (dynStrTabAddr_ > dynSymTabAddr_) {
+        Address sysvHash = 0, gnuHash = 0;
+        for (const Dyn& entry : dynamicEntries_) {
+            if (entry.tag == kDtHash) sysvHash = entry.value;
+            if (entry.tag == kDtGnuHash) gnuHash = entry.value;
+        }
+        const u64 count = hashedSymbolCount(sysvHash, gnuHash);
+        ByteView counted = count ? memory_.viewAt(dynSymTabAddr_, count * sizeof(Sym)) : ByteView{};
+        if (count && counted.size() == count * sizeof(Sym)) {
+            readSymbolTable(counted, strings, /*fromDynsym=*/true);
+        } else if (dynStrTabAddr_ > dynSymTabAddr_) {
             const u64 span = dynStrTabAddr_ - dynSymTabAddr_;
             ByteView table = memory_.viewAt(dynSymTabAddr_, span);
             addWarning(
@@ -1009,11 +1049,117 @@ void ElfImage::parseRelocations(ByteView file) {
     }
 }
 
+bool ElfImage::stubSlot(Address at, Address* slot, u64* length) const {
+    if (arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32) {
+        u8 code[12] = {};  // The last stub may end the segment.
+        if (!memory_.isExecutable(at) || (!memory_.read(at, code, sizeof code) && !memory_.read(at, code, 6))) return false;
+        const u8 landing = arch_ == Arch::kX86_64 ? 0xfa : 0xfb;
+        unsigned start = code[0] == 0xf3 && code[1] == 0x0f && code[2] == 0x1e && code[3] == landing ? 4 : 0;
+        if (code[start] == 0xf2) ++start;  // MPX prefix of older linkers.
+        if (code[start] != 0xff || (code[start + 1] != 0x25 && code[start + 1] != 0xa3)) return false;
+        u32 field = 0;
+        for (unsigned i = 0; i < 4; ++i) field |= u32{code[start + 2 + i]} << (i * 8);
+        *length = format_ == ImageFormat::kMachO64 ? 6 : 16;
+        if (arch_ == Arch::kX86_64) {
+            if (code[start + 1] != 0x25) return false;
+            *slot = at + start + 6 + static_cast<u64>(static_cast<i64>(static_cast<i32>(field)));
+        } else {
+            *slot = code[start + 1] == 0x25 ? field : static_cast<u32>(pltGotAddr_ + field);
+        }
+        return true;
+    }
+    u32 word[6] = {};
+    if ((at & 3) || !memory_.isExecutable(at)) return false;
+    for (unsigned i = 0; i < 6; ++i) {
+        // Instructions are little-endian on every architecture here, whatever the data order.
+        u8 bytes[4] = {};
+        if (!memory_.read(at + i * 4, bytes, 4)) break;
+        word[i] = u32{bytes[0]} | u32{bytes[1]} << 8 | u32{bytes[2]} << 16 | u32{bytes[3]} << 24;
+    }
+    if (arch_ == Arch::kAArch64) {
+        // [bti c] ; adrp x16, page ; ldr x17, [x16, #low] ; add x16, x16, #low ; [autia1716] ; br x17
+        const unsigned start = word[0] == 0xd503245f ? 1 : 0;
+        const u32 page = word[start], load = word[start + 1], add = word[start + 2];
+        if (format_ == ImageFormat::kMachO64) {
+            i64 distance = static_cast<i64>(((page >> 5) & 0x7ffff) << 2 | ((page >> 29) & 3));
+            if (distance & 0x100000) distance -= 0x200000;
+            const Address base = (at & ~Address{0xfff}) + (static_cast<u64>(distance) << 12);
+            // adrp x16, page ; ldr x16, [x16, #low] ; br x16
+            if ((page & 0x9f00001f) == 0x90000010 && (load & 0xffc003ff) == 0xf9400210 && add == 0xd61f0200) {
+                *slot = base + ((load >> 10) & 0xfff) * 8; *length = 12; return true;
+            }
+            // adrp x17, page ; add x17, x17, #low ; ldr x16, [x17] ; braa x16, x17
+            if ((page & 0x9f00001f) == 0x90000011 && (load & 0xffc003ff) == 0x91000231 && add == 0xf9400230 && word[3] == 0xd71f0a11) {
+                *slot = base + ((load >> 10) & 0xfff); *length = 16; return true;
+            }
+            return false;
+        }
+        if ((page & 0x9f00001f) != 0x90000010 || (load & 0xffc003ff) != 0xf9400211 || (add & 0xffc003ff) != 0x91000210) return false;
+        const unsigned jump = word[start + 3] == 0xd503219f ? start + 4 : start + 3;
+        if (jump > 5 || word[jump] != 0xd61f0220) return false;
+        i64 pages = static_cast<i64>(((page >> 5) & 0x7ffff) << 2 | ((page >> 29) & 3));
+        if (pages & 0x100000) pages -= 0x200000;
+        *slot = (at + start * 4 & ~Address{0xfff}) + (static_cast<u64>(pages) << 12) + ((load >> 10) & 0xfff) * 8;
+        *length = jump * 4 + 4 <= 16 ? 16 : 24;
+        return true;
+    }
+    if (arch_ == Arch::kArm32 || arch_ == Arch::kThumb) {
+        const auto rotated = [](u32 insn) { const u32 by = (insn >> 8 & 15) * 2, value = insn & 255; return by ? value >> by | value << (32 - by) : value; };
+        if ((word[0] & 0xfffff000) == 0xe28fc000 && (word[1] & 0xfffff000) == 0xe28cc000 && (word[2] & 0xfffff000) == 0xe5bcf000) {
+            *slot = static_cast<u32>(at + 8 + rotated(word[0]) + rotated(word[1]) + (word[2] & 0xfff));
+            *length = word[3] == 0xd4d4d4d4 ? 16 : 12;
+            return true;
+        }
+        if (word[0] == 0xe59fc004 && word[1] == 0xe08cc00f && word[2] == 0xe59cf000) {  // Out of range of the short form.
+            u32 distance = 0;
+            if (!memory_.readInt(at + 12, &distance)) return false;
+            *slot = static_cast<u32>(at + 12 + distance);
+            *length = 16;
+            return true;
+        }
+        return false;
+    }
+    if (arch_ == Arch::kRiscV32 || arch_ == Arch::kRiscV64) {
+        // auipc t3, high ; l[wd] t3, low(t3) ; jalr t1, t3 ; nop
+        const u32 width = arch_ == Arch::kRiscV64 ? 3 : 2;
+        if ((word[0] & 0xfff) != 0xe17 || (word[1] & 0xfffff) != (0xe03 | width << 12 | 28u << 15) || word[2] != 0x000e0367) return false;
+        *slot = at + static_cast<u64>(static_cast<i64>(static_cast<i32>(word[0] & 0xfffff000))) + static_cast<u64>(static_cast<i64>(static_cast<i32>(word[1]) >> 20));
+        if (arch_ == Arch::kRiscV32) *slot = static_cast<u32>(*slot);
+        *length = 16;
+        return true;
+    }
+    return false;
+}
+
 void ElfImage::reconstructPlt() {
+    // A stub says itself which slot it jumps through, and the relocation of that slot
+    // names the import. Sections only narrow where to look.
+    const auto name = [&](Address at) {
+        Address slot = 0;
+        u64 length = 0;
+        if (!stubSlot(at, &slot, &length)) return u64{0};
+        const ElfRelocation* relocation = relocationAt(slot);
+        if (relocation == nullptr || relocation->symbolName.empty()) return u64{0};
+        if (pltStubs_.empty()) pltStride_ = length;
+        pltStubs_.emplace(at, relocation->symbolName);
+        return length;
+    };
+    const u64 step = format_ == ImageFormat::kMachO64 && arch_ != Arch::kAArch64 ? 2 : arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32 ? 8 : 4;
+    const auto search = [&](Address start, u64 size) {
+        for (u64 at = 0; at + (step == 2 ? 6 : 12) <= size;) { const u64 length = name(start + at); at += length ? length : step; }
+    };
+    if (sections_.empty()) {
+        for (const MemorySegment& segment : memory_.segments()) if (segment.executable()) search(segment.start, segment.data.size());
+    } else {
+        for (const ElfSection& section : sections_)
+            if (section.name.compare(0, 4, ".plt") == 0 || section.name == ".iplt" || section.name == "__TEXT,__stubs" || section.name == "__TEXT,__auth_stubs") search(section.addr, section.data.size());
+    }
+    if (!pltStubs_.empty()) return;
+
     const ElfSection* plt = findSection(".plt");
     if (plt == nullptr || plt->size == 0) return;
 
-    // Only JUMP_SLOT relocations correspond to PLT stubs, and they appear in the
+    // Stubs of an unknown shape. Only JUMP_SLOT relocations correspond to them, and they appear in the
     // same order as the stubs themselves. That ordering is the whole basis for
     // this recovery; a non-standard linker would break it, which is why the
     // result is advisory naming rather than anything analysis depends on.

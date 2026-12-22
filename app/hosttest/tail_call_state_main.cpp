@@ -79,7 +79,7 @@ void validation(){
     auto malformed=ssa;malformed.blocks[0].successors={999};result.reason="sentinel";
     require(!proveX86SysvTailState(malformed,branch,nullptr,&result).ok()&&result.reason=="sentinel","malformed SSA rejects transactionally");
     auto foreign=ssa;foreign.arch=Arch::kAArch64;require(!proveX86SysvTailState(foreign,branch,nullptr,&result).ok(),"foreign architecture rejects");
-    auto excessive=ssa;excessive.insns[branch].tailInputs.assign(7,excessive.insns[branch].use[0]);result.reason="sentinel";
+    auto excessive=ssa;excessive.insns[branch].callInputs.assign(7,excessive.insns[branch].use[0]);result.reason="sentinel";
     require(!proveX86SysvTailState(excessive,branch,nullptr,&result).ok()&&result.reason=="sentinel","oversized explicit tail operands reject before verification");
     Fixture safe;safe.block(0);safe.store(safe.address(-8),safe.constant(9));safe.tail();auto effective=safe.finish();MemoryAnalysis stale;
     require(analyzeMemory(effective,&stale).ok()&&proof(effective,&stale).complete,"safe stack write sidecar establishes a complete initial proof");

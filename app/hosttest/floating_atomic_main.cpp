@@ -72,7 +72,6 @@ void scalarFloating(){
         const auto value=state.registerValue(arm64::kXn(0),8);
         expect(std::isfinite(number)&&std::fabs(number)<std::ldexp(1.0,63)?same(value,static_cast<u64>(static_cast<i64>(std::trunc(number)))):value.isUnknown(),"FP-to-integer truncation range/NaN is conservative");
     }
-    lift(Arch::kAArch64,words({0x9e640000,0xd65f03c0}),"unsupported FCVTAS rounding is explicit intrinsic",1);
     const auto movss=lift(Arch::kX86_64,{0xf3,0x0f,0x10,0x07,0xc3},"SSE MOVSS memory zeroes high lanes");
     InterpState move(Arch::kX86_64);move.setRegister(x86::kRdi,0x3000,8);move.setRegisterWide(x86::kXmm0,~u64{0},~u64{0});move.memory().write(0x3000,InterpValue::concrete(raw(2.0f),4),4);execute(movss,move);
     expect(same(move.registerValue(x86::kXmm0,16),raw(2.0f),0),"MOVSS memory zeros bits127:32");
@@ -89,8 +88,19 @@ void simd(){
     for(const auto* ir:{&a64,&x64}){InterpState state(ir->arch);const auto base=ir->arch==Arch::kAArch64?arm64::kVn(0):x86::kXmm0;state.setRegisterWide(base,low,high);state.setRegisterWide(base+16,otherLow,otherHigh);execute(*ir,state);expect(same(state.registerValue(base,16),expectedLow,expectedHigh),"128-bit lane arithmetic has no inter-lane carry and preserves high half");}
     InterpMemory memory;memory.write(0x3000,InterpValue::wide(low,high,16),16);expect(same(memory.read(0x3000,16),low,high),"128-bit memory round trip");
     memory.write(0x3000,InterpValue::unknown(16),16);expect(memory.read(0x3000,16).isUnknown(),"unknown write invalidates previous concrete memory");
-    lift(Arch::kAArch64,words({0x4e21d400,0xd65f03c0}),"vector FP never disguised as integer lane arithmetic",1);
-    lift(Arch::kAArch64,words({0x0ea18400,0xd65f03c0}),"64-bit vector arithmetic cannot masquerade as 128-bit lanes",1);
+    {   // Vector FP rounds each lane; an integer lane addition would give other bits.
+        const auto add=lift(Arch::kAArch64,words({0x4e21d400,0xd65f03c0}),"AArch64 fadd v0.4s,v0.4s,v1.4s");
+        const auto pack=[](float a,float b){return u64(raw(a))|(u64(raw(b))<<32);};
+        InterpState state(Arch::kAArch64);state.setRegisterWide(arm64::kVn(0),pack(1.5f,-2.25f),pack(1e20f,0.0f));state.setRegisterWide(arm64::kVn(1),pack(2.5f,0.25f),pack(1.0f,-3.0f));execute(add,state);
+        expect(same(state.registerValue(arm64::kVn(0),16),pack(4.0f,-2.0f),pack(1e20f,-3.0f)),"vector FP never disguised as integer lane arithmetic");
+    }
+    {   // A 64-bit arrangement adds two lanes and clears the upper half.
+        const auto add=lift(Arch::kAArch64,words({0x0ea18400,0xd65f03c0}),"AArch64 add v0.2s,v0.2s,v1.2s");
+        InterpState state(Arch::kAArch64);state.setRegisterWide(arm64::kVn(0),low,high);state.setRegisterWide(arm64::kVn(1),otherLow,otherHigh);execute(add,state);
+        expect(same(state.registerValue(arm64::kVn(0),16),expectedLow,0),"64-bit vector arithmetic cannot masquerade as 128-bit lanes");
+    }
+    lift(Arch::kAArch64,words({0x4ea10c00,0xd65f03c0}),"saturating lane addition is explicit intrinsic",1);
+    lift(Arch::kAArch64,words({0x4e411400,0xd65f03c0}),"half-precision vector FP is explicit intrinsic",1);
     for(const auto opcode:{0x4e040c00u,0x4e140420u,0x4f002420u}) {
         const auto dup=lift(Arch::kAArch64,words({opcode,0xd65f03c0}),"AArch64 explicit lane splat");InterpState state(Arch::kAArch64);state.setRegister(arm64::kXn(0),0x12345678,8);state.setRegisterWide(arm64::kVn(1),0,0x89abcdef);execute(dup,state);
         const u32 lane=opcode==0x4e040c00u?0x12345678u:opcode==0x4e140420u?0x89abcdefu:0x100;
@@ -147,7 +157,7 @@ void a64Exclusive(){
     // A retry loop keeps both accesses and a live conditional branch; only the
     // flag being unknown holds that together.
     const auto loop=lift(Arch::kAArch64,words({0xc85f7c20,0x91000400,0xc8027c20,0x35ffffa2,0xd65f03c0}),"AArch64 exclusive retry loop");
-    DecompileResult source;expect(decompileIr(loop,&source).ok()&&source.cSource.find("__atomic_load_n")!=std::string::npos&&source.cSource.find("__atomic_store_n")!=std::string::npos&&source.cSource.find("if (")!=std::string::npos,"exclusive retry loop keeps atomic pair and its branch");
+    DecompileResult source;expect(decompileIr(loop,&source).ok()&&source.cSource.find("__atomic_load_n")!=std::string::npos&&source.cSource.find("__atomic_store_n")!=std::string::npos&&(source.cSource.find("if (")!=std::string::npos||source.cSource.find("} while (")!=std::string::npos),"exclusive retry loop keeps atomic pair and its branch");
     // An unused status must not remove the marker: the store's memory effect is
     // what the instruction is for.
     const auto unused=lift(Arch::kAArch64,words({0xc8027c20,0xd65f03c0}),"STXR with unused status");
@@ -471,6 +481,112 @@ void unknownMemoryWrites(){
     }
 }
 }
+/// Known answers for lane rearrangement, widening, narrowing and wide products. The
+/// expected bits come from the ISA manuals' byte pictures, not from this lifter.
+void rearrangedLanes(){
+    const u64 a[2]={0x201080ff7f028100ull,0xfffe0001abcd1234ull},b[2]={0x027f90000105830full,0x6655c4332211ffffull};
+    struct Case{const char* name;u32 word;std::vector<u8> x86;u64 low,high;};
+    const std::vector<Case> cases={
+        {"zip1 16b",0x4e013800,{},0x017f050283810f00ull,0x02207f10908000ffull},
+        {"ext 16b #5",0x6e012800,{},0x01abcd1234201080ull,0x000105830ffffe00ull},
+        {"xtn 4h",0x0e612800,{},0x0001123480ff8100ull,0x0000000000000000ull},
+        {"uzp2 4s",0x4e815800,{},0xfffe0001201080ffull,0x6655c433027f9000ull},
+        {"sshll2 4s",0x4f10a400,{},0xffffabcd00001234ull,0xfffffffe00000001ull},
+        {"umull 2d",0x2ea1c000,{},0x0081be933e288f00ull,0x00501b3b45107000ull},
+        {"cnt 16b",0x4e205800,{},0x0101010807010200ull,0x0807000105050203ull},
+        {"rev32 8h",0x6e600800,{},0x80ff201081007f02ull,0x0001fffe1234abcdull},
+        {"punpckhbw",0,{0x66,0x0f,0x68,0xc1},0x22ab11cdff12ff34ull,0x66ff55fec4003301ull},
+        {"palignr 5",0,{0x66,0x0f,0x3a,0x0f,0xc1,0x05},0x332211ffff027f90ull,0xff7f0281006655c4ull},
+        {"pmuludq",0,{0x66,0x0f,0xf4,0xc1},0x0081be933e288f00ull,0x16dd50d583daedccull},
+        {"packsswb",0,{0x66,0x0f,0x63,0xc1},0xfe01807f7f807f80ull,0x7f807fff7f807f80ull},
+        {"packuswb",0,{0x66,0x0f,0x67,0xc1},0x000100ffff00ff00ull,0xff00ff00ff00ff00ull},
+        {"pmaddwd",0,{0x66,0x0f,0xf5,0xc1},0x37e077f03e7d0c0aull,0xfffef789f4cb9069ull},
+        {"pshufb",0,{0x66,0x0f,0x38,0x00,0xc1},0x02ff0000818000ffull,0x1080007f02810000ull},
+        {"psadbw",0,{0x66,0x0f,0xf6,0xc1},0x22eull,0x535ull},
+        {"shufps 0x1b",0,{0x0f,0xc6,0xc1,0x1b},0xabcd1234fffe0001ull,0x0105830f027f9000ull}};
+    for(const auto& item:cases){
+        const bool arm=item.x86.empty();auto bytes=arm?words({item.word,0xd65f03c0}):item.x86;if(!arm)bytes.push_back(0xc3);
+        const auto ir=lift(arm?Arch::kAArch64:Arch::kX86_64,bytes,item.name);
+        InterpState state(ir.arch);const u64 base=arm?arm64::kVn(0):x86::kXmm0;state.setRegisterWide(base,a[0],a[1]);state.setRegisterWide(base+16,b[0],b[1]);execute(ir,state);
+        expect(same(state.registerValue(base,16),item.low,item.high),std::string(item.name)+" known answer");
+    }
+    const auto high=lift(Arch::kAArch64,words({0x9b417c00,0xd65f03c0}),"smulh x0,x0,x1");
+    InterpState state(Arch::kAArch64);state.setRegister(arm64::kXn(0),a[1],8);state.setRegister(arm64::kXn(1),b[0],8);execute(high,state);
+    expect(same(state.registerValue(arm64::kXn(0),8),0xfffffb00e42cc378ull),"signed high product known answer");
+}
+/// Minimum and maximum order the zeros and treat a quiet NaN by variant; the fused
+/// family rounds once and differs only in signs.
+void scalarSelections(){
+    const u32 quiet=0x7fc00000u,plusZero=0,minusZero=0x80000000u,one=raw(1.0f),two=raw(2.0f);
+    struct Case{const char* name;u32 word,a,b;bool known;u32 expected;};
+    for(const Case& item:std::vector<Case>{
+        {"fmin orders",0x1e215800,two,one,true,one},{"fmax orders",0x1e214800,one,two,true,two},
+        {"fmin of zeros",0x1e215800,plusZero,minusZero,true,minusZero},{"fmax of zeros",0x1e214800,minusZero,plusZero,true,plusZero},
+        {"fmin propagates a NaN",0x1e215800,quiet,one,false,0},{"fminnm drops a quiet NaN",0x1e217800,quiet,one,true,one},
+        {"fmaxnm drops a quiet NaN",0x1e216800,two,quiet,true,two}}) {
+        const auto ir=lift(Arch::kAArch64,words({item.word,0xd65f03c0}),item.name);
+        InterpState state(Arch::kAArch64);state.setRegisterWide(arm64::kVn(0),item.a,~u64{0});state.setRegisterWide(arm64::kVn(1),item.b,0);execute(ir,state);
+        const auto value=state.registerValue(arm64::kVn(0),4);expect(item.known?same(value,item.expected):value.isUnknown(),item.name);
+    }
+    const double n=1.0+std::ldexp(1.0,-52),m=1.0-std::ldexp(1.0,-52),a=-1.0;
+    struct Fused{const char* name;u32 word;double expected;};
+    for(const Fused& item:std::vector<Fused>{{"fmadd",0x1f410800,std::fma(n,m,a)},{"fmsub",0x1f418800,std::fma(-n,m,a)},
+        {"fnmadd",0x1f610800,std::fma(-n,m,-a)},{"fnmsub",0x1f618800,std::fma(n,m,-a)},{"fnmul",0x1e618800,-(n*m)}}) {
+        const auto ir=lift(Arch::kAArch64,words({item.word,0xd65f03c0}),item.name);
+        InterpState state(Arch::kAArch64);state.setRegisterWide(arm64::kVn(0),raw(n),0);state.setRegisterWide(arm64::kVn(1),raw(m),0);state.setRegisterWide(arm64::kVn(2),raw(a),0);execute(ir,state);
+        expect(same(state.registerValue(arm64::kVn(0),8),raw(item.expected)),std::string(item.name)+" rounds once");
+    }
+}
+/// Every rounding mode on halves, negative values and signed zero, against the C library.
+void roundingModes(){
+    const auto even=[](double v){return std::nearbyint(v);};const auto down=[](double v){return std::floor(v);};
+    const auto up=[](double v){return std::ceil(v);};const auto zero=[](double v){return std::trunc(v);};const auto away=[](double v){return std::round(v);};
+    using Rule=double(*)(double);struct Arm{const char* name;u32 word;Rule rule;bool integer;};
+    for(double value:{2.5,3.5,-2.5,-0.5,0.5,-0.0,1e300,-1.25,7.0}) {
+        for(const Arm& item:std::vector<Arm>{{"frintn",0x1e644000,even,false},{"frintm",0x1e654000,down,false},{"frintp",0x1e64c000,up,false},
+            {"frintz",0x1e65c000,zero,false},{"frinta",0x1e664000,away,false},{"frintx",0x1e674000,even,false},{"frinti",0x1e67c000,even,false},
+            {"fcvtns",0x9e600000,even,true},{"fcvtms",0x9e700000,down,true},{"fcvtps",0x9e680000,up,true},{"fcvtas",0x9e640000,away,true}}) {
+            if(item.integer&&std::fabs(value)>1e18)continue;
+            const auto ir=lift(Arch::kAArch64,words({item.word,0xd65f03c0}),item.name);
+            InterpState state(Arch::kAArch64);state.setRegisterWide(arm64::kVn(0),raw(value),~u64{0});execute(ir,state);
+            if(item.integer)expect(same(state.registerValue(arm64::kXn(0),8),u64(i64(item.rule(value)))),std::string(item.name)+" value");
+            else expect(same(state.registerValue(arm64::kVn(0),16),raw(item.rule(value)),0),std::string(item.name)+" value");
+        }
+        const Rule rules[]={even,down,up,zero};
+        for(u8 control=0;control<16;++control) {
+            const auto ir=lift(Arch::kX86_64,{0x66,0x0f,0x3a,0x0b,0xc1,control,0xc3},"roundsd");
+            InterpState state(Arch::kX86_64);state.setRegisterWide(x86::kXmm0,1,2);state.setRegisterWide(x86::kXmm0+16,raw(value),3);execute(ir,state);
+            expect(same(state.registerValue(x86::kXmm0,16),raw((control&4?even:rules[control&3])(value)),2),"roundsd control "+std::to_string(control));
+        }
+        if(std::fabs(value)<1e18) {
+            const auto ir=lift(Arch::kX86_64,{0xf2,0x48,0x0f,0x2d,0xc1,0xc3},"cvtsd2si");
+            InterpState state(Arch::kX86_64);state.setRegisterWide(x86::kXmm0+16,raw(value),0);execute(ir,state);
+            expect(same(state.registerValue(x86::kRax,8),u64(i64(even(value)))),"cvtsd2si rounds to nearest");
+        }
+    }
+}
+/// All eight SSE compare predicates over less, equal, greater and unordered lanes.
+void bitwiseVectorsKeepFlags(){
+    for(const auto& bytes:std::vector<std::vector<u8>>{{0x66,0x0f,0xef,0xc1,0xc3},{0x66,0x0f,0xdb,0xc1,0xc3},{0x66,0x0f,0xeb,0xc1,0xc3},{0x0f,0x54,0xc1,0xc3},{0x0f,0x56,0xc1,0xc3},{0x0f,0x57,0xc1,0xc3},{0x66,0x0f,0x57,0xc1,0xc3}}){
+        const auto ir=lift(Arch::kX86_64,bytes,"bitwise vector");
+        for(const auto& insn:ir.insns)expect(!insn.dest.isRegister()||insn.dest.offset<x86::kFlagCf||insn.dest.offset>x86::kFlagOf,"a bitwise vector operation writes a flag");
+    }
+}
+void comparePredicates(){
+    const u64 left=u64(raw(1.0f))|u64(raw(2.0f))<<32,leftHigh=u64(raw(3.0f))|u64(0x7fc00000u)<<32;
+    const u64 right=u64(raw(2.0f))|u64(raw(2.0f))<<32,rightHigh=u64(raw(2.0f))|u64(raw(2.0f))<<32;
+    // Bit n of each mask is lane n: less, equal, greater, unordered.
+    const unsigned expected[8]={0b0010,0b0001,0b0011,0b1000,0b1101,0b1110,0b1100,0b0111};
+    for(u8 predicate=0;predicate<8;++predicate){
+        const auto ir=lift(Arch::kX86_64,{0x0f,0xc2,0xc1,predicate,0xc3},"cmpps");
+        InterpState state(Arch::kX86_64);state.setRegisterWide(x86::kXmm0,left,leftHigh);state.setRegisterWide(x86::kXmm0+16,right,rightHigh);execute(ir,state);
+        const auto lane=[&](unsigned n){return u64((expected[predicate]>>n)&1?0xffffffffu:0u);};
+        expect(same(state.registerValue(x86::kXmm0,16),lane(0)|lane(1)<<32,lane(2)|lane(3)<<32),"cmpps predicate "+std::to_string(predicate));
+        const auto scalar=lift(Arch::kX86_64,{0xf3,0x0f,0xc2,0xc1,predicate,0xc3},"cmpss");
+        InterpState one(Arch::kX86_64);one.setRegisterWide(x86::kXmm0,left,leftHigh);one.setRegisterWide(x86::kXmm0+16,right,rightHigh);execute(scalar,one);
+        expect(same(one.registerValue(x86::kXmm0,16),lane(0)|(left>>32<<32),leftHigh),"cmpss predicate "+std::to_string(predicate)+" keeps the upper lanes");
+    }
+}
 void opaqueCalls(){
     for(auto arch:{Arch::kAArch64,Arch::kX86_64,Arch::kX86_32,Arch::kArm32,Arch::kThumb,Arch::kRiscV32,Arch::kRiscV64}) {
         IrFunction ir;ir.arch=arch;ir.entry=0x1000;IrBuilder builder(&ir);builder.setAddress(ir.entry);
@@ -488,4 +604,26 @@ void opaqueCalls(){
         expect(state.memory().knownByteCount()==0,"opaque callee invalidates aliased memory evidence");
     }
 }
-int main(){scalarFloating();simd();simplification();atomics();a64Exclusive();x86AtomicOrder();riscvAtomics();riscvFloatingTransfers();a64Lse();x86LockedArithmetic();unknownMemoryWrites();opaqueCalls();std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;}
+/// The floating-point environment is not modelled: an access stays an explicit operation in the
+/// IR and in the C, and arithmetic after a mode change has no confident result.
+void environmentAccess(){
+    struct Case{Arch arch;std::vector<u8> access,rest;const char* name;u64 result;};
+    const auto a64=[](u32 word){return words({word});};
+    const std::vector<u8> a64Add=words({0x1e612800,0xd65f03c0}),x64Add{0xf2,0x0f,0x58,0xc1,0xc3}; // fadd d0,d0,d1; ret / addsd xmm0,xmm1; ret
+    for(const Case& c:std::vector<Case>{{Arch::kAArch64,a64(0xd51b4400),a64Add,"MSR FPCR",arm64::kVn(0)},{Arch::kAArch64,a64(0xd53b4400),a64Add,"MRS FPCR",arm64::kVn(0)},
+        {Arch::kAArch64,a64(0xd51b4420),a64Add,"MSR FPSR",arm64::kVn(0)},{Arch::kAArch64,a64(0xd53b4420),a64Add,"MRS FPSR",arm64::kVn(0)},
+        {Arch::kX86_64,{0x0f,0xae,0x17},x64Add,"LDMXCSR",x86::kXmm0},{Arch::kX86_64,{0x0f,0xae,0x1f},x64Add,"STMXCSR",x86::kXmm0},
+        {Arch::kX86_64,{0xd9,0x3f},x64Add,"FNSTCW",x86::kXmm0},{Arch::kX86_64,{0xd9,0x2f},x64Add,"FLDCW",x86::kXmm0}}){
+        auto bytes=c.access;bytes.insert(bytes.end(),c.rest.begin(),c.rest.end());
+        const auto ir=lift(c.arch,bytes,c.name,1);
+        DecompileResult result;
+        expect(decompileIr(ir,&result).ok()&&result.report.status==DecompileStatus::kPartial&&result.cSource.find("unmodelled instruction")!=std::string::npos,std::string(c.name)+" stays visible in the C");
+        InterpState state(c.arch);
+        const u64 second=c.arch==Arch::kAArch64?arm64::kVn(1):x86::kXmmN(1);
+        state.setRegisterWide(c.result,raw(1.0),0);state.setRegisterWide(second,raw(2.0),0);
+        InterpOptions options;options.assumeDefaultFloatingPoint=true;InterpResult run;
+        executeIr(ir,&state,options,&run);
+        expect(!run.returned||state.registerValue(c.result,8).isUnknown(),std::string(c.name)+" ends the default-environment assumption");
+    }
+}
+int main(){environmentAccess();scalarFloating();simd();rearrangedLanes();scalarSelections();comparePredicates();bitwiseVectorsKeepFlags();roundingModes();simplification();atomics();a64Exclusive();x86AtomicOrder();riscvAtomics();riscvFloatingTransfers();a64Lse();x86LockedArithmetic();unknownMemoryWrites();opaqueCalls();std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;}

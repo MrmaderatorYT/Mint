@@ -51,6 +51,7 @@ struct AbiSlotLayout {
     AbiStorageKind kind=AbiStorageKind::kRegister;
     u64 offset=0;
     u8 width=0;
+    bool floating=false; ///< Low bytes of a floating-point register.
 };
 /// Default convention name for an architecture, or a plugin-register marker.
 Status defaultAbiConvention(Arch architecture,std::string* convention);
@@ -58,6 +59,10 @@ Status defaultAbiConvention(Arch architecture,std::string* convention);
 /// An empty convention selects the architecture default. Unsupported
 /// architecture/convention pairs fail instead of returning a partial table.
 Status abiArgumentSlots(Arch architecture,const std::string& convention,
+                        std::vector<AbiSlotLayout>* slots);
+/// Registers that carry scalar floating-point arguments, in order. Empty when the
+/// convention has none. On `windows64` position n shares its place with integer position n.
+Status abiFloatingSlots(Arch architecture,const std::string& convention,
                         std::vector<AbiSlotLayout>* slots);
 Status buildAbiModel(Arch architecture,const UserPrototype& prototype,AbiModel* output,
                      const AbiTypeResolver& types={});

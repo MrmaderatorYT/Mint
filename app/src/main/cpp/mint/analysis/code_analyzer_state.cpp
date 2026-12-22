@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/no_return.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -258,7 +259,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         const InsnRecord& record = state.instructions[i];
         if ((i != 0 && record.address <= previous) || record.address == kNoAddress ||
             record.size == 0 || record.size > 16 ||
-            static_cast<u8>(record.flow) > static_cast<u8>(FlowKind::kInvalid) ||
+            static_cast<u8>(record.flow) > static_cast<u8>(kLastFlowKind) ||
             record.address > std::numeric_limits<Address>::max() - record.size ||
             !image.memory().isExecutable(record.address) || prepared.excluded(record.address) ||
             prepared.decodeLimit(record.address, record.size) != record.size ||
@@ -385,13 +386,12 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                                                function.exceptionRegions);
         IndirectFlowReport proof;
         prepared.proveIndirectFlow(image, function, &proof);
-        for(const auto& site:proof.sites)if(site.complete&&site.discoveryOnly)return invalidState("cached switch cases need further discovery");
         function.tailCalls=proof.tailCalls;
         // Selector/case metadata is transient. Even an in-memory snapshot may
         // not supply trusted labels; reconstruct them from the same fresh proof.
         for(auto& jump:function.resolvedIndirectJumps) {
             for(const auto& site:proof.sites)if(site.complete&&!site.call&&site.address==jump.branch) {
-                jump.targetsProven = !site.discoveryOnly && !site.candidate;
+                jump.targetsProven = !site.candidate;
                 if(site.switchTable.switchCases.empty())break;
                 const auto& table = site.switchTable;
                 jump.switchCases = table.switchCases;
@@ -459,7 +459,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (!reached.insert(address).second) continue;
             const InsnRecord& record = *prepared.code_.find(address);
             switch (record.flow) {
-                case FlowKind::kNormal: follow(record.next()); break;
+                case FlowKind::kNormal: case FlowKind::kCondReturn: follow(record.next()); break;
                 case FlowKind::kCondJump:
                     follow(record.next());
                     if (record.hasKnownTarget()) follow(record.target); else incomplete = true;
@@ -472,7 +472,8 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     if (record.flow == FlowKind::kIndirectCall)
                         if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
                             for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
-                    follow(record.next()); break;
+                    if (!callEndsPath(image, record)) follow(record.next());
+                    break;
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
                     if (jump == resolved.end()) { incomplete = true; break; }
@@ -498,7 +499,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         }
         for (Address address : function.instructions) {
             const InsnRecord* record = prepared.code_.find(address);
-            if (record == nullptr || !fallsThrough(record->flow)) continue;
+            if (record == nullptr || !fallsThrough(record->flow) || callEndsPath(image, *record)) continue;
             const Address next = record->next();
             // The cut entry itself is no longer a member, so it can only be seen
             // through the boundary list, which holds every entry either way.
@@ -652,7 +653,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     prepared.code_.finalize();
     // The re-descended bodies have to stop at the same neighbours as before, or a
     // correct cut elsewhere would read as a topology change.
-    prepared.detachAbsorbedEntries();
+    prepared.detachAbsorbedEntries(image);
     for (const Function& old : functions_) {
         if (!affected.count(old.entry)) continue;
         const Function* replacement = preparedFunction(old.entry);

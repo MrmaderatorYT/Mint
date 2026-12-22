@@ -196,6 +196,11 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 }
                 break;
             }
+            case FlowKind::kCondReturn: {
+                const u32 next = cfg.blockAt(last->next());
+                if (next != kNoBlock) cfg.addEdge(from, next, EdgeKind::kNotTaken);
+                break;
+            }
             case FlowKind::kReturn:
             case FlowKind::kTrap:
             case FlowKind::kInvalid:
@@ -323,6 +328,7 @@ std::vector<Address> detachEntryCuts(const CodeMap& code,
         if (insn == nullptr) continue;
         switch (insn->flow) {
             case FlowKind::kNormal:
+            case FlowKind::kCondReturn:
             case FlowKind::kCall:
             case FlowKind::kIndirectCall:
                 work.push_back(insn->next());

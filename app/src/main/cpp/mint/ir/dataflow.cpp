@@ -31,7 +31,7 @@ Status buildDefUse(const SsaFunction& function, SsaDefUse* out) {
             out->uses[insn.use[slot]].push_back(
                 SsaUseSite{SsaUseKind::kInstruction, index, slot, kNoValue});
         }
-        for(size_t n=0;n<insn.tailInputs.size();++n)if(validValue(function,insn.tailInputs[n]))out->uses[insn.tailInputs[n]].push_back(SsaUseSite{SsaUseKind::kInstruction,index,static_cast<u8>(3+n),kNoValue});
+        for(size_t n=0;n<insn.callInputs.size();++n)if(validValue(function,insn.callInputs[n]))out->uses[insn.callInputs[n]].push_back(SsaUseSite{SsaUseKind::kInstruction,index,static_cast<u8>(3+n),kNoValue});
         // A call or an intrinsic defines register units no operand names. The
         // definition is part of the chain even though it is not a use, so it is
         // indexed here rather than left for each consumer to rescan.
@@ -82,7 +82,7 @@ Status computeLiveness(const SsaFunction& function, SsaLiveness* out) {
                     localUses[block.id].insert(use);
                 }
             }
-            for(auto use:insn.tailInputs)if(validValue(function,use)&&defined.find(use)==defined.end())localUses[block.id].insert(use);
+            for(auto use:insn.callInputs)if(validValue(function,use)&&defined.find(use)==defined.end())localUses[block.id].insert(use);
             if (validValue(function, insn.dest)) defined.insert(insn.dest);
             for (SsaId clobber : insn.clobbers) {
                 if (validValue(function, clobber)) defined.insert(clobber);

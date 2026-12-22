@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <mutex>
 
+#include "mint/disasm/riscv_mode.h"
 #include "mint/base/log.h"
 
 namespace mint {
@@ -37,7 +38,26 @@ bool hasGroup(const cs_insn* insn, u8 group) {
     return false;
 }
 
+/// The buffer cs_disasm_iter() fills again and again. It leaves the alias of the previous
+/// instruction in place, and Capstone's own grouping reads it: after a `pop`, any ARM
+/// instruction that mentions pc would be grouped as a return.
+cs_insn* freshInstruction(void* scratch) {
+    auto* insn = static_cast<cs_insn*>(scratch);
+    insn->id = 0;
+    insn->alias_id = 0;
+    insn->is_alias = false;
+    insn->usesAliasDetails = false;
+    return insn;
+}
+
 }  // namespace
+
+bool pushesProgramCounter(ByteView code) {
+    if (code.size() < 6 || code.data()[0] != 0xe8) return false;
+    for (unsigned n = 1; n < 5; ++n) if (code.data()[n]) return false;
+    const u8 next = code.data()[5];
+    return next >= 0x58 && next <= 0x5f && next != 0x5c;
+}
 
 std::vector<ArchitectureDescription> architectureDescriptions() {
     std::lock_guard<std::mutex> guard(registryMutex());
@@ -109,6 +129,7 @@ const char* flowKindName(FlowKind kind) {
         case FlowKind::kIndirectJump: return "indirect-jump";
         case FlowKind::kIndirectCall: return "indirect-call";
         case FlowKind::kReturn: return "return";
+        case FlowKind::kCondReturn: return "cond-return";
         case FlowKind::kTrap: return "trap";
         case FlowKind::kInvalid: return "invalid";
     }
@@ -148,7 +169,7 @@ Status Disassembler::open(Arch arch) {
         case Arch::kRiscV64:
             csArch = CS_ARCH_RISCV;
             csMode = static_cast<cs_mode>((arch == Arch::kRiscV32 ? CS_MODE_RISCV32 : CS_MODE_RISCV64) |
-                                         CS_MODE_RISCV_C | CS_MODE_RISCV_A | CS_MODE_RISCV_FD | CS_MODE_LITTLE_ENDIAN);
+                                         kRiscVExtensions | CS_MODE_LITTLE_ENDIAN);
             break;
         default:
             return Status::error(ErrorCode::kUnsupported,
@@ -240,7 +261,7 @@ bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     const u8* bytes = code.data();
     size_t size = code.size();
     u64 address = addr;
-    auto* insn = static_cast<cs_insn*>(scratch_);
+    auto* insn = freshInstruction(scratch_);
 
     if (!cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address, insn)) {
         return false;
@@ -250,6 +271,10 @@ bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     out->size = static_cast<u8>(insn->size);
     out->id = static_cast<u16>(insn->id);
     classify(insn, out);
+    if (arch_ == Arch::kX86_32 && pushesProgramCounter(code)) {
+        out->flow = FlowKind::kNormal;
+        out->target = kNoAddress;
+    }
     return true;
 }
 
@@ -267,7 +292,7 @@ bool Disassembler::decodeVerbose(Address addr, ByteView code, DecodedInsn* out) 
     const u8* bytes = code.data();
     size_t size = code.size();
     u64 address = addr;
-    auto* insn = static_cast<cs_insn*>(scratch_);
+    auto* insn = freshInstruction(scratch_);
 
     if (!cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address, insn)) {
         // Still hand back the bytes we could not decode so the listing can show
@@ -283,6 +308,10 @@ bool Disassembler::decodeVerbose(Address addr, ByteView code, DecodedInsn* out) 
     out->record.size = static_cast<u8>(insn->size);
     out->record.id = static_cast<u16>(insn->id);
     classify(insn, &out->record);
+    if (arch_ == Arch::kX86_32 && pushesProgramCounter(code)) {
+        out->record.flow = FlowKind::kNormal;
+        out->record.target = kNoAddress;
+    }
 
     out->mnemonic = insn->mnemonic;
     out->operands = insn->op_str;
@@ -309,12 +338,12 @@ void Disassembler::classifyAArch64(const void* raw, InsnRecord* out) const {
     out->flow = FlowKind::kNormal;
     out->target = kNoAddress;
 
-    // The first immediate operand is the branch target for every direct branch
-    // form on this architecture, including cbz/tbz where it follows a register.
+    // The last immediate operand is the branch target for every direct branch form
+    // on this architecture. tbz/tbnz carry the tested bit number before it.
     auto directTarget = [&]() -> Address {
         if (insn->detail == nullptr) return kNoAddress;
         const cs_aarch64& detail = insn->detail->aarch64;
-        for (u8 i = 0; i < detail.op_count; ++i) {
+        for (u8 i = detail.op_count; i-- > 0;) {
             if (detail.operands[i].type == AARCH64_OP_IMM) {
                 return static_cast<Address>(detail.operands[i].imm);
             }
@@ -484,6 +513,9 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
     // no such field and an unspecified detail condition is not predication.
     const bool conditional = arch_ == Arch::kArm32 ? (insn->bytes[3] >> 4) < 14 :
         detail.cc != ARMCC_Invalid && detail.cc != ARMCC_UNDEF && detail.cc != ARMCC_AL;
+    // A predicated exit also continues with the next instruction.
+    const FlowKind returning = conditional ? FlowKind::kCondReturn : FlowKind::kReturn;
+    const FlowKind leaving = conditional ? FlowKind::kCondJump : FlowKind::kIndirectJump;
     auto immediate = [&]() -> Address {
         for (u8 i = 0; i < detail.op_count; ++i) if (detail.operands[i].type == ARM_OP_IMM)
             return static_cast<u32>(detail.operands[i].imm);
@@ -516,10 +548,7 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
             return;
         case ARM_INS_BX:
         case ARM_INS_BXJ:
-            // Conditional returns also have a fallthrough edge. Represent them
-            // as unresolved conditional jumps, never as unconditional returns.
-            out->flow = conditional ? FlowKind::kCondJump :
-                (hasRegister(ARM_REG_LR) ? FlowKind::kReturn : FlowKind::kIndirectJump);
+            out->flow = hasRegister(ARM_REG_LR) ? returning : leaving;
             return;
         case ARM_INS_POP:
         case ARM_INS_LDM:
@@ -527,16 +556,22 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         case ARM_INS_LDMDB:
         case ARM_INS_LDMIB:
             if (hasRegister(ARM_REG_PC)) {
-                out->flow = conditional ? FlowKind::kCondJump :
-                    (insn->id == ARM_INS_POP || (detail.op_count && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_SP) ? FlowKind::kReturn : FlowKind::kIndirectJump);
+                out->flow = insn->id == ARM_INS_POP || (detail.op_count && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_SP) ? returning : leaving;
+                return;
+            }
+            break;
+        case ARM_INS_LDR:
+            // `ldr pc, [sp], #4` is POP {pc}: compilers use it when only LR was saved.
+            if (detail.op_count >= 2 && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_PC &&
+                detail.operands[1].type == ARM_OP_MEM && detail.operands[1].mem.base == ARM_REG_SP && insn->detail->writeback && detail.post_index) {
+                out->flow = returning;
                 return;
             }
             break;
         case ARM_INS_MOV:
         case ARM_INS_MOVS:
             if (detail.op_count >= 2 && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_PC) {
-                const bool returning = detail.operands[1].type == ARM_OP_REG && detail.operands[1].reg == ARM_REG_LR;
-                out->flow = conditional ? FlowKind::kCondJump : (returning ? FlowKind::kReturn : FlowKind::kIndirectJump);
+                out->flow = detail.operands[1].type == ARM_OP_REG && detail.operands[1].reg == ARM_REG_LR ? returning : leaving;
                 return;
             }
             break;
@@ -550,7 +585,7 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
             return;
         default: break;
     }
-    if (hasGroup(insn, ARM_GRP_RET)) out->flow = conditional ? FlowKind::kCondJump : FlowKind::kReturn;
+    if (hasGroup(insn, ARM_GRP_RET)) out->flow = returning;
     else if (hasGroup(insn, ARM_GRP_CALL)) out->flow = FlowKind::kIndirectCall;
     else if (hasGroup(insn, ARM_GRP_JUMP)) out->flow = conditional ? FlowKind::kCondJump : FlowKind::kIndirectJump;
     else {

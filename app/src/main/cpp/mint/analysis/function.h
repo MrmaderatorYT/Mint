@@ -112,6 +112,10 @@ struct Function {
     /// the honest one of "not proved yet" until classification runs.
     EntryEvidence entryEvidence = EntryEvidence::kCandidate;
 
+    /// No normal exit is reachable, so nothing after a call to this function runs.
+    /// Proved by deriveNoReturn(); false means "not proved". Re-derived on restore.
+    bool noReturn = false;
+
     /// Bytes that failed to decode inside the function's span, which usually means
     /// data inlined into code.
     u32 undecodableSites = 0;

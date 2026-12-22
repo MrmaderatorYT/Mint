@@ -108,6 +108,7 @@
     <string name="ws_backup_new_destination">Вибраний файл уже містить дані. Виберіть новий файл для резервної копії.</string>
     <string name="ws_pseudo_line">Рядок %1$d у Pseudo-C</string>
     <string name="ws_pseudo_lines">Підсвічено рядки %1$d–%2$d у Pseudo-C</string>
+    <string name="ws_pseudo_block">Окремого рядка для цієї інструкції немає. Її блок — рядки %1$d–%2$d у Pseudo-C</string>
     <string name="ws_cxx">Метадані C++</string>
     <string name="ws_dwarf_debug">Налагоджувальні дані DWARF</string>
     <string name="ws_call_prototypes">Обмеження прототипів із графа викликів</string>
@@ -220,6 +221,14 @@
     <string name="ws_workspace_changed_backup">Робоча область змінилася перед резервним копіюванням</string>
     <string name="ws_no_output">Результатів немає.</string>
     <string name="ws_export_dest_failed">Не вдалося відкрити файл для експорту</string>
+    <string name="ws_layouts">Запропоновані структури</string>
+    <string name="ws_layouts_none">У цій функції структур не видно.</string>
+    <string name="ws_layout_row">%1$s · %2$s</string>
+    <string name="ws_layout_title">Структура за %1$s</string>
+    <string name="ws_layout_withheld">Надійної структури немає</string>
+    <string name="ws_layout_name">Назва типу</string>
+    <string name="ws_layout_help">Mint побачив ці звернення в коді. Інші поля та повний розмір невідомі. Якщо прийняти, тип додасться, а поля з’являться в Pseudo-C. Це можна скасувати.</string>
+    <string name="ws_layout_accept">Прийняти</string>
     <string name="ws_locals_title">Збережені локальні змінні</string>
     <string name="ws_local_name">Назва (порожнє поле залишає визначену Mint назву)</string>
     <string name="ws_local_type">Тип: i32, u64, іменований вказівник тощо (порожнє поле залишає визначений Mint тип)</string>
@@ -244,4 +253,9 @@
         <item quantity="many">%1$,d інструкцій</item>
         <item quantity="other">%1$,d інструкцій</item>
     </plurals>
+    <string name="ws_ir_no_mapping">Для цієї адреси немає IR.</string>
+    <string name="ws_ir_lines">Рядки IR %1$d–%2$d</string>
+    <string name="ws_ir_block">Ця інструкція не має власного IR. Її блок починається в рядку %1$d</string>
+    <string name="ws_cfg_no_mapping">Жоден базовий блок не містить цієї адреси.</string>
+    <string name="ws_cfg_blocks">Базовий блок: %1$s</string>
 </resources>

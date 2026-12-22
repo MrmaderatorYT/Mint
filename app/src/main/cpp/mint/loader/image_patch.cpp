@@ -185,6 +185,7 @@ Status ElfImage::applyPatch(Address address, ByteView bytes) {
     const Address segmentStart = segment->start;
     MemoryMap patched;
     patched.setByteOrder(memory_.byteOrder());
+    patched.setWindowsAbi(memory_.windowsAbi());
     for (const MemorySegment& current : memory_.segments()) {
         const ByteView data = current.start == segmentStart
             ? ByteView(storage->data(), storage->size()) : current.data;

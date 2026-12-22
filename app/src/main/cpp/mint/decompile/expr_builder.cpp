@@ -5,6 +5,7 @@
 
 #include "mint/ir/ir_op.h"
 #include "mint/ir/registers.h"
+#include "mint/ssa/ssa_reduce.h"
 
 namespace {
 /// C has no `uint128_t`; the compiler builtin is the only spelling for the width a
@@ -43,8 +44,8 @@ bool isComparison(MintOp op) {
            op == MintOp::kLessEqU || op == MintOp::kLessEqS;
 }
 
-/// Operations whose value depends only on their operands, and which can therefore be
-/// moved to the point of use without changing what the program computes.
+}  // namespace
+
 bool isPure(MintOp op) {
     if (isAtomicMemory(op)) return false;
     switch (op) {
@@ -62,57 +63,47 @@ bool isPure(MintOp op) {
     }
 }
 
-bool writesX86Flag(const SsaFunction& function, const SsaInsn& insn) {
-    if (insn.op != MintOp::kSelect || insn.dest >= function.values.size()) return false;
-    const auto& storage = function.values[insn.dest].storage;
-    if (!storage.isRegister()) return false;
-    switch (storage.offset) {
-        case x86::kFlagAf: case x86::kFlagCf: case x86::kFlagOf:
-        case x86::kFlagPf: case x86::kFlagSf: case x86::kFlagZf:
-            return true;
-        default: return false;
-    }
-}
-
-}  // namespace
-
-ExprBuilder::ExprBuilder(const SsaFunction& function) : function_(function) {
-    if (function.arch != Arch::kX86_64 && function.arch != Arch::kX86_32) return;
-    if (std::none_of(function.insns.begin(), function.insns.end(),
-                     [&](const SsaInsn& insn) { return writesX86Flag(function, insn); })) return;
-
-    // A shift preserves the prior flags on a zero count, which can create
-    // chains of conditional flag defs. Syntactic use counts alone can emit an
-    // earlier member of a chain whose final value is never observed.
-    liveFlagInputs_.resize(function.values.size());
-    std::vector<SsaId> pending;
-    const auto mark = [&](SsaId id) {
-        if (id >= liveFlagInputs_.size() || liveFlagInputs_[id]) return;
-        liveFlagInputs_[id] = true;
-        pending.push_back(id);
-    };
-    const auto markOperands = [&](const SsaInsn& insn) {
-        for (SsaId id : insn.use) mark(id);
-        for (SsaId id : insn.tailInputs) mark(id);
-    };
+ExprBuilder::ExprBuilder(const SsaFunction& function, const std::vector<bool>* pinned)
+    : function_(function), pinned_(pinned) {
+    // These have no C spelling that names the operand once. A statement of its own
+    // keeps nested ones linear in size and evaluates the operand once.
     for (const SsaInsn& insn : function.insns) {
-        if (!insn.dead && insn.op != MintOp::kUndefined && !isPure(insn.op))
-            markOperands(insn);
-    }
-    for (const auto& returned : function.returnValues) mark(returned.second);
-    for (const auto& returned : function.abiReturnValues) mark(returned.value);
-    while (!pending.empty()) {
-        const SsaValue& value = function.values[pending.back()];
-        pending.pop_back();
-        if (value.def == SsaDef::kInsn && value.defIndex < function.insns.size()) {
-            markOperands(function.insns[value.defIndex]);
-        } else if (value.def == SsaDef::kPhi && value.defIndex < function.phis.size()) {
-            for (SsaId id : function.phis[value.defIndex].args) mark(id);
+        const bool rotate = insn.op == MintOp::kRotL || insn.op == MintOp::kRotR;
+        if (insn.dead || (!rotate && insn.op != MintOp::kClz && insn.op != MintOp::kCtz)) continue;
+        for (unsigned slot = 0; slot < (rotate ? 2u : 1u); ++slot) {
+            const SsaId id = source(insn.use[slot]);
+            if (id < function.values.size() && function.values[id].def == SsaDef::kInsn) materialize(id);
         }
     }
 }
 
+SsaId ExprBuilder::source(SsaId id) const {
+    static const std::vector<bool> none;
+    return copySource(function_, id, pinned_ ? *pinned_ : none);
+}
+
+void ExprBuilder::setDeclared(SsaId id, const std::string& type) {
+    static const std::unordered_map<std::string, std::pair<CType, u8>> known = {
+        {"uint8_t", {CType::kUnsigned, 1}}, {"uint16_t", {CType::kUnsigned, 2}}, {"uint32_t", {CType::kUnsigned, 4}},
+        {"uint64_t", {CType::kUnsigned, 8}}, {"__uint128_t", {CType::kUnsigned, 16}}, {"int8_t", {CType::kSigned, 1}},
+        {"int16_t", {CType::kSigned, 2}}, {"int32_t", {CType::kSigned, 4}}, {"int64_t", {CType::kSigned, 8}},
+        {"bool", {CType::kSmall, 1}}};
+    const u8 width = valueWidth(id);
+    Text text;
+    text.width = width;
+    // A declared float holds its bits, and uintptr_t has the width of the host's pointer.
+    if (type == "float" || type == "double") text.type = CType::kUnsigned;
+    else if (type == "uintptr_t") text.type = width == sizeof(u64) ? CType::kUnsigned : CType::kUnknown;
+    else if (const auto found = known.find(type); found != known.end() &&
+             (found->second.first == CType::kSigned ? found->second.second == width : found->second.second <= width)) {
+        text.type = found->second.first;
+        text.width = found->second.second;
+    }
+    declared_[id] = text;
+}
+
 std::string ExprBuilder::name(SsaId id) const {
+    id = source(id);
     if (id == kNoValue || id >= function_.values.size()) return "?";
     const auto override = names_.find(id);
     if (override != names_.end()) return override->second;
@@ -142,104 +133,249 @@ bool ExprBuilder::needsStatement(SsaId id) const {
     if (v.defIndex >= function_.insns.size()) return false;
     const SsaInsn& definition = function_.insns[v.defIndex];
     const MintOp op = definition.op;
-    if (!liveFlagInputs_.empty() && !liveFlagInputs_[id] && writesX86Flag(function_, definition)) {
-        return false;
-    }
+    if (op == MintOp::kCopy && source(id) != id) return false;
     // One use can inline its unknown value. This also avoids printing an
     // unknown input to a pure expression whose result is never rendered.
     return materialized_.count(id) || v.uses > 1 || (op != MintOp::kUndefined && !isPure(op));
 }
 
-std::string ExprBuilder::value(SsaId id) {
-    if (id == kNoValue || id >= function_.values.size()) return "/*invalid*/0";
-    const SsaValue& v = function_.values[id];
-    if (v.def == SsaDef::kConstant || v.def == SsaDef::kEntry || v.def == SsaDef::kPhi) {
-        // Machine address arithmetic counts bytes, not C pointed-to elements.
-        if(numericPointers_.count(id))return "((uintptr_t)"+name(id)+")";
-        return name(id);
+bool ExprBuilder::reads(SsaId id, const std::set<SsaId>& variables) const {
+    if (variables.empty()) return false;
+    std::vector<SsaId> pending{id};
+    std::unordered_set<SsaId> seen;
+    while (!pending.empty()) {
+        const SsaId at = source(pending.back());
+        pending.pop_back();
+        if (at >= function_.values.size() || !seen.insert(at).second) continue;
+        if (variables.count(at)) return true;
+        const SsaValue& v = function_.values[at];
+        if (v.def != SsaDef::kInsn || v.defIndex >= function_.insns.size() || needsStatement(at)) continue;
+        for (SsaId use : function_.insns[v.defIndex].use) pending.push_back(use);
     }
-    if (needsStatement(id)) return numericPointers_.count(id) ? "((uintptr_t)"+name(id)+")" : name(id);
+    return false;
+}
+
+namespace {
+/// Drops one pair of parentheses around the whole expression.
+std::string bare(const std::string& text) {
+    if (text.size() < 2 || text.front() != '(' || text.back() != ')' || text.find('"') != std::string::npos) return text;
+    int depth = 0;
+    for (size_t at = 0; at + 1 < text.size(); ++at) {
+        depth += text[at] == '(' ? 1 : text[at] == ')' ? -1 : 0;
+        if (depth == 0) return text;
+    }
+    return text.substr(1, text.size() - 2);
+}
+}  // namespace
+
+std::string ExprBuilder::value(SsaId id) {
+    const Text text = render(id);
+    return text.type == CType::kUnsigned && text.width < valueWidth(id) ? unsignedText(text, valueWidth(id)) : text.code;
+}
+
+std::string ExprBuilder::assigned(SsaId id) { return bare(render(id).code); }
+
+std::string ExprBuilder::describe(SsaId id) {
+    const auto before = uncounted_;
+    const auto undefined = renderedUndefinedValues_.size();
+    std::string text = value(id);
+    uncounted_ = before;
+    renderedUndefinedValues_.resize(undefined);
+    return text;
+}
+
+std::string ExprBuilder::condition(SsaId id, bool negated) {
+    const SsaId at = source(id);
+    if (negated && at < function_.values.size() && function_.values[at].def == SsaDef::kInsn && !needsStatement(at)) {
+        const SsaInsn& test = function_.insns[function_.values[at].defIndex];
+        const auto inverse = [&](MintOp op, unsigned a, unsigned b) { return bare(comparison(op, test.use[a], test.use[b]).code); };
+        switch (test.op) {
+            case MintOp::kEqual: return inverse(MintOp::kNotEqual, 0, 1);
+            case MintOp::kNotEqual: return inverse(MintOp::kEqual, 0, 1);
+            case MintOp::kLessU: return inverse(MintOp::kLessEqU, 1, 0);
+            case MintOp::kLessS: return inverse(MintOp::kLessEqS, 1, 0);
+            case MintOp::kLessEqU: return inverse(MintOp::kLessU, 1, 0);
+            case MintOp::kLessEqS: return inverse(MintOp::kLessS, 1, 0);
+            default: break;
+        }
+    }
+    const std::string text = value(id);
+    if (!negated) return bare(text);
+    return text == name(id) ? "!" + text : "!(" + bare(text) + ")";
+}
+
+ExprBuilder::Text ExprBuilder::render(SsaId id) {
+    id = source(id);
+    if (id == kNoValue || id >= function_.values.size()) return {"/*invalid*/0"};
+    const SsaValue& v = function_.values[id];
+    const u8 width = valueWidth(id);
+    if (v.def == SsaDef::kConstant) {
+        Text text{name(id)};
+        if (!names_.count(id) && width <= 8 && (width == 8 || v.storage.offset >> (width * 8) == 0)) text.type = CType::kSmall;
+        return text;
+    }
+    const bool statement = needsStatement(id);
+    if (v.def == SsaDef::kEntry || v.def == SsaDef::kPhi || statement) {
+        if (v.uses == 0) uncounted_.insert(id);
+        if (reinterpreted_.count(id)) return {unsignedCast(width, name(id)), CType::kUnsigned, width, true};
+        // Machine address arithmetic counts bytes, not C pointed-to elements.
+        if (numericPointers_.count(id)) return {"((uintptr_t)" + name(id) + ")", width == 8 ? CType::kUnsigned : CType::kUnknown, width, true};
+        const auto declared = declared_.find(id);
+        if (declared == declared_.end()) return {name(id)};
+        return {name(id), declared->second.type, declared->second.width};
+    }
+    if (v.defIndex >= function_.insns.size()) return {name(id)};
+    const SsaInsn& insn = function_.insns[v.defIndex];
+    // Another value of a call or an intrinsic, or an effect, exists only after its statement.
+    if (insn.dest != id || (v.uses == 0 && insn.op != MintOp::kUndefined && !isPure(insn.op))) {
+        uncounted_.insert(id);
+        return {name(id)};
+    }
+    // An uncounted computation would be written again at every use.
+    if (v.uses == 0 && insn.op != MintOp::kUndefined) uncounted_.insert(id);
     // A cycle can only be reached through a phi, which is handled above, but the guard
     // stays: emitting an expression that contains itself would hang rather than fail.
-    if (!visiting_.insert(id).second) return name(id);
-    std::string result = name(id);
-    if (v.def == SsaDef::kInsn && v.defIndex < function_.insns.size()) {
-        result = operation(function_.insns[v.defIndex]);
-    }
+    if (!visiting_.insert(id).second) return {name(id)};
+    Text result = operation(insn);
     visiting_.erase(id);
     return result;
 }
 
-std::string ExprBuilder::operation(const SsaInsn& insn) {
+/// The expression as an operand inside parentheses of its own.
+std::string ExprBuilder::operand(const Text& text) { return text.cast ? bare(text.code) : text.code; }
+
+std::string ExprBuilder::unsignedText(const Text& text, unsigned bytes) {
+    return text.type == CType::kUnsigned && text.width == bytes ? text.code : unsignedCast(bytes, text.code);
+}
+
+std::string ExprBuilder::signedText(SsaId id) {
+    const u8 width = valueWidth(id);
+    const Text text = render(id);
+    const SsaId at = source(id);
+    if (text.type == CType::kSigned) return text.code;
+    if (text.type == CType::kSmall && at < function_.values.size() && function_.values[at].def == SsaDef::kConstant) {
+        const u64 bits = function_.values[at].storage.offset, sign = u64{1} << (width * 8 - 1);
+        if (!(bits & sign)) return text.code;
+        const u64 magnitude = (~bits + 1) & (sign - 1);
+        if (magnitude != 0) {  // The lowest value has no literal.
+            char buffer[32];
+            std::snprintf(buffer, sizeof(buffer), "-0x%llx%s", static_cast<unsigned long long>(magnitude), magnitude > 0x7fffffff ? "LL" : "");
+            return buffer;
+        }
+    }
+    return "(" + signedType(width) + ")" + text.code;
+}
+
+std::string ExprBuilder::arithmetic(const Text& a, const std::string& symbol, const Text& b, unsigned bytes) {
+    const auto exact = [&](const Text& text) { return text.type == CType::kUnsigned && text.width == bytes; };
+    const auto cast = [&](const Text& text) { return "(" + unsignedType(bytes) + ")" + text.code; };
+    // One operand of the unsigned type gives the other one that type too.
+    const bool neither = keepsValue(a) && !exact(a) && keepsValue(b) && !exact(b);
+    return "(" + (keepsValue(a) && !neither ? operand(a) : cast(a)) + " " + symbol + " " + (keepsValue(b) ? operand(b) : cast(b)) + ")";
+}
+
+ExprBuilder::Text ExprBuilder::comparison(MintOp op, SsaId a, SsaId b) {
+    const u8 width = valueWidth(a);
+    const auto literal = [&](SsaId id) {
+        id = source(id);
+        return id < function_.values.size() && function_.values[id].def == SsaDef::kConstant;
+    };
+    // A constant reads better on the right.
+    std::string sign = symbol(op);
+    if (op != MintOp::kEqual && op != MintOp::kNotEqual && literal(a) && !literal(b)) {
+        std::swap(a, b);
+        sign[0] = '>';
+    }
+    if (op == MintOp::kLessS || op == MintOp::kLessEqS)
+        return {"(" + signedText(a) + " " + sign + " " + signedText(b) + ")", CType::kSmall, 1};
+    const Text left = render(a), right = render(b);
+    const auto side = [&](const Text& text) { return keepsValue(text) ? operand(text) : "(" + unsignedType(width) + ")" + text.code; };
+    return {"(" + side(left) + " " + sign + " " + side(right) + ")", CType::kSmall, 1};
+}
+
+ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
+    rendered_.insert(insn.address);
     if (insn.op == MintOp::kUndefined) {
         renderedUndefinedValues_.push_back(insn.address);
-        return "op_undefined()";
+        return {"op_undefined()"};
     }
-    const std::string a = value(insn.use[0]);
-    const std::string b = value(insn.use[1]);
-    const std::string c = value(insn.use[2]);
-    if (insn.op == MintOp::kCopy) return a;
+    if (insn.op == MintOp::kCopy) return render(insn.use[0]);
     const u8 width = valueWidth(insn.dest);
     // Integer promotions otherwise evaluate an inlined 8/16-bit result as
     // signed int. Evaluate in an unsigned type and retain the machine width at
     // the result, even when no declaration stands between this op and its use.
     const u8 evalWidth = std::max<u8>(width, 4);
     const auto integerResult = [&](const std::string& expression) {
-        return width == evalWidth ? expression : unsignedCast(width, expression);
+        return Text{width == evalWidth ? expression : unsignedCast(width, expression), CType::kUnsigned, width, width != evalWidth};
     };
-    if (insn.op == MintOp::kNeg || insn.op == MintOp::kNot) {
-        const char operation = insn.op == MintOp::kNeg ? '-' : '~';
-        return integerResult("(" + std::string(1, operation) + unsignedCast(evalWidth, a) + ")");
-    }
-    if (insn.op == MintOp::kLoad) {
+    if (isComparison(insn.op)) return comparison(insn.op, insn.use[0], insn.use[1]);
+    if (insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) {
         // A recovered field reads as itself; the cast and the arithmetic are what
         // the field name replaces.
         const std::string field = fieldAccess(insn.use[0]);
-        if (!field.empty()) return field;
-        return "*(" + unsignedType(width) + "*)" + a;
+        if (!field.empty()) return {field};
     }
-    if(insn.op==MintOp::kAtomicLoad)return "__atomic_load_n(("+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), __ATOMIC_ACQUIRE)";
+    if (const Text exact = bitOperation(insn); !exact.code.empty()) return exact;
+
+    const Text ta = render(insn.use[0]), tb = render(insn.use[1]);
+    const auto wide = [&](const Text& text, unsigned slot) {
+        const u8 full = valueWidth(insn.use[slot]);
+        return text.type == CType::kUnsigned && text.width < full ? unsignedText(text, full) : text.code;
+    };
+    const std::string a = wide(ta, 0), b = wide(tb, 1);
+    if (insn.op == MintOp::kNeg || insn.op == MintOp::kNot) {
+        const char operation = insn.op == MintOp::kNeg ? '-' : '~';
+        return integerResult("(" + std::string(1, operation) + unsignedText(ta, evalWidth) + ")");
+    }
+    if (insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) {
+        if (width == 16) return {"op_vload(" + a + ")", CType::kUnsigned, 16};
+        return {"*(" + unsignedType(width) + "*)" + a, CType::kUnsigned, width};
+    }
+    if(insn.op==MintOp::kAtomicLoad)return {"__atomic_load_n(("+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), __ATOMIC_ACQUIRE)"};
     if(insn.op==MintOp::kAtomicAnd || insn.op==MintOp::kAtomicOr || insn.op==MintOp::kAtomicXor) {
         const auto operation=insn.op==MintOp::kAtomicAnd?"and":insn.op==MintOp::kAtomicOr?"or":"xor";
-        return std::string("__atomic_fetch_")+operation+"(("+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), "+b+", __ATOMIC_SEQ_CST)";
+        return {std::string("__atomic_fetch_")+operation+"(("+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), "+b+", __ATOMIC_SEQ_CST)"};
     }
-    if(insn.op==MintOp::kAtomicExchange || insn.op==MintOp::kAtomicAdd)return std::string(insn.op==MintOp::kAtomicExchange?"__atomic_exchange_n((":"__atomic_fetch_add((")+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), "+b+", __ATOMIC_SEQ_CST)";
+    if(insn.op==MintOp::kAtomicExchange || insn.op==MintOp::kAtomicAdd)return {std::string(insn.op==MintOp::kAtomicExchange?"__atomic_exchange_n((":"__atomic_fetch_add((")+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), "+b+", __ATOMIC_SEQ_CST)"};
     if (insn.op == MintOp::kSelect) {
-        return "(" + a + " ? " + unsignedCast(width, b) + " : " + unsignedCast(width, c) + ")";
+        const Text tc = render(insn.use[2]);
+        const auto exact = [&](const Text& text) { return text.type == CType::kUnsigned && text.width == width; };
+        const auto arm = [&](const Text& text) { return keepsValue(text) ? operand(text) : "(" + unsignedType(width) + ")" + text.code; };
+        const bool typed = width >= 4 && (exact(tb) || exact(tc) || !keepsValue(tb) || !keepsValue(tc));
+        return {"(" + operand(ta) + " ? " + arm(tb) + " : " + arm(tc) + ")", typed ? CType::kUnsigned : CType::kSmall, width};
     }
     // Shift counts are reduced modulo the destination bit width before the C
     // shift. Every lifter already masks, but raw IR and plugin-built IR do not
     // have to, and a C shift with an unreduced count is undefined for the host.
-    const std::string maskedCount = "(" + b + " & " + std::to_string(width * 8 - 1) + ")";
+    const auto shiftCount = [&]() -> std::string {
+        const SsaId count = source(insn.use[1]);
+        const unsigned bits = unsigned(width) * 8;
+        if (count < function_.values.size() && function_.values[count].def == SsaDef::kConstant && tb.type == CType::kSmall)
+            return std::to_string(function_.values[count].storage.offset % bits);
+        return "(" + b + " & " + std::to_string(bits - 1) + ")";
+    };
     if (insn.op == MintOp::kShrS) {
         // The opcode interprets these bits as signed even if the ABI argument
         // or temporary is unsigned. The result returns to the same bit width.
-        return "((" + unsignedType(width) + ")((" + signedType(width) + ")" + a + " >> " +
-               maskedCount + "))";
-    }
-    if (insn.op == MintOp::kLessS || insn.op == MintOp::kLessEqS) {
-        const std::string cast = "(" + signedType(valueWidth(insn.use[0])) + ")";
-        return "(" + cast + a + " " + symbol(insn.op) + " " + cast + b + ")";
+        // A literal is an int, and the count may exceed its width.
+        const std::string shifted = ta.type == CType::kSmall ? "(" + signedType(width) + ")" + ta.code : signedText(insn.use[0]);
+        return {unsignedCast(width, "(" + shifted + " >> " + shiftCount() + ")"), CType::kUnsigned, width, true};
     }
     // Division and remainder are written in C rather than kept as helpers: the
     // helper name alone made the emitted unit fail to compile. The host traps
     // where the machine traps — a zero divisor, and INT_MIN / -1 for the signed
     // forms — and nothing here invents a result for those.
-    if (insn.op == MintOp::kDivU || insn.op == MintOp::kRemU) {
-        return integerResult("(" + unsignedCast(evalWidth, a) + " " +
-                             (insn.op == MintOp::kDivU ? "/" : "%") + " " +
-                             unsignedCast(evalWidth, b) + ")");
-    }
+    if (insn.op == MintOp::kDivU || insn.op == MintOp::kRemU)
+        return integerResult(arithmetic(ta, insn.op == MintOp::kDivU ? "/" : "%", tb, evalWidth));
     if (insn.op == MintOp::kDivS || insn.op == MintOp::kRemS) {
         // Sign-extend each operand from its own width first: the operand type is
         // unsigned, so a plain cast would read 0xFF as 255, not -1.
-        const auto signedOperand = [&](const std::string& text, SsaId id) {
-            return "((" + signedType(evalWidth) + ")(" + signedType(valueWidth(id)) + ")" +
-                   text + ")";
+        const auto signedOperand = [&](SsaId id) {
+            const std::string text = signedText(id);
+            return valueWidth(id) == evalWidth ? text : "(" + signedType(evalWidth) + ")" + text;
         };
-        return integerResult("(" + signedOperand(a, insn.use[0]) + " " +
-                             (insn.op == MintOp::kDivS ? "/" : "%") + " " +
-                             signedOperand(b, insn.use[1]) + ")");
+        return integerResult(unsignedCast(evalWidth, "(" + signedOperand(insn.use[0]) + " " +
+                             (insn.op == MintOp::kDivS ? "/" : "%") + " " + signedOperand(insn.use[1]) + ")"));
     }
     if (insn.op == MintOp::kDivWideU || insn.op == MintOp::kRemWideU ||
         insn.op == MintOp::kDivWideS || insn.op == MintOp::kRemWideS) {
@@ -249,58 +385,162 @@ std::string ExprBuilder::operation(const SsaInsn& insn) {
         // still a host truncation here, never a silently widened value.
         const bool signedWide = insn.op == MintOp::kDivWideS || insn.op == MintOp::kRemWideS;
         const bool remainder = insn.op == MintOp::kRemWideU || insn.op == MintOp::kRemWideS;
-        const std::string wide = signedWide ? "__int128" : "unsigned __int128";
+        const std::string wideType = signedWide ? "__int128" : "unsigned __int128";
         const std::string narrow = signedWide ? signedType(width) : unsignedType(width);
         // Concatenate in the unsigned doubled type first: shifting a negative
         // signed value is implementation-defined in C. A signed dividend is then
         // sign-extended from twice the width by subtracting 2^bits where the sign
         // bit is set, which keeps the conversion value-preserving.
-        const std::string concatenated = "((((unsigned __int128)" + unsignedCast(width, b) +
+        const std::string concatenated = "((((unsigned __int128)" + unsignedText(tb, width) +
             " << " + std::to_string(unsigned(width) * 8) + ") | (unsigned __int128)" +
-            unsignedCast(width, a) + "))";
+            unsignedText(ta, width) + "))";
         const unsigned bits = unsigned(width) * 16;
         const std::string dividend = !signedWide || bits == 128
             ? (signedWide ? "((__int128)" + concatenated + ")" : concatenated)
             : "((__int128)" + concatenated + " - (__int128)(((unsigned __int128)" + concatenated +
               " >> " + std::to_string(bits - 1) + ") & 1) * (__int128)(((unsigned __int128)1) << " +
               std::to_string(bits) + "))";
-        const std::string quotient = "(" + dividend + (remainder ? " % " : " / ") + "(" + wide +
-            ")(" + narrow + ")" + unsignedCast(width, c) + ")";
-        return unsignedCast(width, quotient);
+        const std::string quotient = "(" + dividend + (remainder ? " % " : " / ") + "(" + wideType +
+            ")(" + narrow + ")" + unsignedText(render(insn.use[2]), width) + ")";
+        return {unsignedCast(width, quotient), CType::kUnsigned, width};
     }
     if (insn.op == MintOp::kSignExt) {
         // SSA stores bits. Only the conversion reads the source as signed.
-        return unsignedCast(width, "(" + signedType(valueWidth(insn.use[0])) + ")" + a);
+        return {unsignedCast(width, signedText(insn.use[0])), CType::kUnsigned, width, true};
     }
-    if (insn.op == MintOp::kZeroExt || insn.op == MintOp::kTrunc) {
-        return unsignedCast(width, a);
+    // The value is the same; the reader widens it where the type matters.
+    if (insn.op == MintOp::kZeroExt)
+        return keepsValue(ta) ? ta : Text{unsignedCast(valueWidth(insn.use[0]), ta.code), CType::kUnsigned, valueWidth(insn.use[0]), true};
+    if (insn.op == MintOp::kTrunc && ta.type == CType::kUnsigned && ta.width <= width) return ta;
+    if (insn.op == MintOp::kTrunc) return {unsignedCast(width, ta.code), CType::kUnsigned, width, true};
+    const auto typedOperand = [&](const Text& text) {
+        return text.type == CType::kUnsigned && text.width == evalWidth ? operand(text) : "(" + unsignedType(evalWidth) + ")" + text.code;
+    };
+    if (insn.op == MintOp::kShl) return integerResult("(" + typedOperand(ta) + " << " + shiftCount() + ")");
+    if (insn.op == MintOp::kShrU) {
+        // A promoted operand is not negative, so the shift brings in zeros.
+        if (width < 4 && keepsValue(ta)) return {"(" + operand(ta) + " >> " + shiftCount() + ")", CType::kSmall, width};
+        return integerResult("(" + typedOperand(ta) + " >> " + shiftCount() + ")");
     }
     if (const char* op = symbol(insn.op)) {
-        if (isComparison(insn.op)) {
-            const u8 operandWidth = valueWidth(insn.use[0]);
-            return "(" + unsignedCast(operandWidth, a) + " " + op + " " +
-                   unsignedCast(operandWidth, b) + ")";
+        const bool bitwise = insn.op == MintOp::kAnd || insn.op == MintOp::kOr || insn.op == MintOp::kXor;
+        if (width < 4 && keepsValue(ta) && keepsValue(tb)) {
+            if (bitwise) return {"(" + operand(ta) + " " + op + " " + operand(tb) + ")", CType::kSmall, width};
+            // Neither the sum nor the difference leaves int, and the cast reduces it.
+            if (insn.op != MintOp::kMul || width == 1) return integerResult("(" + operand(ta) + " " + op + " " + operand(tb) + ")");
         }
-        if (insn.op == MintOp::kShl || insn.op == MintOp::kShrU) {
-            return integerResult("(" + unsignedCast(evalWidth, a) + " " + op + " " +
-                                 maskedCount + ")");
+        // Adding a negative constant is a subtraction.
+        const SsaId right = source(insn.use[1]);
+        if (width <= 8 && (insn.op == MintOp::kAdd || insn.op == MintOp::kSub) && tb.type == CType::kSmall &&
+            right < function_.values.size() && function_.values[right].def == SsaDef::kConstant) {
+            const u64 bits = function_.values[right].storage.offset, sign = u64{1} << (width * 8 - 1);
+            const u64 magnitude = (~bits + 1) & (sign - 1);
+            if ((bits & sign) && magnitude != 0) {
+                char buffer[32];
+                std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(magnitude));
+                return integerResult(arithmetic(ta, insn.op == MintOp::kAdd ? "-" : "+", {buffer, CType::kSmall, width}, evalWidth));
+            }
         }
-        return integerResult("(" + unsignedCast(evalWidth, a) + " " + op + " " +
-                             unsignedCast(evalWidth, b) + ")");
+        return integerResult(arithmetic(ta, op, tb, evalWidth));
     }
-    if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd) return "call(" + a + ")";
+    if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd) return {"call(" + a + ")"};
 
-    // Everything with no operator spelling — carry and overflow tests, rotates,
-    // count-leading-zeros, the multiply-high pair — becomes a named helper rather
-    // than a bare identifier. Returning the destination's name here was silently
+    // Everything with no operator spelling — floating point and vector operations —
+    // becomes a named helper rather than a bare identifier. Returning the destination's name here was silently
     // producing C that referenced a variable nothing declared or assigned.
-    std::string call = "op_" + std::string(opName(insn.op)) + "(";
+    std::string call = helperName(insn) + "(";
     const unsigned arity = opInfo(insn.op).sources;
     for (unsigned slot = 0; slot < arity; ++slot) {
         if (slot != 0) call += ", ";
-        call += slot == 0 ? a : (slot == 1 ? b : c);
+        call += slot == 0 ? a : slot == 1 ? b : value(insn.use[2]);
     }
-    return call + ")";
+    const bool test = insn.op == MintOp::kFloatEqual || insn.op == MintOp::kFloatLess || insn.op == MintOp::kFloatUnordered;
+    return {call + ")", test ? CType::kSmall : CType::kUnknown, width};
+}
+
+std::string ExprBuilder::helperName(const SsaInsn& insn) const {
+    std::string name = "op_" + std::string(opName(insn.op));
+    const auto bits = [](u8 bytes) { return std::to_string(unsigned(bytes) * 8); };
+    const std::string from = bits(valueWidth(insn.use[0])), to = bits(valueWidth(insn.dest));
+    switch (insn.op) {
+        case MintOp::kFloatAdd: case MintOp::kFloatSub: case MintOp::kFloatMul: case MintOp::kFloatDiv:
+        case MintOp::kFloatSqrt: case MintOp::kFloatAbs: case MintOp::kFloatNeg: case MintOp::kFloatCmp:
+        case MintOp::kFloatEqual: case MintOp::kFloatLess: case MintOp::kFloatUnordered: case MintOp::kFloatFma:
+        case MintOp::kFloatRound:
+            return name + from;
+        case MintOp::kIntToFloat: case MintOp::kIntToFloatU: case MintOp::kFloatConvert:
+            return name + from + "_" + to;
+        case MintOp::kFloatToInt: case MintOp::kFloatToIntU:
+            // Out-of-range inputs give a different integer on every target.
+            name += from + "_" + to;
+            switch (function_.arch) {
+                case Arch::kX86_64: case Arch::kX86_32: return name + "_x86";
+                case Arch::kRiscV64: case Arch::kRiscV32: return name + "_riscv";
+                default: return name + "_arm";
+            }
+        default: return insn.laneWidth ? name + bits(insn.laneWidth) : name;
+    }
+}
+
+ExprBuilder::Text ExprBuilder::bitOperation(const SsaInsn& insn) {
+    switch (insn.op) {
+        case MintOp::kCarryAdd: case MintOp::kBorrowSub: case MintOp::kOverflowAdd: case MintOp::kOverflowSub:
+        case MintOp::kMulHiU: case MintOp::kMulHiS: case MintOp::kRotL: case MintOp::kRotR: case MintOp::kPopCount:
+        case MintOp::kClz: case MintOp::kCtz: case MintOp::kByteSwap: case MintOp::kBitReverse: break;
+        default: return {};
+    }
+    const u8 width = valueWidth(insn.dest);
+    const u8 operand = valueWidth(insn.use[0]);
+    if (operand == 0 || operand > 8 || width > 8) return {};
+    const unsigned bits = unsigned(operand) * 8;
+    const std::string a = unsignedText(render(insn.use[0]), operand);
+    const bool wide = operand == 8;
+    const auto result = [&](const std::string& expression) { return Text{unsignedCast(width, expression), CType::kUnsigned, width, true}; };
+    const auto test = [&](const std::string& expression) { return Text{expression, CType::kSmall, width}; };
+    const auto second = [&] { return unsignedText(render(insn.use[1]), operand); };
+    switch (insn.op) {
+        // a + b carries out exactly when a exceeds the distance left above b.
+        case MintOp::kCarryAdd: return test("(" + a + " > " + unsignedCast(operand, "(~" + second() + ")") + ")");
+        case MintOp::kBorrowSub: return test("(" + a + " < " + second() + ")");
+        case MintOp::kOverflowAdd:
+        case MintOp::kOverflowSub: {
+            // The exact result fits the signed width when biasing it by half the
+            // range leaves no bits above that width.
+            const std::string exact = wide ? "__int128" : "int64_t";
+            const std::string half = wide ? "((__int128)1 << 63)" : "((int64_t)1 << " + std::to_string(bits - 1) + ")";
+            return test("(((" + std::string(wide ? "unsigned __int128" : "uint64_t") + ")((" + exact + ")" + signedText(insn.use[0]) +
+                        (insn.op == MintOp::kOverflowAdd ? " + " : " - ") + "(" + exact + ")" + signedText(insn.use[1]) + " + " +
+                        half + ") >> " + std::to_string(bits) + ") != 0)");
+        }
+        case MintOp::kMulHiU:
+        case MintOp::kMulHiS: {
+            const bool isSigned = insn.op == MintOp::kMulHiS;
+            const std::string doubled = isSigned ? (wide ? "__int128" : "int64_t") : (wide ? "unsigned __int128" : "uint64_t");
+            const auto factor = [&](SsaId id) {
+                return "(" + doubled + ")" + (isSigned ? signedText(id) : unsignedText(render(id), operand));
+            };
+            return result("((" + factor(insn.use[0]) + " * " + factor(insn.use[1]) + ") >> " + std::to_string(bits) + ")");
+        }
+        case MintOp::kRotL:
+        case MintOp::kRotR: {
+            const std::string b = value(insn.use[1]), mask = std::to_string(bits - 1);
+            const std::string count = "((uint32_t)" + b + " & " + mask + ")";
+            const std::string rest = "((0u - (uint32_t)" + b + ") & " + mask + ")";
+            const bool left = insn.op == MintOp::kRotL;
+            return result("((" + a + " << " + (left ? count : rest) + ") | (" + a + " >> " + (left ? rest : count) + "))");
+        }
+        case MintOp::kPopCount: return result("__builtin_popcountll(" + a + ")");
+        // The builtins are undefined at zero; the opcode counts the whole width there.
+        case MintOp::kClz:
+            return result("(" + a + " ? __builtin_clzll(" + a + ") - " + std::to_string(64 - bits) + " : " + std::to_string(bits) + ")");
+        case MintOp::kCtz:
+            return result("(" + a + " ? __builtin_ctzll(" + a + ") : " + std::to_string(bits) + ")");
+        case MintOp::kByteSwap:
+            if (operand == 1) return {};
+            return result("__builtin_bswap" + std::to_string(bits) + "(" + a + ")");
+        // A Clang builtin; other compilers have no spelling for it.
+        default: return result("__builtin_bitreverse" + std::to_string(bits) + "(" + a + ")");
+    }
 }
 
 u8 ExprBuilder::valueWidth(SsaId id) const {
@@ -308,6 +548,6 @@ u8 ExprBuilder::valueWidth(SsaId id) const {
     return function_.values[id].storage.size;
 }
 
-std::string ExprBuilder::instruction(const SsaInsn& insn) { return operation(insn); }
+std::string ExprBuilder::instruction(const SsaInsn& insn) { return bare(operation(insn).code); }
 
 }  // namespace mint

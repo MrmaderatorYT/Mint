@@ -8,7 +8,7 @@ std::vector<Varnode> abiResultRegisters(Arch arch) {
     std::vector<Varnode> result;
     if(arch==Arch::kAArch64) {result={Varnode::reg(arm64::kXn(0),8),Varnode::reg(arm64::kXn(1),8)};for(unsigned n=0;n<4;++n)result.push_back(Varnode::reg(arm64::kVn(n),16));}
     else if(arch==Arch::kX86_64 || arch==Arch::kX86_32) {const u8 word=arch==Arch::kX86_32?4:8;result={Varnode::reg(x86::kRax,word),Varnode::reg(x86::kRdx,word),Varnode::reg(x86::kXmmN(0),16),Varnode::reg(x86::kXmmN(1),16)};}
-    else if(arch==Arch::kArm32 || arch==Arch::kThumb)result={Varnode::reg(arm32::kRn(0),4),Varnode::reg(arm32::kRn(1),4)};
+    else if(arch==Arch::kArm32 || arch==Arch::kThumb){result={Varnode::reg(arm32::kRn(0),4),Varnode::reg(arm32::kRn(1),4)};for(unsigned n=0;n<4;++n)result.push_back(Varnode::reg(arm32::kV0+n*16,16));}
     else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64){const u8 word=arch==Arch::kRiscV32?4:8;result={Varnode::reg(riscv::kXn(10),word),Varnode::reg(riscv::kXn(11),word),Varnode::reg(riscv::kF0+80,8),Varnode::reg(riscv::kF0+88,8)};}
     else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)&&custom.return_register_offset!=UINT32_MAX)result.push_back(Varnode::reg(custom.return_register_offset,custom.pointer_size));}
     return result;
@@ -26,7 +26,7 @@ std::vector<Varnode> abiResultRegisters(Arch arch) {
 /// destroyed it produces a silently wrong dependency; believing it was destroyed
 /// when it survived costs one redundant value and nothing else. Only the direction
 /// that cannot produce a wrong answer is acceptable as a default.
-std::vector<Varnode> abiCallerSavedRegisters(Arch arch) {
+std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi) {
     std::vector<Varnode> units;
     if(static_cast<u8>(arch)>=128) {
         MintArchitectureSemanticsV2 custom{};
@@ -48,13 +48,15 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch) {
     if (arch == Arch::kX86_64) {
         for (u64 offset : {x86::kRax, x86::kRcx, x86::kRdx, x86::kRsi, x86::kRdi,
                            x86::kGpr(8), x86::kGpr(9), x86::kGpr(10), x86::kGpr(11)}) {
+            // Windows x64 preserves rsi, rdi and xmm6 to xmm15.
+            if (windowsAbi && (offset == x86::kRsi || offset == x86::kRdi)) continue;
             units.push_back(Varnode::reg(offset, 8));
         }
         for (u64 offset : {x86::kFlagCf, x86::kFlagPf, x86::kFlagAf, x86::kFlagZf,
                            x86::kFlagSf, x86::kFlagOf}) {
             units.push_back(Varnode::reg(offset, 1));
         }
-        for (unsigned n = 0; n < 16; ++n) units.push_back(Varnode::reg(x86::kXmmN(n), 16));
+        for (unsigned n = 0; n < (windowsAbi ? 6u : 16u); ++n) units.push_back(Varnode::reg(x86::kXmmN(n), 16));
         return units;
     }
     if(arch==Arch::kX86_32) {
@@ -65,8 +67,8 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch) {
         for(unsigned n:{0,1,2,3,12,14})units.push_back(Varnode::reg(arm32::kRn(n),4));
         for(u64 flag=arm32::kFlagN;flag<=arm32::kFlagV;++flag)units.push_back(Varnode::reg(flag,1));
         units.push_back(Varnode::reg(arm32::kFpscr,4));
-        // Whole Q units, conservatively including ABI-dependent VFP argument state.
-        for(unsigned n=0;n<16;++n)units.push_back(Varnode::reg(arm32::kV0+n*16,16));
+        // Whole Q units. Every AAPCS32 variant preserves d8 to d15, which are q4 to q7.
+        for(unsigned n=0;n<16;++n)if(n<4||n>7)units.push_back(Varnode::reg(arm32::kV0+n*16,16));
     } else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64) {
         const u8 word=arch==Arch::kRiscV32?4:8;
         for(unsigned n:{1,5,6,7,10,11,12,13,14,15,16,17,28,29,30,31})units.push_back(Varnode::reg(riscv::kXn(n),word));
@@ -106,6 +108,7 @@ std::string arm64Name(u64 offset, u8 size) {
     if (offset == arm64::kFlagC) return "C";
     if (offset == arm64::kFlagV) return "V";
     if (offset == arm64::kFpsr) return "fpsr";
+    if (offset == arm64::kTpidr) return "tpidr_el0";
 
     if (offset >= arm64::kV0 && offset < arm64::kFpsr) {
         const u64 relative = offset - arm64::kV0;

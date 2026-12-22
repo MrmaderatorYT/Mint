@@ -489,6 +489,27 @@ void incrementalRenderScope() {
             "the fallback discards IR keys outside the patched function");
 }
 
+// Function B stops returning: its caller loses the code behind the call, and only then.
+void calleeStopsReturning() {
+    Workspace workspace(fixture());
+    const std::string ends = "the callee does not return";
+    std::string before;
+    {
+        Session session;
+        openAndDiscover(session, workspace);
+        before = session.decompiledCFor(kEntryA);
+        require(before.find(ends) == std::string::npos, "a returning callee does not end its caller");
+        okay(session.editAnnotation(kEntryB + 4, "patch", "00 00 00 14"), "patch the callee's return into a loop");
+        require(session.decompiledCFor(kEntryA).find(ends) != std::string::npos, "the caller ends at a callee that never returns");
+        okay(session.undoEdit(false), "undo the patch");
+        require(session.decompiledCFor(kEntryA) == before, "undo restores the caller");
+        okay(session.editAnnotation(kEntryB + 4, "patch", "00 00 00 14"), "patch the callee again");
+    }
+    Session reopened;
+    openAndDiscover(reopened, workspace);
+    require(reopened.decompiledCFor(kEntryA).find(ends) != std::string::npos, "a reopened Program derives it again");
+}
+
 void patchSpansFunctions() {
     auto input = fixture();
     const Address adjacent = kEntryA + 8;
@@ -649,7 +670,7 @@ void boundaryMovesOwnership() {
     Session session;
     openAndDiscover(session, workspace);
     const auto wholeFunction = session.decompiledCFor(kEntryA);
-    require(wholeFunction.find("block_0") != std::string::npos, "the address renders inside its whole function");
+    require(wholeFunction.find("return") != std::string::npos, "the address renders inside its whole function");
     // 0x1004 is the `ret` of function A; seeding it as a function splits it off.
     const Address split = 0x1004;
     okay(session.editAnnotation(split, "function", "code"), "seed a boundary inside function A");
@@ -658,7 +679,7 @@ void boundaryMovesOwnership() {
     const auto* old = session.analyzer().functionAt(kEntryA);
     require(old && old->highAddress == split, "the old owner no longer covers the address");
     const auto splitText = session.decompiledCFor(split);
-    require(splitText != wholeFunction && splitText.find("block_0") != std::string::npos,
+    require(splitText != wholeFunction && splitText.find("return") != std::string::npos,
             "the moved address renders the new owner's own body:\n" + splitText);
 }
 
@@ -720,6 +741,7 @@ int main() {
     functionScope();
     incrementalRenderScope();
     patchSpansFunctions();
+    calleeStopsReturning();
     patchSpansCodeAndData();
     noEffect();
     boundaryVersusPatch();

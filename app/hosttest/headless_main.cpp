@@ -78,6 +78,7 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
                 std::string("decompilation: ") + decompileStatusName(report.status));
         }
     }
+    else if(op=="pseudo-map") {std::string rows;(void)session.decompileReportFor(address(arg)).text(&rows);std::cout<<rows;}
     else if(op=="ir")std::cout<<session.irTextFor(address(arg));
     else if(op=="derived-status")std::cout<<session.derivedStatusText();
     else if(op=="analysis-option") {
@@ -119,12 +120,19 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
     }
     else if(op=="debug-connect") {std::string port,backend,ack;input>>port>>backend>>ack;const auto number=address(port);if(number>65535)throw std::runtime_error("invalid debugger port");if(backend!="rsp" && backend!="dap")throw std::runtime_error("debug backend must be rsp or dap");checked(session.connectDebugger(arg,static_cast<u32>(number),backend=="dap",ack=="ack-plaintext"));}
     else if(op=="debug") {std::string at,value;input>>at>>value;std::string text;checked(session.debuggerCommand(arg,at.empty()?0:address(at),value.empty()?0:address(value),&text));std::cout<<text;}
+    else if(op=="layouts")std::cout<<session.layoutSuggestionsText(address(arg));
+    else if(op=="accept-layout") {std::string identity,name;input>>identity>>name;checked(session.acceptLayout(address(arg),identity,name));}
     else if(op=="type") {auto rest=remainder(input);checked(session.defineType(arg+(rest.empty()?"":" "+rest)));}
     else if(op=="observe-type") {std::string confidence;input>>confidence;auto rest=remainder(input);const auto number=confidence.empty()?0:address(confidence);if(number>100)throw std::runtime_error("confidence must be 0..100");checked(session.observeType(address(arg),rest,static_cast<u8>(number)));}
     else if(op=="erase-type")checked(session.eraseType(arg));
     else if(op=="cxx")std::cout<<cxxMetadataText(session.image());
     else if(op=="dwarf")std::cout<<session.debugInfoText();
     else if(op=="source")std::cout<<session.sourceLocationText(address(arg))<<'\n';
+    else if(op=="source-map")std::cout<<session.sourceNavigationText(address(arg));
+    else if(op=="source-text") {std::string context;input>>context;const auto lines=context.empty()?3:address(context);if(lines>1000)throw std::runtime_error("source context must be 0..1000");std::cout<<session.sourceExcerpt(address(arg),static_cast<u32>(lines));}
+    else if(op=="source-lines") {const auto colon=arg.rfind(':');if(colon==std::string::npos)throw std::runtime_error("source-lines needs FILE:LINE");const auto line=address(arg.substr(colon+1));if(line>0xffffffffu)throw std::runtime_error("invalid line");std::cout<<session.sourceLinesText(arg.substr(0,colon),static_cast<u32>(line));}
+    else if(op=="source-root")checked(session.setSourceRoot(arg,remainder(input)));
+    else if(op=="source-roots") {for(const auto& root:session.sourceRoots())std::cout<<root.from<<'\t'<<root.to<<'\n';}
     else if(op=="plugins")std::cout<<session.pluginCommandsText();
     else if(op=="plugin-recovery")std::cout<<session.pluginRecoveryText();
     else if(op=="plugin-diagnostics")std::cout<<session.pluginDiagnosticsText();
@@ -175,8 +183,8 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
 }
 int main(int argc,char** argv) {
     if(argc<2){std::cerr<<"mint_headless INPUT [--project PROGRAM] [--raw ARCH BASE ENTRY [--raw-endian little|big] | --macho ARCH] [--script FILE] [--lua FILE] [--allow-edits] [--accept-candidates] [--plugin PATH --trust-native] [COMMAND...]\n"
-        "Read: summary functions listing decompile completeness contract-profiles ir derived-status cfg refs provenance recovery search types types-c prototypes abi locals signatures cxx dwarf source json diff\n"
-        "Program: type erase-type import-library import-debug local local-clear edit edit-batch undo redo reanalyze discard-cache analysis-option asm-preview asm export-patched\n"
+        "Read: summary functions listing decompile pseudo-map completeness contract-profiles ir derived-status cfg refs provenance recovery search types types-c prototypes abi locals layouts signatures cxx dwarf source source-map source-text source-lines source-roots json diff\n"
+        "Program: type accept-layout erase-type import-library import-debug source-root local local-clear edit edit-batch undo redo reanalyze discard-cache analysis-option asm-preview asm export-patched\n"
         "Tracking: compare-open compare-project compare-confirm compare-save compare-load compare-diff compare-preview compare-apply\n"
         "Extensions: plugins plugin-recovery plugin-diagnostics plugin-unload plugin-run debug-connect debug\n"
         "Lua: text-only, bounded and read-only unless --allow-edits. --plugin without --trust-native only previews and registers nothing; trusted plugins are unrestricted native code, not sandboxed. Debugger sockets require explicit numeric endpoints.\n"

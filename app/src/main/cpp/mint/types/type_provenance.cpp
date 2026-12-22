@@ -41,6 +41,7 @@ std::string caveatSuffix(u8 caveats) {
     std::string result;
     if (caveats & kCaveatStaleImport) result += ", stale import";
     if (caveats & kCaveatUnsupportedEncoding) result += ", unsupported encoding";
+    if (caveats & kCaveatObservedFields) result += ", only the fields in use are known";
     return result;
 }
 
@@ -61,6 +62,7 @@ const char* typeProvenanceCaveatName(u8 caveat) {
     switch (caveat) {
         case kCaveatStaleImport: return "stale import";
         case kCaveatUnsupportedEncoding: return "unsupported encoding";
+        case kCaveatObservedFields: return "only the fields in use are known";
         default: return "none";
     }
 }
@@ -315,6 +317,7 @@ std::string TypeProvenance::serialize() const {
         result += rankLetter(fact.rank);
         if (fact.caveats & kCaveatStaleImport) result += '1';
         if (fact.caveats & kCaveatUnsupportedEncoding) result += '2';
+        if (fact.caveats & kCaveatObservedFields) result += '3';
         if (fact.confidence) result += ";c" + std::to_string(unsigned(fact.confidence));
         if (!fact.dependencies.empty()) {
             result += ";d";
@@ -355,10 +358,11 @@ Status TypeProvenance::deserialize(const std::string& text) {
         u8 caveats = kCaveatNone;
         const auto digits = flags.substr(1);
         if (!digits.empty()) {
-            if (!onlyDigits(digits) || digits.size() > 2) return bad("invalid caveat digits");
+            if (!onlyDigits(digits) || digits.size() > 3) return bad("invalid caveat digits");
             for (char digit : digits) {
                 const u8 bit = digit == '1' ? kCaveatStaleImport
-                              : digit == '2' ? kCaveatUnsupportedEncoding : kCaveatNone;
+                              : digit == '2' ? kCaveatUnsupportedEncoding
+                              : digit == '3' ? kCaveatObservedFields : kCaveatNone;
                 if (!bit) return bad("unknown caveat digit");
                 caveats |= bit;
             }

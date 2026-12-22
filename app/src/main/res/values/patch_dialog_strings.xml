@@ -48,4 +48,18 @@
     <string name="address_show_pseudo_c">Show in Pseudo-C</string>
     <string name="address_empty_override">Empty value removes the override</string>
     <string name="address_save">Save</string>
+    <string name="address_show_ir">Show in IR</string>
+    <string name="address_show_cfg">Show in CFG</string>
+    <string name="address_show_source">Show source line</string>
+    <string name="source_title">Source line</string>
+    <string name="source_none">The debug data has no source line for this address.</string>
+    <string name="source_ambiguous">The debug data gives several places</string>
+    <string name="source_no_line">The compiler made this code; it has no source line.</string>
+    <string name="source_unsafe_path">This recorded path leads outside its own folder, so Mint does not open it.</string>
+    <string name="source_choose_folder">Mint does not open paths recorded in the binary. Choose the folder with the source code.</string>
+    <string name="source_file_missing">The chosen folder no longer has this file.</string>
+    <string name="source_other_version">The file is shorter than this line number. It may be another version.</string>
+    <string name="source_not_in_folder">This folder does not contain the file.</string>
+    <string name="source_choose">Choose folder</string>
+    <string name="source_other_folder">Other folder</string>
 </resources>

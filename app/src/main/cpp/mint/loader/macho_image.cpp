@@ -340,7 +340,8 @@ Status ElfImage::loadMachO64(ByteView file) {
         u64 cursor = 0, segment = ~u64{0}, segmentOffset = 0; u8 type = 1; i64 ordinal = 0, addend = 0;
         std::string symbol; std::vector<ElfRelocation> pending;
         bool valid = stream.size() == streamSize && streamSize <= 16 * 1024 * 1024, done = false;
-        auto advance = [&](u64 delta) { if (delta > ~u64{0} - segmentOffset) return false; segmentOffset += delta; return true; };
+        // Linkers go backwards with a wrapping distance; emit() checks where the slot ends up.
+        auto advance = [&](u64 delta) { segmentOffset += delta; return true; };
         auto emit = [&]() {
             const u64 width = type == 1 ? pointerWidth : 4;
             if (segment >= fileSegments.size() || (type != 1 && type != 2 && type != 3) || symbol.empty() ||
@@ -367,10 +368,10 @@ Status ElfImage::loadMachO64(ByteView file) {
                 case 0x70: segment = immediate; valid = readDelta(stream, &cursor, &segmentOffset); break;
                 case 0x80: valid = readDelta(stream, &cursor, &value) && advance(value); break;
                 case 0x90: valid = emit() && advance(pointerWidth); done = false; break;
-                case 0xa0: valid = emit() && readDelta(stream, &cursor, &value) && value <= ~u64{0} - pointerWidth && advance(value + pointerWidth); done = false; break;
+                case 0xa0: valid = emit() && readDelta(stream, &cursor, &value) && advance(value + pointerWidth); done = false; break;
                 case 0xb0: valid = emit() && advance((immediate + 1) * pointerWidth); done = false; break;
                 case 0xc0:
-                    valid = readDelta(stream, &cursor, &count) && readDelta(stream, &cursor, &skip) && count <= 131072 && skip <= ~u64{0} - pointerWidth;
+                    valid = readDelta(stream, &cursor, &count) && readDelta(stream, &cursor, &skip) && count <= 131072;
                     for (u64 n = 0; valid && n < count; ++n) valid = emit() && advance(skip + pointerWidth);
                     done = false; break;
                 default: valid = false; break;
@@ -383,7 +384,8 @@ Status ElfImage::loadMachO64(ByteView file) {
         if (!rebaseSize) return;
         ByteView stream = file.subview(rebaseOffset, rebaseSize); u64 cursor = 0, segment = ~u64{0}, segmentOffset = 0;
         u8 type = 1; std::vector<ElfRelocation> pending; bool valid = stream.size() == rebaseSize && rebaseSize <= 16 * 1024 * 1024, done = false;
-        auto advance = [&](u64 delta) { if (delta > ~u64{0} - segmentOffset) return false; segmentOffset += delta; return true; };
+        // Linkers go backwards with a wrapping distance; emit() checks where the slot ends up.
+        auto advance = [&](u64 delta) { segmentOffset += delta; return true; };
         auto emit = [&]() {
             if (segment >= fileSegments.size() || type != 1 || pending.size() >= 131072) return false;
             const auto& mapped = fileSegments[segment]; Address target = 0;
@@ -403,20 +405,23 @@ Status ElfImage::loadMachO64(ByteView file) {
                 case 0x40: valid = advance(immediate * pointerWidth); break;
                 case 0x50: for (u8 n = 0; valid && n < immediate; ++n) valid = emit() && advance(pointerWidth); break;
                 case 0x60: valid = readDelta(stream, &cursor, &count) && count <= 131072; for (u64 n = 0; valid && n < count; ++n) valid = emit() && advance(pointerWidth); break;
-                case 0x70: valid = emit() && readDelta(stream, &cursor, &value) && value <= ~u64{0} - pointerWidth && advance(value + pointerWidth); break;
-                case 0x80: valid = readDelta(stream, &cursor, &count) && readDelta(stream, &cursor, &skip) && count <= 131072 && skip <= ~u64{0} - pointerWidth; for (u64 n = 0; valid && n < count; ++n) valid = emit() && advance(skip + pointerWidth); break;
+                case 0x70: valid = emit() && readDelta(stream, &cursor, &value) && advance(value + pointerWidth); break;
+                case 0x80: valid = readDelta(stream, &cursor, &count) && readDelta(stream, &cursor, &skip) && count <= 131072; for (u64 n = 0; valid && n < count; ++n) valid = emit() && advance(skip + pointerWidth); break;
                 default: valid = false; break;
             }
         }
         if (!valid || !done || operations > 1000000) addWarning("invalid/unsupported Mach-O dyld rebase stream; no partial rebases published");
         else relocations_.insert(relocations_.end(), pending.begin(), pending.end());
     };
-    rebaseStream(); bindStream(bindOffset, bindSize, false); bindStream(weakOffset, weakSize, false); bindStream(lazyOffset, lazySize, true);
+    // The first record of a slot is the one that counts. A lazy pointer has two: until the first call it
+    // is rebased to the binding helper, after it holds the import. Readers want the import.
+    bindStream(bindOffset, bindSize, false); bindStream(weakOffset, weakSize, false); bindStream(lazyOffset, lazySize, true); rebaseStream();
     if (exportSize) {
         ByteView trie = file.subview(exportOffset, exportSize);
         struct Node { u64 offset; std::string prefix; u32 depth; };
         std::vector<Node> stack{{0, "", 0}}; std::set<u64> visited;
         std::vector<ElfSymbol> exports;
+        std::vector<std::pair<std::string, std::string>> forwarders;
         bool valid = trie.size() == exportSize && exportSize <= 16 * 1024 * 1024; size_t textBytes = 0;
         while (valid && !stack.empty() && visited.size() < 131072) {
             Node node = std::move(stack.back()); stack.pop_back(); u64 cursor = node.offset, terminal = 0;
@@ -425,7 +430,8 @@ Status ElfImage::loadMachO64(ByteView file) {
             if (terminal) {
                 u64 flags = 0, value = 0; valid = readDelta(trie, &cursor, &flags);
                 ElfSymbol symbol; symbol.name = node.prefix; symbol.fromDynsym = true; symbol.binding = elf::kStbGlobal;
-                if (flags & 8) { std::string renamed; valid = valid && readDelta(trie, &cursor, &value) && value <= needed_.size() && machString(trie.subview(0, children), cursor, &renamed); if (valid) cursor += renamed.size() + 1; symbol.undefined = true; }
+                if (flags & 8) { std::string renamed; valid = valid && readDelta(trie, &cursor, &value) && value <= needed_.size() && machString(trie.subview(0, children), cursor, &renamed); if (valid) cursor += renamed.size() + 1; symbol.undefined = true;
+                    if (valid) forwarders.emplace_back(symbol.name, (value ? needed_[value - 1] : soname_) + "!" + (renamed.empty() ? symbol.name : renamed)); }
                 else {
                     valid = valid && readDelta(trie, &cursor, &value);
                     if (!(flags & 2)) { if (value > ~Address{0} - imageBase_) valid = false; else value += imageBase_; }
@@ -447,7 +453,10 @@ Status ElfImage::loadMachO64(ByteView file) {
             }
         }
         if (!valid || !stack.empty()) addWarning("invalid/cyclic/excessive Mach-O export trie; exports ignored atomically");
-        else symbols_.insert(symbols_.end(), exports.begin(), exports.end());
+        else {
+            symbols_.insert(symbols_.end(), exports.begin(), exports.end());
+            exportForwarders_.insert(forwarders.begin(), forwarders.end());
+        }
     }
     if (chainSize) {
         containerPointersEncoded_ = true;
@@ -639,7 +648,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         if (valid) runtimeFunctions_.insert(runtimeFunctions_.end(), frames.begin(), frames.end());
         else addWarning("invalid/excessive Mach-O compact unwind index; no partial ranges published");
     }
-    indexRelocations(); indexSymbols();
+    indexRelocations(); indexSymbols(); reconstructPlt();
     loaded_ = true;
     return Status::success();
 }

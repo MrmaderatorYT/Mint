@@ -25,8 +25,25 @@ Status buildTailCallContract(Arch arch,ByteOrder order,const UserPrototype& call
     }else if(!result.callerAbi.result.pieces.empty()||!result.calleeAbi.result.pieces.empty())return unsupported();
     *out=std::move(result);return Status::success();
 }
+bool tailTransferForwards(Arch arch,ByteOrder order,const UserPrototype& caller,const UserPrototype& callee,const AbiTypeResolver& layouts){
+    if(!caller.valid()||!callee.valid())return true;
+    UserPrototype from=caller,to=callee;from.byteOrder=to.byteOrder=order;
+    AbiModel own,called;
+    if(!buildAbiModel(arch,from,&own,layouts).ok()||!buildAbiModel(arch,to,&called,layouts).ok())return false;
+    if(own.convention!=called.convention||called.stackBytes>own.stackBytes)return false;
+    const bool hidden=!own.hiddenResult.empty();
+    if(hidden!=!called.hiddenResult.empty())return false;
+    if(hidden)return localTypeExpression(caller.returnType)==localTypeExpression(callee.returnType);
+    // Bytes above the callee's type are unspecified, so a wider caller has no value for them.
+    if(called.result.pieces.size()<own.result.pieces.size())return false;
+    for(size_t i=0;i<own.result.pieces.size();++i){
+        const auto& mine=own.result.pieces[i];const auto& given=called.result.pieces[i];
+        if(mine.storage!=given.storage||mine.floating!=given.floating||mine.registerShift!=given.registerShift||mine.valueOffset!=given.valueOffset||mine.width>given.width||(mine.floating&&mine.width!=given.width))return false;
+    }
+    return true;
+}
 bool validateTailCallInputs(const SsaFunction& function,const SsaInsn& instruction,const TailCallContract& contract,const MemoryAnalysis* memory){
-    if(instruction.op!=MintOp::kTailCall||instruction.tailInputs.size()!=contract.calleeAbi.parameters.size()||instruction.tailInputs.size()>6)return false;
+    if(instruction.op!=MintOp::kTailCall||instruction.callInputs.size()!=contract.calleeAbi.parameters.size()||instruction.callInputs.size()>6)return false;
     if(memory&&!memory->matches(function))memory=nullptr;
     // Opaque instructions can change control, ordering or memory in ways the
     // register-clobber representation alone cannot prove safe for a tail bind.
@@ -99,7 +116,7 @@ bool validateTailCallInputs(const SsaFunction& function,const SsaInsn& instructi
         }
         mark=valid?2:3;return valid;
     };
-    for(size_t i=0;i<instruction.tailInputs.size();++i){const auto input=instruction.tailInputs[i];if(input>=function.values.size()||function.values[input].storage.size!=8||physical(contract.calleeAbi.parameters[i].pieces[0].storage)!=canonical(input)||!origin(input,contract.calleeAbi.parameters[i].pieces[0].width,0))return false;}
+    for(size_t i=0;i<instruction.callInputs.size();++i){const auto input=instruction.callInputs[i];if(input>=function.values.size()||function.values[input].storage.size!=8||physical(contract.calleeAbi.parameters[i].pieces[0].storage)!=canonical(input)||!origin(input,contract.calleeAbi.parameters[i].pieces[0].width,0))return false;}
     return true;
 }
 }

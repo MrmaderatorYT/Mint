@@ -75,4 +75,4 @@ contract:
   the markers say so per page.
 - Absent features are stated as absent — the interpreter has no workspace or
   headless command, DEX/APK has no patch or ABI path, Mach-O has no dSYM binding,
-  and `aapcs32-vfp`, RISC-V E/Q and the Windows ARM64 ABI are unsupported.
+  and RISC-V E/Q and the Windows ARM64 ABI are unsupported.

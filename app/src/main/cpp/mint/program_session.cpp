@@ -1,4 +1,6 @@
+#include "mint/analysis/no_return.h"
 #include "mint/session.h"
+#include "mint/base/log.h"
 #ifdef MINT_HOST_TEST_SESSION_EDIT
 #include "session_edit_test_hook.h"
 #endif
@@ -119,6 +121,8 @@ Status Session::attachProject(const std::string& path) {
         ~DebugRollback() { if (!accepted) { current = std::move(old); digest = std::move(oldDigest); } }
     } debugRollback{debugInfo_, externalDebugDigest_, debugInfo_, externalDebugDigest_, debugStateAccepted};
     const auto debugStatus = restoreExternalDebug(path); if (!debugStatus.ok()) return debugStatus;
+    // The folders only help to show source text; a damaged list must not keep a project closed.
+    if (const auto roots = restoreSourceRoots(path); !roots.ok()) MINT_LOGW("source folders ignored: %s", roots.toString().c_str());
     // A stable fingerprint is an accidental-mismatch guard, not a security hash.
     u64 fingerprint=14695981039346656037ull;for(size_t i=0;i<file_.size();++i){fingerprint^=file_.view().data()[i];fingerprint*=1099511628211ull;}
     // Keep legacy builtin fingerprints, but never bind different external
@@ -405,6 +409,20 @@ Status Session::validateAnnotation(const EditRequest& edit, std::vector<ProgramA
             ranges.push_back({e.address,e.address+width});
         }
         std::sort(ranges.begin(),ranges.end());for(size_t i=1;i<ranges.size();++i)if(ranges[i].first<ranges[i-1].second)return Status::error(ErrorCode::kBadFormat,"type edit would overlap data definitions");
+        // An explicit prototype that maps today must still map afterwards: losing
+        // its ABI would silently drop the user's bindings at every call site. One
+        // that is already unmappable must not block the edit that could repair it.
+        auto effective=importedDebugTypes();if(!effective.mergeLibrary(value).ok())effective=library;
+        for(const auto& e:overlay)if(e.kind=="prototype") {
+            UserPrototype prototype;if(!parseUserPrototype(e.value,&prototype).ok())continue;
+            prototype=effectivePrototype(std::move(prototype));const auto mode=image_.architectureAt(e.address);
+            const auto mapped=[&](const DataTypeManager& model) {
+                AbiModel abi;return buildAbiModel(mode,prototype,&abi,[&](const std::string& type,DataTypeLayout* layout){return model.resolve(type,layout);});
+            };
+            if(!mapped(types).ok())continue;
+            const auto after=mapped(effective);
+            if(!after.ok())return Status::error(ErrorCode::kBadFormat,"type edit would invalidate the explicit prototype at 0x"+hex(e.address)+": "+after.message());
+        }
     }
     return Status::success();
 }
@@ -645,8 +663,10 @@ UserPrototype Session::prototypeAt(Address address) const {
     if(signatures_.abi()!=SignatureAbi::kUnknown) {
         for(const auto& symbol:image_.symbols())if(!symbol.undefined && symbol.value==address){auto candidate=signatures_.prototypeFor(symbol.name);if(candidate.valid())return effective(candidate);}
         const auto imported=image_.pltStubs().find(address);
-        if(imported!=image_.pltStubs().end()){auto candidate=signatures_.prototypeFor(imported->second);if(candidate.valid())return effective(candidate);}
+        if(imported!=image_.pltStubs().end()){auto candidate=signatures_.prototypeFor(image_.sourceName(imported->second));if(candidate.valid())return effective(candidate);}
     }
+    if(const auto imported=image_.pltStubs().find(address);imported!=image_.pltStubs().end())
+        if(const char* contract=noReturnImportPrototype(image_.sourceName(imported->second))){parseUserPrototype(contract,&result);return effective(result);}
     return result;
 }
 std::vector<Session::ListingRow> Session::programListing(Address start, size_t limit) {

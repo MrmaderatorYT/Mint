@@ -50,4 +50,18 @@
     <string name="address_show_pseudo_c">Показати в псевдо-C</string>
     <string name="address_empty_override">Порожнє значення скидає перевизначення</string>
     <string name="address_save">Зберегти</string>
+    <string name="address_show_ir">Показати в IR</string>
+    <string name="address_show_cfg">Показати в CFG</string>
+    <string name="address_show_source">Показати рядок коду</string>
+    <string name="source_title">Рядок коду</string>
+    <string name="source_none">У даних для налагодження немає рядка коду для цієї адреси.</string>
+    <string name="source_ambiguous">Дані для налагодження вказують кілька місць</string>
+    <string name="source_no_line">Цей код створив компілятор, рядка в початковому коді немає.</string>
+    <string name="source_unsafe_path">Записаний шлях виводить за межі власної теки, тому Mint його не відкриває.</string>
+    <string name="source_choose_folder">Mint не відкриває шляхи, записані у файлі. Виберіть теку з початковим кодом.</string>
+    <string name="source_file_missing">У вибраній теці більше немає цього файлу.</string>
+    <string name="source_other_version">У файлі менше рядків. Можливо, це інша версія.</string>
+    <string name="source_not_in_folder">У цій теці немає такого файлу.</string>
+    <string name="source_choose">Вибрати теку</string>
+    <string name="source_other_folder">Інша тека</string>
 </resources>

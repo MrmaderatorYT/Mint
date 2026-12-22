@@ -43,6 +43,10 @@ Status registerArchitectureDescription(const ArchitectureDescription& descriptio
 /// never leaves a subset of permanent callback registrations behind.
 Status registerArchitectureDescriptions(const std::vector<ArchitectureDescription>& descriptions);
 
+/// i386 `call next; pop reg`, the way to read the program counter. The `pop` matters:
+/// without it the call may be a real one to the function that follows its caller.
+bool pushesProgramCounter(ByteView code);
+
 /// Decodes machine code for one architecture.
 ///
 /// Wraps a Capstone handle. Detail mode is on, because the flow classification

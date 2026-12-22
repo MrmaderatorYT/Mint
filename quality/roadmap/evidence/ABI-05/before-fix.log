@@ -1,0 +1,16 @@
+FAIL: caller binds both declared inputs
+FAIL: caller drops the undeclared input
+FAIL: the aggregate binds x0 and x1
+FAIL: a type edit rebuilds the by-value binding
+FAIL: erasing a type an explicit prototype depends on is refused and names the function
+FAIL: the refused type edit changes nothing
+FAIL: the type is erasable once nothing passes it by value
+FAIL: the call result is not read from the default ABI register
+FAIL: the lost result is explicit
+FAIL: callee does not return the default ABI register
+FAIL: an unmappable result is no width evidence for the caller
+FAIL: the call result is not read from the default ABI register
+FAIL: the lost result is explicit
+FAIL: callee does not return the default ABI register
+FAIL: an unmappable result is no width evidence for the caller
+90 prototype edit checks, 15 failures

@@ -16,13 +16,12 @@ defect; the 0.8 artifact no longer shows it, but no pipeline guard was verified.
 
 ### BLK-07 — slow reopen of large ELF64/x86-64 programs
 
-Reopening an unchanged large x86-64 library can reject the derived snapshot
-(`cached switch cases need further discovery`) and run full discovery: about
-13 s median on a Pixel 7a for the NDK `libc++_shared.so`. Fresh and reopened
-analysis produce identical output, so the cost is time, not correctness.
+The cause is fixed: the NDK `libc++_shared.so` for x86-64 now reopens from the
+saved analysis instead of running full discovery. The time on a reference device
+has not been measured again, so the entry stays open.
 
-*Workaround:* keep the project open; or accept the wait on reopen. A slow reopen
-is not a sign that edits were lost — check the Log for the fallback line.
+*Workaround on 0.9 and older:* keep the project open; or accept the wait on
+reopen. A slow reopen is not a sign that edits were lost.
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -58,7 +57,7 @@ Read these as design boundaries, not bugs to file:
 - DEX/APK is a legacy, read-mostly path: no interpreter, typed ABI, assembler,
   patch export or debugger.
 - Mach-O has no dSYM binding; external debug readers take ELF or PE-bound PDB.
-- `aapcs32-vfp`, RISC-V E/Q storage and the Windows ARM64 ABI are unsupported
+- RISC-V E/Q storage and the Windows ARM64 ABI are unsupported
   operations, not partially working ones.
 - The interpreter exists only in the host harness; there is no workspace or
   headless interpreter command.

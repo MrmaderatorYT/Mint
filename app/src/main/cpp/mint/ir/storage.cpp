@@ -19,7 +19,7 @@ StorageUnit arm64Unit(u64 offset) {
     if (offset < arm64::kFlagN) return alignedUnit(0, offset, 8);
     if (offset <= arm64::kFlagV) return StorageUnit{offset, 1};
     if (offset < arm64::kFpsr) return alignedUnit(arm64::kV0, offset, 16);
-    return StorageUnit{arm64::kFpsr, 8};
+    return alignedUnit(arm64::kFpsr, offset, 8);
 }
 
 StorageUnit x86Unit(u64 offset) {

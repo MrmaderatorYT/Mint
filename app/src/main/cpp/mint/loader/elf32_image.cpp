@@ -69,6 +69,7 @@ Status ElfImage::loadElf32(ByteView file) {
                 Segment32 segment{};
                 if (!file.readPod(u64{header.phoff} + i * header.phentsize, &segment)) break;
                 segments.push_back(segment);
+                if (segment.type == elf::kPtGnuEhFrame) { ehFrameHeader_ = segment.vaddr; ehFrameHeaderSize_ = segment.filesz; }
                 if (segment.type != elf::kPtLoad || segment.memsz == 0) continue;
                 if (segment.filesz > segment.memsz || u64{segment.vaddr} + segment.memsz > kAddressEnd32 ||
                     segment.offset > file.size() || segment.filesz > file.size() - segment.offset ||
@@ -219,26 +220,7 @@ Status ElfImage::loadElf32(ByteView file) {
     }
     constexpr size_t kDynamicTable = std::numeric_limits<size_t>::max();
     if (!dynsymCount_ && dynSymTabAddr_) {
-        u32 symbolCount = 0;
-        if (tag(elf::kDtHash)) memory_.readInt(tag(elf::kDtHash) + 4, &symbolCount);
-        if (!symbolCount && tag(elf::kDtGnuHash)) {
-            const Address hash = tag(elf::kDtGnuHash);
-            u32 buckets = 0, firstSymbol = 0, bloomCount = 0;
-            if (memory_.readInt(hash, &buckets) && memory_.readInt(hash + 4, &firstSymbol) &&
-                memory_.readInt(hash + 8, &bloomCount) && buckets <= 1000000 && bloomCount <= 1000000 && firstSymbol <= kSymbolsLimit) {
-                const Address bucketTable = hash + 16 + u64{bloomCount} * 4;
-                u32 maximum = 0;
-                for (u32 i = 0; i < buckets; ++i) { u32 bucket = 0; if (!memory_.readInt(bucketTable + u64{i} * 4, &bucket)) break; maximum = std::max(maximum, bucket); }
-                if (maximum >= firstSymbol && maximum < kSymbolsLimit) {
-                    const Address chains = bucketTable + u64{buckets} * 4;
-                    for (u32 index = maximum; index < kSymbolsLimit; ++index) {
-                        u32 chain = 0;
-                        if (!memory_.readInt(chains + u64{index - firstSymbol} * 4, &chain)) break;
-                        if (chain & 1) { symbolCount = index + 1; break; }
-                    }
-                } else if (maximum == 0) symbolCount = firstSymbol;
-            }
-        }
+        const u64 symbolCount = hashedSymbolCount(tag(elf::kDtHash), tag(elf::kDtGnuHash));
         const u64 stride = tag(elf::kDtSymEnt) ? tag(elf::kDtSymEnt) : sizeof(Symbol32);
         if (symbolCount && symbolCount <= kSymbolsLimit && stride == sizeof(Symbol32)) {
             const auto table = memory_.viewAt(dynSymTabAddr_, u64{symbolCount} * stride);

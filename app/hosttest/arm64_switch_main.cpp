@@ -45,15 +45,17 @@ ByteView view(const std::vector<u8>& bytes) { return ByteView(bytes.data(), byte
 enum class Variant {
     // Accepted.
     kNormal, kByteTable, kInvertedGuard, kSignedWord, kCopiedIndex, kExtendedIndex, kLowerThan, kSpacedGuard, kRotatedLoop, kHoistedBase,
+    // Accepted with labels of the guarded value, not of the table slot.
+    kShiftedIndex,
     // Rejected.
-    kNoGuard, kBypass, kChangedIndex, kWrongEdge, kSignedGuard, kUnknownHigh, kOtherRegister,
+    kNoGuard, kBypass, kWrongEdge, kSignedGuard, kUnknownHigh, kOtherRegister,
     kWritable, kShortTable, kRelocated, kExternalTarget, kMisalignedTarget, kOtherFunction, kTooMany, kHalfRotated,
     // A guarded table whose function is not closed: edges are candidates only.
     kUnknownCaseExit, kReenter, kOpaqueCase,
 };
 const char* name(Variant v) {
     static const char* const names[] = {"normal", "byte table", "inverted guard", "signed word", "copied index",
-        "extended index", "lower-than guard", "distant guard", "rotated loop", "hoisted base", "no guard", "bypassed guard", "changed index",
+        "extended index", "lower-than guard", "distant guard", "rotated loop", "hoisted base", "shifted index", "no guard", "bypassed guard",
         "wrong guard edge", "signed guard", "unknown high bits", "other register guarded", "writable table",
         "short table", "relocated table", "external target", "misaligned target", "other function target",
         "too many entries", "loop entry without a guard", "unknown case exit", "re-entered dispatcher", "opaque case"};
@@ -62,7 +64,7 @@ const char* name(Variant v) {
 
 constexpr Address kEntry = 0x1000, kDefault = 0x1080, kCaseA = 0x10a0, kCaseB = 0x10b0, kSpare = 0x10c0,
                   kNeighbour = 0x1100, kTable = 0x2000;
-struct Fixture { std::vector<u8> bytes; Address branch = 0, guard = 0, load = 0; };
+struct Fixture { std::vector<u8> bytes; Address branch = 0, guard = 0, load = 0, shift = 0; };
 
 Fixture fixture(Variant variant) {
     Fixture result;
@@ -151,7 +153,7 @@ Fixture fixture(Variant variant) {
         place(skip, 0xb4000000u | (u32((pc - skip) >> 2) << 5) | 3);  // cbz x3
         emit(0x7100009fu | (1u << 10));  // cmp w4, #1 is unrelated
     }
-    if (variant == Variant::kChangedIndex) emit(0x11000508u);  // add w8, w8, #1
+    if (variant == Variant::kShiftedIndex) result.shift = emit(0x11000508u);  // add w8, w8, #1 after the guard
     if (copied) emit(0x2a0003e8u);                             // mov w8, w0
     const bool words = variant == Variant::kSignedWord;
     if (variant != Variant::kHoistedBase) emit(adr(pc, kTable, 9));
@@ -180,7 +182,7 @@ Fixture fixture(Variant variant) {
         place(kCaseB + 12, jump(kCaseB + 12, kDefault));
     }
     if (variant == Variant::kOpaqueCase) {
-        place(kCaseB, 0x6e004000u);  // ext v0.16b: the lifter reports unknown register effects
+        place(kCaseB, 0x4ea10c00u);  // sqadd v0.4s: the lifter reports unknown register effects
         place(kCaseB + 4, jump(kCaseB + 4, result.guard));
     }
     if (variant == Variant::kUnknownCaseExit) place(kCaseB, 0xd61f0040u);  // br x2
@@ -219,14 +221,15 @@ const ResolvedIndirectJump* switchAt(const Function& function, Address branch) {
     const auto* jump = edgesAt(function, branch);
     return jump && !jump->switchCases.empty() ? jump : nullptr;
 }
-SsaFunction ssaOf(const ElfImage& image, const Function& function, IrFunction* ir) {
+SsaFunction ssaOf(const ElfImage& image, const Function& function, IrFunction* ir,
+                  std::vector<SsaRegisterRead>* registers = nullptr) {
     Lifter lifter;
     SsaFunction ssa;
     okay(lifter.open(Arch::kAArch64), "open lifter");
     okay(lifter.liftFunction(function, image.memory(), ir), "lift switch");
     require(ir->verify().empty(), "switch IR verifies");
     normalizeRegisterAccesses(ir);
-    okay(buildSsa(*ir, &ssa), "build switch SSA");
+    okay(buildSsa(*ir, &ssa, nullptr, registers), "build switch SSA");
     require(ssa.verify().empty(), "switch SSA verifies");
     return ssa;
 }
@@ -266,8 +269,28 @@ void accepted() {
     }
 }
 
+/// `w8 <= 2` is tested, then `w8 + 1` selects the slot. The labels name the tested
+/// value, and the index is captured where that value is still in the register.
+void shifted() {
+    const auto input = fixture(Variant::kShiftedIndex);
+    ElfImage image;
+    okay(image.load(view(input.bytes)), "load shifted index");
+    CodeAnalyzer analyzer;
+    okay(analyzer.analyze(image, analysisOptions()), "analyze shifted index");
+    const auto& function = entryFunction(analyzer);
+    const auto* jump = switchAt(function, input.branch);
+    if (!check(!function.incomplete && jump, "shifted index: proved cases complete the function")) return;
+    // Slots 1, 2 and 3 hold B, A and A. Slot 0 is never selected.
+    check(jump->switchCases.size() == 3 && jump->switchCases[0].value == 0 && jump->switchCases[0].target == kCaseB &&
+          jump->switchCases[1].target == kCaseA && jump->switchCases[2].value == 2 &&
+          jump->switchCases[2].target == kCaseA, "shifted index: labels follow the tested value");
+    check(jump->table == kTable + 2, "shifted index: the first slot read is slot 1");
+    check(jump->selectorAddress == input.shift && jump->selectorRegister == arm64::kXn(8),
+          "shifted index: captured before the register changes");
+}
+
 void rejected() {
-    for (Variant variant : {Variant::kNoGuard, Variant::kBypass, Variant::kChangedIndex, Variant::kWrongEdge,
+    for (Variant variant : {Variant::kNoGuard, Variant::kBypass, Variant::kWrongEdge,
                             Variant::kSignedGuard, Variant::kUnknownHigh, Variant::kOtherRegister, Variant::kWritable,
                             Variant::kShortTable, Variant::kRelocated, Variant::kExternalTarget,
                             Variant::kMisalignedTarget, Variant::kOtherFunction, Variant::kTooMany, Variant::kHalfRotated}) {
@@ -321,10 +344,13 @@ void limits() {
     CodeAnalyzer analyzer;
     okay(analyzer.analyze(image, analysisOptions()), "analyze limits fixture");
     IrFunction ir;
-    const auto ssa = ssaOf(image, entryFunction(analyzer), &ir);
+    std::vector<SsaRegisterRead> registers;
+    const auto ssa = ssaOf(image, entryFunction(analyzer), &ir, &registers);
     std::vector<GuardedSwitch> found;
-    okay(recoverGuardedSwitches(image, ssa, &found), "prove with default limits");
+    okay(recoverGuardedSwitches(image, ssa, registers, &found), "prove with default limits");
     check(found.size() == 1, "the closed graph re-proves its own switch");
+    okay(recoverGuardedSwitches(image, ssa, {}, &found), "search without register reads");
+    check(found.empty(), "a table whose index is in no register is not reported");
     for (unsigned cap = 0; cap < 4; ++cap) {
         GuardedSwitchOptions options;
         if (cap == 0) options.maxSites = 0;
@@ -332,7 +358,7 @@ void limits() {
         else if (cap == 2) options.maxInstructions = 1;
         else options.maxWork = 8;
         found.clear();
-        check(!recoverGuardedSwitches(image, ssa, &found, options).ok() && found.empty(),
+        check(!recoverGuardedSwitches(image, ssa, registers, &found, options).ok() && found.empty(),
               "limit " + std::to_string(cap) + " returns no switch");
     }
     for (size_t budget = 1; budget < 40; ++budget) {
@@ -475,6 +501,7 @@ void compilerFixture(const std::string& path) {
 
 int main(int argc, char** argv) {
     accepted();
+    shifted();
     rejected();
     openFunction();
     limits();

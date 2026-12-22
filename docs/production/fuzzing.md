@@ -147,8 +147,12 @@ They are not the campaign.
 | Run | Wall time | Result |
 | --- | --- | --- |
 | SEC-02 smoke, 2026-12-14, seven targets, declared limits | 8 min 51 s total (531 s fuzzing) | 0 crashes, 0 timeouts, 0 sanitizer reports |
+| SEC-02 smoke repeat, 2026-12-22, seven targets in parallel, declared limits | 97 s (556 s fuzzing) | 0 crashes, 0 timeouts, 0 sanitizer reports |
 
-Coverage reached by that pass, and the corpus each target grew in the build
+The report of the 2026-12-14 run lived in the ignored build directory and was lost. The repeat is kept in
+[`quality/roadmap/evidence/SEC-02/fuzz-smoke.json`](../../quality/roadmap/evidence/SEC-02/fuzz-smoke.json).
+
+Coverage reached by the 2026-12-14 pass, and the corpus each target grew in the build
 directory:
 
 | Target | `cov` | `ft` | Corpus units |

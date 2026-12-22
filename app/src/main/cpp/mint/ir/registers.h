@@ -51,7 +51,10 @@ constexpr u64 kVn(unsigned n) { return kV0 + u64(n) * 16; }
 /// put their result once floats are modelled.
 constexpr u64 kFpsr = 784;
 
-constexpr u64 kFileSize = 792;
+/// The thread pointer, the root of TLS and of the stack guard on Android and Linux.
+constexpr u64 kTpidr = 792;
+
+constexpr u64 kFileSize = 800;
 
 }  // namespace arm64
 
@@ -128,6 +131,6 @@ std::string registerName(Arch arch, u64 offset, u8 size);
 Varnode registerFromCapstone(Arch arch, unsigned capstoneReg);
 std::vector<Varnode> abiResultRegisters(Arch arch);
 /// Conservative platform-independent call clobbers shared by SSA and emulation.
-std::vector<Varnode> abiCallerSavedRegisters(Arch arch);
+std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi = false);
 
 }  // namespace mint

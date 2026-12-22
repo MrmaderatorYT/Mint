@@ -17,11 +17,13 @@
 #include "mint/base/status.h"
 #include "mint/disasm/disassembler.h"
 #include "mint/decompile/decompiler.h"
+#include "mint/decompile/tail_call.h"
 #include "mint/ir/lifter.h"
 #include "mint/loader/elf_image.h"
 #include "mint/loader/dex_image.h"
 #include "mint/loader/zip_reader.h"
 #include "mint/detectors/detector.h"
+#include "mint/debug/source_navigation.h"
 #include "mint/debug/dwarf_reader.h"
 #include "mint/debug/debugger.h"
 #include "mint/version/version_tracking.h"
@@ -100,8 +102,16 @@ public:
     std::string typesText() const { return program_.types().renderDefinitions(); }
     std::string typesCHeaderText() const {std::string text;const auto status=program_.types().cHeader(&text);return status.ok()?text:status.toString();}
     std::string interproceduralText();
+    /// Evidence behind the last interproceduralText(); empty before it ran.
+    const InterproceduralPrototypeReport& prototypeEvidence() const { return prototypeEvidence_; }
     std::string abiText(Address function) const;
     std::string localVariablesText(Address function);
+    /// Layouts seen through pointers of the function. They are hypotheses until one is accepted.
+    std::vector<LayoutSuggestion> layoutSuggestions(Address address);
+    /// One line per suggestion: identity, pointer, type name, declaration or "withheld", notes.
+    std::string layoutSuggestionsText(Address address);
+    /// Adds the type as analysis evidence and types the pointer with it, as one edit.
+    Status acceptLayout(Address address,const std::string& identity,const std::string& name);
     Status editLocalVariable(Address function,const std::string& identity,const std::string& name,const std::string& type);
     std::string memoryBlocksText() const;
     std::string provenanceText(Address address) const;
@@ -223,7 +233,17 @@ public:
     /// Debug/source path suggestions for the open input, deduplicated and capped.
     /// The order is stable: debuglink, build-ID, PDB, `DT_NEEDED`, compile directory.
     std::vector<PathSuggestion> debugPathSuggestions() const;
+    /// Every source place that the debug data gives, joined with " or " when it disagrees.
     std::string sourceLocationText(Address address) const;
+    /// Folders the user chose for recorded source paths. They stay on this device, next to
+    /// the project, and are not part of a project archive. An empty `to` removes a rule.
+    const std::vector<SourceRoot>& sourceRoots() const { return sourceRoots_; }
+    Status setSourceRoot(const std::string& from, const std::string& to);
+    /// One line per place: line, column, recorded file, chosen folder and path in it.
+    std::string sourceNavigationText(Address address) const;
+    std::string sourceLinesText(const std::string& file, u32 line) const;
+    /// The line and its surroundings from the mapped file, or why there is no text.
+    std::string sourceExcerpt(Address address, u32 context) const;
     Status runScript(const std::string& source,bool allowEdits,std::string* output);
     Status assembleAt(Address address,const std::string& source,bool apply,std::string* bytes);
     Status loadPlugin(const std::string& path,bool trustNativeCode) {auto status=plugins_.load(path,trustNativeCode);if(status.ok())plugins_.bindProject(program_.path());return status;}
@@ -406,7 +426,11 @@ private:
     Status validateAnnotation(const EditRequest& edit, std::vector<ProgramAnnotation>& overlay,
                               const DataTypeManager& types);
     std::vector<std::string> pluginEventWarnings_;
+    /// Gives transfers that leave the body their meaning once every function is known:
+    /// calls that do not return end their block, proved tail branches call and return.
+    void lowerExits(IrFunction* ir) const;
     Status prepareLocalSsa(Address function,SsaFunction* output);
+    std::vector<DebugLocal> debugLocals(Address function) const;
     Program program_;
     PluginManager plugins_;
     DebuggerClient debugger_;
@@ -418,6 +442,8 @@ private:
     SignatureLibrary signatures_;
     DwarfReport debugInfo_;
     std::string externalDebugDigest_;
+    std::vector<SourceRoot> sourceRoots_;
+    Status restoreSourceRoots(const std::string& projectPath);
     Status restoreExternalDebug(const std::string& projectPath);
     void loadDebugInfo();
     DataTypeManager importedDebugTypes() const;

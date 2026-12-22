@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 
+#include "mint/ir/memory_analysis.h"
 #include "mint/ir/registers.h"
 
 namespace mint {
@@ -40,23 +41,33 @@ struct Fact {
 
 class Recovery {
 public:
-    Recovery(const ElfImage& image, const SsaFunction& function, const GuardedSwitchOptions& options)
-        : image_(image), f_(function), o_(options), sig_(function.values.size(), kUnset) {}
+    Recovery(const ElfImage& image, const SsaFunction& function, const std::vector<SsaRegisterRead>& reads,
+             const GuardedSwitchOptions& options)
+        : image_(image), f_(function), registers_(reads), o_(options), sig_(function.values.size(), kUnset) {}
 
     Status run(std::vector<GuardedSwitch>* output) {
-        collectGuards();
-        collectFacts();
-        std::vector<GuardedSwitch> result;
-        size_t sites = 0;
+        std::vector<const SsaBlock*> open;
         for (const SsaBlock& block : f_.blocks) {
             if (!block.insnCount) continue;
             const SsaInsn& branch = f_.insns[block.firstInsn + block.insnCount - 1];
-            if (branch.dead || branch.op != MintOp::kBranchInd) continue;
-            if (++sites > o_.maxSites) return limit();
-            GuardedSwitch found;
-            const bool proven = recover(block, branch, &found);
-            if (work_ >= o_.maxWork) return limit();
-            if (proven) result.push_back(std::move(found));
+            if (!branch.dead && branch.op == MintOp::kBranchInd) open.push_back(&block);
+        }
+        if (open.size() > o_.maxSites) return limit();
+        std::vector<GuardedSwitch> result;
+        // Unoptimized code keeps the index in a stack slot between the test and the
+        // dispatch. Only what is left open pays for the memory proof.
+        for (const bool memory : {false, true}) {
+            if (open.empty() || (memory && !forwardLoads())) break;
+            collectGuards();
+            collectFacts();
+            std::vector<const SsaBlock*> left;
+            for (const SsaBlock* block : open) {
+                GuardedSwitch found;
+                const bool proven = recover(*block, f_.insns[block->firstInsn + block->insnCount - 1], &found);
+                if (work_ >= o_.maxWork) return limit();
+                if (proven) result.push_back(std::move(found)); else left.push_back(block);
+            }
+            open = std::move(left);
         }
         *output = std::move(result);
         return Status::success();
@@ -67,8 +78,10 @@ private:
 
     const ElfImage& image_;
     const SsaFunction& f_;
+    const std::vector<SsaRegisterRead>& registers_;
     const GuardedSwitchOptions& o_;
     std::vector<u8> sig_;
+    std::vector<SsaId> forwarded_;  ///< Per instruction: the stored value a load is proven to read.
     std::vector<Guard> guards_;
     std::vector<Fact> facts_;
     size_t work_ = 0;
@@ -77,7 +90,7 @@ private:
     Low bound_;
     u64 index_ = 0;
     std::vector<IndirectFlowDependency> reads_;
-    const SsaInsn* load_ = nullptr;
+    std::vector<const SsaInsn*> loads_;  ///< Distinct table loads, at most two.
 
     static Status limit() {
         return Status::error(ErrorCode::kTooLarge, "guarded switch recovery limit exceeded");
@@ -94,7 +107,33 @@ private:
         const SsaInsn& insn = f_.insns[value.defIndex];
         return insn.dest == id && !insn.dead ? &insn : nullptr;
     }
-    bool constant(SsaId id, u64* out) const {
+    /// The operand an instruction only passes on, or kNoValue.
+    SsaId passed(const SsaInsn* insn) const {
+        if (!insn) return kNoValue;
+        if (insn->op == MintOp::kCopy) return insn->use[0];
+        return forwarded_.empty() ? kNoValue : forwarded_[static_cast<size_t>(insn - f_.insns.data())];
+    }
+    bool forwardLoads() {
+        MemoryAnalysis memory;
+        if (!analyzeMemory(f_, &memory).ok()) return false;
+        std::vector<SsaId> forwarded(f_.insns.size(), kNoValue);
+        bool any = false;
+        for (const MemoryAccess& access : memory.accesses) {
+            const SsaInsn& insn = f_.insns[access.instruction];
+            if (access.store || insn.op != MintOp::kLoad || insn.dead || access.reachingValue == kNoValue ||
+                access.width != width(insn.dest) || width(access.reachingValue) != width(insn.dest)) continue;
+            forwarded[access.instruction] = access.reachingValue;
+            any = true;
+        }
+        if (!any) return false;
+        forwarded_ = std::move(forwarded);
+        guards_.clear();
+        facts_.clear();
+        sig_.assign(f_.values.size(), kUnset);
+        return true;
+    }
+    /// A literal, or a sum built from literals as `li` and `lui; addi` do.
+    bool constant(SsaId id, u64* out, unsigned nested = 0) const {
         for (unsigned depth = 0; depth < kMaxDepth; ++depth) {
             if (id >= f_.values.size()) return false;
             const SsaValue& value = f_.values[id];
@@ -104,8 +143,14 @@ private:
                 return true;
             }
             const SsaInsn* insn = definition(id);
-            if (!insn || insn->op != MintOp::kCopy) return false;
-            id = insn->use[0];
+            if (!insn) return false;
+            if (insn->op == MintOp::kAdd || insn->op == MintOp::kShl) {
+                u64 a = 0, b = 0;
+                return nested < 3 && constant(insn->use[0], &a, nested + 1) && constant(insn->use[1], &b, nested + 1) &&
+                       foldIntegerBinary(insn->op, a, b, static_cast<u8>(width(insn->use[0])),
+                                         static_cast<u8>(width(id)), out);
+            }
+            id = passed(insn);
         }
         return false;
     }
@@ -164,7 +209,9 @@ private:
             for (SsaId argument : f_.phis[value.defIndex].args)
                 bits = std::max(bits, std::min(full, significant(argument, depth + 1)));
         } else if (const SsaInsn* insn = definition(id)) {
-            if (insn->op == MintOp::kCopy || insn->op == MintOp::kZeroExt || insn->op == MintOp::kTrunc)
+            const SsaId source = passed(insn);
+            if (source != kNoValue) bits = std::min(full, significant(source, depth + 1));
+            else if (insn->op == MintOp::kZeroExt || insn->op == MintOp::kTrunc)
                 bits = std::min(full, significant(insn->use[0], depth + 1));
             else if (insn->op == MintOp::kAnd)
                 bits = std::min({full, significant(insn->use[0], depth + 1),
@@ -180,11 +227,11 @@ private:
         Low result{id, width(id) * 8u};
         for (unsigned depth = 0; depth < kMaxDepth; ++depth) {
             const SsaInsn* insn = definition(result.root);
-            if (!insn || (insn->op != MintOp::kCopy && insn->op != MintOp::kZeroExt &&
-                          insn->op != MintOp::kTrunc)) break;
-            const unsigned source = width(insn->use[0]) * 8u;
+            SsaId next = passed(insn);
+            if (next == kNoValue && insn && (insn->op == MintOp::kZeroExt || insn->op == MintOp::kTrunc)) next = insn->use[0];
+            const unsigned source = width(next) * 8u;
             if (!source || source > 64) break;
-            result.root = insn->use[0];
+            result.root = next;
             result.bits = std::min(result.bits, source);
         }
         return result;
@@ -199,75 +246,84 @@ private:
     // --- guards -----------------------------------------------------------------
 
     /// `Equal(x, 0)`, the lifter's boolean negation and zero test.
-    bool isZeroTest(SsaId id, SsaId* tested, Address* address = nullptr) const {
+    bool isZeroTest(SsaId id, SsaId* tested) const {
         const SsaInsn* insn = definition(id);
         u64 zero = 1;
         if (!insn || insn->op != MintOp::kEqual || !constant(insn->use[1], &zero) || zero != 0) return false;
         *tested = insn->use[0];
-        if (address) *address = insn->address;
         return true;
     }
-    const SsaInsn* through(SsaId id) const {
-        const SsaInsn* insn = definition(id);
-        for (unsigned depth = 0; insn && insn->op == MintOp::kCopy && depth < kMaxDepth; ++depth)
-            insn = definition(insn->use[0]);
-        return insn;
-    }
-    /// The borrow of `x - c`, that is, unsigned `x < c`.
-    bool borrow(SsaId id, SsaId* x, u64* c, Address* address) const {
-        const SsaInsn* insn = through(id);
-        if (!insn || insn->op != MintOp::kBorrowSub || !constant(insn->use[1], c)) return false;
-        *x = insn->use[0];
-        *address = insn->address;
-        return true;
-    }
+    const SsaInsn* through(SsaId id) const { return definition(copied(id)); }
     SsaId copied(SsaId id) const {
         for (unsigned depth = 0; depth < kMaxDepth; ++depth) {
-            const SsaInsn* insn = definition(id);
-            if (!insn || insn->op != MintOp::kCopy) break;
-            id = insn->use[0];
+            const SsaId source = passed(definition(id));
+            if (source == kNoValue) break;
+            id = source;
         }
         return id;
     }
+    /// Removes boolean negations. A zero test of a difference is a result, not a negation.
+    SsaId positive(SsaId id, bool* negated) const {
+        id = copied(id);
+        for (unsigned depth = 0; depth < kMaxDepth; ++depth) {
+            SsaId inner = kNoValue;
+            if (!isZeroTest(id, &inner) || width(inner) != 1) break;
+            const SsaInsn* source = through(inner);
+            if (!source || source->op == MintOp::kSub) break;
+            id = copied(inner);
+            *negated = !*negated;
+        }
+        return id;
+    }
+    /// An unsigned comparison with a constant, normalized to `x <= bound` or its negation.
+    bool compare(SsaId id, Range* range) const {
+        const SsaInsn* insn = definition(id);
+        if (!insn) return false;
+        u64 c = 0;
+        const bool strict = insn->op == MintOp::kBorrowSub || insn->op == MintOp::kLessU;
+        if (!strict && insn->op != MintOp::kLessEqU) return false;
+        if (constant(insn->use[1], &c)) {  // x < c, x <= c
+            if (strict && c == 0) return false;
+            *range = Range{low(insn->use[0]), strict ? c - 1 : c, true, insn->address};
+            return true;
+        }
+        if (constant(insn->use[0], &c)) {  // c < x, c <= x
+            if (!strict && c == 0) return false;
+            *range = Range{low(insn->use[1]), strict ? c : c - 1, false, insn->address};
+            return true;
+        }
+        return false;
+    }
+    /// `x == c`, written as a zero test of the difference that also set the borrow.
+    bool equals(SsaId id, const Range& range) const {
+        SsaId difference = kNoValue;
+        u64 c = 0;
+        if (!isZeroTest(id, &difference)) return false;
+        const SsaInsn* sub = through(difference);
+        if (!sub || sub->op != MintOp::kSub || !constant(sub->use[1], &c) || c != range.bound + 1) return false;
+        // Each read of w0 is its own truncation of x0, so compare what they hold.
+        const Low compared = low(sub->use[0]);
+        return compared.root == range.value.root && compared.bits == range.value.bits;
+    }
     bool parse(SsaId condition, Range* range) const {
         bool negated = false;
-        condition = copied(condition);
-        for (unsigned depth = 0; depth < kMaxDepth; ++depth) {
-            SsaId x = kNoValue;
-            u64 c = 0;
-            Address address = 0;
-            // lo / hs: x < c, or its negation.
-            if (borrow(condition, &x, &c, &address)) {
-                if (c == 0) return false;
-                *range = Range{low(x), c - 1, !negated, address};
-                return true;
-            }
-            const SsaInsn* insn = definition(condition);
-            if (!insn) return false;
-            if (insn->op == MintOp::kAnd) {
-                // hi: !(x < c) && !(x - c == 0).
-                for (unsigned side = 0; side < 2; ++side) {
-                    SsaId carry = kNoValue, nonzero = kNoValue, difference = kNoValue;
-                    if (!isZeroTest(copied(insn->use[side]), &carry) ||
-                        !borrow(carry, &x, &c, &address) ||
-                        !isZeroTest(copied(insn->use[1 - side]), &nonzero) ||
-                        !isZeroTest(copied(nonzero), &difference)) continue;
-                    const SsaInsn* sub = through(difference);
-                    u64 other = 0;
-                    if (!sub || sub->op != MintOp::kSub || sub->address != address ||
-                        !constant(sub->use[1], &other) || other != c) continue;
-                    // Each read of w0 is its own truncation of x0, so compare what they hold.
-                    const Low compared = low(sub->use[0]), bounded = low(x);
-                    if (compared.root != bounded.root || compared.bits != bounded.bits) continue;
-                    *range = Range{low(x), c, negated, address};
-                    return true;
-                }
-                return false;
-            }
-            SsaId inner = kNoValue;
-            if (!isZeroTest(condition, &inner) || width(inner) != 1) return false;
-            condition = copied(inner);
-            negated = !negated;
+        condition = positive(condition, &negated);
+        if (compare(condition, range)) {
+            range->whenTrue ^= negated;
+            return true;
+        }
+        const SsaInsn* insn = definition(condition);
+        if (!insn || (insn->op != MintOp::kAnd && insn->op != MintOp::kOr)) return false;
+        // Above is !(x < c) && !(x == c). Below or equal is x < c || x == c.
+        const bool above = insn->op == MintOp::kAnd;
+        for (unsigned side = 0; side < 2; ++side) {
+            bool less = false, same = false;
+            const SsaId first = positive(insn->use[side], &less), second = positive(insn->use[1 - side], &same);
+            if (less != above || same != above || !compare(first, range) || !range->whenTrue ||
+                !equals(second, *range)) continue;
+            ++range->bound;
+            range->whenTrue = above == negated;
+            return true;
         }
         return false;
     }
@@ -277,11 +333,11 @@ private:
             const SsaInsn& branch = f_.insns[block.firstInsn + block.insnCount - 1];
             u64 target = 0;
             if (branch.dead || branch.op != MintOp::kCondBranch || !constant(branch.use[1], &target)) continue;
+            // A guarded instruction splits its block, so the other side need not start at block.end.
             u32 taken = kNoBlock, fall = kNoBlock;
             for (u32 next : block.successors) {
                 if (next >= f_.blocks.size()) continue;
-                if (f_.blocks[next].start == target) taken = next;
-                else if (f_.blocks[next].start == block.end) fall = next;
+                (f_.blocks[next].start == target ? taken : fall) = next;
             }
             Range range;
             if (taken == kNoBlock || fall == kNoBlock || taken == fall || !parse(branch.use[0], &range) ||
@@ -309,6 +365,19 @@ private:
     /// Loop rotation repeats the range test on every way into the dispatcher and
     /// joins the tested values in a phi, so no single guard dominates.
     void collectFacts() {
+        // `x & 7`, `x >> 29` and `x % 10` need no guard: the value is bounded where it is defined.
+        for (const SsaInsn& insn : f_.insns) {
+            u64 c = 0;
+            if (insn.dead || insn.dest == kNoValue || !width(insn.dest) || width(insn.dest) > 8 ||
+                (insn.op != MintOp::kAnd && insn.op != MintOp::kShrU && insn.op != MintOp::kRemU) ||
+                !constant(insn.use[1], &c)) continue;
+            const unsigned bits = width(insn.use[0]) * 8u;
+            u64 bound = 0;
+            if (insn.op == MintOp::kAnd) bound = (c & (c + 1)) == 0 ? c : 0;
+            else if (insn.op == MintOp::kRemU) bound = c ? c - 1 : 0;
+            else bound = c < bits ? mask(bits - static_cast<unsigned>(c)) : 0;
+            if (bound >= 1 && bound < 256) facts_.push_back({low(insn.dest), bound, nullptr, {}});
+        }
         for (const Guard& guard : guards_) facts_.push_back({guard.range.value, guard.range.bound, &guard, {&guard}});
         std::vector<u8> known(f_.phis.size(), 0);
         for (unsigned round = 0; round < 4; ++round) {
@@ -379,11 +448,11 @@ private:
         }
         const SsaInsn* insn = definition(id);
         if (!insn) return invariant(id, out);
+        if (const SsaId source = passed(insn); source != kNoValue) return evaluate(source, out, useIndex, depth + 1);
         u64 a = 0, b = 0;
         if (!evaluate(insn->use[0], &a, useIndex, depth + 1)) return false;
         const unsigned input = width(insn->use[0]);
         switch (insn->op) {
-            case MintOp::kCopy:
             case MintOp::kZeroExt:
             case MintOp::kTrunc: *out = a & mask(size * 8); return true;
             case MintOp::kSignExt: {
@@ -393,54 +462,93 @@ private:
             }
             case MintOp::kLoad:
                 if (!readImmutable(a, size, out)) return false;
-                if (load_ && load_ != insn) return false;
-                load_ = insn;
+                if (std::find(loads_.begin(), loads_.end(), insn) == loads_.end()) {
+                    // A second level maps the index to a slot of the address table.
+                    if (loads_.size() >= 2) return false;
+                    loads_.push_back(insn);
+                }
+                return true;
+            case MintOp::kNot: *out = ~a & mask(size * 8); return true;
+            case MintOp::kSelect:
+                // A predicated write before the dispatch depends on the guard's own condition.
+                return evaluate(insn->use[a != 0 ? 1 : 2], out, useIndex, depth + 1);
+            case MintOp::kBorrowSub:
+                if (!evaluate(insn->use[1], &b, useIndex, depth + 1)) return false;
+                *out = a < b;
                 return true;
             case MintOp::kAdd: case MintOp::kSub: case MintOp::kMul: case MintOp::kAnd:
             case MintOp::kOr: case MintOp::kXor: case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS:
+            case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kLessU: case MintOp::kLessEqU:
+            case MintOp::kLessS: case MintOp::kLessEqS:
                 return evaluate(insn->use[1], &b, useIndex, depth + 1) &&
                        foldIntegerBinary(insn->op, a, b, static_cast<u8>(input), static_cast<u8>(size), out);
             default: return false;
         }
     }
 
-    /// The architectural index register of `ldr{b,h,sw,...} w, [xn, xm|wm, ...]`.
-    /// The load must consume the guarded value itself, and the base must not depend
-    /// on it, so the register captured by the lifter is the index and nothing else.
-    bool selector(const SsaBlock& block, GuardedSwitch* result) {
-        const u32 first = block.firstInsn, last = first + block.insnCount;
-        const auto at = static_cast<size_t>(load_ - f_.insns.data());
-        if (at < first || at >= last) return false;
-        bool indexed = false;
-        for (u32 i = first; i < last && !indexed; ++i) {
-            if (f_.insns[i].dead || f_.insns[i].address != load_->address) continue;
-            for (SsaId use : f_.insns[i].use) indexed |= use != kNoValue && same(low(use), bound_);
+    /// Where the lifter can copy the index: the last instruction of the dispatcher that
+    /// reads a register holding exactly the index, for every value the guard admits.
+    bool selector(const SsaBlock& block, u64 bound, GuardedSwitch* result) {
+        const unsigned word = f_.arch == Arch::kAArch64 || f_.arch == Arch::kX86_64 || f_.arch == Arch::kRiscV64 ? 8 : 4;
+        for (auto read = registers_.rbegin(); read != registers_.rend(); ++read) {
+            const unsigned held = width(read->value);
+            if (read->block != block.id || read->address < block.start || read->address > result->jump.branch ||
+                held != word || read->storage.size != word) continue;
+            const unsigned bytes = bound_.bits > 32 ? held : 4;
+            bool exact = true;
+            for (index_ = 0; index_ <= bound && exact; ++index_) {
+                u64 value = 0;
+                loads_.clear();
+                exact = evaluate(read->value, &value, true) && loads_.empty() && (value & mask(bytes * 8)) == index_;
+            }
+            if (!exact) continue;
+            result->jump.selectorAddress = read->address;
+            result->jump.selectorRegister = read->storage.offset;
+            result->jump.selectorWidth = static_cast<u8>(bytes);
+            return true;
         }
-        const SsaInsn* address = through(load_->use[0]);
-        u64 base = 0;
-        if (!indexed || !address || address->op != MintOp::kAdd || address->address != load_->address ||
-            !evaluate(address->use[0], &base, false)) return false;
-        u32 word = 0;
-        // Load register (register offset), integer: size:111:0:00:opc:1:Rm:option:S:10:Rn:Rt.
-        // Instructions are little-endian even in a big-endian image.
-        const ByteView bytes = image_.memory().viewAt(load_->address, 4);
-        if (bytes.size() != 4) return false;
-        for (unsigned n = 0; n < 4; ++n) word |= u32{bytes.data()[n]} << (n * 8);
-        if ((word & 0x3f200c00u) != 0x38200800u) return false;
-        const unsigned rm = (word >> 16) & 31, option = (word >> 13) & 7;
-        if (rm == 31 || (option != 2 && option != 3 && option != 6)) return false;
-        result->jump.selectorAddress = load_->address;
-        result->jump.selectorRegister = arm64::kXn(rm);
-        result->jump.selectorWidth = option == 3 && bound_.bits > 32 ? 8 : 4;
-        result->jump.table = base;
-        return true;
+        return false;
+    }
+
+    /// Values the branch operand is computed from, without following phis.
+    std::vector<SsaId> slice(SsaId id) {
+        std::vector<SsaId> seen{id};
+        for (size_t next = 0; next < seen.size() && seen.size() < 512 && tick(); ++next) {
+            const SsaInsn* insn = definition(seen[next]);
+            if (const SsaId source = passed(insn); source != kNoValue) {
+                if (std::find(seen.begin(), seen.end(), source) == seen.end()) seen.push_back(source);
+            } else if (insn) for (SsaId use : insn->use)
+                if (use != kNoValue && std::find(seen.begin(), seen.end(), use) == seen.end()) seen.push_back(use);
+        }
+        return seen;
+    }
+
+    /// The branch target for the current index, with the mode bit checked and removed.
+    bool target(const SsaInsn& branch, u64* out) {
+        SsaId id = branch.use[0];
+        const bool arm = f_.arch == Arch::kArm32 || f_.arch == Arch::kThumb;
+        u64 clear = 0;
+        const SsaInsn* insn = definition(id);
+        const bool interworking = arm && insn && insn->op == MintOp::kAnd && constant(insn->use[1], &clear) &&
+                                  clear == 0xfffffffeu;
+        if (interworking) id = insn->use[0];
+        loads_.clear();
+        if (!evaluate(id, out, true) || loads_.empty()) return false;
+        // The case has to be decoded in the mode of the dispatcher.
+        if (interworking && (*out & 1) != (f_.arch == Arch::kThumb ? 1u : 0u)) return false;
+        if (interworking) *out &= ~u64{1};
+        const unsigned align = f_.arch == Arch::kAArch64 || f_.arch == Arch::kArm32 ? 4
+            : f_.arch == Arch::kThumb || f_.arch == Arch::kRiscV32 || f_.arch == Arch::kRiscV64 ? 2 : 1;
+        return *out % align == 0 && image_.memory().isExecutable(*out);
     }
 
     bool recover(const SsaBlock& block, const SsaInsn& branch, GuardedSwitch* result) {
         if (!reachable(block.id)) return false;
         // The tightest guard wins: every one that dominates holds at the same time.
+        const std::vector<SsaId> used = slice(branch.use[0]);
         std::vector<const Fact*> order;
-        for (const Fact& fact : facts_) order.push_back(&fact);
+        for (const Fact& fact : facts_)
+            if (std::find(used.begin(), used.end(), fact.value.root) != used.end()) order.push_back(&fact);
         std::stable_sort(order.begin(), order.end(),
                          [](const Fact* a, const Fact* b) { return a->bound < b->bound; });
         for (const Fact* fact : order) {
@@ -449,13 +557,24 @@ private:
             bound_ = fact->value;
             index_ = 0;
             reads_.clear();
-            load_ = nullptr;
-            u64 target = 0;
-            if (!evaluate(branch.use[0], &target, true) || !load_) continue;
+            u64 first = 0;
+            if (!target(branch, &first)) continue;
             if (fact->guard && reachable(block.id, fact->guard->from, fact->guard->to)) continue;
             return table(block, branch, *fact, result);
         }
         return false;
+    }
+
+    /// A PE base relocation moves a table entry together with the image, so the entry
+    /// names the same code wherever the image is loaded. It must cover one whole entry
+    /// or lie entirely outside the table.
+    bool slides(const ElfRelocation& relocation, const IndirectFlowDependency& range) const {
+        const unsigned size = relocation.type == 0x80000103u ? 4 : relocation.type == 0x8000010au ? 8 : 0;
+        if (!size) return false;
+        if (relocation.offset + size <= range.start) return true;
+        return std::any_of(reads_.begin(), reads_.end(), [&](const IndirectFlowDependency& read) {
+            return read.start == relocation.offset && read.end == read.start + size;
+        });
     }
 
     bool table(const SsaBlock& block, const SsaInsn& branch, const Fact& fact, GuardedSwitch* result) {
@@ -463,14 +582,15 @@ private:
         GuardedSwitch prepared;
         prepared.jump.branch = branch.address;
         for (index_ = 0; index_ <= fact.bound; ++index_) {
-            u64 target = 0;
-            load_ = nullptr;
-            if (!evaluate(branch.use[0], &target, true) || !load_ || (target & 3) ||
-                !image_.memory().isExecutable(target)) return false;
-            prepared.jump.switchCases.push_back({index_, target});
-            prepared.jump.targets.push_back(target);
+            u64 address = 0;
+            if (!target(branch, &address)) return false;
+            if (index_ == 0) prepared.jump.table = reads_.front().start;
+            prepared.jump.switchCases.push_back({index_, address});
+            prepared.jump.targets.push_back(address);
         }
-        if (!selector(block, &prepared)) return false;
+        const std::vector<IndirectFlowDependency> tables = reads_;
+        if (!selector(block, fact.bound, &prepared)) return false;
+        reads_ = tables;
         std::sort(prepared.jump.targets.begin(), prepared.jump.targets.end());
         prepared.jump.targets.erase(std::unique(prepared.jump.targets.begin(), prepared.jump.targets.end()),
                                     prepared.jump.targets.end());
@@ -489,10 +609,12 @@ private:
         for (const auto& relocation : image_.relocations()) {
             if (!tick()) return false;
             for (const IndirectFlowDependency& read : prepared.dependencies)
-                if (relocation.offset < read.end && relocation.offset + 16 > read.start) return false;
+                if (relocation.offset < read.end && relocation.offset + 16 > read.start && !slides(relocation, read))
+                    return false;
         }
         for (const Guard* guard : fact.evidence)
-            prepared.dependencies.push_back({guard->range.address, f_.blocks[guard->from].end});
+            prepared.dependencies.push_back({std::min(guard->range.address, f_.blocks[guard->from].start),
+                                             f_.blocks[guard->from].end});
         prepared.dependencies.push_back({block.start, block.end});
         *result = std::move(prepared);
         return true;
@@ -502,14 +624,16 @@ private:
 }  // namespace
 
 Status recoverGuardedSwitches(const ElfImage& image, const SsaFunction& function,
+                              const std::vector<SsaRegisterRead>& registers,
                               std::vector<GuardedSwitch>* output, const GuardedSwitchOptions& options) {
     if (!output) return Status::error(ErrorCode::kBadFormat, "missing guarded switch output");
-    if (function.arch != Arch::kAArch64 || image.memory().hasOverlaps())
-        return Status::error(ErrorCode::kUnsupported, "guarded switch recovery requires unambiguous AArch64 code");
+    if (function.arch == Arch::kUnknown || function.arch == Arch::kDalvik || function.arch >= Arch::kPluginFirst ||
+         image.memory().hasOverlaps())
+        return Status::error(ErrorCode::kUnsupported, "guarded switch recovery requires unambiguous native code");
     if (function.blocks.empty() || function.blocks.size() > options.maxBlocks ||
         function.insns.size() > options.maxInstructions)
         return Status::error(ErrorCode::kTooLarge, "guarded switch function bounds exceeded");
-    return Recovery(image, function, options).run(output);
+    return Recovery(image, function, registers, options).run(output);
 }
 
 }  // namespace mint

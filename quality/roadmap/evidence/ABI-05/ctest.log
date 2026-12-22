@@ -1,0 +1,195 @@
+Internal ctest changing into directory: <repo>/build/abi05
+Test project <repo>/build/abi05
+      Start  1: production_support_matrix
+      Start  2: annotation_merge
+      Start  3: headless_batch
+      Start  4: types
+      Start  5: ssa_opaque_join
+      Start  6: ssa_depth
+ 1/70 Test  #1: production_support_matrix ........   Passed    0.11 sec
+      Start  7: unwind
+ 2/70 Test  #4: types ............................   Passed    0.37 sec
+      Start  8: native_loaders
+ 3/70 Test  #5: ssa_opaque_join ..................   Passed    0.46 sec
+      Start  9: program_platform
+ 4/70 Test  #7: unwind ...........................   Passed    0.66 sec
+      Start 10: program_cache
+ 5/70 Test  #8: native_loaders ...................   Passed    0.90 sec
+      Start 11: program_recovery
+ 6/70 Test  #9: program_platform .................   Passed    1.43 sec
+      Start 12: invalidation
+ 7/70 Test  #2: annotation_merge .................   Passed    2.25 sec
+      Start 13: program_migration
+ 8/70 Test  #6: ssa_depth ........................   Passed    2.66 sec
+      Start 14: program_state
+ 9/70 Test #12: invalidation .....................   Passed    2.14 sec
+      Start 15: stack_analysis
+10/70 Test #15: stack_analysis ...................   Passed    0.99 sec
+      Start 16: elf32
+11/70 Test #16: elf32 ............................   Passed    1.61 sec
+      Start 17: dwarf
+12/70 Test #17: dwarf ............................   Passed    0.96 sec
+      Start 18: big_endian
+13/70 Test #13: program_migration ................   Passed    5.68 sec
+      Start 19: lua
+14/70 Test #18: big_endian .......................   Passed    0.54 sec
+      Start 20: assembler
+15/70 Test #11: program_recovery .................   Passed    6.98 sec
+      Start 21: native_isa
+16/70 Test #19: lua ..............................   Passed    0.53 sec
+      Start 22: plugin_sdk
+17/70 Test #20: assembler ........................   Passed    0.68 sec
+      Start 23: architecture_sdk
+18/70 Test #21: native_isa .......................   Passed    0.64 sec
+      Start 24: debugger_protocols
+19/70 Test #22: plugin_sdk .......................   Passed    1.42 sec
+      Start 25: version_tracking
+20/70 Test #23: architecture_sdk .................   Passed    1.31 sec
+      Start 26: indirect_flow
+21/70 Test #26: indirect_flow ....................   Passed    0.57 sec
+      Start 27: interprocedural_prototypes
+22/70 Test #27: interprocedural_prototypes .......   Passed    0.12 sec
+      Start 28: exception_metadata
+23/70 Test #25: version_tracking .................   Passed    1.01 sec
+      Start 29: control_flow_ast
+24/70 Test #28: exception_metadata ...............   Passed    0.27 sec
+      Start 30: stage_boundary_generated_c
+25/70 Test #29: control_flow_ast .................   Passed    0.83 sec
+      Start 31: function_origin
+26/70 Test #30: stage_boundary_generated_c .......***Failed    1.04 sec
+CMake Error at <repo>/app/hosttest/stage_boundary_c_test.cmake:14 (message):
+  Stage boundary C compilation failed:
+
+  ld: library 'System' not found
+
+  cc: error: linker command failed with exit code 1 (use -v to see
+  invocation)
+
+
+
+
+      Start 32: signature_libraries
+27/70 Test #31: function_origin ..................   Passed    0.56 sec
+      Start 33: platform_extensions
+28/70 Test #33: platform_extensions ..............   Passed    0.40 sec
+      Start 34: pe32
+29/70 Test #34: pe32 .............................   Passed    0.43 sec
+      Start 35: external_debug
+30/70 Test #35: external_debug ...................   Passed    0.74 sec
+      Start 36: debug_identity_contract
+31/70 Test #32: signature_libraries ..............   Passed    1.72 sec
+      Start 37: analysis_depth
+32/70 Test #37: analysis_depth ...................   Passed    0.47 sec
+      Start 38: floating_atomic_semantics
+33/70 Test #36: debug_identity_contract ..........   Passed    0.52 sec
+      Start 39: type_recovery_semantics
+34/70 Test #24: debugger_protocols ...............   Passed    5.93 sec
+      Start 40: codeview_source_lines
+35/70 Test #39: type_recovery_semantics ..........   Passed    0.47 sec
+      Start 41: riscv_calling_conventions
+36/70 Test #40: codeview_source_lines ............   Passed    0.70 sec
+      Start 42: aapcs_aggregate_storage
+37/70 Test #14: program_state ....................   Passed   13.02 sec
+      Start 43: memory_phi_semantics
+38/70 Test #42: aapcs_aggregate_storage ..........   Passed    0.71 sec
+      Start 44: optimization_soundness_c
+39/70 Test #41: riscv_calling_conventions ........   Passed    1.55 sec
+      Start 45: pdb_omap_mapping
+40/70 Test #10: program_cache ....................   Passed   15.67 sec
+      Start 46: arm_vfp_semantics
+41/70 Test #43: memory_phi_semantics .............   Passed    1.17 sec
+      Start 47: debugger_portability
+42/70 Test #45: pdb_omap_mapping .................   Passed    0.69 sec
+      Start 48: microsoft_rtti
+43/70 Test #47: debugger_portability .............   Passed    0.53 sec
+      Start 49: arm_neon_semantics
+44/70 Test #46: arm_vfp_semantics ................   Passed    1.02 sec
+      Start 50: interprocedural_session_memory
+45/70 Test #48: microsoft_rtti ...................   Passed    0.42 sec
+      Start 51: interprocedural_memory_effects
+46/70 Test #44: optimization_soundness_c .........***Failed    1.56 sec
+CMake Error at <repo>/app/hosttest/optimization_soundness_c_test.cmake:20 (message):
+  Generated pseudo-C did not compile:
+
+
+
+
+  <repo>/build/abi05/optimization-soundness-cases.c:2:10:
+  fatal error: 'stdio.h' file not found
+
+      2 | #include <stdio.h>
+        |          ^~~~~~~~~
+
+  1 error generated.
+
+
+
+
+      Start 52: interprocedural_type_evidence
+47/70 Test #38: floating_atomic_semantics ........   Passed    3.77 sec
+      Start 53: x86_pic_switch
+48/70 Test #52: interprocedural_type_evidence ....   Passed    0.92 sec
+      Start 54: arm64_guarded_switch
+49/70 Test #50: interprocedural_session_memory ...   Passed    1.94 sec
+      Start 55: computed_transfers
+50/70 Test #54: arm64_guarded_switch .............   Passed    3.23 sec
+      Start 56: x86_tail_calls
+51/70 Test #55: computed_transfers ...............   Passed    2.96 sec
+      Start 57: tail_call_state
+52/70 Test #51: interprocedural_memory_effects ...   Passed    4.96 sec
+      Start 58: tail_call_ir
+53/70 Test #53: x86_pic_switch ...................   Passed    4.53 sec
+      Start 59: tail_call_generated_c
+54/70 Test #57: tail_call_state ..................   Passed    0.50 sec
+      Start 60: interprocedural_type_session
+55/70 Test #58: tail_call_ir .....................   Passed    0.67 sec
+      Start 61: prototype_edit
+56/70 Test #59: tail_call_generated_c ............***Failed    0.98 sec
+CMake Error at <repo>/app/hosttest/tail_call_c_test.cmake:11 (message):
+  Tail C compilation failed:
+
+  ld: library 'System' not found
+
+  cc: error: linker command failed with exit code 1 (use -v to see
+  invocation)
+
+
+
+
+      Start 62: loader_depth
+57/70 Test #62: loader_depth .....................   Passed    0.32 sec
+      Start 63: security_open_contract
+58/70 Test #61: prototype_edit ...................   Passed    0.92 sec
+      Start 64: determinism
+59/70 Test #63: security_open_contract ...........   Passed    0.43 sec
+      Start 65: headless_summary
+60/70 Test #65: headless_summary .................   Passed    0.13 sec
+      Start 66: feature_demo
+61/70 Test #66: feature_demo .....................   Passed    0.79 sec
+      Start 67: headless_script
+62/70 Test #64: determinism ......................   Passed    1.91 sec
+      Start 68: support_matrix_mirror
+63/70 Test #68: support_matrix_mirror ............   Passed    0.26 sec
+      Start 69: project_process_death
+64/70 Test #56: x86_tail_calls ...................   Passed    4.52 sec
+      Start 70: invalidation_headless
+65/70 Test #49: arm_neon_semantics ...............   Passed    9.37 sec
+66/70 Test #60: interprocedural_type_session .....   Passed    4.00 sec
+67/70 Test #70: invalidation_headless ............   Passed    0.71 sec
+68/70 Test #67: headless_script ..................   Passed    2.15 sec
+69/70 Test #69: project_process_death ............   Passed    4.70 sec
+70/70 Test  #3: headless_batch ...................   Passed   35.00 sec
+
+96% tests passed, 3 tests failed out of 70
+
+Label Time Summary:
+prod003    =  67.79 sec*proc (15 tests)
+prod006    =   3.46 sec*proc (2 tests)
+
+Total Test time (real) =  35.01 sec
+
+The following tests FAILED:
+	 30 - stage_boundary_generated_c (Failed)
+	 44 - optimization_soundness_c (Failed)                 prod006
+	 59 - tail_call_generated_c (Failed)
+Errors while running CTest

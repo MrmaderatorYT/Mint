@@ -103,8 +103,8 @@ Status verifyNormalizedBoundary(const IrFunction& function, DecompileReport* rep
         bool whole = wholeUnit(function.arch, insn.dest);
         for (unsigned slot = 0; whole && slot < 3; ++slot)
             whole = wholeUnit(function.arch, insn.source(slot));
-        for (size_t slot = 0; whole && slot < insn.tailInputs.size(); ++slot)
-            whole = wholeUnit(function.arch, insn.tailInputs[slot]);
+        for (size_t slot = 0; whole && slot < insn.callInputs.size(); ++slot)
+            whole = wholeUnit(function.arch, insn.callInputs[slot]);
         if (!whole)
             return rejectStage(report, kStageNormalized,
                                std::string(opName(insn.op)) +
@@ -206,21 +206,19 @@ std::string DecompileReport::text(std::string* listingAnchors) const {
     }
     if (listingAnchors) {
         std::ostringstream anchors;
-        size_t line = static_cast<size_t>(diagnostics.size()) + 1;
-        size_t cursor = 0;
-        const auto advance = [&](size_t offset) {
-            while (cursor < offset) if (cSource[cursor++] == '\n') ++line;
+        std::vector<size_t> newlines;
+        for (size_t at = 0; at < cSource.size(); ++at) if (cSource[at] == '\n') newlines.push_back(at);
+        const size_t before = diagnostics.size() + 1;  // The status line and one line for each reason.
+        const auto lineOf = [&](size_t offset) {
+            return before + static_cast<size_t>(std::lower_bound(newlines.begin(), newlines.end(), offset) - newlines.begin());
         };
         for (const auto& range : sourceRanges) {
             const size_t first = sourcePrefixBytes + range.firstByte;
             const size_t end = sourcePrefixBytes + range.endByte;
-            if (first >= cSource.size() || end > cSource.size() || first < cursor) continue;
-            advance(first);
-            const size_t firstLine = line;
+            if (first >= cSource.size() || end > cSource.size() || end < first) continue;
             // The stream position of a control expression is a point on the line.
-            if (end > first) advance(end - 1);
-            anchors << firstLine << ' ' << line << ' ' << std::hex << range.start << ' '
-                    << range.end << std::dec << '\n';
+            anchors << lineOf(first) << ' ' << lineOf(end > first ? end - 1 : first) << ' ' << std::hex << range.start << ' '
+                    << range.end << std::dec << (range.exact ? "\n" : " block\n");
         }
         *listingAnchors = anchors.str();
     }
@@ -232,7 +230,8 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const SymbolNamer& names, const StringResolver& strings,
                     const StringResolver& offsetTable, const PrototypeResolver& prototypes,
                     const TypeLayoutResolver& typeLayouts, const LocalResolver& locals,
-                    const MemoryFunctionResolver& memoryFunctions) {
+                    const MemoryFunctionResolver& memoryFunctions,
+                    const DebugLocalResolver& debugLocals) {
     if (!result) return Status::error(ErrorCode::kInternalError, "null decompile output");
     // The rejected input stays inspectable: the caller keeps the SSA it handed in
     // and can fall back to the IR or SSA listing instead of guessing.
@@ -249,6 +248,7 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
     options.prototypes = prototypes;
     options.typeLayouts = typeLayouts;
     options.locals = locals;
+    options.debugLocals = debugLocals;
     options.memoryFunctions = memoryFunctions;
     result->report = {};
     result->cSource = emitC(result->ssa, result->structure, options, &result->report);
@@ -259,7 +259,8 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const SymbolNamer& names, const StringResolver& strings,
                    const StringResolver& offsetTable, const PrototypeResolver& prototypes,
                    const TypeLayoutResolver& typeLayouts, const LocalResolver& locals,
-                   const MemoryFunctionResolver& memoryFunctions) {
+                   const MemoryFunctionResolver& memoryFunctions,
+                    const DebugLocalResolver& debugLocals) {
     if (!result) return Status::error(ErrorCode::kInternalError, "null decompile output");
     // Every boundary below is checked before the next pass consumes it, so a
     // broken stage is named where it broke instead of surfacing as a confusing
@@ -267,14 +268,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
     Status status = verifyIrBoundary(input, kStageIr, "the raw IR/SSA listing", &result->report);
     if (!status.ok()) return status;
     IrFunction normalized = input;
-    // Physical tail inputs become real IR uses before SSA liveness/phi placement.
-    // Unknown declarations retain only the low-level terminal transfer.
-    const auto caller=prototypes?prototypes(input.entry):UserPrototype{};
-    for(auto& insn:normalized.insns)if(insn.op==MintOp::kTailCall){
-        insn.tailInputs.clear();TailCallContract contract;
-        if(insn.a.isConstant()&&prototypes&&buildTailCallContract(input.arch,input.byteOrder,caller,prototypes(insn.a.offset),typeLayouts,&contract).ok())
-            for(const auto& parameter:contract.calleeAbi.parameters)insn.tailInputs.push_back(parameter.pieces[0].storage);
-    }
+    bindCallInputs(&normalized, prototypes, typeLayouts);
     result->normalize = normalizeRegisterAccesses(&normalized);
     status = verifyNormalizedBoundary(normalized, &result->report);
     if (!status.ok()) return status;
@@ -290,7 +284,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
     status = buildSsa(normalized, &result->ssa, &result->ssaStats);
     if (!status.ok()) return rejectStage(&result->report, kStageSsa, status, normalized.entry,
                                          "the raw IR listing");
-    return decompileSsa(result->ssa, result, names, strings, offsetTable, prototypes, typeLayouts, locals, memoryFunctions);
+    return decompileSsa(result->ssa, result, names, strings, offsetTable, prototypes, typeLayouts, locals, memoryFunctions, debugLocals);
 }
 
 }  // namespace mint

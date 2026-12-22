@@ -85,6 +85,12 @@ def x86_shift_branch(input_word, count):
     return "22" if zero else "11"
 
 
+def x86_shift_carry(input_word, count):
+    # TEST clears CF, a zero count leaves it, and otherwise it is the last bit out.
+    amount = count % 32
+    return "22" if amount and (input_word >> (32 - amount)) & 1 else "11"
+
+
 def x86_narrow_shift(kind, width, input_word, count):
     # The x86 specification masks COUNT to five bits, then applies that many
     # single-bit shifts. Keep the oracle independent of the widened MintIR.
@@ -161,7 +167,7 @@ def verify(tool, compiler, arch, fixture, directory):
     prototypes = dict(PROTOTYPES)
     if arch == "x86_64":
         prototypes.update({f"mint_{kind}{width}": SHIFT_PROTOTYPE for kind, width in NARROW_SHIFTS})
-        for name in ("mint_shift_branch", "mint_shift_carry", "mint_shl8_branch"):
+        for name in ("mint_shift_branch", "mint_shift_carry", "mint_shl8_branch", "mint_undefined_flag"):
             prototypes[name] = SHIFT_PROTOTYPE
         prototypes["mint_shl8_immediate"] = "uint32_t()"
     for name, prototype in prototypes.items():
@@ -203,13 +209,16 @@ int main(void) {
         executable_report(compiler, directory, arch, report("mint_shift_branch"), abi, "mint_shift_branch",
                           shift_cases, '        printf("%" PRIu32 "\\n", mint_shift_branch(sample[0], sample[1]));',
                           x86_shift_branch)
-        carry = report("mint_shift_carry")
-        listing = mint("shift carry listing", "--project", str(project), "listing", entries["mint_shift_carry"])
-        shift = re.search(r"(?m)^(0x[0-9a-f]+)\t[^\n]*\bshl\b", listing)
+        executable_report(compiler, directory, arch, report("mint_shift_carry"), abi, "mint_shift_carry",
+                          shift_cases, '        printf("%" PRIu32 "\\n", mint_shift_carry(sample[0], sample[1]));',
+                          x86_shift_carry)
+        carry = report("mint_undefined_flag")
+        listing = mint("undefined flag listing", "--project", str(project), "listing", entries["mint_undefined_flag"])
+        shift = re.search(r"(?m)^(0x[0-9a-f]+)\t[^\n]*\bbsf\b", listing)
         require(carry.startswith("/* Decompilation status: partial */\n") and
                 shift and f"Machine value is undefined or unmodeled ({shift[1]})" in carry and
                 "op_undefined()" in carry,
-                f"unmodeled shift carry must be explicit when a branch uses it\n{carry}")
+                f"an undefined flag must be explicit when a branch uses it\n{carry}")
 
     memory_cases = list(product((0, 1, 0x80000000, MASK32), WORDS, WORDS))
     executable_report(compiler, directory, arch, report("mint_memory"), abi, "mint_memory", memory_cases,

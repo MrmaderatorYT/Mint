@@ -67,8 +67,6 @@ void conditionalTransfers() {
     const struct { const char* name; Arch arch; std::vector<u8> bytes; } cases[] = {
         // cmp r0, #0; <transfer>; mov r0, #1; bx lr
         {"arm bxeq r1", Arch::kArm32, words({0xe3500000, 0x012fff11, 0xe3a00001, 0xe12fff1e})},
-        {"arm bxeq lr", Arch::kArm32, words({0xe3500000, 0x012fff1e, 0xe3a00001, 0xe12fff1e})},
-        {"arm popne {r4, pc}", Arch::kArm32, words({0xe3500000, 0x18bd8010, 0xe3a00001, 0xe12fff1e})},
         {"arm ldrls pc", Arch::kArm32, words({0xe3500003, 0x979ff100, 0xe3a00001, 0xe12fff1e})},
         {"arm moveq pc, r1", Arch::kArm32, words({0xe3500000, 0x01a0f001, 0xe3a00001, 0xe12fff1e})},
     };
@@ -80,6 +78,19 @@ void conditionalTransfers() {
         check(test != std::string::npos && stop != std::string::npos && test < stop && has(out.c, "return 0x1"),
               label + ": the taken path stops, the skipped path goes on", out.c);
         check(out.c.find("if (op_undefined()") == std::string::npos, label + ": the real condition is kept", out.c);
+    }
+    const struct { const char* name; std::vector<u8> bytes; } returns[] = {
+        {"arm bxeq lr", words({0xe3500000, 0x012fff1e, 0xe3a00001, 0xe12fff1e})},
+        {"arm push; popne {r4, pc}", words({0xe92d4010, 0xe3500000, 0x18bd8010, 0xe3a00001, 0xe8bd8010})},
+    };
+    for (const auto& item : returns) {
+        const std::string label = item.name;
+        const auto out = decompile(Arch::kArm32, item.bytes, label);
+        check(!out.incomplete && has(out.c, "if (") && !has(out.c, "__builtin_trap();") && !has(out.c, "if (op_undefined()"),
+              label + ": both paths are kept", out.c);
+        size_t count = 0;
+        for (size_t at = out.c.find("return "); at != std::string::npos; at = out.c.find("return ", at + 1)) ++count;
+        check(count >= 2 && has(out.c, "return 0x1;"), label + ": one path returns early, the other continues", out.c);
     }
 }
 

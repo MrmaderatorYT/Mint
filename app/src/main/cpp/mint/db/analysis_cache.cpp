@@ -134,7 +134,7 @@ bool sortedUnique(const std::vector<Address>& addresses) {
 
 Status validateInstruction(const InsnRecord& instruction) {
     if (instruction.size == 0 || instruction.size > 24 ||
-        static_cast<u8>(instruction.flow) > static_cast<u8>(FlowKind::kInvalid) ||
+        static_cast<u8>(instruction.flow) > static_cast<u8>(kLastFlowKind) ||
         instruction.address > kNoAddress - instruction.size)
         return bad("invalid instruction size, flow or address range");
     return Status::success();

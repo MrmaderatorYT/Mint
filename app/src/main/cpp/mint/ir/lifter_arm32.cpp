@@ -121,9 +121,368 @@ private:
         const auto value=registerFromCapstone(Arch::kArm32,reg);
         return value.valid() && value.offset>=arm32::kV0 && value.offset+value.size<=arm32::kFileSize && (value.size==4||value.size==8) ? value : Varnode::invalid();
     }
+    bool integerExtras();
+    void longMultiply();
+    void bitField();
+    void doubleMemory(bool load);
+    void compareFloating();
+    bool neonTransfer();
+    bool neonMemory();
+    void write64(unsigned low, unsigned high, const Varnode& value) {
+        writeReg(low, b_.resize(value, 4, false));
+        writeReg(high, b_.resize(b_.binary(MintOp::kShrU, value, imm(32, 1)), 4, false));
+    }
+    Varnode read64(unsigned low, unsigned high) {
+        return b_.binary(MintOp::kOr, b_.resize(readReg(low), 8, false), b_.binary(MintOp::kShl, b_.resize(readReg(high), 8, false), imm(32, 1)));
+    }
+    /// The signed half `top` of a core register.
+    Varnode half(unsigned reg, bool top) {
+        const auto value = readReg(reg);
+        return b_.resize(b_.resize(top ? b_.binary(MintOp::kShrU, value, imm(16)) : value, 2, false), 4, true);
+    }
+    bool plain(unsigned index) const {
+        return index < d_.op_count && op(index).type == ARM_OP_REG && scalarReg(op(index).reg) && op(index).reg != ARM_REG_PC;
+    }
+    void exceptionsUnknown() { b_.emit(MintOp::kUndefined, Varnode::reg(arm32::kFpscr, 1)); }
     void fpMemory(bool load);
     void fpMultiple(bool load,bool decrement);
 };
+
+void Arm32Lifter::longMultiply() {
+    for (unsigned n = 0; n < 4; ++n) if (!plain(n)) return fail();
+    if (d_.op_count != 4 || d_.update_flags) return fail();
+    const bool isSigned = i_.id == ARM_INS_SMULL || i_.id == ARM_INS_SMLAL;
+    auto value = b_.binary(MintOp::kMul, b_.resize(readReg(op(2).reg), 8, isSigned), b_.resize(readReg(op(3).reg), 8, isSigned));
+    if (i_.id == ARM_INS_UMLAL || i_.id == ARM_INS_SMLAL) value = b_.binary(MintOp::kAdd, value, read64(op(0).reg, op(1).reg));
+    write64(op(0).reg, op(1).reg, value);
+}
+
+void Arm32Lifter::bitField() {
+    const bool clear = i_.id == ARM_INS_BFC;
+    const unsigned at = clear ? 1 : 2;
+    if (d_.op_count != at + 2 || !plain(0) || (!clear && !plain(1)) || op(at).type != ARM_OP_IMM || op(at + 1).type != ARM_OP_IMM) return fail();
+    const i64 low = op(at).imm, width = op(at + 1).imm;
+    if (low < 0 || width < 1 || low + width > 32) return fail();
+    const i64 mask = static_cast<i64>((u64{1} << width) - 1);
+    if (i_.id == ARM_INS_UBFX) { writeReg(op(0).reg, b_.binary(MintOp::kAnd, b_.binary(MintOp::kShrU, readReg(op(1).reg), imm(low)), imm(mask))); return; }
+    if (i_.id == ARM_INS_SBFX) {
+        writeReg(op(0).reg, b_.binary(MintOp::kShrS, b_.binary(MintOp::kShl, readReg(op(1).reg), imm(32 - low - width)), imm(32 - width)));
+        return;
+    }
+    const auto kept = b_.binary(MintOp::kAnd, readReg(op(0).reg), imm(~(mask << low)));
+    if (clear) { writeReg(op(0).reg, kept); return; }
+    writeReg(op(0).reg, b_.binary(MintOp::kOr, kept, b_.binary(MintOp::kShl, b_.binary(MintOp::kAnd, readReg(op(1).reg), imm(mask)), imm(low))));
+}
+
+void Arm32Lifter::doubleMemory(bool load) {
+    if (d_.op_count < 3 || !plain(0) || !plain(1) || op(2).type != ARM_OP_MEM || !scalarReg(op(2).mem.base)) return fail();
+    const auto& mem = op(2).mem;
+    const bool writeback = i_.detail->writeback;
+    if (mem.base == ARM_REG_PC && (writeback || !load)) return fail();
+    if (writeback && (mem.base == op(0).reg || mem.base == op(1).reg)) return fail();
+    auto base = b_.unary(MintOp::kCopy, mem.base == ARM_REG_PC ? imm(static_cast<u32>((i_.address + (thumb_ ? 4 : 8)) & ~Address{3})) : readReg(mem.base), 4);
+    auto displacement = imm(op(2).subtracted && mem.disp > 0 ? -mem.disp : mem.disp);
+    if (mem.index != ARM_REG_INVALID) {
+        displacement = readReg(mem.index);
+        if (!displacement.valid() || op(2).shift.type != ARM_SFT_INVALID) return fail();
+        if (op(2).subtracted || mem.scale < 0) displacement = b_.unary(MintOp::kNeg, displacement, 4);
+    }
+    if (d_.post_index && d_.op_count > 3) {
+        displacement = read(3);
+        if (!displacement.valid()) return fail();
+        if (op(3).subtracted) displacement = b_.unary(MintOp::kNeg, displacement, 4);
+    }
+    const auto updated = b_.binary(MintOp::kAdd, base, displacement);
+    const auto address = d_.post_index ? base : updated;
+    const auto second = b_.binary(MintOp::kAdd, address, imm(4));
+    if (load) {
+        const auto low = b_.newTemp(4), high = b_.newTemp(4);
+        b_.emit(MintOp::kLoad, low, address);
+        b_.emit(MintOp::kLoad, high, second);
+        writeReg(op(0).reg, low);
+        writeReg(op(1).reg, high);
+    } else {
+        b_.emit(MintOp::kStore, {}, address, readReg(op(0).reg));
+        b_.emit(MintOp::kStore, {}, second, readReg(op(1).reg));
+    }
+    if (writeback) writeReg(mem.base, updated);
+}
+
+bool Arm32Lifter::integerExtras() {
+    const auto refuse = [&] { fail(); return true; };
+    switch (i_.id) {
+        case ARM_INS_UMULL: case ARM_INS_SMULL: case ARM_INS_UMLAL: case ARM_INS_SMLAL: longMultiply(); return true;
+        case ARM_INS_UBFX: case ARM_INS_SBFX: case ARM_INS_BFI: case ARM_INS_BFC: bitField(); return true;
+        case ARM_INS_LDRD: doubleMemory(true); return true;
+        case ARM_INS_STRD: doubleMemory(false); return true;
+        case ARM_INS_MLA: case ARM_INS_MLS: case ARM_INS_SMMLA: case ARM_INS_SMMUL: case ARM_INS_SMMLS: {
+            const bool accumulate = i_.id != ARM_INS_SMMUL, high = i_.id != ARM_INS_MLA && i_.id != ARM_INS_MLS;
+            for (unsigned n = 0; n < (accumulate ? 4u : 3u); ++n) if (!plain(n)) return refuse();
+            const auto left = readReg(op(1).reg), right = readReg(op(2).reg);
+            Varnode value;
+            if (!high) {
+                value = b_.binary(i_.id == ARM_INS_MLA ? MintOp::kAdd : MintOp::kSub, readReg(op(3).reg), b_.binary(MintOp::kMul, left, right));
+            } else {
+                auto wide = b_.binary(MintOp::kMul, b_.resize(left, 8, true), b_.resize(right, 8, true));
+                if (accumulate) wide = b_.binary(i_.id == ARM_INS_SMMLA ? MintOp::kAdd : MintOp::kSub,
+                    b_.binary(MintOp::kShl, b_.resize(readReg(op(3).reg), 8, false), imm(32, 1)), wide);
+                value = b_.resize(b_.binary(MintOp::kShrU, wide, imm(32, 1)), 4, false);
+            }
+            if (d_.update_flags) nz(value);
+            writeReg(op(0).reg, value);
+            return true;
+        }
+        case ARM_INS_SMULBB: case ARM_INS_SMULBT: case ARM_INS_SMULTB: case ARM_INS_SMULTT:
+            if (d_.op_count != 3 || !plain(0) || !plain(1) || !plain(2)) return refuse();
+            writeReg(op(0).reg, b_.binary(MintOp::kMul, half(op(1).reg, i_.id == ARM_INS_SMULTB || i_.id == ARM_INS_SMULTT),
+                half(op(2).reg, i_.id == ARM_INS_SMULBT || i_.id == ARM_INS_SMULTT)));
+            return true;
+        case ARM_INS_SDIV: case ARM_INS_UDIV: {
+            if (!plain(0) || !plain(d_.op_count - 1)) return refuse();
+            const auto left = readReg(op(d_.op_count - 2).reg), right = readReg(op(d_.op_count - 1).reg);
+            // Zero divides to zero and INT_MIN / -1 wraps; neither faults.
+            const auto zero = b_.binary(MintOp::kEqual, right, imm(0));
+            auto special = zero;
+            if (i_.id == ARM_INS_SDIV) special = b_.binary(MintOp::kOr, zero, b_.binary(MintOp::kEqual, right, imm(-1)));
+            const auto quotient = b_.binary(i_.id == ARM_INS_SDIV ? MintOp::kDivS : MintOp::kDivU, left, select(special, imm(1), right));
+            const auto negated = i_.id == ARM_INS_SDIV ? select(zero, imm(0), b_.unary(MintOp::kNeg, left, 4)) : imm(0);
+            writeReg(op(0).reg, select(special, negated, quotient));
+            return true;
+        }
+        case ARM_INS_CLZ: case ARM_INS_RBIT: case ARM_INS_REV: case ARM_INS_REV16: case ARM_INS_REVSH: {
+            if (d_.op_count != 2 || !plain(0) || !plain(1)) return refuse();
+            const auto value = readReg(op(1).reg);
+            Varnode result;
+            if (i_.id == ARM_INS_CLZ) result = b_.unary(MintOp::kClz, value, 4);
+            else if (i_.id == ARM_INS_RBIT) result = b_.unary(MintOp::kBitReverse, value, 4);
+            else if (i_.id == ARM_INS_REV) result = b_.unary(MintOp::kByteSwap, value, 4);
+            else if (i_.id == ARM_INS_REV16) result = b_.binary(MintOp::kRotR, b_.unary(MintOp::kByteSwap, value, 4), imm(16));
+            else result = b_.resize(b_.unary(MintOp::kByteSwap, b_.resize(value, 2, false), 2), 4, true);
+            writeReg(op(0).reg, result);
+            return true;
+        }
+        case ARM_INS_UXTAB: case ARM_INS_UXTAH: case ARM_INS_SXTAB: case ARM_INS_SXTAH: {
+            if (d_.op_count != 3 || !plain(0) || !plain(1) || !plain(2)) return refuse();
+            const auto value = read(2);
+            if (!value.valid()) return refuse();
+            const u8 width = i_.id == ARM_INS_UXTAB || i_.id == ARM_INS_SXTAB ? 1 : 2;
+            const bool isSigned = i_.id == ARM_INS_SXTAB || i_.id == ARM_INS_SXTAH;
+            writeReg(op(0).reg, b_.binary(MintOp::kAdd, readReg(op(1).reg), b_.resize(b_.resize(value, width, false), 4, isSigned)));
+            return true;
+        }
+        case ARM_INS_ORN: logical(MintOp::kOr, false, true); return true;
+        case ARM_INS_RSC: arithmetic(MintOp::kSub, false, true, true); return true;
+        case ARM_INS_RRX: {
+            if (d_.op_count != 2 || !plain(0) || !plain(1)) return refuse();
+            const auto value = shift(readReg(op(1).reg), ARM_SFT_RRX, 1, d_.update_flags);
+            if (d_.update_flags) nz(value);
+            writeReg(op(0).reg, value);
+            return true;
+        }
+        case ARM_INS_TBB: case ARM_INS_TBH: {
+            if (d_.op_count != 1 || op(0).type != ARM_OP_MEM) return refuse();
+            const auto base = readReg(op(0).mem.base), index = readReg(op(0).mem.index);
+            if (!base.valid() || !index.valid()) return refuse();
+            const u8 width = i_.id == ARM_INS_TBB ? 1 : 2;
+            const auto entry = b_.newTemp(width);
+            b_.emit(MintOp::kLoad, entry, b_.binary(MintOp::kAdd, base, width == 1 ? index : b_.binary(MintOp::kShl, index, imm(1))));
+            b_.emit(MintOp::kBranchInd, {}, b_.binary(MintOp::kAdd, readReg(ARM_REG_PC), b_.binary(MintOp::kShl, b_.resize(entry, 4, false), imm(1))));
+            return true;
+        }
+        default: break;
+    }
+    // smla<x><y> has no common id range; the halves are named by the last two letters.
+    if (i_.id == ARM_INS_SMLABB || i_.id == ARM_INS_SMLABT || i_.id == ARM_INS_SMLATB || i_.id == ARM_INS_SMLATT) {
+        if (d_.op_count != 4) return refuse();
+        for (unsigned n = 0; n < 4; ++n) if (!plain(n)) return refuse();
+        // The sticky Q flag records an overflow of the addition and is not modelled;
+        // no lifted instruction reads it.
+        writeReg(op(0).reg, b_.binary(MintOp::kAdd, readReg(op(3).reg), b_.binary(MintOp::kMul,
+            half(op(1).reg, i_.id == ARM_INS_SMLATB || i_.id == ARM_INS_SMLATT), half(op(2).reg, i_.id == ARM_INS_SMLABT || i_.id == ARM_INS_SMLATT))));
+        return true;
+    }
+    return false;
+}
+
+void Arm32Lifter::compareFloating() {
+    const auto left = d_.op_count == 2 && op(0).type == ARM_OP_REG ? fpReg(op(0).reg) : Varnode::invalid();
+    if (!left.valid()) return fail();
+    const bool zero = op(1).type == ARM_OP_FP || op(1).type == ARM_OP_IMM;
+    const auto right = zero ? imm(0, left.size) : op(1).type == ARM_OP_REG ? fpReg(op(1).reg) : Varnode::invalid();
+    if (!right.valid() || right.size != left.size || (zero && op(1).type == ARM_OP_FP && op(1).fp != 0)) return fail();
+    // N less, Z equal, C not less, V unordered: the top byte of FPSCR. The low bits of
+    // that byte are control bits and stay.
+    const auto less = b_.binary(MintOp::kFloatLess, left, right), equal = b_.binary(MintOp::kFloatEqual, left, right);
+    const auto unordered = b_.binary(MintOp::kFloatUnordered, left, right);
+    const auto place = [&](const Varnode& value, unsigned at) { return b_.binary(MintOp::kShl, value, imm(at, 1)); };
+    const auto status = Varnode::reg(arm32::kFpscr + 3, 1);
+    auto value = b_.binary(MintOp::kAnd, status, imm(0x0f, 1));
+    value = b_.binary(MintOp::kOr, value, b_.binary(MintOp::kOr, place(less, 7), place(equal, 6)));
+    value = b_.binary(MintOp::kOr, value, b_.binary(MintOp::kOr, place(negateBool(less), 5), place(unordered, 4)));
+    exceptionsUnknown();
+    b_.assign(status, value);
+}
+
+bool Arm32Lifter::neonTransfer() {
+    const auto vector = [&](unsigned n) {
+        const auto value = n < d_.op_count && op(n).type == ARM_OP_REG ? registerFromCapstone(Arch::kArm32, op(n).reg) : Varnode::invalid();
+        return value.valid() && value.offset >= arm32::kV0 && value.size >= 8 ? value : Varnode::invalid();
+    };
+    const u8 lane = d_.vector_data >= ARM_VECTORDATA_I8 && d_.vector_data <= ARM_VECTORDATA_U64
+        ? static_cast<u8>(1u << ((static_cast<unsigned>(d_.vector_data) - ARM_VECTORDATA_I8) % 4)) : d_.vector_data == ARM_VECTORDATA_F32 ? 4
+        : d_.vector_size >= 8 && d_.vector_size <= 32 ? static_cast<u8>(d_.vector_size / 8) : 0;
+    const bool isSigned = d_.vector_data >= ARM_VECTORDATA_S8 && d_.vector_data <= ARM_VECTORDATA_S64;
+    const auto destination = vector(0), first = vector(1), second = vector(2);
+    if (i_.id == ARM_INS_VMOV || i_.id == ARM_INS_VMVN) {
+        if (d_.op_count == 2 && lane != 0 && lane <= 4 && op(0).type == ARM_OP_REG && op(1).type == ARM_OP_REG) {
+            // One lane to or from a core register.
+            if (destination.valid() && destination.size == 8 && op(0).vector_index >= 0 && plain(1)) {
+                if ((op(0).vector_index + 1) * lane > 8) return false;
+                b_.assign(Varnode::reg(destination.offset + op(0).vector_index * lane, lane), b_.resize(readReg(op(1).reg), lane, false));
+                return true;
+            }
+            if (first.valid() && first.size == 8 && op(1).vector_index >= 0 && plain(0)) {
+                if ((op(1).vector_index + 1) * lane > 8) return false;
+                writeReg(op(0).reg, b_.resize(b_.unary(MintOp::kCopy, Varnode::reg(first.offset + op(1).vector_index * lane, lane), lane), 4, isSigned));
+                return true;
+            }
+        }
+        const u8 unit = d_.vector_data == ARM_VECTORDATA_I64 ? 8 : lane;
+        if (d_.op_count != 2 || !destination.valid() || unit == 0 || (op(1).type != ARM_OP_IMM && op(1).type != ARM_OP_FP)) return false;
+        u64 bits = static_cast<u64>(op(1).imm);
+        if (op(1).type == ARM_OP_FP) {
+            const float number = static_cast<float>(op(1).fp);
+            u32 raw = 0;
+            std::memcpy(&raw, &number, 4);
+            bits = raw;
+        }
+        if (unit < 8) bits &= (u64{1} << (unit * 8)) - 1;
+        for (u8 width = unit; width < 8; width *= 2) bits |= bits << (width * 8);
+        if (i_.id == ARM_INS_VMVN) bits = ~bits;
+        for (unsigned at = 0; at < destination.size; at += 8) b_.assign(Varnode::reg(destination.offset + at, 8), Varnode::constant(bits, 8));
+        return true;
+    }
+    for (unsigned n = 0; n < d_.op_count; ++n) if (op(n).vector_index >= 0 || op(n).neon_lane >= 0) return false;
+    const auto element = [&](const Varnode& from, unsigned index, u8 width) { return b_.unary(MintOp::kCopy, Varnode::reg(from.offset + index * width, width), width); };
+    std::vector<Varnode> result;
+    const auto store = [&](const Varnode& to, u8 width) {
+        for (unsigned n = 0; n < result.size(); ++n) b_.assign(Varnode::reg(to.offset + n * width, width), result[n]);
+        return true;
+    };
+    const u8 wide = static_cast<u8>(lane * 2);
+    switch (i_.id) {
+        case ARM_INS_VMOVL:
+            if (lane == 0 || lane > 4 || destination.size != 16 || !first.valid() || first.size != 8) return false;
+            for (unsigned n = 0; n < 8u / lane; ++n) result.push_back(b_.resize(element(first, n, lane), wide, isSigned));
+            return store(destination, wide);
+        case ARM_INS_VMOVN: case ARM_INS_VSHRN: {
+            const bool shifted = i_.id == ARM_INS_VSHRN;
+            if (lane < 2 || lane > 8 || destination.size != 8 || !first.valid() || first.size != 16 || (shifted && (d_.op_count != 3 || op(2).type != ARM_OP_IMM))) return false;
+            for (unsigned n = 0; n < 16u / lane; ++n) {
+                auto value = element(first, n, lane);
+                if (shifted) value = b_.binary(MintOp::kShrU, value, imm(op(2).imm, 1));
+                result.push_back(b_.resize(value, lane / 2, false));
+            }
+            return store(destination, lane / 2);
+        }
+        case ARM_INS_VMULL: case ARM_INS_VMLAL: case ARM_INS_VMLSL: case ARM_INS_VADDL: case ARM_INS_VSUBL: case ARM_INS_VADDW: case ARM_INS_VSUBW: {
+            const bool widened = i_.id == ARM_INS_VADDW || i_.id == ARM_INS_VSUBW;
+            if (lane == 0 || lane > 4 || d_.vector_data < ARM_VECTORDATA_S8 || d_.vector_data > ARM_VECTORDATA_U64 || destination.size != 16 ||
+                !first.valid() || first.size != (widened ? 16 : 8) || !second.valid() || second.size != 8) return false;
+            const bool multiply = i_.id == ARM_INS_VMULL || i_.id == ARM_INS_VMLAL || i_.id == ARM_INS_VMLSL;
+            for (unsigned n = 0; n < 8u / lane; ++n) {
+                const auto left = widened ? element(first, n, wide) : b_.resize(element(first, n, lane), wide, isSigned);
+                auto value = b_.binary(multiply ? MintOp::kMul : i_.id == ARM_INS_VADDL || i_.id == ARM_INS_VADDW ? MintOp::kAdd : MintOp::kSub,
+                    left, b_.resize(element(second, n, lane), wide, isSigned));
+                if (i_.id == ARM_INS_VMLAL || i_.id == ARM_INS_VMLSL)
+                    value = b_.binary(i_.id == ARM_INS_VMLAL ? MintOp::kAdd : MintOp::kSub, element(destination, n, wide), value);
+                result.push_back(value);
+            }
+            return store(destination, wide);
+        }
+        case ARM_INS_VPADD:
+            if (lane == 0 || lane > 4 || d_.vector_data == ARM_VECTORDATA_F32 || destination.size != 8 || !first.valid() || !second.valid()) return false;
+            for (const auto& from : {first, second})
+                for (unsigned n = 0; n < 8u / lane; n += 2) result.push_back(b_.binary(MintOp::kAdd, element(from, n, lane), element(from, n + 1, lane)));
+            return store(destination, lane);
+        case ARM_INS_VZIP: case ARM_INS_VUZP: case ARM_INS_VTRN: {
+            if (d_.op_count != 2 || lane == 0 || lane > 4 || !first.valid() || first.size != destination.size || first.offset == destination.offset) return false;
+            const unsigned count = destination.size / lane;
+            std::vector<Varnode> all;
+            for (unsigned n = 0; n < count * 2; ++n) all.push_back(element(n < count ? destination : first, n % count, lane));
+            std::vector<Varnode> other;
+            for (unsigned n = 0; n < count * 2; ++n) {
+                unsigned from = 0;
+                if (i_.id == ARM_INS_VZIP) from = n / 2 + (n % 2) * count;
+                else if (i_.id == ARM_INS_VUZP) from = n < count ? n * 2 : (n - count) * 2 + 1;
+                else from = n < count ? n - n % 2 + (n % 2) * count : (n - count) - (n - count) % 2 + 1 + (n % 2 != count % 2 ? count : 0);
+                (n < count ? result : other).push_back(all[from]);
+            }
+            store(destination, lane);
+            result = other;
+            return store(first, lane);
+        }
+        default: return false;
+    }
+}
+
+bool Arm32Lifter::neonMemory() {
+    const bool load = i_.id == ARM_INS_VLD1;
+    if (!load && i_.id != ARM_INS_VST1) return false;
+    std::vector<const cs_arm_op*> registers;
+    unsigned at = 0;
+    while (at < d_.op_count && op(at).type == ARM_OP_REG) registers.push_back(&op(at++));
+    if (registers.empty() || at >= d_.op_count || op(at).type != ARM_OP_MEM || d_.vector_size < 8 || d_.vector_size > 64) return false;
+    const auto& mem = op(at).mem;
+    const u8 lane = static_cast<u8>(d_.vector_size / 8);
+    if (!scalarReg(mem.base) || mem.base == ARM_REG_PC || (mem.index != ARM_REG_INVALID && !scalarReg(mem.index))) return false;
+    const auto base = b_.unary(MintOp::kCopy, readReg(mem.base), 4);
+    u32 bytes = 0;
+    const bool single = registers[0]->vector_index >= 0 || registers[0]->neon_lane >= 0;
+    if (single) {
+        const int index = registers[0]->vector_index >= 0 ? registers[0]->vector_index : registers[0]->neon_lane;
+        const auto reg = registerFromCapstone(Arch::kArm32, registers[0]->reg);
+        if (registers.size() != 1 || !reg.valid() || reg.size != 8 || (index + 1) * lane > 8) return false;
+        const auto part = Varnode::reg(reg.offset + index * lane, lane);
+        if (load) b_.emit(MintOp::kLoad, part, base); else b_.emit(MintOp::kStore, {}, base, part);
+        bytes = lane;
+    } else {
+        for (const auto* item : registers) {
+            const auto reg = registerFromCapstone(Arch::kArm32, item->reg);
+            if (!reg.valid() || reg.offset < arm32::kV0 || (reg.size != 8 && reg.size != 16)) return false;
+        }
+        // The all-lanes form prints like a plain list; its opcode bits tell them apart.
+        u32 word = 0;
+        std::memcpy(&word, i_.bytes, 4);
+        if (thumb_) word = word << 16 | word >> 16;
+        if ((word & (1u << 23)) != 0) {  // One element to every lane.
+            if (!load || lane > 4) return false;
+            const auto element = b_.newTemp(lane);
+            b_.emit(MintOp::kLoad, element, base);
+            auto pattern = b_.resize(element, 8, false);
+            for (u8 width = lane; width < 8; width *= 2) pattern = b_.binary(MintOp::kOr, pattern, b_.binary(MintOp::kShl, pattern, imm(width * 8, 1)));
+            for (const auto* item : registers) {
+                const auto reg = registerFromCapstone(Arch::kArm32, item->reg);
+                for (unsigned part = 0; part < reg.size; part += 8) b_.assign(Varnode::reg(reg.offset + part, 8), pattern);
+            }
+            registers.clear();
+            bytes = lane;
+        }
+        for (const auto* item : registers) {
+            const auto reg = registerFromCapstone(Arch::kArm32, item->reg);
+            for (unsigned part = 0; part < reg.size; part += 8, bytes += 8) {
+                const auto address = bytes == 0 ? base : b_.binary(MintOp::kAdd, base, imm(bytes));
+                const auto value = Varnode::reg(reg.offset + part, 8);
+                if (load) b_.emit(MintOp::kLoad, value, address); else b_.emit(MintOp::kStore, {}, address, value);
+            }
+        }
+    }
+    if (i_.detail->writeback || d_.post_index) {
+        const auto step = at + 1 < d_.op_count ? read(at + 1) : mem.index != ARM_REG_INVALID ? readReg(mem.index) : imm(bytes);
+        writeReg(mem.base, b_.binary(MintOp::kAdd, base, step));
+    }
+    return true;
+}
 
 bool Arm32Lifter::neon() {
     auto view=[&](unsigned n){
@@ -274,6 +633,9 @@ void Arm32Lifter::fpMultiple(bool load,bool decrement) {
 }
 
 void Arm32Lifter::floating() {
+    if(neonTransfer())return;
+    if(i_.id==ARM_INS_VLD1||i_.id==ARM_INS_VST1){if(!neonMemory())fail();return;}
+    if(i_.id==ARM_INS_VCMP||i_.id==ARM_INS_VCMPE){compareFloating();return;}
     if(neon())return;
     if(i_.id==ARM_INS_VLDR){fpMemory(true);return;}
     if(i_.id==ARM_INS_VSTR){fpMemory(false);return;}
@@ -283,8 +645,9 @@ void Arm32Lifter::floating() {
         if(d_.op_count!=2 || op(0).type!=ARM_OP_REG || op(1).type!=ARM_OP_REG || op(1).reg!=ARM_REG_FPSCR)return fail();
         const auto status=Varnode::reg(arm32::kFpscr,4);
         if(op(0).reg==ARM_REG_APSR_NZCV) {
-            for(const auto pair:std::vector<std::pair<u64,unsigned>>{{arm32::kFlagN,31},{arm32::kFlagZ,30},{arm32::kFlagC,29},{arm32::kFlagV,28}})
-                b_.assign(flag(pair.first),bit(status,imm(pair.second)));
+            const auto top=b_.unary(MintOp::kCopy,Varnode::reg(arm32::kFpscr+3,1),1);
+            for(const auto pair:std::vector<std::pair<u64,unsigned>>{{arm32::kFlagN,7},{arm32::kFlagZ,6},{arm32::kFlagC,5},{arm32::kFlagV,4}})
+                b_.assign(flag(pair.first),b_.binary(MintOp::kAnd,b_.binary(MintOp::kShrU,top,imm(pair.second,1)),imm(1,1)));
         } else {if(!scalarReg(op(0).reg)||op(0).reg==ARM_REG_PC||op(0).reg==ARM_REG_SP)return fail();writeReg(op(0).reg,status);}
         return;
     }
@@ -338,7 +701,7 @@ void Arm32Lifter::floating() {
             default:return fail();
         }
         if(!destination.valid()||!source.valid()||destination.size!=output||source.size!=input)return fail();
-        const auto value=b_.unary(operation,source,output);b_.emit(MintOp::kUndefined,Varnode::reg(arm32::kFpscr,4));b_.assign(destination,value);return;
+        const auto value=b_.unary(operation,source,output);exceptionsUnknown();b_.assign(destination,value);return;
     }
     const u8 width=d_.vector_data==ARM_VECTORDATA_F32?4:d_.vector_data==ARM_VECTORDATA_F64?8:0;
     if(!width || d_.op_count<2 || op(0).type!=ARM_OP_REG)return fail();
@@ -365,7 +728,7 @@ void Arm32Lifter::floating() {
         if(i_.id==ARM_INS_VFNMA||i_.id==ARM_INS_VFNMS)addend=b_.unary(MintOp::kFloatNeg,addend,width);
         value=b_.ternary(MintOp::kFloatFma,left,operands[2],addend);
     } else return fail();
-    if(operation!=MintOp::kFloatAbs&&operation!=MintOp::kFloatNeg)b_.emit(MintOp::kUndefined,Varnode::reg(arm32::kFpscr,4));
+    if(operation!=MintOp::kFloatAbs&&operation!=MintOp::kFloatNeg)exceptionsUnknown();
     b_.assign(operands[0],value);
 }
 
@@ -440,6 +803,10 @@ void Arm32Lifter::memory(bool load, u8 size, bool signedValue) {
         auto value=b_.newTemp(size);b_.emit(MintOp::kLoad,value,address);
         value=b_.resize(value,4,signedValue);
         if(i_.detail->writeback)writeReg(mem.base,updated);
+        if(op(0).reg==ARM_REG_PC && mem.base==ARM_REG_SP && i_.detail->writeback && d_.post_index) {
+            b_.emit(MintOp::kReturn,{},b_.binary(MintOp::kAnd,value,imm(-2)));
+            return;
+        }
         writeReg(op(0).reg,value);
     } else {
         const auto value=readReg(op(0).reg);if(!value.valid() || op(0).reg==ARM_REG_PC)return fail();
@@ -454,7 +821,7 @@ void Arm32Lifter::multiple(bool load, bool pushPop) {
     const unsigned baseReg=pushPop ? ARM_REG_SP : op(0).reg;
     std::vector<unsigned> registers;
     for(unsigned n=first;n<d_.op_count;++n){
-        if(op(n).type!=ARM_OP_REG || !scalarReg(op(n).reg) || (!load && op(n).reg==ARM_REG_PC) || op(n).reg==baseReg)return fail();
+        if(op(n).type!=ARM_OP_REG || !scalarReg(op(n).reg) || (!load && op(n).reg==ARM_REG_PC) || (static_cast<unsigned>(op(n).reg)==baseReg && (pushPop || i_.detail->writeback)))return fail();
         registers.push_back(op(n).reg);
     }
     std::sort(registers.begin(),registers.end(),[](unsigned a,unsigned c){return registerFromCapstone(Arch::kArm32,a).offset<registerFromCapstone(Arch::kArm32,c).offset;});
@@ -486,6 +853,10 @@ void Arm32Lifter::lift() {
         case ARM_INS_VBSL:case ARM_INS_VBIT:case ARM_INS_VBIF:
         case ARM_INS_VMRS:case ARM_INS_VLDR:case ARM_INS_VSTR:
         case ARM_INS_VLDMIA:case ARM_INS_VLDMDB:case ARM_INS_VSTMIA:case ARM_INS_VSTMDB:
+        case ARM_INS_VCMP:case ARM_INS_VCMPE:case ARM_INS_VLD1:case ARM_INS_VST1:
+        case ARM_INS_VMOVL:case ARM_INS_VMOVN:case ARM_INS_VSHRN:case ARM_INS_VMULL:case ARM_INS_VMLAL:case ARM_INS_VMLSL:
+        case ARM_INS_VADDL:case ARM_INS_VSUBL:case ARM_INS_VADDW:case ARM_INS_VSUBW:case ARM_INS_VPADD:
+        case ARM_INS_VZIP:case ARM_INS_VUZP:case ARM_INS_VTRN:
             floating();return;
         case ARM_INS_HINT:if(d_.op_count==1 && op(0).type==ARM_OP_IMM && op(0).imm==0)return;return fail();
         case ARM_INS_IT:return fail();
@@ -562,7 +933,7 @@ void Arm32Lifter::lift() {
             b_.emit(MintOp::kCondBranch,{},b_.binary(i_.id==ARM_INS_CBZ?MintOp::kEqual:MintOp::kNotEqual,value,imm(0)),imm(op(1).imm&~i64{1}));return;
         }
         case ARM_INS_BKPT:case ARM_INS_UDF:b_.emit(MintOp::kTrap,{});return;
-        default:return fail();
+        default:if(!integerExtras())fail();return;
     }
 }
 }
@@ -593,6 +964,24 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     bool safe=fragment.intrinsicCount==0;
     for(const auto& insn:fragment.insns)
         safe &= insn.dest.valid() && !opInfo(insn.op).terminator && insn.op!=MintOp::kLoad && insn.op!=MintOp::kStore && insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd && insn.op!=MintOp::kIntrinsic && insn.op!=MintOp::kTrap;
+    if(!safe && builder.guardsAllowed() && fragment.intrinsicCount==0 && !fragment.insns.empty()) {
+        // Test, then the whole instruction in a block of its own.
+        const auto holds=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
+        const Address next=instruction.address+instruction.size;
+        builder.emit(MintOp::kCondBranch,{},builder.binary(MintOp::kEqual,holds,Varnode::constant(0,1)),Varnode::constant(next,4));
+        const auto base=builder.function()->tempCount;
+        builder.function()->tempCount+=fragment.tempCount;
+        IrBuilder::Guard guard;
+        guard.body=builder.insnCount();
+        guard.next=next;
+        for(IrInsn insn:fragment.insns) {
+            for(Varnode* value:{&insn.dest,&insn.a,&insn.b,&insn.c})if(value->isTemp())value->offset+=base;
+            builder.function()->insns.push_back(insn);
+        }
+        guard.end=builder.insnCount();
+        builder.guards().push_back(guard);
+        return;
+    }
     if(!safe && writesPc(instruction)) {
         // The skipped path changes nothing and continues; the taken path leaves
         // through a computed target. Only a target free of loads and register

@@ -109,6 +109,18 @@ __asm__(".data\n"
         "mov $22, %eax\n"
         "ret\n"
         ".size mint_shift_carry, .-mint_shift_carry\n"
+        // BSF leaves CF undefined.
+        ".globl mint_undefined_flag\n"
+        ".type mint_undefined_flag,@function\n"
+        "mint_undefined_flag:\n"
+        "bsf %edi, %ecx\n"
+        "jb 2f\n"
+        "mov $11, %eax\n"
+        "ret\n"
+        "2:\n"
+        "mov $22, %eax\n"
+        "ret\n"
+        ".size mint_undefined_flag, .-mint_undefined_flag\n"
         // Return the full EAX value to check that a subregister write also
         // preserves the bits above the operand.
         ".macro narrow_shift name, op, reg\n"

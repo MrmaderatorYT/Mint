@@ -131,14 +131,14 @@ public:
             if (!(flags & 0x80)) definitions_[name] = pair.first;
         }
         for (const auto& pair : definitions_) storage(pair.second);
-        for (const auto& pair : declarations_) report_.types.push_back({pair.first, names_[pair.first], pair.second, storage(pair.first).size});
+        for (const auto& pair : declarations_) report_.types.push_back({pair.first, names_[pair.first], pair.second, storage(pair.first).size, bitfields_[pair.first]});
         return Status::success();
     }
     Storage storage(u32 index, unsigned depth = 0, bool pointerTarget = false) {
         if (depth > 32) return {};
         if (index < 0x1000) {
             const u32 base = index & 0xff, mode = index & 0x700;
-            static const std::map<u32, std::pair<const char*, u64>> primitives = {{3,{"void",0}},{0x10,{"i8",1}},{0x20,{"u8",1}},{0x30,{"bool",1}},{0x40,{"f32",4}},{0x41,{"f64",8}},{0x68,{"i8",1}},{0x69,{"u8",1}},{0x70,{"char",1}},{0x71,{"u16",2}},{0x72,{"i16",2}},{0x73,{"u16",2}},{0x74,{"i32",4}},{0x75,{"u32",4}},{0x76,{"i64",8}},{0x77,{"u64",8}}};
+            static const std::map<u32, std::pair<const char*, u64>> primitives = {{3,{"void",0}},{0x08,{"i32",4}},{0x10,{"i8",1}},{0x11,{"i16",2}},{0x12,{"i32",4}},{0x13,{"i64",8}},{0x20,{"u8",1}},{0x21,{"u16",2}},{0x22,{"u32",4}},{0x23,{"u64",8}},{0x30,{"bool",1}},{0x40,{"f32",4}},{0x41,{"f64",8}},{0x68,{"i8",1}},{0x69,{"u8",1}},{0x70,{"char",1}},{0x71,{"u16",2}},{0x72,{"i16",2}},{0x73,{"u16",2}},{0x74,{"i32",4}},{0x75,{"u32",4}},{0x76,{"i64",8}},{0x77,{"u64",8}},{0x7a,{"u16",2}},{0x7b,{"u32",4}},{0x7c,{"u8",1}}};
             const auto found = primitives.find(base); if (found == primitives.end()) return {};
             Storage result; result.expression = found->second.first; result.size = found->second.second; result.alignment = std::max<u64>(1, result.size); result.valid = true;
             static const std::map<std::string, std::string> cNames = {{"void","void"},{"bool","uint8_t"},{"char","char"},{"i8","int8_t"},{"u8","uint8_t"},{"i16","int16_t"},{"u16","uint16_t"},{"i32","int32_t"},{"u32","uint32_t"},{"i64","int64_t"},{"u64","uint64_t"},{"f32","float"},{"f64","double"}};
@@ -165,15 +165,16 @@ public:
             if (name != names_.end() && (flags & 0x80) && definitions_.count(name->second)) result = storage(definitions_[name->second], depth + 1);
             else if (name != names_.end() && !(flags & 0x80)) {
                 u32 fieldList = 0; bytes.read(6, &fieldList); u64 offset = kind == 0x1506 ? 10 : 18, size = 0;
-                std::string body; u64 end = 0; u32 alignment = 1; bool packed = false;
-                if (numeric(bytes, &offset, &size) && size && size <= DataTypeManager::kMaxTypeBytes && fields(fieldList, kind == 0x1506, depth + 1, &body, &end, &alignment, &packed) && !body.empty()) {
+                Layout layout; layout.isUnion = kind == 0x1506;
+                auto& body = layout.body; auto& end = layout.end; auto& alignment = layout.alignment; auto& packed = layout.packed;
+                if (numeric(bytes, &offset, &size) && size && size <= DataTypeManager::kMaxTypeBytes && fields(fieldList, depth + 1, &layout) && tablePointer(&layout) && !body.empty()) {
                     if (end <= size) {
                         if (packed) alignment = 1;
                         if (kind != 0x1506 && (end + alignment - 1) / alignment * alignment < size) body += ";pdb_tail:u8[" + std::to_string(size - end) + "]@" + std::to_string(end);
                         const u64 computed = (std::max(end, kind != 0x1506 ? size : end) + alignment - 1) / alignment * alignment;
                         if (computed == size) {
                             const std::string declaration = name->second + '=' + (kind == 0x1506 ? "union{" : packed ? "packed{" : "struct{") + body + '}';
-                            declarations_[index] = declaration; result = {name->second, name->second, size, alignment, true};
+                            declarations_[index] = declaration; bitfields_[index] = layout.bitfields; result = {name->second, name->second, size, alignment, true};
                         }
                     }
                 }
@@ -183,33 +184,64 @@ public:
             // numeric leaf not represented by the editing DSL.
             if (bytes.read(6, &childIndex)) result = storage(childIndex, depth + 1);
         }
-        if (!result.valid && (kind == 0x1504 || kind == 0x1505 || kind == 0x1506)) warn("Some TPI aggregate layouts are forward/bitfield/virtual/overlapping or unsupported; no replacement object layout was invented");
+        if (!result.valid && (kind == 0x1504 || kind == 0x1505 || kind == 0x1506)) warn("Some TPI aggregate layouts are forward/virtual-base/overlapping or unsupported; no replacement object layout was invented");
         active_.erase(index); cache_[index] = result; return result;
     }
     std::string prototype(u32 index, bool x86) {
         const auto found = records_.find(index); if (found == records_.end()) return {};
-        ByteView bytes = found->second; u16 kind = 0, count = 0; u32 resultIndex = 0, arguments = 0; u8 convention = 0;
-        bytes.read(0, &kind); if (kind != 0x1008) return {};
-        if (!bytes.read(2, &resultIndex) || !bytes.byteAt(6, &convention) || !bytes.read(8, &count) || !bytes.read(10, &arguments) || count > 64 || (x86 && convention != 0)) return {};
+        ByteView bytes = found->second; u16 kind = 0, count = 0; u32 resultIndex = 0, arguments = 0, object = 0, adjustment = 0; u8 convention = 0, attributes = 0;
+        bytes.read(0, &kind); if (kind != 0x1008 && kind != 0x1009) return {};
+        const bool method = kind == 0x1009; const u64 at = method ? 14 : 6;
+        if (!bytes.read(2, &resultIndex) || !bytes.byteAt(at, &convention) || !bytes.byteAt(at + 1, &attributes) || !bytes.read(at + 2, &count) || !bytes.read(at + 4, &arguments) ||
+            (method && (!bytes.read(10, &object) || !bytes.read(22, &adjustment) || adjustment)) || count > 64 || (x86 && convention != 0)) return {};
         const auto result = storage(resultIndex); if (!result.valid || result.ctype.empty()) return {};
+        // A class returned by a method, or marked CxxReturnUdt, comes back through a hidden pointer that the declaration cannot show.
+        if ((attributes & 1) || (method && aggregate(resultIndex))) return {};
         auto list = records_.find(arguments); if (list == records_.end()) return {}; u16 listKind = 0; u32 listCount = 0;
         list->second.read(0, &listKind); if (listKind != 0x1201 || !list->second.read(2, &listCount) || listCount > 65 || !list->second.covers(6, u64(listCount) * 4)) return {};
         std::string text = result.ctype + '(';
+        if (object) {
+            const auto self = storage(object); if (!self.valid || self.ctype.empty()) return {};
+            text += self.ctype + " this_"; if (listCount) text += ", ";
+        }
         for (u32 i = 0; i < listCount; ++i) {
             u32 type = 0; list->second.read(6 + i * 4, &type); if (i) text += ", ";
             if (!type && i + 1 == listCount) text += "...";
             else { const auto argument = storage(type); if (!argument.valid || argument.ctype.empty()) return {}; text += argument.ctype + " arg" + std::to_string(i); }
         }
-        if (!listCount) text += "void";
+        if (!listCount && !object) text += "void";
         if (listCount < count || listCount > count + 1) return {};
         return text + ')';
     }
 private:
-    bool fields(u32 index, bool isUnion, unsigned depth, std::string* body, u64* end, u32* alignment, bool* packed) {
+    struct Layout {
+        std::string body; std::vector<std::string> bitfields; std::set<std::string> names;
+        u64 end = 0, first = ~u64{0}; u32 alignment = 1; bool packed = false, isUnion = false, table = false;
+        std::string unit; // Storage unit shared by the bitfields read last.
+    };
+    bool aggregate(u32 index) const {
+        for (unsigned depth = 0; depth < 32; ++depth) {
+            const auto found = records_.find(index); if (found == records_.end()) return false;
+            u16 kind = 0; found->second.read(0, &kind);
+            if (kind != 0x1001) return kind == 0x1504 || kind == 0x1505 || kind == 0x1506;
+            if (!found->second.read(2, &index)) return false;
+        }
+        return true;
+    }
+    // The record of a virtual table pointer has no offset: the Microsoft ABI puts it first.
+    bool tablePointer(Layout* layout) const {
+        if (!layout->table) return true;
+        if (layout->isUnion || layout->first < width_ || !layout->names.insert("vfptr").second) return false;
+        layout->body = "vfptr:void*@0" + (layout->body.empty() ? "" : ';' + layout->body);
+        layout->end = std::max<u64>(layout->end, width_); layout->alignment = std::max<u32>(layout->alignment, width_); return true;
+    }
+    bool fields(u32 index, unsigned depth, Layout* layout) {
+        const bool isUnion = layout->isUnion; auto* body = &layout->body; auto* end = &layout->end; auto* alignment = &layout->alignment; auto* packed = &layout->packed;
+        auto& names = layout->names;
         if (depth > 32) return false;
         const auto found = records_.find(index); if (found == records_.end()) return false;
         ByteView bytes = found->second; u16 kind = 0; bytes.read(0, &kind); if (kind != 0x1203) return false;
-        std::set<std::string> names; u64 cursor = 2; size_t count = 0;
+        u64 cursor = 2; size_t count = 0;
         while (cursor < bytes.size() && ++count <= 256) {
             if (bytes.data()[cursor] >= 0xf0) { const u8 padding = bytes.data()[cursor] & 15; if (!padding || !bytes.covers(cursor, padding)) return false; cursor += padding; continue; }
             const u64 start = cursor; u16 leaf = 0, attrs = 0; u32 type = 0; u64 offset = 0; std::string name;
@@ -219,12 +251,22 @@ private:
                 cursor += 8; if (!numeric(bytes, &cursor, &offset)) return false;
                 if (leaf == 0x150d) { if (!stringAt(bytes, cursor, &name, &cursor)) return false; }
                 else name = "base_" + std::to_string(count);
-                const auto field = storage(type, depth + 1);
-                if (!field.valid || !field.size || !DataTypeManager::validName(name) || !userIdentifier(name) || !names.insert(name).second ||
+                if (const auto bits = records_.find(type); bits != records_.end() && bits->second.read(0, &attrs) && attrs == 0x1205) {
+                    u8 length = 0, position = 0; if (!bits->second.read(2, &type) || !bits->second.byteAt(6, &length) || !bits->second.byteAt(7, &position)) return false;
+                    const std::string unit = "bits_" + std::to_string(offset);
+                    layout->bitfields.push_back(name + ": " + unit + ", first bit " + std::to_string(position) + ", " + std::to_string(length) + (length == 1 ? " bit" : " bits"));
+                    if (layout->unit == unit + ':' + std::to_string(type)) continue; // Another part of the same storage unit.
+                    layout->unit = unit + ':' + std::to_string(type); name = unit;
+                } else layout->unit.clear();
+                // A name that the type language reserves does not cost the whole layout, as in the DWARF reader.
+                if (!DataTypeManager::validName(name) || !userIdentifier(name)) name = "field_" + std::to_string(count);
+                const auto field = storage(type, depth + 1); layout->first = std::min(layout->first, offset);
+                if (!field.valid || !field.size || !names.insert(name).second ||
                     (isUnion ? offset != 0 : offset < *end) || offset > DataTypeManager::kMaxTypeBytes || field.size > DataTypeManager::kMaxTypeBytes - offset) return false;
                 *packed = *packed || offset % field.alignment; *alignment = std::max(*alignment, field.alignment); *end = std::max(*end, offset + field.size);
                 if (!body->empty()) *body += ';'; *body += name + ':' + field.expression + '@' + std::to_string(offset);
-            } else if (leaf == 0x1404) { if (!bytes.read(cursor + 4, &type) || cursor + 8 != bytes.size()) return false; return fields(type, isUnion, depth + 1, body, end, alignment, packed); }
+            } else if (leaf == 0x1404) { if (!bytes.read(cursor + 4, &type) || cursor + 8 != bytes.size()) return false; return fields(type, depth + 1, layout); }
+            else if (leaf == 0x1409) { cursor += 8; layout->table = true; }
             else if (leaf == 0x150e || leaf == 0x150f || leaf == 0x1510 || leaf == 0x1511) {
                 if (!bytes.read(cursor + 2, &attrs)) return false;
                 cursor += 8;
@@ -236,7 +278,7 @@ private:
         return cursor == bytes.size();
     }
     void warn(const std::string& text) { report_.partial = true; if (std::find(report_.warnings.begin(), report_.warnings.end(), text) == report_.warnings.end() && report_.warnings.size() < 128) report_.warnings.push_back(text); }
-    u8 width_; DwarfReport& report_; std::map<u32, ByteView> records_; std::map<u32, std::string> names_, declarations_;
+    u8 width_; DwarfReport& report_; std::map<u32, ByteView> records_; std::map<u32, std::string> names_, declarations_; std::map<u32, std::vector<std::string>> bitfields_;
     std::map<std::string, u32> definitions_; std::map<u32, Storage> cache_; std::set<u32> active_;
 };
 } // namespace
@@ -357,7 +399,7 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
                 if (size) fn.ranges = functionRanges; if (type) fn.prototype = types.prototype(type, image.arch() == Arch::kX86_32);
                 report.functions.push_back(std::move(fn));
             } else if (data) {
-                DwarfVariable variable; variable.name = name; variable.location.kind = DwarfLocation::Kind::kAddress; variable.location.address = at; variable.location.expression = "PE address 0x" + std::to_string(at);
+                DwarfVariable variable; variable.name = name; variable.location.kind = DwarfLocation::Kind::kAddress; variable.location.address = at; { std::ostringstream text; text << "PE address 0x" << std::hex << at; variable.location.expression = text.str(); }
                 const auto storage = types.storage(type);
                 if (storage.valid) {
                     std::vector<DwarfRange> object;auto status=ranges(segment,offset,storage.size,false,&object);if(!status.ok())return status;
@@ -408,7 +450,7 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
             report.sources.insert(report.sources.end(),std::make_move_iterator(rows.begin()),std::make_move_iterator(rows.end()));}
     }
     report.partial = true;
-    report.warnings.push_back("Imported bounded DBI symbols, exact TPI layouts and C13 source lines/columns; source contents/checksums, legacy C11 lines, type servers, virtual/bitfield layouts and unhandled CodeView records are not inferred");
+    report.warnings.push_back("Imported bounded DBI symbols, exact TPI layouts and C13 source lines/columns; source contents/checksums, legacy C11 lines, type servers, virtual-base layouts, inlined call sites, local variables and unhandled CodeView records are not inferred");
     *out = std::move(report); return Status::success();
 }
 } // namespace mint

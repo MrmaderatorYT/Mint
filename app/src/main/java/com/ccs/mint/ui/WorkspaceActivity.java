@@ -124,6 +124,12 @@ public final class WorkspaceActivity extends MintActivity {
     private static final int SANDBOX_PLUGIN_REQUEST = 12;
     private static final int PSEUDO_C_EXPORT_REQUEST = 13;
     private static final int REVIEWED_PATCH_EXPORT_REQUEST = 14;
+    private static final int SOURCE_FOLDER_REQUEST = 15;
+    private static final String STATE_SOURCE_ADDRESS = "source-address";
+    private static final String STATE_SOURCE_FILE = "source-file";
+    /** The address and recorded path that wait for a folder. */
+    private long pendingSourceAddress;
+    @Nullable private String pendingSourceFile;
     private com.ccs.mint.plugin.SandboxPluginClient sandboxPlugin;
     private boolean sandboxPreparing;
     private java.util.concurrent.atomic.AtomicBoolean sandboxCopyCancelled;
@@ -201,7 +207,8 @@ public final class WorkspaceActivity extends MintActivity {
     private NavigationHistory history;
     private SourceListing sourceListing;
     private SourceListing restoreSourceScroll;
-    private Long pseudoCAnchor;
+    private Long revealAddress;
+    private int reversePane = Pane.C;
     private ListingOrigin reverseListing;
     private android.os.Parcelable restoreListingScroll;
 
@@ -262,6 +269,10 @@ public final class WorkspaceActivity extends MintActivity {
     @Override
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            pendingSourceFile = state.getString(STATE_SOURCE_FILE);
+            pendingSourceAddress = state.getLong(STATE_SOURCE_ADDRESS);
+        }
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (model.isOpening()) {
@@ -487,6 +498,8 @@ public final class WorkspaceActivity extends MintActivity {
         out.putLong("selected", model.selectedAddress());
         out.putLong("listing", model.listingAddress());
         out.putString(STATE_PROJECT, model.openedProjectId());
+        out.putString(STATE_SOURCE_FILE, pendingSourceFile);
+        out.putLong(STATE_SOURCE_ADDRESS, pendingSourceAddress);
         if(pendingRawImport!=null){out.putString("pendingRawArch",pendingRawImport.architecture);out.putLong("pendingRawBase",pendingRawImport.baseAddress);out.putLong("pendingRawEntry",pendingRawImport.entryAddress);}
         super.onSaveInstanceState(out);
     }
@@ -754,6 +767,12 @@ public final class WorkspaceActivity extends MintActivity {
         if(request==PROJECT_SAVE_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null)exportProjectTo(data.getData());
         if(request==PROJECT_OPEN_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null) {
             model.importProjectArchive(this, data.getData());
+        }
+        if (request == SOURCE_FOLDER_REQUEST) {
+            String file = pendingSourceFile;
+            pendingSourceFile = null;
+            if (result == Activity.RESULT_OK && data != null && data.getData() != null && file != null)
+                adoptSourceFolder(data.getData(), file, pendingSourceAddress);
         }
         if(request==DEBUG_IMPORT_REQUEST && result==Activity.RESULT_OK && data!=null && data.getData()!=null)importExternalDebug(data.getData());
     }
@@ -1033,7 +1052,7 @@ public final class WorkspaceActivity extends MintActivity {
         if (pane != Pane.DISASM || selected == null ||
                 (sourceListing != null && selected.entry != sourceListing.entry)) sourceListing = null;
         if (pane != Pane.C) restoreSourceScroll = null;
-        if (pane != Pane.C && (pane != Pane.DISASM || sourceListing == null)) reverseListing = null;
+        if (pane != reversePane && (pane != Pane.DISASM || sourceListing == null)) reverseListing = null;
         if (pane != Pane.DISASM) restoreListingScroll = null;
         if(session!=null)busy(false);
         final boolean isList = pane == Pane.FUNCTIONS || pane == Pane.DISASM;
@@ -1398,6 +1417,8 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private void loadGraph(@Nullable FunctionRow function) {
+        final Long requested = revealAddress;
+        revealAddress = null;
         if (function == null) {
             graph.setNodes(new ArrayList<>());
             return;
@@ -1407,6 +1428,7 @@ public final class WorkspaceActivity extends MintActivity {
         final long requestGeneration = viewGeneration;
         worker.execute(() -> {
             final List<GraphView.Node> nodes = new ArrayList<>();
+            final List<Integer> containing = new ArrayList<>();
             String graphError = null;
             try {
                 String cfg = active == null ? "" : active.cfg(function.entry);
@@ -1420,6 +1442,8 @@ public final class WorkspaceActivity extends MintActivity {
                     GraphView.Node node = new GraphView.Node(id,
                             String.format(Locale.US, "B%d  %x-%x", id, start, end));
                     node.address = start;
+                    if (requested != null && Long.compareUnsigned(requested, start) >= 0
+                            && Long.compareUnsigned(requested, end) < 0) containing.add(id);
                     for (int i = 3; i < fields.length; ++i) {
                         node.successors.add(Integer.parseInt(fields[i]));
                     }
@@ -1434,13 +1458,19 @@ public final class WorkspaceActivity extends MintActivity {
                 busy(false);
                 appendLog(failure);
                 graph.setNodes(nodes);
+                if (requested == null) return;
+                // Overlapping blocks share the instruction; the first is shown and all are named.
+                if (!containing.isEmpty()) graph.focus(containing.get(0));
+                android.widget.Toast.makeText(this, containing.isEmpty() ? getString(R.string.ws_cfg_no_mapping)
+                        : getString(R.string.ws_cfg_blocks, containing.toString().replaceAll("[\\[\\]]", "")),
+                        android.widget.Toast.LENGTH_SHORT).show();
             });
         });
     }
 
     private void loadText(@NonNull FunctionRow function, boolean ir) {
-        final Long requestedAnchor = ir ? null : pseudoCAnchor;
-        pseudoCAnchor = null;
+        final Long requestedAnchor = revealAddress;
+        revealAddress = null;
         busy(true);
         text.setText("");
         MintSession active = session;
@@ -1483,7 +1513,9 @@ public final class WorkspaceActivity extends MintActivity {
                             showPseudoDiagnostics(active, requestGeneration, function.entry, diagnostics));
                     pseudoDiagnostics.setVisibility(View.VISIBLE);
                 }
-                if (requestedAnchor != null) revealPseudoCRanges(requestedAnchor, sourceAnchors, requestGeneration);
+                if (requestedAnchor != null) revealLines(ir
+                        ? com.ccs.mint.core.SourceMap.irLines(linked.toString(), requestedAnchor)
+                        : com.ccs.mint.core.SourceMap.parse(sourceAnchors).linesFor(requestedAnchor), ir, requestGeneration);
                 final SourceListing restore = restoreSourceScroll;
                 restoreSourceScroll = null;
                 if (!ir && restore != null && restore.entry == function.entry) {
@@ -1682,7 +1714,7 @@ public final class WorkspaceActivity extends MintActivity {
             selectPane(Pane.C);
             return true;
         }
-        if (pane == Pane.C && reverseListing != null) {
+        if (pane == reversePane && reverseListing != null) {
             final ListingOrigin origin = reverseListing;
             reverseListing = null;
             selected = origin.function;
@@ -1828,6 +1860,7 @@ public final class WorkspaceActivity extends MintActivity {
         else if(which==25)pickDocument(DEBUG_IMPORT_REQUEST);
         else if(which==26)preparePseudoCExport();
         else if(which==27)confirmDiscardDerivedCache();
+        else if(which==28)showSuggestedLayouts();
     }
 
     // The derived cache is the only state thrown away here, and a full analysis
@@ -2161,6 +2194,36 @@ public final class WorkspaceActivity extends MintActivity {
         });
     }
 
+    private void showSuggestedLayouts() {
+        final MintSession active=session;if(active==null)return;
+        final long function=selected==null?listingAddress:selected.entry;busy(true);
+        worker.execute(() -> {
+            String result;try{result=active.layouts(function);}catch(RuntimeException error){result="! "+error.getMessage();}
+            final String report=result==null?"":result;
+            main.post(() -> {
+                if(isDestroyed() || active!=session)return;busy(false);
+                List<String[]> rows=new ArrayList<>();List<String> labels=new ArrayList<>();
+                for(String line:report.split("\n")) {
+                    String[] fields=line.split("\t",-1);if(fields.length!=5)continue;
+                    boolean withheld=fields[3].equals("withheld");
+                    rows.add(fields);labels.add(getString(R.string.ws_layout_row,fields[1],withheld?getString(R.string.ws_layout_withheld):fields[3]));
+                }
+                if(rows.isEmpty()){displayReport(getString(R.string.ws_layouts),report.isEmpty()?getString(R.string.ws_layouts_none):report);return;}
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_layouts)
+                        .setItems(labels.toArray(new String[0]),(dialog,which) -> {
+                            String[] row=rows.get(which);
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder details=new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                                    .setTitle(getString(R.string.ws_layout_title,row[1])).setNegativeButton(android.R.string.cancel,null);
+                            if(row[3].equals("withheld")){details.setMessage(getString(R.string.ws_layout_withheld)+"\n\n"+row[4]).show();return;}
+                            EditText name=new EditText(this);name.setHint(R.string.ws_layout_name);name.setText(row[2]);
+                            details.setMessage(row[3].replace("{","\n  ").replace(";","\n  ").replace("}","")+(row[4].isEmpty()?"":"\n\n"+row[4])+"\n\n"+getString(R.string.ws_layout_help))
+                                    .setView(name).setPositiveButton(R.string.ws_layout_accept,(d,w)->{
+                                        String chosen=name.getText().toString().trim();mutateProject(()->active.acceptLayout(function,row[0],chosen));}).show();
+                        }).setNegativeButton(R.string.ws_close,null).show();
+            });
+        });
+    }
+
     private void promptAssembly(long address) {
         final MintSession active=session;if(active==null)return;
         EditText input=new EditText(this);input.setTypeface(Typeface.MONOSPACE);input.setMinLines(4);input.setHint("nop\nret");
@@ -2255,14 +2318,19 @@ public final class WorkspaceActivity extends MintActivity {
                 R.string.address_bookmark, R.string.address_define_data,
                 R.string.address_prototype, R.string.address_define_function,
                 R.string.address_patch_hex, R.string.address_references,
-                R.string.address_show_pseudo_c, R.string.assemble_patch_here};
+                R.string.address_show_pseudo_c, R.string.address_show_ir,
+                R.string.address_show_cfg, R.string.assemble_patch_here,
+                R.string.address_show_source};
         String[] labels = new String[actions.length];
         for (int index = 0; index < actions.length; index++) labels[index] = getString(actions[index]);
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(String.format(Locale.US,"0x%x",address))
                 .setItems(labels,(dialog,which) -> {
                     if (which == 7) { showReferences(address); return; }
-                    if (which == 8) { showAddressInPseudoC(active, address); return; }
-                    if (which == 9) { promptAssembly(address); return; }
+                    if (which == 8) { showAddressIn(active, address, Pane.C); return; }
+                    if (which == 9) { showAddressIn(active, address, Pane.IR); return; }
+                    if (which == 10) { showAddressIn(active, address, Pane.GRAPH); return; }
+                    if (which == 11) { promptAssembly(address); return; }
+                    if (which == 12) { showSource(address); return; }
                     String kind = kinds[which];
                     worker.execute(() -> {
                         String value;
@@ -2463,43 +2531,35 @@ public final class WorkspaceActivity extends MintActivity {
         if (anchors.isEmpty()) return code;
         final android.text.SpannableStringBuilder linked = new android.text.SpannableStringBuilder(code);
         final String plain = code.toString();
-        int line = 0;
+        final String[] lines = plain.split("\n", -1);
+        final com.ccs.mint.core.SourceMap.Row[] rows =
+                com.ccs.mint.core.SourceMap.parse(anchors).rowsByLine(lines.length);
         int offset = 0;
-        for (String row : anchors.split("\n")) {
-            final String[] fields = row.split(" ");
-            if (fields.length != 4) continue;
-            final int first = Integer.parseInt(fields[0]);
-            final int last = Integer.parseInt(fields[1]);
-            final long start = Long.parseUnsignedLong(fields[2], 16);
-            final long end = Long.parseUnsignedLong(fields[3], 16);
-            if (first < line) continue;
-            while (line <= last && offset < plain.length()) {
-                final int newline = plain.indexOf('\n', offset);
-                final int lineEnd = newline == -1 ? plain.length() : newline;
-                if (line >= first && offset < lineEnd && !plain.substring(offset, lineEnd).trim().isEmpty()) {
-                    // Preserve existing call/constant links. The rest of the
-                    // statement opens the machine range that contributed to it.
-                    int cursor = offset;
-                    while (cursor < lineEnd) {
-                        final int next = linked.nextSpanTransition(cursor, lineEnd, ClickableSpan.class);
-                        if (linked.getSpans(cursor, next, ClickableSpan.class).length == 0) {
-                            linked.setSpan(new ClickableSpan() {
-                                @Override public void onClick(@NonNull View widget) {
-                                    if (pane != Pane.C || selected == null || selected.entry != entry) return;
-                                    openPseudoCListing(entry, start, end);
-                                }
+        for (int line = 0; line < lines.length; ++line) {
+            final int lineEnd = offset + lines[line].length();
+            final com.ccs.mint.core.SourceMap.Row row = rows[line];
+            if (row != null && !lines[line].trim().isEmpty()) {
+                // Preserve existing call/constant links. The rest of the
+                // statement opens the instructions that contributed to it.
+                int cursor = offset;
+                while (cursor < lineEnd) {
+                    final int next = linked.nextSpanTransition(cursor, lineEnd, ClickableSpan.class);
+                    if (linked.getSpans(cursor, next, ClickableSpan.class).length == 0) {
+                        linked.setSpan(new ClickableSpan() {
+                            @Override public void onClick(@NonNull View widget) {
+                                if (pane != Pane.C || selected == null || selected.entry != entry) return;
+                                openPseudoCListing(entry, row.start, row.end);
+                            }
 
-                                @Override public void updateDrawState(@NonNull android.text.TextPaint paint) {
-                                    // Keep syntax colours and existing symbol-link emphasis.
-                                }
-                            }, cursor, next, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        }
-                        cursor = next;
+                            @Override public void updateDrawState(@NonNull android.text.TextPaint paint) {
+                                // Keep syntax colours and existing symbol-link emphasis.
+                            }
+                        }, cursor, next, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
+                    cursor = next;
                 }
-                offset = lineEnd + 1;
-                ++line;
             }
+            offset = lineEnd + 1;
         }
         return linked;
     }
@@ -2510,22 +2570,12 @@ public final class WorkspaceActivity extends MintActivity {
         selectPane(Pane.DISASM);
     }
 
-    private void revealPseudoCRanges(long address, String anchors, long generation) {
+    private void revealLines(com.ccs.mint.core.SourceMap.Lines found, boolean ir, long generation) {
         CharSequence rendered = text.getText();
-        java.util.BitSet lines = new java.util.BitSet();
-        for (String row : anchors.split("\n")) {
-            String[] fields = row.split(" ");
-            if (fields.length != 4) continue;
-            int first = Integer.parseInt(fields[0]);
-            int last = Integer.parseInt(fields[1]);
-            long from = Long.parseUnsignedLong(fields[2], 16);
-            long to = Long.parseUnsignedLong(fields[3], 16);
-            if (Long.compareUnsigned(address, from) >= 0 && Long.compareUnsigned(address, to) < 0)
-                lines.set(first, last + 1);
-        }
+        final java.util.BitSet lines = found.lines;
         int first = lines.nextSetBit(0);
         if (first < 0) {
-            android.widget.Toast.makeText(this, getString(R.string.ws_pseudo_no_mapping),
+            android.widget.Toast.makeText(this, getString(ir ? R.string.ws_ir_no_mapping : R.string.ws_pseudo_no_mapping),
                     android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
@@ -2556,13 +2606,18 @@ public final class WorkspaceActivity extends MintActivity {
             }
         });
         int last = lines.length();
-        String label = first + 1 == last
+        String label = ir
+                ? getString(found.exact ? R.string.ws_ir_lines : R.string.ws_ir_block, first + 1, last)
+                : !found.exact
+                ? getString(R.string.ws_pseudo_block, first + 1, last)
+                : first + 1 == last
                 ? getString(R.string.ws_pseudo_line, last)
                 : getString(R.string.ws_pseudo_lines, first + 1, last);
         android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_SHORT).show();
     }
 
-    private void showAddressInPseudoC(MintSession active, long address) {
+    /** Opens the function of the address in another view and marks what belongs to the address. */
+    private void showAddressIn(MintSession active, long address, int destination) {
         final long generation = viewGeneration;
         final RecyclerView.LayoutManager layout = list.getLayoutManager();
         final ListingOrigin origin = pane == Pane.DISASM
@@ -2591,14 +2646,15 @@ public final class WorkspaceActivity extends MintActivity {
                     return;
                 }
                 reverseListing = origin;
-                pseudoCAnchor = address;
+                reversePane = destination;
+                revealAddress = address;
                 selected = row;
                 listingAddress = address;
                 pendingAddress = row.entry;
                 if (!openFunctions.contains(row)) openFunctions.add(row);
                 model.rememberSelection(row.entry, listingAddress);
                 updateSelectionChip();
-                selectPane(Pane.C);
+                selectPane(destination);
             });
         });
     }
@@ -2782,6 +2838,128 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void showReferences(long address) {
         showAddressResults(getString(R.string.ws_references_for, Long.toHexString(address)),active -> active.references(address));
+    }
+
+    private void showSource(long address) {
+        final MintSession active = session;
+        if (active == null) return;
+        busy(true);
+        worker.execute(() -> {
+            List<com.ccs.mint.core.SourcePlace> places;
+            String error = null;
+            try { places = com.ccs.mint.core.SourcePlace.parse(active.sourceNavigation(address)); }
+            catch (RuntimeException failure) { places = new ArrayList<>(); error = failure.getMessage(); }
+            final List<com.ccs.mint.core.SourcePlace> found = places;
+            final String message = error;
+            main.post(() -> {
+                if (isDestroyed() || active != session) return;
+                busy(false);
+                if (message != null) showProjectError(message);
+                else if (found.isEmpty()) showSourceMessage(getString(R.string.source_title), getString(R.string.source_none));
+                else if (found.size() == 1) openSource(active, found.get(0), address);
+                else {
+                    String[] labels = new String[found.size()];
+                    for (int index = 0; index < labels.length; index++) labels[index] = sourceLabel(found.get(index));
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.source_ambiguous)
+                            .setItems(labels, (dialog, which) -> openSource(active, found.get(which), address))
+                            .setNegativeButton(R.string.ws_close, null).show();
+                }
+            });
+        });
+    }
+
+    private String sourceLabel(com.ccs.mint.core.SourcePlace place) {
+        return place.line == 0 ? place.file : place.file + ":" + place.line;
+    }
+
+    private void showSourceMessage(String title, String message) {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(title)
+                .setMessage(message).setPositiveButton(R.string.ws_close, null).show();
+    }
+
+    private void openSource(MintSession active, com.ccs.mint.core.SourcePlace place, long address) {
+        if (place.line == 0) { showSourceMessage(place.file, getString(R.string.source_no_line)); return; }
+        List<String> parts = com.ccs.mint.core.SourcePlace.components(place.file);
+        if (parts.isEmpty()) { showSourceMessage(sourceLabel(place), getString(R.string.source_unsafe_path)); return; }
+        if (place.folder == null || place.relative == null) {
+            askForSourceFolder(place, address, getString(R.string.source_choose_folder));
+            return;
+        }
+        busy(true);
+        worker.execute(() -> {
+            String text = null, error = null;
+            try {
+                Uri document = SourceFolder.find(getContentResolver(), Uri.parse(place.folder),
+                        java.util.Arrays.asList(place.relative.split("/")));
+                if (document != null) text = SourceFolder.read(getContentResolver(), document);
+            } catch (java.io.IOException | RuntimeException failure) { error = failure.getMessage(); }
+            final String content = text;
+            final String reason = error;
+            main.post(() -> {
+                if (isDestroyed() || active != session) return;
+                busy(false);
+                if (content == null) {
+                    askForSourceFolder(place, address, getString(R.string.source_file_missing) + (reason == null ? "" : "\n\n" + reason));
+                    return;
+                }
+                String excerpt = com.ccs.mint.core.SourcePlace.excerpt(content, place.line, 40);
+                if (excerpt.isEmpty()) { showSourceMessage(sourceLabel(place), getString(R.string.source_other_version)); return; }
+                TextView view = new TextView(this);
+                view.setTypeface(Typeface.MONOSPACE);
+                view.setTextIsSelectable(true);
+                view.setHorizontallyScrolling(true);
+                view.setTextSize(13);
+                int margin = Math.round(20 * getResources().getDisplayMetrics().density);
+                view.setPadding(margin, margin / 2, margin, 0);
+                view.setText(excerpt);
+                android.widget.HorizontalScrollView wide = new android.widget.HorizontalScrollView(this);
+                wide.addView(view);
+                android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                scroll.addView(wide);
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(sourceLabel(place))
+                        .setView(scroll).setPositiveButton(R.string.ws_close, null)
+                        .setNeutralButton(R.string.source_other_folder, (dialog, which) ->
+                                askForSourceFolder(place, address, getString(R.string.source_choose_folder))).show();
+                int lineAt = Math.min(place.line - 1, 40);
+                view.post(() -> { if (view.getLayout() != null) scroll.scrollTo(0, view.getLayout().getLineTop(Math.max(0, lineAt - 5))); });
+            });
+        });
+    }
+
+    private void askForSourceFolder(com.ccs.mint.core.SourcePlace place, long address, String message) {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(sourceLabel(place))
+                .setMessage(message).setNegativeButton(R.string.ws_close, null)
+                .setPositiveButton(R.string.source_choose, (dialog, which) -> {
+                    pendingSourceFile = place.file;
+                    pendingSourceAddress = address;
+                    try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SOURCE_FOLDER_REQUEST); }
+                    catch (android.content.ActivityNotFoundException missing) { showProjectError(missing.getMessage()); }
+                }).show();
+    }
+
+    /** Works out which recorded prefix the chosen folder replaces from the file names it contains. */
+    private void adoptSourceFolder(Uri tree, String file, long address) {
+        final MintSession active = session;
+        if (active == null) return;
+        busy(true);
+        worker.execute(() -> {
+            String error = null;
+            try {
+                int matched = SourceFolder.matchingSuffix(getContentResolver(), tree, com.ccs.mint.core.SourcePlace.components(file));
+                if (matched == 0) error = getString(R.string.source_not_in_folder);
+                else {
+                    getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    active.setSourceRoot(com.ccs.mint.core.SourcePlace.prefix(file, matched), tree.toString());
+                }
+            } catch (RuntimeException failure) { error = failure.getMessage(); }
+            final String message = error;
+            main.post(() -> {
+                if (isDestroyed() || active != session) return;
+                busy(false);
+                if (message != null) showSourceMessage(file, message); else showSource(address);
+            });
+        });
     }
 
     private void showMemoryBlocks() {

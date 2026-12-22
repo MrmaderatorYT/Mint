@@ -22,6 +22,15 @@ struct SsaBuildStats {
     u32 values = 0;
 };
 
+/// A register as an instruction found it, in a block that ends in an indirect jump.
+/// Copy removal hides which register held a value; switch recovery has to name one.
+struct SsaRegisterRead {
+    u32 block = kNoBlock;
+    Address address = 0;
+    Varnode storage;
+    SsaId value = kNoValue;
+};
+
 /// Builds SSA form from lifted IR.
 ///
 /// `function` must already have been through normalizeRegisterAccesses: this expects
@@ -29,6 +38,7 @@ struct SsaBuildStats {
 /// windows independently would produce a form where a write through one is invisible
 /// to a read through another.
 Status buildSsa(const IrFunction& function, SsaFunction* out,
-                SsaBuildStats* stats = nullptr);
+                SsaBuildStats* stats = nullptr,
+                std::vector<SsaRegisterRead>* dispatchReads = nullptr);
 
 }  // namespace mint

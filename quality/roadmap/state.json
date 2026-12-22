@@ -64,16 +64,37 @@
       "status": "open"
     }
   },
-  "revision": 188,
-  "roadmap_sha256": "09a6d3de541ccefe0fa9398a8c349b21b9680831f4ace40cb1c40cca1247c9e0",
+  "revision": 246,
+  "roadmap_sha256": "c0576fc0284edcbe709d99b3b937e2ec808e8624fd3623b06e879a59fc02ceb3",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ABI-01/report.md",
+        "quality/roadmap/evidence/ABI-01/ctest-corpus.log",
+        "quality/roadmap/evidence/ABI-01/ctest-sanitizers.log",
+        "app/hosttest/abi_matrix_test.py",
+        "app/hosttest/abi_matrix_main.cpp",
+        "docs/production/abi-binding-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": "abi_storage_matrix",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Argument and result storage compared with Clang code for 14 convention and mode pairs without a difference.",
+      "owner": "abi_storage_matrix",
+      "status": "done"
     },
     "ABI-02": {
       "blocked_by": [],
@@ -103,24 +124,81 @@
     },
     "ABI-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ABI-03/report.md",
+        "app/hosttest/signature_inference_test.py",
+        "docs/production/abi-binding-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": "signature_inference",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Inference covers stack, floating-point, second-result, indirect-result and variadic cases; no wrong position, width or result in 36 builds.",
+      "owner": "signature_inference",
+      "status": "done"
     },
     "ABI-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ABI-04/report.md",
+        "app/hosttest/semantic_differential_test.py",
+        "app/hosttest/x86_tail_call_main.cpp",
+        "docs/production/abi-binding-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": "call_arguments",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Arguments joined from several paths, changed stack parameters and tail exits with FP, stack or aggregate arguments agree with the source on AArch64 and x86-64.",
+      "owner": "call_arguments",
+      "status": "done"
     },
     "ABI-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ABI-05/report.md",
+        "quality/roadmap/evidence/ABI-05/prototype_edit.log",
+        "quality/roadmap/evidence/ABI-05/ctest.log",
+        "quality/roadmap/evidence/ABI-05/ctest-sdkroot.log",
+        "app/hosttest/prototype_edit_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T12:42:24+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T12:42:24+00:00",
+          "note": "",
+          "owner": "roadmap_c_abi_05",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Правки прототипів і типів перебудовують залежні виклики (звірено з повним аналізом). Немапований явний прототип більше не читається через дефолтну ABI в emitter та inference; правка типу, що зламала б явний прототип, відхиляється. Хост ASan+UBSan: 70/70, з них три C-тести з SDKROOT. Android, JNI, пристрій і незалежне рев'ю не виконані.",
+      "owner": "roadmap_c_abi_05",
+      "status": "done"
     },
     "AUTO-01": {
       "blocked_by": [],
@@ -170,10 +248,29 @@
     },
     "CFG-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/CFG-02/report.md",
+        "app/hosttest/switch_matrix_test.py",
+        "app/hosttest/arm64_switch_main.cpp",
+        "app/hosttest/x86_switch_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": "switch_recovery",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Jump tables of 19 switch shapes on 12 targets are recovered and executed; unproven tables stay unresolved with a reason.",
+      "owner": "switch_recovery",
+      "status": "done"
     },
     "CFG-03": {
       "blocked_by": [],
@@ -205,10 +302,28 @@
     },
     "CFG-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/CFG-04/report.md",
+        "app/hosttest/control_flow_ast_main.cpp",
+        "app/hosttest/control_flow_random_test.cmake"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": "structured_control_flow",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Loops, conditions and switches are structured over the unchanged CFG; random graphs and generated C agree with it.",
+      "owner": "structured_control_flow",
+      "status": "done"
     },
     "CFG-05": {
       "blocked_by": [],
@@ -622,24 +737,82 @@
     },
     "FMT-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/FMT-02/report.md",
+        "app/hosttest/container_matrix_test.py",
+        "app/hosttest/container_facts_main.cpp",
+        "docs/production/container-facts.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": "elf_container_facts",
+          "status": "in_progress"
+        }
+      ],
+      "note": "153 linked ELF images agree with the LLVM readers in both directions, also without a section table.",
+      "owner": "elf_container_facts",
+      "status": "done"
     },
     "FMT-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/FMT-03/report.md",
+        "app/hosttest/container_matrix_test.py",
+        "app/hosttest/container_facts_main.cpp",
+        "docs/production/container-facts.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:43:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:44:00+00:00",
+          "note": "",
+          "owner": "pe_container_facts",
+          "status": "in_progress"
+        }
+      ],
+      "note": "PE images for x64, ARM64 and x86 agree with llvm-readobj; reserved exception encodings give no function range.",
+      "owner": "pe_container_facts",
+      "status": "done"
     },
     "FMT-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/FMT-04/report.md",
+        "app/hosttest/container_matrix_test.py",
+        "app/hosttest/container_facts_main.cpp",
+        "docs/production/container-facts.md",
+        "app/hosttest/native_loader_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:44:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:44:00+00:00",
+          "note": "",
+          "owner": "macho_container_facts",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Mach-O fixups, exports, stubs, function starts and unwind agree with the LLVM readers; every universal slice equals its thin image.",
+      "owner": "macho_container_facts",
+      "status": "done"
     },
     "FMT-05": {
       "blocked_by": [],
@@ -668,31 +841,108 @@
     },
     "FMT-06": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/FMT-06/report.md",
+        "app/hosttest/optional_metadata_main.cpp",
+        "docs/production/container-facts.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T20:44:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T20:44:00+00:00",
+          "note": "",
+          "owner": "optional_metadata",
+          "status": "in_progress"
+        }
+      ],
+      "note": "More than 700 copies with damaged optional tables keep the base analysis and report the loss; broken headers are refused.",
+      "owner": "optional_metadata",
+      "status": "done"
     },
     "ISA-01": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ISA-01/report.md",
+        "quality/roadmap/evidence/ISA-01/ctest-corpus.log",
+        "quality/roadmap/evidence/ISA-01/ctest-sanitizers.log",
+        "quality/isa-inventory.json",
+        "app/hosttest/machine_execution_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T17:08:47+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T18:03:48+00:00",
+          "note": "",
+          "owner": "instruction_inventory",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Measured inventory for seven modes; decode, lift, optimizer, interpreter, assembler and verified states kept apart and checked by ctest.",
+      "owner": "instruction_inventory",
+      "status": "done"
     },
     "ISA-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ISA-02/report.md",
+        "quality/roadmap/evidence/ISA-02/fallback-after.json",
+        "quality/roadmap/evidence/ISA-02/ctest-corpus.log",
+        "quality/roadmap/evidence/ISA-02/ctest-sanitizers.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T16:23:55+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T17:08:47+00:00",
+          "note": "",
+          "owner": "compiler_idioms",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Compiler idioms on AArch64/x86-64 lift with no unmodelled instruction in the corpus; tail exits, no-return imports and stack protection are proven; fallback is measured by reason and mnemonic. Clang only.",
+      "owner": "compiler_idioms",
+      "status": "done"
     },
     "ISA-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ISA-03/report.md",
+        "quality/roadmap/evidence/ISA-03/ctest-corpus.log",
+        "quality/roadmap/evidence/ISA-03/ctest-sanitizers.log",
+        "app/hosttest/machine_execution_test.py",
+        "app/hosttest/arm_vfp_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": "fp_simd_semantics",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Scalar and vector FP semantics compared with the source result; the FP environment stays an explicit operation.",
+      "owner": "fp_simd_semantics",
+      "status": "done"
     },
     "ISA-04": {
       "blocked_by": [],
@@ -721,17 +971,56 @@
     },
     "ISA-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ISA-05/report.md",
+        "quality/roadmap/evidence/ISA-05/ctest-corpus.log",
+        "quality/roadmap/evidence/ISA-05/ctest-sanitizers.log",
+        "app/hosttest/native_isa_main.cpp",
+        "app/hosttest/computed_transfer_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": "predication_modes",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Predication, interworking and RISC-V ABI flags checked; unsupported extensions are named.",
+      "owner": "predication_modes",
+      "status": "done"
     },
     "ISA-06": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/ISA-06/report.md",
+        "quality/roadmap/evidence/ISA-06/ctest-corpus.log",
+        "quality/roadmap/evidence/ISA-06/ctest-sanitizers.log",
+        "app/hosttest/machine_execution_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T18:03:49+00:00",
+          "note": "",
+          "owner": "byte_order",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Big-endian AArch64 checked from loader to export; ld1/st1 element order fixed.",
+      "owner": "byte_order",
+      "status": "done"
     },
     "MEM-01": {
       "blocked_by": [],
@@ -800,10 +1089,31 @@
     },
     "MEM-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/MEM-05/report.md",
+        "quality/roadmap/evidence/MEM-05/memory_dependencies.log",
+        "quality/roadmap/evidence/MEM-05/before-fix.log",
+        "quality/roadmap/evidence/MEM-05/ctest.log",
+        "app/hosttest/memory_dependency_main.cpp",
+        "docs/production/memory-summary-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T14:26:59+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T14:32:20+00:00",
+          "note": "",
+          "owner": "memory_dependency_keys",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Матриця залежностей для виклику через два рівні звірена з повним аналізом. Виправлено: результат зупиненого запиту більше не зберігається. Лише хост, без незалежного рев'ю.",
+      "owner": "memory_dependency_keys",
+      "status": "done"
     },
     "PERF-01": {
       "blocked_by": [],
@@ -943,10 +1253,30 @@
     },
     "QA-06": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/QA-06/report.md",
+        "quality/roadmap/evidence/QA-06/differential.txt",
+        "quality/roadmap/evidence/QA-06/mutations.txt",
+        "quality/roadmap/evidence/QA-06/ctest-corpus.log",
+        "quality/roadmap/evidence/QA-06/ctest-sanitizers.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T14:32:20+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T16:23:54+00:00",
+          "note": "",
+          "owner": "semantic_differential",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Every QA-06 class and engine pass has an executing test: 979 recovered functions equal to their source, 0 wrong; 16 of 16 deliberate engine faults detected.",
+      "owner": "semantic_differential",
+      "status": "done"
     },
     "QA-07": {
       "blocked_by": [],
@@ -1308,7 +1638,9 @@
         "docs/production/fuzzing.md",
         "app/hosttest/fuzz/driver.py",
         "app/hosttest/fuzz/wiring_test.py",
-        "build/qa10-fuzz/fuzz-smoke.json"
+        "quality/roadmap/evidence/SEC-02/fuzz-smoke.json",
+        "quality/roadmap/evidence/SEC-02/wiring.log",
+        "quality/roadmap/evidence/SEC-02/regress.log"
       ],
       "history": [
         {
@@ -1322,9 +1654,15 @@
           "note": "",
           "owner": "roadmap_b_sec_02",
           "status": "in_progress"
+        },
+        {
+          "at": "2026-12-22T12:42:23+00:00",
+          "note": "Сім coverage-guided ASan+UBSan таргетів на всі названі родини поверхонь: завантажувачі (ELF64/ELF32/PE/Mach-O/DEX/APK + DWARF), DWARF debug-об'єкт, PDB/CodeView, архів, проєкт, протокол, плюс stateful edit/undo/redo. Кожен із задекларованими seed, бюджетом часу, RSS-лімітом, таймаутом на вхід і лімітом довжини; закомічені сіди, мінімізатор, реплейний регресійний набір. Перевірювач обв'язки з додатними (сіди б'ють один сміттєвий байт за coverage на кожному таргеті) і від'ємними (сміття мусить вийти чисто, ASan-звіт не можна назвати ok, відсутній бінар мусить бути названий, регенерація не дрейфує). Прогнано: fuzz_ три тести 3/3 (531 с), smoke 8 хв 51 с без крахів і таймаутів на всіх семи таргетах, wiring 7/7, regress 2/2. Знайдено і виправлено п'ять дефектів обв'язки, серед них справжній use-after-free у протокольному таргеті. Межі: 24 CPU-години на поверхню і окремий довгий stateful прогін НЕ виконані, є лише 531-секундний smoke; plateau і непокриті шляхи ще не розібрані; регресійний набір містить два входи, породжені обв'язкою, тож доводять реплей, а не фікс; pdb біжить з allowUnverified, protocol на консервованому стрімі.",
+          "owner": "roadmap_b_sec_02",
+          "status": "done"
         }
       ],
-      "note": "Сім coverage-guided ASan+UBSan таргетів на всі названі родини поверхонь: завантажувачі (ELF64/ELF32/PE/Mach-O/DEX/APK + DWARF), DWARF debug-об'єкт, PDB/CodeView, архів, проєкт, протокол, плюс stateful edit/undo/redo. Кожен із задекларованими seed, бюджетом часу, RSS-лімітом, таймаутом на вхід і лімітом довжини; закомічені сіди, мінімізатор, реплейний регресійний набір. Перевірювач обв'язки з додатними (сіди б'ють один сміттєвий байт за coverage на кожному таргеті) і від'ємними (сміття мусить вийти чисто, ASan-звіт не можна назвати ok, відсутній бінар мусить бути названий, регенерація не дрейфує). Прогнано: fuzz_ три тести 3/3 (531 с), smoke 8 хв 51 с без крахів і таймаутів на всіх семи таргетах, wiring 7/7, regress 2/2. Знайдено і виправлено п'ять дефектів обв'язки, серед них справжній use-after-free у протокольному таргеті. Межі: 24 CPU-години на поверхню і окремий довгий stateful прогін НЕ виконані, є лише 531-секундний smoke; plateau і непокриті шляхи ще не розібрані; регресійний набір містить два входи, породжені обв'язкою, тож доводять реплей, а не фікс; pdb біжить з allowUnverified, protocol на консервованому стрімі.",
+      "note": "Сім coverage-guided ASan+UBSan таргетів на всі названі родини поверхонь: завантажувачі (ELF64/ELF32/PE/Mach-O/DEX/APK + DWARF), DWARF debug-об'єкт, PDB/CodeView, архів, проєкт, протокол, плюс stateful edit/undo/redo. Кожен із задекларованими seed, бюджетом часу, RSS-лімітом, таймаутом на вхід і лімітом довжини; закомічені сіди, мінімізатор, реплейний регресійний набір. Перевірювач обв'язки з додатними (сіди б'ють один сміттєвий байт за coverage на кожному таргеті) і від'ємними (сміття мусить вийти чисто, ASan-звіт не можна назвати ok, відсутній бінар мусить бути названий, регенерація не дрейфує). Прогнано: fuzz_ три тести 3/3 (531 с), smoke 8 хв 51 с без крахів і таймаутів на всіх семи таргетах, wiring 7/7, regress 2/2. Знайдено і виправлено п'ять дефектів обв'язки, серед них справжній use-after-free у протокольному таргеті. Межі: 24 CPU-години на поверхню і окремий довгий stateful прогін НЕ виконані, є лише 531-секундний smoke; plateau і непокриті шляхи ще не розібрані; регресійний набір містить два входи, породжені обв'язкою, тож доводять реплей, а не фікс; pdb біжить з allowUnverified, protocol на консервованому стрімі. 2026-12-22: звіт першого smoke лежав в ігнорованому build/ і зник; smoke повторено на всіх семи таргетах (0 крахів, 0 таймаутів), wiring 7/7, regress 6/6, докази закомічуються в quality/roadmap/evidence/SEC-02. Виправлено prune() у make_seeds.py, що видаляв би збережені регресійні входи.",
       "owner": "roadmap_b_sec_02",
       "status": "done"
     },
@@ -1885,10 +2223,29 @@
     },
     "TYPE-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-02/report.md",
+        "app/hosttest/expression_reduction_main.cpp",
+        "app/src/main/cpp/mint/ssa/ssa_reduce.cpp",
+        "docs/production/optimization-soundness.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T21:29:20+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T21:29:20+00:00",
+          "note": "",
+          "owner": "expression_presentation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Псевдокод на 1130 функціях скорочено більш ніж удвічі (рядків коду 59321→23488, приведень 60596→11767) проходом лише для показу. Біти кожного значення звірено на 12000 випадкових обчисленнях, C під UBSan збігається з незалежним обчислювачем. Корпус 138/138, санітайзери 75/75. Без незалежного рев'ю.",
+      "owner": "expression_presentation",
+      "status": "done"
     },
     "TYPE-03": {
       "blocked_by": [],
@@ -1931,10 +2288,31 @@
     },
     "TYPE-06": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-06/report.md",
+        "quality/roadmap/evidence/TYPE-06/type_memory.log",
+        "quality/roadmap/evidence/TYPE-06/before-fix.log",
+        "quality/roadmap/evidence/TYPE-06/ctest.log",
+        "app/hosttest/type_memory_main.cpp",
+        "docs/production/type-memory-contract.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T13:01:55+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T13:07:05+00:00",
+          "note": "",
+          "owner": "roadmap_c_type_06",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Аналіз пам'яті від типів не залежить (матриця з 25 декларацій). Виправлено три дефекти згенерованого C: noalias між різними struct, запис через bool, знакове розширення i8/char. Хост ASan+UBSan 72/72. Корпус, Android, JNI, пристрій і незалежне рев'ю не виконані.",
+      "owner": "roadmap_c_type_06",
+      "status": "done"
     },
     "TYPE-07": {
       "blocked_by": [],
@@ -2007,5 +2385,5 @@
       "status": "pending"
     }
   },
-  "updated": "2026-12-22T00:47:23+00:00"
+  "updated": "2026-12-22T21:29:20+00:00"
 }

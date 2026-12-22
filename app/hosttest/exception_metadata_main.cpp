@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -10,6 +11,8 @@
 #include "mint/decompile/decompiler.h"
 #include "mint/ir/lifter.h"
 #include "mint/base/mapped_file.h"
+#include "mint/session.h"
+#include "program_fresh_oracle.h"
 
 using namespace mint;
 namespace {
@@ -183,6 +186,26 @@ void multiBlockRegion(){
         "blocks without a protected call gain no exception edge");
     require(cfg.exceptionEdgeCount()==2&&cfg.blocks()[pad].exceptionPredecessors.size()==2&&
         cfg.unresolvedExceptionEdges()==0,"both ends of every exception edge agree");
+}
+// A jump table that only a landing pad reaches is part of the function, and the saved analysis restores it.
+void switchInHandler(const char* path){
+    const auto project=(std::filesystem::temp_directory_path()/("mint-handler-"+std::to_string(getpid())+".mint")).string();
+    const auto drop=[&]{std::error_code error;std::filesystem::remove(project,error);std::filesystem::remove(project+".analysis",error);};
+    drop();size_t cases[2]={};
+    for(int pass=0;pass<2;++pass){
+        Session session;success(session.openPath(path),"open the handler fixture");success(session.attachProject(project),"attach the handler Program");
+        success(session.analyze(),"analyze the handler fixture");
+        for(const auto& function:session.analyzer().functions()){
+            size_t inHandler=0,indirect=0;
+            for(Address address:function.instructions){const auto* record=session.analyzer().code().find(address);indirect+=record&&record->flow==FlowKind::kIndirectJump;}
+            require(function.indirectJumps==indirect,"the function counts every indirect jump it owns");
+            for(const auto& jump:function.resolvedIndirectJumps)for(const auto& region:function.exceptionRegions)
+                if(region.landingPad!=kNoAddress&&jump.branch>=region.landingPad){inHandler=jump.switchCases.size();break;}
+            cases[pass]+=inHandler;
+        }
+        require(testing::hasAnalysisMode(session,pass?"restored":"full"),"the handler Program is analyzed once and then restored");
+    }
+    drop();require(cases[0]==14&&cases[1]==14,"a switch inside a handler keeps its fourteen cases");
 }
 void real(const char* path){
     MappedFile file;success(file.open(path),"open real clang C++ fixture");ElfImage image;success(image.load(file.view()),"load linked throw/catch ELF");
@@ -377,5 +400,5 @@ void real(const char* path){
                 path,frames.size(),report.functions.size(),landing,cleanup,edges);
 }
 } // namespace
-int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();for(int i=1;i<argc;++i)real(argv[i]);
+int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();for(int i=1;i<argc;++i){real(argv[i]);switchInHandler(argv[i]);}
     if(argc>1)require(filesWithPlainCalls>0,"at least one fixture has a plain call in a no-LSDA body");std::printf("exception metadata: %zu checks passed\n",checks);return 0;}

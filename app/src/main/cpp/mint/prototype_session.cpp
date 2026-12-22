@@ -12,7 +12,7 @@ std::string Session::abiText(Address function) const {
 }
 std::string Session::interproceduralText() {
     if(!analyzed_ || isDexLike())return "Prototype inference requires an analyzed native Program.\n";
-    if(image_.format()==ImageFormat::kPe64)return "Authoritative Windows prototypes have an explicit ABI storage model (see Function ABI storage). Automatic call-graph inference currently uses the non-Windows register constraint engine; it is deliberately not applied to PE.\n";
+    if(image_.format()==ImageFormat::kPe64&&image_.arch()==Arch::kAArch64)return "Authoritative Windows prototypes have an explicit ABI storage model (see Function ABI storage). Automatic call-graph inference currently uses the non-Windows register constraint engine; it is deliberately not applied to PE.\n";
     size_t excluded=0;
     if(!prototypeEvidenceBuilt_) {
         // Retain stable borrowed SSA addresses, and cap the whole program's
@@ -40,12 +40,12 @@ std::string Session::interproceduralText() {
         for(const auto& function:analyzer_.functions())for(Address target:function.callees) {
             const auto declaration=prototypeAt(target);if(declaration.valid())authoritative[target]=declaration;
         }
-        InterproceduralPrototypeOptions options;options.maxValues=250000;options.maxInstructions=250000;
+        InterproceduralPrototypeOptions options;options.maxValues=250000;options.maxInstructions=250000;options.convention=image_.defaultCallingConvention();
         const auto status=inferInterproceduralPrototypes(functions,authoritative,indirect,&prototypeEvidence_,options);
         if(!status.ok())return status.toString();prototypeEvidenceExcluded_=excluded;prototypeEvidenceBuilt_=true;
     }
     std::ostringstream text;text<<"Call-graph prototype constraints; iterations="<<prototypeEvidence_.iterations<<" converged="<<(prototypeEvidence_.converged?"yes":"no")<<"\n";
-    text<<"Unknown argument counts, stack arguments and absent results are not fabricated as signatures. Authoritative user/DWARF/library declarations win.\n";
+    text<<"Unknown argument counts, unnamed variadic arguments and absent results are not fabricated as signatures. Authoritative user/DWARF/library declarations win.\n";
     text<<"An argument is only bound by a call input whose value, width and storage location all agree with the convention; a matching ABI position alone is reported unproven.\n";
     if(prototypeEvidenceExcluded_)text<<prototypeEvidenceExcluded_<<" functions excluded by lifting/resource limits.\n";
     auto scalar=[&](const PrototypeScalarEvidence& evidence) {
@@ -58,8 +58,20 @@ std::string Session::interproceduralText() {
     };
     for(const auto& function:prototypeEvidence_.functions) {
         text<<"\n0x"<<std::hex<<function.entry<<std::dec<<' '<<displayNameAt(function.entry)<<" ["<<(function.authoritative?"authoritative":"inferred constraints")<<"]\n";
-        text<<"  result: ";if(function.returnsVoid)text<<"declared void";else scalar(function.result);text<<'\n';
-        for(size_t i=0;i<function.parameters.size();++i){text<<"  ABI argument "<<i<<": ";scalar(function.parameters[i]);text<<" ["<<state(function.parameters[i].binding)<<"]\n";}
+        text<<"  result: ";if(function.returnsVoid)text<<"declared void";else {
+            scalar(function.result);
+            if(!function.authoritative && (function.result.width || function.result.pointer))
+                text<<(function.result.binding==PrototypeBindingState::kProven?" [read by a caller]":" [no analyzed caller reads it; it may be leftover data]");
+        }
+        text<<'\n';
+        if(function.secondResult.width){text<<"  second result register: ";scalar(function.secondResult);text<<'\n';}
+        if(function.floatingResult.width){text<<"  floating-point result: ";scalar(function.floatingResult);text<<'\n';}
+        if(function.indirectResult)text<<"  result is stored through the indirect result register x8\n";
+        if(function.variadic)text<<"  variadic: the body saves its unnamed argument registers; unnamed arguments are not listed\n";
+        for(size_t i=0;i<function.parameters.size();++i){
+            // An unused floating position says nothing; integer and stack positions keep their numbering.
+            if(function.parameters[i].floating && !function.parameters[i].width)continue;
+            text<<(function.parameters[i].floating?"  ABI floating argument ":"  ABI argument ")<<i<<": ";scalar(function.parameters[i]);text<<" ["<<state(function.parameters[i].binding)<<"]\n";}
         if(text.tellp()>1024*1024){text<<"\nReport output limit reached.\n";break;}
     }
     if(!prototypeEvidence_.calls.empty()) {
@@ -68,7 +80,7 @@ std::string Session::interproceduralText() {
             text<<"  0x"<<std::hex<<call.site<<std::dec<<" in 0x"<<std::hex<<call.caller<<std::dec<<" ["<<(call.complete?"complete":"partial")<<" targets]\n";
             for(const auto& argument:call.arguments) {
                 if(argument.state!=PrototypeBindingState::kProven && argument.reason.empty())continue;
-                text<<"    argument "<<argument.slot<<' '<<(argument.stack?"entry SP +":"register byte ")<<argument.storage<<": "<<(argument.state==PrototypeBindingState::kProven?"proven":"unproven")<<"; "<<argument.reason<<'\n';
+                text<<(argument.floating?"    floating argument ":"    argument ")<<argument.slot<<' '<<(argument.stack?"entry SP +":"register byte ")<<argument.storage<<": "<<(argument.state==PrototypeBindingState::kProven?"proven":"unproven")<<"; "<<argument.reason<<'\n';
             }
             if(text.tellp()>1024*1024){text<<"\nReport output limit reached.\n";break;}
         }

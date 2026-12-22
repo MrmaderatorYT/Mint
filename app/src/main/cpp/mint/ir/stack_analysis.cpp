@@ -12,7 +12,9 @@
 
 namespace mint {
 namespace {
-bool memoryBarrier(MintOp op) {return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||op==MintOp::kMemoryFence||isAtomicMemory(op)||op==MintOp::kVectorStore;}
+bool memoryBarrier(MintOp op) {return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||op==MintOp::kMemoryFence||isAtomicMemory(op);}
+bool isLoad(MintOp op) {return op==MintOp::kLoad||op==MintOp::kVectorLoad;}
+bool isStore(MintOp op) {return op==MintOp::kStore||op==MintOp::kVectorStore;}
 
 constexpr size_t kMaxValues = 2000000;
 constexpr size_t kMaxInsns = 2000000;
@@ -110,7 +112,9 @@ Fact evaluate(const SsaFunction& function, SsaId id, const std::vector<Fact>& fa
         const Fact* base = &a; const Fact* displacement = &b;
         if (insn.op == MintOp::kAdd && b.kind == FactKind::kStack) { base = &b; displacement = &a; }
         if (base->kind == FactKind::kStack && displacement->kind == FactKind::kConstant && value.storage.size == pointerWidth(function.arch)) {
+            // `fp + 0xfffffff8` is `fp - 8` on a 32-bit target.
             i64 delta = displacement->offset, offset = 0;
+            if (value.storage.size == 4) delta = static_cast<i32>(static_cast<u32>(delta));
             if ((insn.op != MintOp::kSub || negate(delta, &delta)) && addSigned(base->offset, delta, &offset) &&
                 offset >= -kMaxFrameDisplacement && offset <= kMaxFrameDisplacement) return {FactKind::kStack, offset, true};
         }
@@ -131,7 +135,7 @@ Fact evaluate(const SsaFunction& function, SsaId id, const std::vector<Fact>& fa
         }
         return {FactKind::kConstant, signedBits(bits & widthMask(value.storage.size)), false};
     }
-    if (insn.op == MintOp::kLoad) return unknown(); // Memory contents are not address facts.
+    if (isLoad(insn.op)) return unknown(); // Memory contents are not address facts.
     return unknown(mayStack);
 }
 
@@ -233,10 +237,10 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
     for (u32 index = 0; index < function.insns.size(); ++index) {
         const SsaInsn& insn = function.insns[index];
         if (insn.dead || insn.block >= reachable.size() || !reachable[insn.block]) continue;
-        const bool memory = insn.op == MintOp::kLoad || insn.op == MintOp::kStore;
+        const bool memory = isLoad(insn.op) || isStore(insn.op);
         if (memory) {
             const SsaId address = insn.use[0];
-            const SsaId value = insn.op == MintOp::kLoad ? insn.dest : insn.use[1];
+            const SsaId value = isLoad(insn.op) ? insn.dest : insn.use[1];
             const u8 width = value < function.values.size() ? function.values[value].storage.size : 0;
             if (address < facts.size() && facts[address].kind == FactKind::kStack && width && width <= 16) {
                 const SlotKey key{facts[address].offset, width};
@@ -245,11 +249,11 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
             } else {
                 ++prepared.unknownAccesses;
                 if (address < facts.size() && facts[address].mayStack) ++prepared.unknownStackAccesses;
-                if (insn.op == MintOp::kStore) ++prepared.unknownWrites;
+                if (isStore(insn.op)) ++prepared.unknownWrites;
             }
         }
         if (memoryBarrier(insn.op)) ++prepared.barriers;
-        for(auto input:insn.tailInputs)if(input<facts.size()&&facts[input].mayStack)prepared.escapedStackAddress=true;
+        for(auto input:insn.callInputs)if(input<facts.size()&&facts[input].mayStack)prepared.escapedStackAddress=true;
         // The memory address use itself is not an escape. Storing a stack address
         // as a value, passing it, or letting an unmodelled operation consume it is.
         for (unsigned operand = 0; operand < opInfo(insn.op).sources; ++operand) {
@@ -273,13 +277,13 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
     }
     for (u32 index = 0; index < function.insns.size(); ++index) {
         const SsaInsn& insn = function.insns[index];
-        if (insn.dead || insn.block >= reachable.size() || !reachable[insn.block] || (insn.op != MintOp::kLoad && insn.op != MintOp::kStore)) continue;
-        const SsaId address = insn.use[0], value = insn.op == MintOp::kLoad ? insn.dest : insn.use[1];
+        if (insn.dead || insn.block >= reachable.size() || !reachable[insn.block] || (!isLoad(insn.op) && !isStore(insn.op))) continue;
+        const SsaId address = insn.use[0], value = isLoad(insn.op) ? insn.dest : insn.use[1];
         if (address >= facts.size() || facts[address].kind != FactKind::kStack || value >= function.values.size()) continue;
         const auto found = slots.find({facts[address].offset, function.values[value].storage.size});
         if (found == slots.end()) continue;
         prepared.accessByInstruction[index] = static_cast<u32>(prepared.accesses.size());
-        prepared.accesses.push_back({index, found->second, insn.op == MintOp::kStore, 0, kNoValue, false});
+        prepared.accesses.push_back({index, found->second, isStore(insn.op), 0, kNoValue, false});
     }
 
     // Build predecessors from the actual successor graph rather than trusting a
@@ -330,7 +334,7 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
                     state[access.slot] = i + 1;
                     if (record) access.memoryVersion = i + 1;
                 }
-            } else if (insn.op == MintOp::kStore) state.clear();
+            } else if (isStore(insn.op)) state.clear();
             if (memoryBarrier(insn.op)) state.clear();
         }
         return state;

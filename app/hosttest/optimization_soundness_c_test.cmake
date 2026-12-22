@@ -2,7 +2,10 @@
 # UBSan. The point is that no folding, normalization or emission step makes the
 # generated C depend on host undefined behaviour, and that what runs returns the
 # value the independent oracle expects.
-execute_process(COMMAND "${TOOL}" "${TEMP_ROOT}/optimization-soundness-cases.c"
+if(NOT DEFINED CASES)
+    set(CASES optimization-soundness-cases)
+endif()
+execute_process(COMMAND "${TOOL}" "${TEMP_ROOT}/${CASES}.c"
     RESULT_VARIABLE generated OUTPUT_VARIABLE generation_out ERROR_VARIABLE generation_error)
 if(NOT generated EQUAL 0)
     message(FATAL_ERROR "Optimization audit failed before emission:\n${generation_out}\n${generation_error}")
@@ -13,8 +16,8 @@ endif()
 # never branches to it. Every other warning is still an error here.
 execute_process(COMMAND "${COMPILER}" -std=c11 -O1
     -fsanitize=undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
-    -Wall -Wextra -Wno-unused-label "${TEMP_ROOT}/optimization-soundness-cases.c"
-    -o "${TEMP_ROOT}/optimization-soundness-cases"
+    -Wall -Wextra -Wno-unused-label ${ALLOWED_WARNINGS} "${TEMP_ROOT}/${CASES}.c"
+    -o "${TEMP_ROOT}/${CASES}"
     RESULT_VARIABLE compiled OUTPUT_VARIABLE compile_out ERROR_VARIABLE compile_error)
 if(NOT compiled EQUAL 0)
     message(FATAL_ERROR "Generated pseudo-C did not compile:\n${compile_out}\n${compile_error}")
@@ -23,7 +26,7 @@ if(NOT compile_error STREQUAL "")
     message(FATAL_ERROR "Generated pseudo-C compiled with warnings:\n${compile_error}")
 endif()
 
-execute_process(COMMAND "${TEMP_ROOT}/optimization-soundness-cases"
+execute_process(COMMAND "${TEMP_ROOT}/${CASES}"
     RESULT_VARIABLE executed OUTPUT_VARIABLE runtime_out ERROR_VARIABLE runtime_error)
 if(NOT executed EQUAL 0)
     message(FATAL_ERROR "Generated pseudo-C disagreed with the oracle or hit UBSan:\n${runtime_out}\n${runtime_error}")

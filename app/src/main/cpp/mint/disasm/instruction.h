@@ -34,7 +34,10 @@ enum class FlowKind : u8 {
     /// run of undecodable bytes in the middle of .text usually means data was
     /// inlined into code, which the listing should show as data.
     kInvalid,
+    /// Returns when its condition holds, otherwise continues with the next instruction.
+    kCondReturn,
 };
+constexpr FlowKind kLastFlowKind = FlowKind::kCondReturn;
 
 const char* flowKindName(FlowKind kind);
 
@@ -45,6 +48,7 @@ inline bool terminatesBlock(FlowKind kind) {
         case FlowKind::kCondJump:
         case FlowKind::kIndirectJump:
         case FlowKind::kReturn:
+        case FlowKind::kCondReturn:
         case FlowKind::kTrap:
         case FlowKind::kInvalid:
             return true;
@@ -61,6 +65,7 @@ inline bool fallsThrough(FlowKind kind) {
     switch (kind) {
         case FlowKind::kNormal:
         case FlowKind::kCondJump:
+        case FlowKind::kCondReturn:
         case FlowKind::kCall:
         case FlowKind::kIndirectCall:
             return true;

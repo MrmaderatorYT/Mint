@@ -180,6 +180,7 @@ private:
     std::map<size_t, std::string> typeNames_;
     std::set<size_t> activeTypes_;
     std::set<std::string> warnings_;
+    std::map<u64, std::vector<std::string>> lineFiles_;
     std::set<u64> lineTables_;
     std::map<unsigned, std::vector<Contribution>> contributions_;
     size_t textBytes_ = 0, attributes_ = 0, seenUnits_ = 0, rangeOperations_ = 0, locationOperations_ = 0;
@@ -360,7 +361,10 @@ Status Reader::parseUnits() {
             if(saved.addressesBase==kNoAddress)number(saved.root,0x2133,&saved.addressesBase); // DW_AT_GNU_addr_base.
             number(saved.root, kRngBase, &saved.rangesBase); number(saved.root, kLocBase, &saved.locationsBase);
             if (!saved.splitId) number(saved.root, 0x2131, &saved.splitId); // GNU DW_AT_dwo_id.
-            if (saved.splitId) { report_.splitIds.push_back(saved.splitId); report_.splitAddressBases[saved.splitId] = saved.addressesBase; }
+            if (saved.splitId) {
+                report_.splitIds.push_back(saved.splitId); auto& base = report_.splitBases[saved.splitId];
+                base.addresses = saved.addressesBase; number(saved.root, 0x2132, &base.ranges); // DW_AT_GNU_ranges_base.
+            }
             if (saved.signature) {
                 u64 target = 0;
                 if (!add(saved.start, saved.typeOffset, &target) || target >= saved.end || !byOffset_.count(target) || !typeSignatures_.emplace(saved.signature, target).second) return malformed("invalid/duplicate DWARF type-unit signature");
@@ -372,12 +376,16 @@ Status Reader::parseUnits() {
                     if(saved.locationsBase==kNoAddress && !s_.locationLists.empty())saved.locationsBase=base;
                     if(saved.rangesBase==kNoAddress && !s_.rangeLists.empty())saved.rangesBase=base;
                 }
-                if (saved.addressesBase == kNoAddress) {
-                    const auto found = s_.splitAddressBases.find(saved.splitId);
-                    saved.addressesBase = found != s_.splitAddressBases.end() ? found->second : s_.splitAddressesBase;
+                const auto found = s_.splitBases.find(saved.splitId);
+                if (saved.addressesBase == kNoAddress) saved.addressesBase = found != s_.splitBases.end() ? found->second.addresses : s_.splitAddressesBase;
+                if (found != s_.splitBases.end()) {
+                    saved.low = found->second.low;
+                    // GNU split DWARF 4 keeps the ranges in the linked file, relative to the skeleton's base.
+                    if (saved.version < 5) saved.rangesBase = found->second.ranges;
                 }
             }
             saved.directory = string(saved.root, kCompDir); address(saved.root, kLowPc, &saved.low);
+            if (saved.splitId && !s_.split) report_.splitBases[saved.splitId].low = saved.low;
         }
         all.pos = unit.end;
     }
@@ -498,6 +506,7 @@ bool Reader::listOffset(const Unit& unit, const Attribute& attr, bool location, 
     const unsigned section = location ? 3 : 2;
     if (attr.kind == Attribute::kOffset || attr.kind == Attribute::kUnsigned) {
         *offset = attr.value;
+        if (!location && unit.version < 5 && s_.split && unit.rangesBase != kNoAddress) return add(attr.value, unit.rangesBase, offset);
         return unit.version < 5 || contribution(section, unit, *offset, false);
     }
     if (attr.kind != (location ? Attribute::kLocationIndex : Attribute::kRangeIndex)) return false;
@@ -565,10 +574,19 @@ DwarfLocation Reader::expression(ByteView bytes, const Unit& unit) {
     // bounded symbolic expressions. Never read a register/dereference from
     // static input bytes and report it as a concrete local storage address.
     bool extended = false;
-    for (size_t i = 0; i < bytes.size(); ++i) {
-        const u8 op = bytes.data()[i];
-        if (op == 0x93 || op == 0x9d || op == 0x06 || op == 0x94 || op == 0x9e || op == 0xa3 || op == 0xf3 ||
-            (op >= 0x12 && op <= 0x22) || (op >= 0x24 && op <= 0x2f)) { extended = true; break; }
+    // Operands are skipped, not scanned: the offset of fbreg -108 contains the byte 0x94.
+    Cursor scan(bytes);
+    for (u8 op = 0; !extended && scan.byte(&op);) {
+        u64 ignored = 0; i64 ignoredSigned = 0; bool known = true;
+        extended = op == 0x93 || op == 0x9d || op == 0x06 || op == 0x94 || op == 0x9e || op == 0xa3 || op == 0xf3 ||
+            (op >= 0x12 && op <= 0x22) || (op >= 0x24 && op <= 0x2f);
+        if (op == 0x03) known = scan.integer(unit.addressSize, &ignored);
+        else if (op >= 0x08 && op <= 0x0f) known = scan.integer(1u << ((op - 8) / 2), &ignored);
+        else if (op == 0x10 || op == 0x23 || op == 0x90 || op == 0xa1 || op == 0xa2 || op == 0xfb || op == 0xfc) known = scan.uleb(&ignored);
+        else if (op == 0x11 || op == 0x91 || (op >= 0x70 && op <= 0x8f)) known = scan.sleb(&ignoredSigned);
+        else if (op == 0x92) known = scan.uleb(&ignored) && scan.sleb(&ignoredSigned);
+        else known = (op >= 0x30 && op <= 0x6f) || op == 0x96 || op == 0x9c || op == 0x9f;
+        if (!known) break;
     }
     if (extended && expressionDepth_ < 8) {
         struct Term { std::string text; DwarfLocation location; bool numeric = false; u64 number = 0; };
@@ -709,6 +727,11 @@ DwarfLocation Reader::expression(ByteView bytes, const Unit& unit) {
         if (op == 0x10) valid = cursor.uleb(&value);
         else if (op == 0x11) { valid = cursor.sleb(&offset); value = static_cast<u64>(offset); }
         else value = op - 0x30;
+        if (valid && unit.version < 4 && cursor.pos == cursor.end) {
+            // Producers write a constant value this way because DWARF 2 and 3 have no DW_OP_stack_value.
+            result.expression = "constant " + std::to_string(value) + " (DWARF " + std::to_string(unit.version) + " does not tell a value from an address)";
+            return result;
+        }
         result.kind = DwarfLocation::Kind::kAddress; result.address = value;
     } else valid = false;
     while (valid && cursor.pos < cursor.end) {
@@ -1061,6 +1084,7 @@ Status Reader::lineTable(const Unit& unit, u64 offset) {
     }
     if (cursor.pos != headerEnd) return malformed("line-table prologue size mismatch");
     cursor.end = programEnd;
+    lineFiles_[offset] = files;
     Address address = 0; u64 opIndex = 0, file = 1, column = 0; i64 line = 1;
     bool sequence = false;
     auto advance = [&](u64 operations) {
@@ -1209,7 +1233,7 @@ Status Reader::buildReport() {
         if (prototype && parameters.size() < 16384) function.prototype = returnType.cType + '(' + (parameters.empty() ? "void" : parameters) + ')';
         else if (!function.declaration) warn("Some DWARF prototypes use unsupported types/declarators; the prototype is omitted, not guessed.");
         const auto* frame = attribute(i, 0x40);
-        if (frame && frame->kind == Attribute::kBlock) function.frameBaseExpression = expression(frame->bytes, units_[dies_[i].unit]).expression;
+        if (frame && frame->kind == Attribute::kBlock) { function.frameBase = expression(frame->bytes, units_[dies_[i].unit]); function.frameBaseExpression = function.frameBase.expression; }
         functionEntries[i] = function.entry;
         if (!textBudget(function.name.size() + function.linkageName.size() + function.prototype.size())) return tooLarge();
         report_.functions.push_back(std::move(function));
@@ -1235,6 +1259,31 @@ Status Reader::buildReport() {
             if (s_.line.empty()) warn("Compilation unit refers to missing .debug_line section.");
             else { auto status = lineTable(unit, offset); if (!status.ok()) return status; }
         }
+    }
+    for (const auto& unit : units_) if (unit.splitId && !s_.split) {
+        u64 offset = 0; if (!number(unit.root, kStmtList, &offset)) continue;
+        const auto files = lineFiles_.find(offset); if (files != lineFiles_.end()) report_.splitBases[unit.splitId].files = files->second;
+    }
+    for (size_t i = 0; i < dies_.size(); ++i) if (dies_[i].tag == 0x1d) { // inlined_subroutine
+        DwarfInlined call; call.dieOffset = dies_[i].offset; call.depth = 1;
+        call.name = string(i, kName);
+        auto status = ranges(i, &call.ranges); if (!status.ok()) return status;
+        for (size_t scope = dies_[i].parent, steps = 0; scope != kNoParent && steps < 64; scope = dies_[scope].parent, ++steps) {
+            const auto function = functionEntries.find(scope);
+            if (function != functionEntries.end()) { call.scope = function->second; break; }
+            call.depth += dies_[scope].tag == 0x1d;
+        }
+        u64 table = 0, value = 0;
+        if (number(i, 0x58, &value)) {
+            const auto& unit = units_[dies_[i].unit]; const std::vector<std::string>* files = nullptr;
+            if (number(unit.root, kStmtList, &table)) { const auto own = lineFiles_.find(table); if (own != lineFiles_.end()) files = &own->second; }
+            else if (const auto split = s_.splitBases.find(unit.splitId); split != s_.splitBases.end()) files = &split->second.files;
+            if (files && value < files->size()) call.callFile = (*files)[static_cast<size_t>(value)];
+        }
+        if (number(i, 0x59, &value) && value <= std::numeric_limits<u32>::max()) call.callLine = static_cast<u32>(value);
+        if (number(i, 0x57, &value) && value <= std::numeric_limits<u32>::max()) call.callColumn = static_cast<u32>(value);
+        if (!textBudget(call.name.size() + call.callFile.size())) return tooLarge();
+        report_.inlined.push_back(std::move(call));
     }
     return Status::success();
 }
@@ -1440,7 +1489,8 @@ Status readDwarf(const ElfImage& image, const ElfImage& externalDebug, DwarfRepo
         }
         // Skeleton owns .debug_addr and its base. Split-unit DIEs own the rest.
         external.sections.addresses = primary.sections.addresses;
-        external.sections.splitAddressBases = skeletonReport.splitAddressBases;
+        if (external.sections.ranges.empty()) external.sections.ranges = primary.sections.ranges;
+        external.sections.splitBases = skeletonReport.splitBases;
         note(DwarfIdentity::Kind::kSplitUnitId, DwarfIdentity::State::kMatched, idText(skeleton.front()));
         verified = true; evidence = "DWARF skeleton/split unit ID";
     }
@@ -1476,7 +1526,18 @@ std::string dwarfReportText(const DwarfReport& report) {
         out << '\n'; if (!function.prototype.empty()) out << "  " << function.prototype << '\n';
         for (const auto& range : function.ranges) out << "  [0x" << std::hex << range.low << ",0x" << range.high << ")" << std::dec << '\n';
     }
-    for (const auto& type : report.types) out << "\ntype " << type.name << " size=" << type.byteSize << " " << (type.declaration.empty() ? "[not importable]" : type.declaration) << '\n';
+    for (const auto& call : report.inlined) {
+        out << "\ninlined " << (call.name.empty() ? "(unnamed)" : call.name);
+        if (call.scope != kNoAddress) out << " in 0x" << std::hex << call.scope << std::dec;
+        out << " depth " << call.depth;
+        if (call.callLine) out << " called at " << (call.callFile.empty() ? "unknown file" : call.callFile) << ':' << call.callLine << ':' << call.callColumn;
+        out << '\n';
+        for (const auto& range : call.ranges) out << "  [0x" << std::hex << range.low << ",0x" << range.high << ")" << std::dec << '\n';
+    }
+    for (const auto& type : report.types) {
+        out << "\ntype " << type.name << " size=" << type.byteSize << " " << (type.declaration.empty() ? "[not importable]" : type.declaration) << '\n';
+        for (const auto& bits : type.bitfields) out << "  bitfield " << bits << '\n';
+    }
     for (const auto& variable : report.variables) {
         out << "\n" << (variable.parameter ? "parameter " : "variable ") << variable.name << ": " << variable.type << " " << variable.location.expression << '\n';
         for (const auto& location : variable.locations) out << "  [0x" << std::hex << location.range.low << ",0x" << location.range.high << ") " << std::dec << location.location.expression << '\n';

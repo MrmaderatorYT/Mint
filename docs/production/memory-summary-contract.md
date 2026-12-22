@@ -139,6 +139,28 @@ provenance and is independent of the member order; a disjoint union converges in
 orders; an offset that keeps growing stops at the offset cap without exporting a layout or a
 call binding; a stable component still converges inside three rounds.
 
+## Dependencies and reuse (MEM-05)
+
+A summary, a memory fact or a type hypothesis is reused only while all of its inputs are unchanged.
+
+| Kept object | Bound to | How a change is noticed |
+| --- | --- | --- |
+| `MemoryAnalysis` | the exact caller SSA and every callee body snapshot | `matches()` fingerprints; a mismatch means recomputation |
+| type evidence | nothing, it is computed inside one decompilation | not stored |
+| callee bodies | one decompilation request | `decompilerMemoryFunctions()` builds a new set per request |
+| stored pseudo-C, prototype evidence, program reports | bytes, call graph, prototypes, ABI, types, libraries, options | the invalidation table |
+| `*.analysis` cache | input, overlay, options, engine id | dependency key; it holds no summaries or types |
+
+A caller can depend on a body several calls away, so a code patch, prototype, type or option edit
+replaces stored pseudo-C for the whole program, not only for the edited function.
+
+A stop request withholds callee bodies. The result is weaker than its inputs allow: it is reported
+`partial` and never stored.
+
+`memory_dependencies` edits each input of a caller two calls away and compares the Session with an
+independent full analysis after the edit, and checks undo, redo and reopen. It also proves that the
+comparison fails when invalidation is switched off.
+
 ## Limits
 
 General points-to, heap objects, ownership, private stack frames and value propagation

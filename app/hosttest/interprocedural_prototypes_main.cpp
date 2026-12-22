@@ -110,23 +110,32 @@ void stackInputs(){
     InterproceduralPrototypeReport report;
     auto target=consuming(Arch::kX86_64,8,0x2000);
     SsaFunction caller;caller.entry=0x1000;caller.arch=Arch::kX86_64;
-    const auto sp=entry(&caller,x86::kRsp,8);const auto eight=literal(&caller,8,8);
-    store(&caller,operation(&caller,MintOp::kAdd,sp,8,eight),literal(&caller,0x22,8));
+    const auto lower=[](SsaFunction* f,u64 bytes){const auto sp=entry(f,x86::kRsp,8);return assign(f,x86::kRsp,8,operation(f,MintOp::kSub,sp,8,literal(f,bytes,8)));};
+    // The slot is counted from the stack pointer at the call; the return address goes below it.
+    store(&caller,lower(&caller,16),literal(&caller,0x22,8));
     finish(&caller,call(&caller,target.entry));
     if(expect(inferInterproceduralPrototypes({&caller,&target},{},{},&report).ok() && report.converged,"stack argument fixedpoint")){
         const auto* sixth=binding(report,0,6);
-        expect(sixth && sixth->stack && sixth->storage==8 && sixth->state==PrototypeBindingState::kProven && sixth->width==8,"a store into entry SP+8 proves the first SysV64 stack argument");
+        expect(sixth && sixth->stack && sixth->storage==8 && sixth->state==PrototypeBindingState::kProven && sixth->width==8,"a store at the stack pointer of the call proves the first SysV64 stack argument");
         expect(find(report,target.entry)->parameters[6].binding==PrototypeBindingState::kProven,"the stack position records the proof");
         const auto* first=binding(report,0,0);
         expect(first && first->state==PrototypeBindingState::kProven && !first->stack,"register slots stay proven alongside the stack slot");
     }
     SsaFunction shifted;shifted.entry=0x1000;shifted.arch=Arch::kX86_64;
-    const auto shiftedSp=entry(&shifted,x86::kRsp,8);const auto sixteen=literal(&shifted,16,8);
-    store(&shifted,operation(&shifted,MintOp::kAdd,shiftedSp,8,sixteen),literal(&shifted,0x22,8));
+    const auto shiftedSp=lower(&shifted,16);
+    store(&shifted,operation(&shifted,MintOp::kAdd,shiftedSp,8,literal(&shifted,8,8)),literal(&shifted,0x22,8));
     finish(&shifted,call(&shifted,target.entry));
     if(expect(inferInterproceduralPrototypes({&shifted,&target},{},{},&report).ok() && report.converged,"neighbouring stack store fixedpoint")){
         const auto* sixth=binding(report,0,6);
-        expect(sixth && sixth->state==PrototypeBindingState::kUnproven && sixth->reason.find("no store")!=std::string::npos,"a store at SP+16 is not proof for the SP+8 argument");
+        expect(sixth && sixth->state==PrototypeBindingState::kUnproven && sixth->reason.find("no store")!=std::string::npos,"the second slot is not proof for the first argument");
+    }
+    // The caller's own incoming argument is not an outgoing one: entry SP+8 belongs to whoever called it.
+    SsaFunction incoming;incoming.entry=0x1000;incoming.arch=Arch::kX86_64;
+    store(&incoming,operation(&incoming,MintOp::kAdd,entry(&incoming,x86::kRsp,8),8,literal(&incoming,8,8)),literal(&incoming,0x22,8));
+    lower(&incoming,16);finish(&incoming,call(&incoming,target.entry));
+    if(expect(inferInterproceduralPrototypes({&incoming,&target},{},{},&report).ok() && report.converged,"incoming stack store fixedpoint")){
+        const auto* sixth=binding(report,0,6);
+        expect(sixth && sixth->state==PrototypeBindingState::kUnproven,"a store into the caller's own argument area passes nothing");
     }
 }
 
@@ -146,6 +155,12 @@ void authoritative(){
     expect(inferred && inferred->result.width==2 && inferred->parameters[0].width==1 && inferred->parameters[1].pointer && inferred->parameters[1].width==8,"imported result/scalar/pointer constraints propagate");
     UserPrototype pointerResult;parseUserPrototype("void*(void* buffer)",&pointerResult);
     expect(inferInterproceduralPrototypes({&caller},{{0x9000,pointerResult}},{},&report).ok() && report.converged && find(report,caller.entry)->result.width==8 && find(report,caller.entry)->result.pointer,"imported pointer return derives caller ABI width and propagates pointer evidence");
+    // The caller reads the default result register, so only a declaration that
+    // returns there is evidence about it (ABI-05).
+    for(const auto& item:std::vector<std::pair<std::string,u8>>{{"@sysv64 uint64_t(uint64_t value)",0},{"f64(uint64_t value)",0},{"Unknown(uint64_t value)",0},{"@aapcs64 uint64_t(uint64_t value)",8}}){
+        UserPrototype named;expect(parseUserPrototype(item.first,&named).ok(),"result storage declaration parses");
+        expect(inferInterproceduralPrototypes({&caller},{{0x9000,named}},{},&report).ok() && report.converged && find(report,caller.entry)->result.width==item.second,("caller result evidence follows the declared result storage: "+item.first).c_str());
+    }
     auto local=callee(Arch::kAArch64);UserPrototype explicitLocal;parseUserPrototype("void(uint8_t narrow)",&explicitLocal);
     expect(inferInterproceduralPrototypes({&local},{{local.entry,explicitLocal}},{},&report).ok() && find(report,local.entry)->returnsVoid && find(report,local.entry)->result.width==0 && find(report,local.entry)->parameters[0].width==1,"user void and narrow parameter override observed machine carriers");
 }

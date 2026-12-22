@@ -568,7 +568,7 @@ void summaryLattice(Arch arch){
     require(m.calls[0].state==MemorySummaryState::kUnknown&&m.calls[0].reason==MemorySummaryReason::kReturnContract&&
         m.returnContractRejections==1&&m.escapedCalls==0,"a clobbered preserved register on a returning path rejects the summary");
     // A body with no reachable return at all satisfies the contract vacuously.
-    Fixture spin(arch,0x2000);spin.block(0);spin.store(spin.constant(0x4000),spin.constant(9));spin.ir.blocks[0].successors={0};spin.branch(0);
+    Fixture spin(arch,0x2000,2);spin.ir.blocks[0].successors=spin.ir.blocks[1].successors={1};spin.block(0);spin.branch(1);spin.block(1);spin.store(spin.constant(0x4000),spin.constant(9));spin.branch(1);
     bodies[0x2000]=std::make_shared<SsaFunction>(spin.finish());m=analyze(caller(arch,0x2000),functions);
     require(m.calls[0].state!=MemorySummaryState::kClean&&lastLoad(m).reachingStore==kNoValue,"a never-returning body is not mistaken for a clean summary");
 

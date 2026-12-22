@@ -15,6 +15,56 @@ repository README as it stood, `update_0_4.md`, the
 
 Towards 1.0, in progress — nothing here is released:
 
+- Recovered C is compared with its source for AArch64 and x86-64 at five
+  optimization levels. This fixed wrong output for `tbz` targets, `imul` flags,
+  16-byte stack stores, SSE comparisons, float locals and loops that start at
+  the function entry.
+- Common vector and floating-point instructions are lifted.
+- A call that never returns (`abort`, a stack-guard failure, a function without a
+  normal exit) ends its path. A tail branch behind a restored frame is shown as a
+  call and return. Labels of a computed `goto` no longer split their function.
+- Hard-float ARM declarations place `f32`, `f64` and small aggregates of them in
+  VFP registers. x64 Windows functions without a prototype use the Windows
+  registers instead of the System V ones.
+- `f(g(x))` no longer loses or repeats the inner call when its result stays in the
+  argument register.
+- ARM `d8`-`d15` keep their values across a call. Big-endian AArch64 `ld1`/`st1`
+  use the right byte order. RISC-V bit-manipulation instructions are lifted.
+- Jump tables are recovered on all native architectures and in ELF, PE and Mach-O,
+  not only in two AArch64 and x86-64 forms.
+- Loops, early returns, `&&`/`||` conditions, `break`, `continue` and shared `switch`
+  tails are written as C statements. On the measured sample `goto` dropped from 1173
+  to 133. Labels stay only where a `goto` needs them.
+- Signatures without a declaration now cover stack and floating-point arguments, spilled
+  values, floating-point and second result registers and variadic bodies. Parameters that
+  the old analysis invented for callers are gone.
+- Large x86-64 libraries with a jump table inside an exception handler reopen from the
+  saved analysis.
+- Declared stack parameters that a function changes or passes by address keep their value. An
+  argument that depends on the path to the call is no longer taken from one of the paths.
+  Tail calls with floating-point, stack or aggregate arguments are shown as a call and return.
+- Pseudo-C is less than half as long. Flag arithmetic is written as a comparison, and casts and
+  temporary variables that change nothing are gone.
+- Generated names say where a value comes from: `v1c` is computed at function start + 0x1c and
+  `j40_x0` is `x0` where paths join at + 0x40. Edits elsewhere do not renumber them.
+- A tap on a Pseudo-C line opens the instructions of that line. Where only the basic block is
+  known, Mint says so.
+- Names given to local variables survive edits elsewhere in the function.
+- Local variables take their names from DWARF when their place is known.
+- Mint lists the structure layouts that a function uses through a pointer. An accepted one
+  becomes a type, and its fields appear in Pseudo-C.
+- Source lines from debug information open in a folder that you choose, also for inlined calls.
+- DWARF 2 to 5 is read for all supported ELF architectures, with inlined calls and split data.
+  PDB types show bitfields and method prototypes. C++ tables show `this` adjustments and the
+  tables used during construction.
+- ELF libraries without a section table keep imported function names, the exact symbol list and
+  unwind function starts. Mach-O calls to imported functions show the name of the function.
+  Forwarded PE exports name their target; ARM64 PE exception handlers are read.
+- Damaged debug or unwind tables no longer cut functions short and always come with a reason.
+- Position-independent i386 functions are no longer cut off after the instruction
+  pair that reads the program counter.
+- [`mint_pseudo_c.h`](mint_pseudo_c.h) defines the helper names, so a complete
+  report compiles.
 - Hardening campaigns, release builds and the release-candidate gates.
 
 ## 0.9 Preview — 2026-12-21

@@ -43,8 +43,14 @@ struct CEmitterOptions {
     // numeric; inferred layout hypotheses never authorize field expressions.
     std::function<Status(const std::string&, DataTypeLayout*)> typeLayouts;
     std::function<std::vector<LocalVariableEdit>(Address)> locals;
+    std::function<std::vector<DebugLocal>(Address)> debugLocals;
     MemoryFunctionResolver memoryFunctions;
 };
+
+/// Makes the argument registers of every call to a declared function explicit uses, before
+/// normalization and SSA, so that a value chosen by a branch gets its phi.
+void bindCallInputs(IrFunction* function, const std::function<UserPrototype(Address)>& prototypes,
+                    const std::function<Status(const std::string&, DataTypeLayout*)>& typeLayouts);
 
 std::string emitC(const SsaFunction& function, const ControlFlowStructure& structure,
                   const CEmitterOptions& options = {}, DecompileReport* report = nullptr);

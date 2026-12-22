@@ -8,13 +8,21 @@
 namespace mint {
 
 class ElfImage;
-enum class CxxMetadataKind { kVtable, kTypeInfo, kTypeName };
+// A construction table serves a base while an object of another class is built. It never
+// describes the finished class, so it is a kind of its own.
+enum class CxxMetadataKind { kVtable, kConstructionVtable, kTypeInfo, kTypeName };
 
 struct CxxVtableSlot {
     Address address = 0;
     Address target = kNoAddress;
     std::string symbol;
     bool executable = false;
+    // Itanium thunks name the change of `this` before the call. A virtual one adds the value of a
+    // word before the address point; it is known only when that word lies inside this table.
+    bool adjusts = false, covariant = false;
+    i64 thisOffset = 0, vcallOffset = 0;
+    bool adjustmentResolved = false;
+    i64 thisAdjustment = 0;
 };
 
 struct CxxBaseClass {

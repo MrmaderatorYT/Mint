@@ -27,9 +27,6 @@ CORPUS = os.path.join(HERE, "corpus")
 EMITTED = {}
 
 
-REGISTERED = {}
-
-
 def regression(target, name, data):
     """An input kept under regression/<target>/ and replayed by the CTest gate."""
     directory = os.path.join(HERE, "regression", target)
@@ -37,7 +34,6 @@ def regression(target, name, data):
     path = os.path.join(directory, name)
     with open(path, "wb") as handle:
         handle.write(data)
-    REGISTERED.setdefault(target, set()).add(name)
 
 
 def emit(target, name, data):
@@ -56,16 +52,17 @@ def prune():
     """Drop anything a campaign grew into the seed directories.
 
     Campaign corpora are kept in the build directory (driver.py), so the
-    committed seeds stay exactly what this script emits.
+    committed seeds stay exactly what this script emits. The regression set is
+    not touched: `driver.py minimize` adds inputs there that no generator knows,
+    and they are kept permanently.
     """
-    for base, kept in ((CORPUS, EMITTED), (os.path.join(HERE, "regression"), REGISTERED)):
-        for target in sorted(os.listdir(base)):
-            directory = os.path.join(base, target)
-            if not os.path.isdir(directory):
-                continue
-            for name in sorted(os.listdir(directory)):
-                if name not in kept.get(target, set()):
-                    os.unlink(os.path.join(directory, name))
+    for target in sorted(os.listdir(CORPUS)):
+        directory = os.path.join(CORPUS, target)
+        if not os.path.isdir(directory):
+            continue
+        for name in sorted(os.listdir(directory)):
+            if name not in EMITTED.get(target, set()):
+                os.unlink(os.path.join(directory, name))
 
 
 def elf64():

@@ -1,6 +1,7 @@
 #include "mint/session.h"
 #include "mint/base/sha256.h"
 #include "mint/debug/pdb_reader.h"
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -77,6 +78,24 @@ Status Session::restoreExternalDebug(const std::string& projectPath) {
     if (sha256(external.view()) != digest) return debugError("private debug sidecar checksum mismatch; user annotations remain untouched");
     DwarfReport report; status = readExternal(image_, external.view(), &report, unverified); if (!status.ok()) return status;
     debugInfo_ = std::move(report); externalDebugDigest_ = digest; return Status::success();
+}
+
+Status Session::restoreSourceRoots(const std::string& projectPath) {
+    sourceRoots_.clear();
+    MappedFile saved; const auto status = mapRegular(projectPath + ".sources", 512 * 1024, &saved, true);
+    if (status.code() == ErrorCode::kNotFound) return Status::success();
+    if (!status.ok()) return status;
+    return parseSourceRoots(std::string(reinterpret_cast<const char*>(saved.view().data()), saved.size()), &sourceRoots_);
+}
+Status Session::setSourceRoot(const std::string& from, const std::string& to) {
+    if (!loaded_ || program_.path().empty()) return Status::error(ErrorCode::kUnsupported, "attach a project before choosing source folders");
+    auto roots = sourceRoots_;
+    const auto found = std::find_if(roots.begin(), roots.end(), [&](const auto& root) { return root.from == from; });
+    if (to.empty()) { if (found == roots.end()) return Status::error(ErrorCode::kNotFound, "no source folder is set for this prefix"); roots.erase(found); }
+    else if (found != roots.end()) found->to = to; else roots.push_back({from, to});
+    auto status = validateSourceRoots(roots); if (!status.ok()) return status;
+    status = publishMetadata(program_.path() + ".sources", serializeSourceRoots(roots)); if (!status.ok()) return status;
+    sourceRoots_ = std::move(roots); return status;
 }
 
 Status Session::importExternalDebug(const std::string& path, bool allowUnverified) {

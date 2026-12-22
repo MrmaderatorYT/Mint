@@ -71,46 +71,97 @@ Trace original(const SsaFunction& f, const std::function<bool(u32, unsigned)>& p
     require(false, "original test CFG must terminate"); return {};
 }
 struct Flow { enum Kind { None, Go, Continue, Break, Return } kind = None; u32 target = kNoBlock; };
-Flow execute(u32 id, const ControlFlowAst& ast, Runtime& runtime, unsigned depth = 0) {
-    require(depth < 256, "AST interpreter depth"); const auto& node = ast.nodes[id];
+/// Whether the subtree holds the block, and so its label.
+bool holds(const ControlFlowAst& ast, u32 id, u32 block) {
+    const auto& node = ast.nodes[id];
+    if (node.kind == ControlFlowAstKind::kBlock) return node.block == block;
+    return std::any_of(node.children.begin(), node.children.end(), [&](u32 child) { return holds(ast, child, block); }) ||
+        std::any_of(node.arms.begin(), node.arms.end(), [&](const auto& arm) { return holds(ast, arm.body, block); });
+}
+/// Tests operands left to right and stops as `&&` and `||` do. A later operand stands
+/// for its whole block and for the edge into it.
+bool evaluate(u32 id, u32 head, const ControlFlowAst& ast, Runtime& runtime) {
+    const auto& test = ast.conditions[id];
+    bool value = false;
+    if (test.kind == AstConditionNode::Kind::kLeaf) {
+        if (test.block != head) { runtime.trace.edges.emplace_back(runtime.trace.blocks.back(), test.block); runtime.block(test.block); }
+        value = runtime.condition(test.block);
+    } else {
+        value = evaluate(test.left, head, ast, runtime);
+        if (value == (test.kind == AstConditionNode::Kind::kAnd)) value = evaluate(test.right, head, ast, runtime);
+    }
+    return value != test.negated;
+}
+/// Runs one node. With `seek`, the run starts at that block's label inside the node.
+Flow execute(u32 id, const ControlFlowAst& ast, Runtime& runtime, u32 seek = kNoBlock, unsigned depth = 0) {
+    require(depth < 300, "AST interpreter depth"); const auto& node = ast.nodes[id];
     switch (node.kind) {
-        case ControlFlowAstKind::kBlock: runtime.block(node.block); if (runtime.function.insns[runtime.function.blocks[node.block].firstInsn + runtime.function.blocks[node.block].insnCount - 1].op == MintOp::kReturn) { runtime.trace.returned = true; return {Flow::Return, kNoBlock}; } return {};
-        case ControlFlowAstKind::kEdge: runtime.trace.edges.emplace_back(node.from, node.target); return {};
-        case ControlFlowAstKind::kIf: return execute(node.children[runtime.condition(node.condition.block) != node.condition.negated ? 0 : 1], ast, runtime, depth + 1);
+        case ControlFlowAstKind::kBlock: {
+            runtime.block(node.block); const auto& block = runtime.function.blocks[node.block];
+            if (runtime.function.insns[block.firstInsn + block.insnCount - 1].op == MintOp::kReturn) { runtime.trace.returned = true; return {Flow::Return, kNoBlock}; }
+            return {};
+        }
+        case ControlFlowAstKind::kEdge: {
+            const u32 last = runtime.trace.blocks.back();
+            require(last == node.from || std::count(node.alsoFrom.begin(), node.alsoFrom.end(), last), "an edge is taken from a block it stands for");
+            runtime.trace.edges.emplace_back(last, node.target); return {};
+        }
+        case ControlFlowAstKind::kIf: {
+            if (seek != kNoBlock) return execute(node.children[holds(ast, node.children[0], seek) ? 0 : 1], ast, runtime, seek, depth + 1);
+            const bool taken = node.shortCircuit == kNoAstNode ? runtime.condition(node.condition.block) : evaluate(node.shortCircuit, node.condition.block, ast, runtime);
+            return execute(node.children[taken ? 0 : 1], ast, runtime, kNoBlock, depth + 1);
+        }
         case ControlFlowAstKind::kSwitch: {
-            const auto index = runtime.target(node.condition.block);
-            if(node.indexedSwitch){for(const auto& arm:node.arms)if(std::find(arm.caseValues.begin(),arm.caseValues.end(),index)!=arm.caseValues.end())return execute(arm.body,ast,runtime,depth+1);return {Flow::Go,kNoBlock};}
-            if (index >= node.arms.size()) return {Flow::Go, kNoBlock}; return execute(node.arms[index].body, ast, runtime, depth + 1);
+            Flow flow{Flow::Go, kNoBlock}; const auto index = seek == kNoBlock ? runtime.target(node.condition.block) : 0;
+            for (size_t n = 0; n < node.arms.size(); ++n) {
+                const auto& arm = node.arms[n];
+                if (seek != kNoBlock ? !holds(ast, arm.body, seek) : node.indexedSwitch ? !std::count(arm.caseValues.begin(), arm.caseValues.end(), index) : n != index) continue;
+                flow = execute(arm.body, ast, runtime, seek, depth + 1);
+                if (flow.kind == Flow::Break) { require(flow.target == node.target, "break leaves the innermost switch"); return {}; }
+                break;
+            }
+            return flow;
         }
         case ControlFlowAstKind::kGoto: return {Flow::Go, node.target};
         case ControlFlowAstKind::kBreak: return {Flow::Break, node.target};
         case ControlFlowAstKind::kContinue: return {Flow::Continue, node.target};
         case ControlFlowAstKind::kLoop:
-            for (unsigned iteration = 0; iteration < 1000; ++iteration) { const auto flow = execute(node.children[0], ast, runtime, depth + 1); if (flow.kind == Flow::Break && flow.target == node.target) return {}; if (flow.kind != Flow::None && !(flow.kind == Flow::Continue && flow.target == node.block)) return flow; }
-            require(false, "test loop must terminate"); return {};
-        case ControlFlowAstKind::kSequence: for (auto child : node.children) { const auto flow = execute(child, ast, runtime, depth + 1); if (flow.kind != Flow::None) return flow; } return {};
-        case ControlFlowAstKind::kFallback:
-            for (size_t position = 0, steps = 0; position < node.children.size() && steps < 10000; ++steps) {
-                const auto flow = execute(node.children[position++], ast, runtime, depth + 1);
-                if (flow.kind == Flow::Go && flow.target != kNoBlock) { auto owner = ast.blockOwner[flow.target]; auto target = std::find(node.children.begin(), node.children.end(), owner); require(target != node.children.end(), "fallback target original block label"); position = target - node.children.begin(); }
+            for (unsigned iteration = 0; iteration < 1000; ++iteration) {
+                const auto flow = execute(node.children[0], ast, runtime, seek, depth + 1); seek = kNoBlock;
+                if (flow.kind == Flow::Break) { require(flow.target == node.target, "break leaves the innermost loop"); return {}; }
+                if (flow.kind == Flow::Continue) require(flow.target == node.block, "continue repeats the innermost loop");
                 else if (flow.kind != Flow::None) return flow;
+            }
+            require(false, "test loop must terminate"); return {};
+        case ControlFlowAstKind::kSequence: case ControlFlowAstKind::kFallback:
+            for (auto child : node.children) {
+                if (seek != kNoBlock && !holds(ast, child, seek)) continue;
+                const auto flow = execute(child, ast, runtime, seek, depth + 1); seek = kNoBlock;
+                if (flow.kind != Flow::None) return flow;
             }
             return {};
     }
     return {};
 }
 void equivalent(const SsaFunction& f, const ControlFlowAst& ast, std::function<bool(u32, unsigned)> predicate = {}, std::function<unsigned(u32, unsigned)> selector = {}) {
-    const auto expected = original(f, predicate, selector); Runtime runtime{f, {}, {}, predicate, selector}; execute(ast.root, ast, runtime);
+    const auto expected = original(f, predicate, selector); Runtime runtime{f, {}, {}, predicate, selector};
+    for (u32 label = kNoBlock;;) {
+        const auto flow = execute(ast.root, ast, runtime, label);
+        if (flow.kind != Flow::Go || flow.target == kNoBlock) break;
+        label = flow.target;
+    }
     require(expected.blocks == runtime.trace.blocks, "original block statement/side-effect order preserved");
     require(expected.edges == runtime.trace.edges, "exact executed phi-copy edge order preserved");
     require(expected.returned == runtime.trace.returned, "return/unresolved termination preserved");
 }
-ControlFlowAst build(const SsaFunction& f) {
-    ControlFlowAst ast; const auto status = buildControlFlowAst(f, &ast); require(status.ok(), "AST build: " + status.message());
+ControlFlowAst build(const SsaFunction& f, const ControlFlowAstFacts& facts = {}) {
+    ControlFlowAst ast; const auto status = buildControlFlowAst(f, &ast, facts); require(status.ok(), "AST build: " + status.message());
     require(ast.blockOwner.size() == f.blocks.size(), "one ownership slot per block");
     std::set<std::pair<u32, u32>> actual, emitted;
     for (const auto& block : f.blocks) for (auto next : block.successors) actual.emplace(block.id, next);
-    size_t blocks = 0; for (const auto& node : ast.nodes) { if (node.kind == ControlFlowAstKind::kBlock) ++blocks; if (node.kind == ControlFlowAstKind::kEdge) require(emitted.emplace(node.from, node.target).second, "no duplicate original edge"); }
+    size_t blocks = 0; for (const auto& node : ast.nodes) { if (node.kind == ControlFlowAstKind::kBlock) ++blocks; if (node.kind == ControlFlowAstKind::kEdge) { require(emitted.emplace(node.from, node.target).second, "no duplicate original edge"); for (u32 from : node.alsoFrom) require(emitted.emplace(from, node.target).second, "no duplicate merged edge"); } }
+    for (u32 id = 0; id < f.blocks.size(); ++id) blocks += ast.nodes[ast.blockOwner[id]].kind == ControlFlowAstKind::kIf;
+    for (const auto& edge : ast.conditionEdges) { require(emitted.insert(edge).second, "an edge inside a condition is kept once"); }
     require(actual == emitted && blocks == f.blocks.size(), "every original block and edge exactly once"); return ast;
 }
 std::string render(const ControlFlowAst& ast) {
@@ -140,7 +191,7 @@ void indexedSwitches(){
     require(text.find("switch ((uint64_t)(index_value_")!=std::string::npos&&text.find("computed target addresses")==std::string::npos,"indexed renderer selects captured SSA value");
     require(text.find("case 0ULL:\n")<text.find("case 2ULL:\n")&&text.find("case 2ULL:\n")<text.find("edge_copies(0,1)"),"duplicate target labels share one arm body");
     require(occurrences(text,"edge_copies(0,1)")==1&&occurrences(text,"edge_copies(0,2)")==1&&occurrences(text,"side_effect(1)")==1,"duplicate labels never duplicate edge copies or target side effects");
-    require(text.find("default: goto unresolved_indirect;")!=std::string::npos,"unmatched table indices remain unresolved");
+    require(text.find("goto unresolved_indirect;")!=std::string::npos,"unmatched table indices remain unresolved");
     auto malformed=f;malformed.insns[1].switchCases[2].value=0;ControlFlowAst sentinel;sentinel.ifCount=99;
     require(!buildControlFlowAst(malformed,&sentinel).ok()&&sentinel.ifCount==99,"duplicate case value rejected without changing AST output");
     malformed=f;malformed.insns[1].switchCases[2].target=0x7777;
@@ -148,7 +199,7 @@ void indexedSwitches(){
     malformed=f;malformed.insns[1].use[1]=kNoValue;
     require(!buildControlFlowAst(malformed,&sentinel).ok(),"missing captured index is never guessed");
     auto shared=fixture({{1,2},{2,3},{1,3},{}},{0});indexed(&shared);const auto fallback=build(shared);
-    require(!fallback.structured&&render(fallback).find("case 2ULL:")!=std::string::npos,"labelled fallback retains proven index-to-target mapping");
+    require(fallback.structured&&fallback.irreducibleEdges==1&&render(fallback).find("case 2ULL:")!=std::string::npos,"a switch into an irreducible cycle retains the proven index-to-target mapping");
     for(unsigned choice:{0u,1u,2u})equivalent(shared,fallback,[](u32,unsigned visit){return visit<2;},[=](u32,unsigned){return choice;});
     shared.insns[1].switchCases.clear();shared.insns[1].use[1]=kNoValue;const auto originalTarget=render(build(shared));
     require(originalTarget.find("switch ((uintptr_t)(target_0))")!=std::string::npos&&originalTarget.find("index_value_")==std::string::npos,"unproven labelled dispatch uses original computed branch target");
@@ -189,7 +240,7 @@ void structured() {
     require(whileAst.structured && whileAst.loopCount == 1 && whileAst.ifCount == 2, "multi-latch natural loop contains nested if");
     equivalent(whileLoop, whileAst, [](u32 block, unsigned visit) { return block == 1 ? visit <= 3 : visit % 2; });
     const auto loopText = render(whileAst); require(loopText.find("while (true)") < loopText.find("side_effect(1)"), "header side effects inside every loop iteration");
-    require(loopText.find("continue;") != std::string::npos && loopText.find("goto L5;") != std::string::npos, "loop backedge and exact exit remain explicit");
+    require(loopText.find("break;") != std::string::npos && loopText.find("goto") == std::string::npos, "loop backedge and exit need no goto");
 
     const auto nestedLoop = fixture({{1}, {2, 6}, {3, 4}, {2}, {5}, {1}, {}}); const auto nestedLoopAst = build(nestedLoop);
     require(nestedLoopAst.structured && nestedLoopAst.loopCount == 2, "nested natural loop regions");
@@ -202,23 +253,23 @@ void structured() {
 
     const auto dispatch = fixture({{3, 1, 2}, {4}, {4}, {4}, {}}, {0}); const auto dispatchAst = build(dispatch);
     require(dispatchAst.structured && dispatchAst.switchCount == 1, "computed-target switch AST"); for (unsigned choice = 0; choice < 4; ++choice) equivalent(dispatch, dispatchAst, {}, [=](u32, unsigned) { return choice; });
-    const auto switchText = render(dispatchAst); require(switchText.find("switch ((uintptr_t)(target_0))") != std::string::npos && switchText.find("case 0x1060ULL") != std::string::npos && switchText.find("default: goto unresolved_indirect") != std::string::npos, "switch cases use actual target addresses and preserve unknown flow");
+    const auto switchText = render(dispatchAst); require(switchText.find("switch ((uintptr_t)(target_0))") != std::string::npos && switchText.find("case 0x1060ULL") != std::string::npos && switchText.find("goto unresolved_indirect") != std::string::npos, "switch cases use actual target addresses and preserve unknown flow");
 
     const auto switchLoop = fixture({{1}, {2, 5}, {3, 5, 4}, {1}, {1}, {}}, {2}); const auto switchLoopAst = build(switchLoop);
     require(switchLoopAst.structured && switchLoopAst.loopCount == 1 && switchLoopAst.switchCount == 1, "switch nested in loop");
     for (unsigned choice = 0; choice < 3; ++choice) equivalent(switchLoop, switchLoopAst, [](u32, unsigned visit) { return visit < 4; }, [=](u32, unsigned) { return choice; });
     require(render(switchLoopAst).find("goto L5;") != std::string::npos, "loop exit nested in switch does not become wrong switch break");
     const auto indirectExit = fixture({{1}, {2, 6}, {3, 4, 5}, {1}, {6}, {1}, {}}, {2});
-    const auto indirectExitAst = build(indirectExit); require(!indirectExitAst.structured, "switch with distinct loop-exit bridge remains conservative labelled fallback");
+    const auto indirectExitAst = build(indirectExit); require(indirectExitAst.structured && indirectExitAst.gotoCount == 1, "a switch case that leaves the loop needs the only goto");
     for (unsigned choice = 0; choice < 3; ++choice) equivalent(indirectExit, indirectExitAst, [](u32, unsigned visit) { return visit < 4; }, [=](u32, unsigned) { return choice; });
 }
 void fallbacks() {
     const auto irreducible = fixture({{1, 2}, {2, 3}, {1, 3}, {}}); const auto ast = build(irreducible);
-    require(!ast.structured && !ast.diagnostics.empty(), "two-entry cycle is explicitly irreducible fallback");
-    equivalent(irreducible, ast, [](u32 block, unsigned visit) { return block == 0 || visit < 3; }); require(render(ast).find("AST fallback") != std::string::npos, "fallback shown to user");
-    const auto exits = fixture({{1}, {2, 4}, {1, 3}, {}, {}}); const auto exitsAst = build(exits); require(!exitsAst.structured, "multi-exit loop conservatively labelled");
+    require(ast.structured && ast.irreducibleEdges == 1 && ast.gotoCount && !ast.diagnostics.empty(), "a two-entry cycle keeps its edges as gotos and says so");
+    equivalent(irreducible, ast, [](u32 block, unsigned visit) { return block == 0 || visit < 3; }); require(render(ast).find("goto L") != std::string::npos, "an irreducible edge is written as a goto");
+    const auto exits = fixture({{1}, {2, 4}, {1, 3}, {}, {}}); const auto exitsAst = build(exits); require(exitsAst.structured && !exitsAst.gotoCount && render(exitsAst).find("goto") == std::string::npos, "a loop with two exits needs no goto");
     equivalent(exits, exitsAst, [](u32 block, unsigned visit) { return block == 1 || visit < 2; });
-    const auto unreachable = fixture({{}, {}}); const auto unreachableAst = build(unreachable); require(!unreachableAst.structured && unreachableAst.blockOwner.size() == 2, "unreachable original blocks retained"); equivalent(unreachable, unreachableAst);
+    const auto unreachable = fixture({{}, {}}); const auto unreachableAst = build(unreachable); require(unreachableAst.structured && !unreachableAst.diagnostics.empty() && unreachableAst.blockOwner.size() == 2, "unreachable original blocks retained"); equivalent(unreachable, unreachableAst);
     auto malformed = fixture({{1}, {}}); malformed.blocks[0].successors = {17}; ControlFlowAst sentinel; sentinel.ifCount = 99;
     require(!buildControlFlowAst(malformed, &sentinel).ok() && sentinel.ifCount == 99, "invalid CFG leaves output untouched");
     malformed = fixture({{1}, {}}); malformed.blocks[1].firstInsn = malformed.blocks[0].firstInsn; require(!buildControlFlowAst(malformed, &sentinel).ok(), "overlapping instruction ownership rejected");
@@ -226,8 +277,140 @@ void fallbacks() {
     auto corrupt = ast; corrupt.nodes[corrupt.root].children.push_back(corrupt.root); std::ostringstream unchanged; unchanged << "sentinel"; ControlFlowAstCallbacks callbacks;
     callbacks.block = [](u32) {}; callbacks.edge = [](u32, u32) {}; callbacks.condition = callbacks.indirectTarget = callbacks.label = [](u32) { return "x"; };
     require(!emitControlFlowAst(corrupt, unchanged, callbacks).ok() && unchanged.str() == "sentinel", "cyclic AST rejected before any output/callback");
-    const auto text = controlFlowAstText(ast); require(text.find("fallback") != std::string::npos && text.find("from=") != std::string::npos, "AST diagnostic rendering");
+    const auto text = controlFlowAstText(ast); require(text.find("note: 1 edge(s) enter a loop past its head") != std::string::npos && text.find("from=") != std::string::npos, "AST diagnostic rendering");
     SsaFunction enormous; enormous.blocks.resize(4097); require(buildControlFlowAst(enormous, &sentinel).code() == ErrorCode::kTooLarge, "block resource cap");
+}
+/// Facts under which blocks 1.. have no statements and no edge copies anything.
+ControlFlowAstFacts bare(std::set<u32> withStatements = {}) {
+    ControlFlowAstFacts facts;
+    facts.statementFree = [=](u32 block) { return !withStatements.count(block); };
+    facts.copyFree = [](u32, u32) { return true; };
+    facts.sameCopies = [](u32, u32, u32) { return true; };
+    return facts;
+}
+void shapes() {
+    const auto all = [](const SsaFunction& f, const ControlFlowAst& ast) {
+        for (unsigned bits = 0; bits < 64; ++bits) equivalent(f, ast, [=](u32 block, unsigned visit) { return visit < 4 && (bits >> (block % 6)) & 1; }, [=](u32, unsigned) { return bits % 3; });
+    };
+    // if (0 && 1 && 2) 3; else 4; 5.
+    const auto conjunction = fixture({{1, 4}, {2, 4}, {3, 4}, {5}, {5}, {}}); const auto both = build(conjunction, bare({0, 3, 4, 5}));
+    auto text = render(both); all(conjunction, both);
+    require(both.ifCount == 1 && both.conditionEdges.size() == 2 && text.find("(condition_0) && ((condition_1) && (condition_2))") != std::string::npos && text.find("goto") == std::string::npos, "three tests form one conjunction");
+    // if (0 || 1) 2; 3. The second operand is not skipped when the first is false.
+    const auto disjunction = fixture({{2, 1}, {2, 3}, {3}, {}}); const auto either = build(disjunction, bare({0, 2, 3}));
+    text = render(either); all(disjunction, either);
+    require(either.ifCount == 1 && text.find("if ((condition_0) || (condition_1)) {") != std::string::npos && text.find("goto") == std::string::npos, "a disjunction has one arm");
+    const auto separate = build(disjunction, bare({0, 1, 2, 3})); all(disjunction, separate);
+    require(separate.ifCount == 2 && separate.conditionEdges.empty(), "a test with statements before it is never merged");
+    auto differs = bare({0, 2, 3}); differs.sameCopies = [](u32, u32, u32) { return false; };
+    require(build(disjunction, differs).ifCount == 2, "edges that copy different values are never merged");
+    const auto entered = fixture({{2, 1}, {2, 3}, {1, 3}, {}});
+    require(build(entered, bare({0, 2, 3})).ifCount == 3, "a test entered from elsewhere is never merged");
+
+    const auto whileLoop = fixture({{1}, {2, 3}, {1}, {}}); const auto whileAst = build(whileLoop, bare({0, 2, 3})); all(whileLoop, whileAst);
+    require(render(whileAst).find("while (condition_1) {") != std::string::npos, "a test without statements heads the loop");
+    const auto doLoop = fixture({{1}, {1, 2}, {}}); const auto doAst = build(doLoop, bare({0, 1, 2})); all(doLoop, doAst);
+    text = render(doAst); require(text.find("do {") != std::string::npos && text.find("} while (condition_1);") != std::string::npos, "a test at the end closes the loop");
+
+    // A loop left by a return in its body, by its test and by a break to the same place.
+    const auto search = fixture({{1}, {2, 6}, {3, 4}, {}, {6, 5}, {1}, {}}); const auto searchAst = build(search); all(search, searchAst);
+    text = render(searchAst); require(searchAst.structured && !searchAst.gotoCount && occurrences(text, "break;") == 2, "early return, break and loop test together");
+    // Cases 1 and 2 share block 4 before the common end 5.
+    const auto tail = fixture({{1, 2, 3}, {4}, {4}, {5}, {5}, {}}, {0}); const auto tailAst = build(tail); all(tail, tailAst);
+    require(tailAst.structured && tailAst.gotoCount == 1, "a shared case tail is written once and reached by one goto");
+    // The end of an inner loop repeats the outer one.
+    const auto outer = fixture({{1}, {2, 5}, {3, 1}, {4, 2}, {5}, {}}); const auto outerAst = build(outer); all(outer, outerAst);
+    require(outerAst.structured && outerAst.loopCount == 2 && outerAst.gotoCount <= 1, "nested loops with an exit through both");
+    // The cycle 2-3 has two entries. The loop around block 5 keeps its form.
+    const auto partly = fixture({{1, 5}, {2, 3}, {3}, {2, 5}, {}, {5, 4}}); const auto partlyAst = build(partly); all(partly, partlyAst);
+    require(partlyAst.structured && partlyAst.irreducibleEdges == 1 && partlyAst.loopCount == 1, "an irreducible region does not undo the loop beside it");
+    // Block 4 has no predecessor and rejoins the loop, as a handler does.
+    const auto rejoin = fixture({{1}, {2, 3}, {1}, {}, {2}}); const auto rejoinAst = build(rejoin); all(rejoin, rejoinAst);
+    require(rejoinAst.loopCount == 1 && rejoinAst.gotoCount == 1 && !rejoinAst.irreducibleEdges, "a detached block that rejoins a loop leaves the loop intact");
+
+    // Deep nesting is cut with gotos, not by giving the function up.
+    Graph ladder; for (u32 n = 0; n < 299; ++n) ladder.push_back({n + 1, 300}); ladder.push_back({300}); ladder.push_back({});
+    const auto deep = fixture(ladder); const auto deepAst = build(deep);
+    require(deepAst.structured && !deepAst.budgetExhausted, "300 nested tests stay structured");
+    for (unsigned stop : {0u, 47u, 48u, 49u, 298u, 400u}) equivalent(deep, deepAst, [=](u32 block, unsigned) { return block != stop; });
+}
+
+/// Random graphs, irreducible ones included, as C whose trace must equal a direct walk.
+/// Statement-free tests, edges without copies and edges with equal copies are all marked,
+/// so every rewriting the emitter may do takes part.
+void randomGraphs(std::ostream& out, unsigned functions) {
+    u64 state = 0x9e3779b97f4a7c15ULL;
+    const auto random = [&](u32 limit) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return static_cast<u32>((state >> 20) % limit); };
+    const auto mix = [](u32 a, u32 b, u32 c) { u32 h = a * 2654435761u + b * 40503u + c * 2246822519u; h ^= h >> 15; h *= 2246822519u; return h ^ h >> 13; };
+    constexpr u32 kEvents = 120;
+    out << "#include <setjmp.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\nstatic jmp_buf end; static int failed; static uint32_t seed, count, hash, visits[64];\n"
+           "static uint32_t mix(uint32_t a, uint32_t b, uint32_t c) { uint32_t h = a * 2654435761u + b * 40503u + c * 2246822519u; h ^= h >> 15; h *= 2246822519u; return h ^ h >> 13; }\n"
+           "static void event(uint32_t kind, uint32_t value) { hash = mix(hash, kind, value); if (++count == " << kEvents << ") longjmp(end, 1); }\n"
+           "static uint32_t choose(uint32_t block) { event(2, block); return mix(seed, block, visits[block]++); }\n"
+           "static void check(unsigned id, void (*run)(void), uint32_t s, uint32_t h, uint32_t n) { seed = s; count = hash = 0; for (int i = 0; i < 64; ++i) visits[i] = 0;\n"
+           "    if (!setjmp(end)) run(); if (hash != h || count != n) { printf(\"graph %u seed %u: trace differs\\n\", id, s); failed = 1; } }\n";
+    std::ostringstream calls; size_t gotos = 0, merged = 0, irreducible = 0, loops = 0;
+    for (unsigned id = 0; id < functions; ++id) {
+        const u32 size = 2 + random(id % 10 == 0 ? 40 : 14); Graph graph(size); std::set<u32> switches;
+        for (u32 n = 0; n < size; ++n) {
+            const u32 kind = random(10), wanted = kind == 0 ? 0 : kind < 3 ? 1 : kind < 9 ? 2 : 3;
+            for (u32 k = 0; k < wanted; ++k) {
+                // Mostly forward and near, as compiled code is.
+                const u32 next = random(5) ? std::min(size - 1, n + 1 + random(4)) : random(size);
+                if (!std::count(graph[n].begin(), graph[n].end(), next)) graph[n].push_back(next);
+            }
+            if (graph[n].size() == 3) switches.insert(n);
+        }
+        auto f = fixture(graph, switches);
+        std::set<u32> indexed;
+        for (u32 n : switches) if (random(2)) {
+            auto& term = f.insns[f.blocks[n].firstInsn + 1]; SsaValue index; index.def = SsaDef::kEntry; index.storage = Varnode::temp(900 + n, 8); index.uses = 1;
+            f.values.push_back(index); term.use[1] = f.values.size() - 1; indexed.insert(n);
+            for (u32 k = 0; k < 4; ++k) term.switchCases.push_back({k, f.blocks[graph[n][k % 3]].start});
+        }
+        const auto copies = [&](u32 from, u32 target) { const u32 value = mix(id, from, target) % 8; return value < 5 ? 0u : value < 7 ? 1u : 2u; };
+        const auto isFree = [&](u32 block) { return graph[block].size() == 2 && mix(id, block, 77) % 4 != 0; };
+        ControlFlowAstFacts facts;
+        facts.statementFree = isFree;
+        facts.copyFree = [&](u32 from, u32 target) { return copies(from, target) == 0; };
+        facts.sameCopies = [&](u32 a, u32 b, u32 target) { return copies(a, target) == copies(b, target); };
+        const auto ast = build(f, facts);
+        require(ast.structured, "every random graph is structured");
+        gotos += ast.gotoCount; merged += ast.conditionEdges.size(); irreducible += ast.irreducibleEdges != 0; loops += ast.loopCount;
+        ControlFlowAstCallbacks cb;
+        cb.block = [&](u32 block) { if (isFree(block)) return; out << "    event(1, " << block << ");\n"; if (graph[block].empty()) out << "    return;\n"; };
+        cb.edge = [&](u32 from, u32 target) { out << "    event(3, " << copies(from, target) * 64 + target << ");\n"; };
+        cb.condition = [&](u32 block) { return "choose(" + std::to_string(block) + ") & 1"; };
+        cb.indirectTarget = [&](u32 block) {
+            std::string text = "(const uintptr_t[]){"; for (u32 next : graph[block]) text += std::to_string(f.blocks[next].start) + ",";
+            return text + "}[choose(" + std::to_string(block) + ") % 3]";
+        };
+        cb.value = [&](SsaId value) { for (u32 n : indexed) if (f.insns[f.blocks[n].firstInsn + 1].use[1] == value) return "choose(" + std::to_string(n) + ") % 4"; return std::string("bad"); };
+        cb.label = [](u32 block) { return "L" + std::to_string(block); };
+        out << "static void g" << id << "(void) {\n";
+        const auto unresolved = [&](u32, const std::string& indent, bool) { out << indent << "event(9, 9);\n"; };
+        cb.unresolved = unresolved;
+        require(emitControlFlowAst(ast, out, cb).ok(), "random graph rendered"); out << "}\n";
+        for (u32 seed = 1; seed <= 6; ++seed) {
+            u32 hash = 0, count = 0; std::vector<u32> visits(size, 0); bool stopped = false;
+            const auto event = [&](u32 kind, u32 value) { if (stopped) return; hash = mix(hash, kind, value); stopped = ++count == kEvents; };
+            for (u32 at = 0; !stopped;) {
+                if (!isFree(at)) event(1, at);
+                if (graph[at].empty() || stopped) break;
+                u32 next = graph[at][0];
+                if (graph[at].size() > 1) {
+                    event(2, at); const u32 value = mix(seed, at, visits[at]++);
+                    next = graph[at].size() == 2 ? graph[at][value & 1 ? 0 : 1] : graph[at][indexed.count(at) ? value % 4 % 3 : value % 3];
+                }
+                if (copies(at, next)) event(3, copies(at, next) * 64 + next);
+                at = next;
+            }
+            calls << "    check(" << id << ", g" << id << ", " << seed << "u, " << hash << "u, " << count << "u);\n";
+        }
+    }
+    out << "int main(void) {\n" << calls.str() << "    return failed;\n}\n";
+    std::cout << functions << " random graphs: " << merged << " merged tests, " << loops << " loops, " << irreducible << " with irreducible regions, " << gotos << " gotos\n";
+    require(merged > functions / 20 && irreducible > functions / 20 && loops > functions / 4 && gotos, "random graphs cover merged tests, loops and irreducible regions");
 }
 void native(Arch arch) {
     const Graph graphs[] = {{{4, 1}, {6}, {5}, {5}, {3, 2}, {6}, {}}, {{1}, {2, 5}, {3, 4}, {1}, {1}, {}}, {{3, 1, 2}, {4}, {4}, {4}, {}}};
@@ -294,14 +477,23 @@ void decompileReport() {
     result.report.cSource = "/* tag */\n" + result.cSource;
     std::string anchors;
     const auto displayed = result.report.text(&anchors);
-    std::istringstream rows(anchors);
-    size_t first, last;
-    Address start, end;
-    require(bool(rows >> first >> last >> std::hex >> start >> end) && start == 0x1000 && end == 0x1008,
-            "folded return carries the machine block range");
     const auto returnAt = displayed.find("return 0x0;");
     const auto returnLine = static_cast<size_t>(std::count(displayed.begin(), displayed.begin() + returnAt, '\n'));
-    require(first <= returnLine && returnLine <= last, "source range matches the displayed line after headers");
+    std::istringstream rows(anchors);
+    std::string row;
+    bool exact = false, whole = false;
+    while (std::getline(rows, row)) {
+        std::istringstream fields(row);
+        size_t first, last;
+        Address start, end;
+        std::string kind;
+        require(bool(fields >> first >> last >> std::hex >> start >> end), "source map row is well formed");
+        fields >> kind;
+        require(first <= returnLine && returnLine <= last, "source range matches the displayed line after headers");
+        if (kind.empty()) { require(first == last && start == 0x1004 && end == 0x1008, "the return line names its own instruction"); exact = true; }
+        else { require(kind == "block" && start == 0x1000 && end == 0x1008, "the block row carries the machine block range"); whole = true; }
+    }
+    require(exact && whole, "a folded return has an exact row and a block row");
 
     // If only the fallthrough was recovered, the taken path must still stop.
     ir = singleBlock(Arch::kAArch64, "partial_conditional");
@@ -328,9 +520,10 @@ void decompileReport() {
     require(decompileIr(ir, &result).ok() && result.report.status == DecompileStatus::kPartial,
             "missing taken branch produces partial status");
     const auto stop = result.cSource.find("__builtin_trap();");
-    const auto otherwise = result.cSource.find("else {");
-    const auto resolved = result.cSource.find("goto block_1;");
-    require(stop < otherwise && otherwise < resolved && resolved != std::string::npos,
+    const auto test = result.cSource.find("    if (");
+    const auto returned = result.cSource.find("return", stop);
+    require(test < stop && returned != std::string::npos && result.cSource.find("}", stop) < returned &&
+                result.cSource.find("return") == returned,
             "only the fallthrough goes to the recovered successor");
 }
 
@@ -362,10 +555,25 @@ void fallbackDiagnostics() {
     instruction(argument, MintOp::kCall, {}, Varnode::constant(0x3000, 8));
     instruction(argument, MintOp::kReturn, {}, link);
     require(decompileIr(argument, &result, {}, {}, {}, prototypes).ok() &&
+            result.cSource.find("(uint64_t a_x0)") != std::string::npos &&
+            result.cSource.find("(uint64_t)(a_x0))") != std::string::npos,
+            "a register the callee reads and nobody wrote is the caller's own parameter");
+    UserPrototype nothing;
+    require(parseUserPrototype("void(void)", &nothing).ok(), "fallback caller prototype");
+    require(decompileIr(argument, &result, {}, {}, {}, [&](Address target) { return target == argument.entry ? nothing : prototypes(target); }).ok() &&
             result.report.status == DecompileStatus::kPartial &&
             check(result.report, 0x1000, "abi", DecompileAction::kReviewPrototype, "Call argument 1") &&
             result.cSource.find("op_undefined()") != std::string::npos,
             "an authoritative signature with no reaching value reports the unproven call argument");
+    auto after = singleBlock(Arch::kAArch64, "fallback_clobbered");
+    instruction(after, MintOp::kCall, {}, Varnode::constant(0x4000, 8));
+    instruction(after, MintOp::kCall, {}, Varnode::constant(0x3000, 8));
+    instruction(after, MintOp::kReturn, {}, link);
+    UserPrototype silent;
+    require(parseUserPrototype("void(void)", &silent).ok(), "fallback silent prototype");
+    require(decompileIr(after, &result, {}, {}, {}, [&](Address target) { return target == 0x4000 ? silent : prototypes(target); }).ok() &&
+            result.report.status == DecompileStatus::kPartial && result.cSource.find("op_undefined()") != std::string::npos,
+            "what an earlier call left in the register is not an argument");
     argument = singleBlock(Arch::kAArch64, "bound_argument");
     instruction(argument, MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), Varnode::constant(42, 8));
     instruction(argument, MintOp::kCall, {}, Varnode::constant(0x3000, 8));
@@ -842,7 +1050,7 @@ void stageBoundaries() {
 }
 }  // namespace
 int main(int argc, char** argv) {    cFixtures << "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\nuint64_t op_undefined();\nuint64_t call(uintptr_t);\n";
-    structured(); fallbacks(); indexedSwitches(); native(Arch::kAArch64); native(Arch::kX86_64); identity(Arch::kAArch64); identity(Arch::kX86_64); narrowReturn(Arch::kArm32); narrowReturn(Arch::kRiscV32); declaredFields(); executableLoop(); decompileReport(); fallbackDiagnostics(); completenessStates(); stageBoundaries();
+    structured(); fallbacks(); shapes(); indexedSwitches(); native(Arch::kAArch64); native(Arch::kX86_64); identity(Arch::kAArch64); identity(Arch::kX86_64); narrowReturn(Arch::kArm32); narrowReturn(Arch::kRiscV32); declaredFields(); executableLoop(); decompileReport(); fallbackDiagnostics(); completenessStates(); stageBoundaries();
     cFixtures << "\n#ifdef MINT_AST_GENERATED_MAIN\nuint64_t op_undefined(void) { return 0; }\nuint64_t call(uintptr_t address) { (void)address; return 0; }\nint main(void) {\n"
         "    uint64_t memory[3] = {3, 1, 0};\n"
         "    if (stage_clean() != 42) return 6;\n    (void)stage_pad();\n"
@@ -855,6 +1063,7 @@ int main(int argc, char** argv) {    cFixtures << "#include <stdint.h>\n#include
         "    if (indexed_phi_capture(0, 99) != 1 || indexed_phi_capture(2, 99) != 1 || indexed_phi_capture(1, 99) != 2) return 5;\n"
         "    return 0;\n}\n#endif\n";
     if (argc == 3 && std::string(argv[1]) == "--emit-c") { std::ofstream output(argv[2], std::ios::binary); output << cFixtures.str(); require(output.good(), "write owned C syntax-verification fixture"); }
-    else require(argc == 1, "usage: mint_control_flow_ast_test [--emit-c output.c]");
+    else if (argc == 3 && std::string(argv[1]) == "--random-c") { std::ofstream output(argv[2], std::ios::binary); randomGraphs(output, 3000); require(output.good(), "write random graphs"); }
+    else require(argc == 1, "usage: mint_control_flow_ast_test [--emit-c|--random-c output.c]");
     std::cout << "Control-flow AST: " << checks << " checks; passed\n";
 }

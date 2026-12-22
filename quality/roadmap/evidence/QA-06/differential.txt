@@ -1,0 +1,13 @@
+80: 499 functions equal to the source, 11 reported incomplete, 0 wrong
+80: aarch64-O0 unknown_call: partial: Indirect call signature is unknown (0x100000056a8) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: aarch64-O1 unknown_call: partial: Indirect call signature is unknown (0x10000004ffc) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: aarch64-O2 unknown_call: partial: Indirect call signature is unknown (0x100000051dc) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: aarch64-O3 unknown_call: partial: Indirect call signature is unknown (0x100000051f8) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: aarch64-Os unknown_call: partial: Indirect call signature is unknown (0x10000005028) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: x86_64-O0 switch_dense: partial: Unresolved indirect transfer (0x10000004de2) [analysis=cfg profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=inspect-cfg]
+80: x86_64-O0 unknown_call: partial: Indirect call signature is unknown (0x100000054ca) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: x86_64-O1 unknown_call: partial: Indirect call signature is unknown (0x10000004ff4) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: x86_64-O2 unknown_call: partial: Indirect call signature is unknown (0x10000005204) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: x86_64-O3 unknown_call: partial: Indirect call signature is unknown (0x10000005204) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype]
+80: x86_64-Os unknown_call: partial: Indirect call signature is unknown (0x10000004f3a) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype]
+81: 480 functions equal to the source, 0 reported incomplete, 0 wrong

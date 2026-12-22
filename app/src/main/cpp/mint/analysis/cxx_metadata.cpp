@@ -21,6 +21,7 @@ bool starts(const std::string& text, const char* prefix) { return abiName(text).
 
 bool classified(const std::string& name, CxxMetadataKind* kind) {
     if (starts(name, "_ZTV")) *kind = CxxMetadataKind::kVtable;
+    else if (starts(name, "_ZTC")) *kind = CxxMetadataKind::kConstructionVtable;
     else if (starts(name, "_ZTI")) *kind = CxxMetadataKind::kTypeInfo;
     else if (starts(name, "_ZTS")) *kind = CxxMetadataKind::kTypeName;
     else return false;
@@ -30,10 +31,38 @@ bool classified(const std::string& name, CxxMetadataKind* kind) {
 const char* kindName(CxxMetadataKind kind) {
     switch (kind) {
         case CxxMetadataKind::kVtable: return "vtable";
+        case CxxMetadataKind::kConstructionVtable: return "construction vtable";
         case CxxMetadataKind::kTypeInfo: return "RTTI";
         case CxxMetadataKind::kTypeName: return "type name";
     }
     return "metadata";
+}
+
+// "n16_" or "16_" of a mangled call offset.
+bool callNumber(const std::string& text, size_t* at, i64* value) {
+    const bool negative = *at < text.size() && text[*at] == 'n'; if (negative) ++*at;
+    const size_t start = *at; i64 number = 0;
+    while (*at < text.size() && text[*at] >= '0' && text[*at] <= '9' && *at - start < 18) number = number * 10 + (text[(*at)++] - '0');
+    if (*at == start || *at >= text.size() || text[*at] != '_') return false;
+    ++*at; *value = negative ? -number : number; return true;
+}
+// _ZTh <offset>, _ZTv <offset> <vcall offset>, _ZTc <this call offset> <result call offset>.
+void thunkAdjustment(const std::string& linkage, CxxVtableSlot* slot) {
+    const auto name = abiName(linkage);
+    if (name.compare(0, 3, "_ZT") != 0 || name.size() < 5) return;
+    size_t at = 3; slot->covariant = name[at] == 'c'; if (slot->covariant) ++at;
+    const char form = name[at++]; i64 offset = 0, vcall = 0;
+    if ((form != 'h' && form != 'v') || !callNumber(name, &at, &offset) || (form == 'v' && !callNumber(name, &at, &vcall))) { slot->covariant = false; return; }
+    slot->adjusts = true; slot->thisOffset = offset; slot->vcallOffset = vcall;
+    if (form == 'h') { slot->adjustmentResolved = true; slot->thisAdjustment = offset; }
+}
+std::string adjustmentText(const CxxVtableSlot& slot) {
+    if (!slot.adjusts) return {};
+    std::string text = " this-adjustment=";
+    if (slot.adjustmentResolved) text += std::to_string(slot.thisAdjustment);
+    else text += "unknown";
+    if (slot.vcallOffset) text += " (" + std::to_string(slot.thisOffset) + " + word at address-point" + std::to_string(slot.vcallOffset) + ")";
+    return text + (slot.covariant ? " [also adjusts the result]" : "");
 }
 
 class Decoder {
@@ -73,7 +102,7 @@ public:
         if (kind == CxxMetadataKind::kTypeName) {
             if (image_.memory().readCString(symbol.value, &r.typeName, 4096)) r.complete = true;
             else r.notes.push_back("Type name storage is not a bounded NUL-terminated string.");
-        } else if (kind == CxxMetadataKind::kVtable) decodeVtable(symbol, &r);
+        } else if (kind == CxxMetadataKind::kVtable || kind == CxxMetadataKind::kConstructionVtable) decodeVtable(symbol, &r);
         else decodeTypeInfo(symbol, &r);
         return r;
     }
@@ -116,7 +145,24 @@ private:
     void decodeVtable(const ElfSymbol& symbol, CxxMetadataRecord* r) const {
         const u64 width = image_.pointerSize(), extent = symbol.size ? std::min<u64>(symbol.size, 2064) : width * 3;
         if (!range(symbol, 0, width * 3)) { r->notes.push_back("Vtable header/first slot is not file-backed."); return; }
-        const std::string expectedRtti = (symbol.name.compare(0, 3, "__Z") == 0 ? "__ZTI" : "_ZTI") + abiName(symbol.name).substr(4);
+        std::string type = abiName(symbol.name).substr(4);
+        if (r->kind == CxxMetadataKind::kConstructionVtable) {
+            // _ZTC <built class> <offset> _ <base>: the base name follows the number between two names. Its
+            // RTTI in the table confirms the split, so every candidate may be tried.
+            std::string base; Address target = kNoAddress; const auto rtti = [&] {
+                for (u64 offset = width; offset + width <= extent; offset += width) {
+                    const auto name = abiName(targetName(symbol.value + offset, &target));
+                    if (starts(name, "_ZTI") && image_.findSymbol(name)) return name.substr(4);
+                }
+                return std::string(); }();
+            for (size_t at = 1; !rtti.empty() && at + 1 < type.size(); ++at) {
+                size_t digits = at; while (digits > 0 && type[digits - 1] >= '0' && type[digits - 1] <= '9') --digits;
+                if (type[at] == '_' && digits < at && type.compare(at + 1, std::string::npos, rtti) == 0) base = rtti;
+            }
+            if (base.empty()) { r->notes.push_back("The base of this construction table has no RTTI evidence; its slots are not decoded."); return; }
+            type = base; r->notes.push_back("Used only while the object is built or destroyed; it is not the layout of the finished class.");
+        }
+        const std::string expectedRtti = (symbol.name.compare(0, 3, "__Z") == 0 ? "__ZTI" : "_ZTI") + type;
         std::vector<u64> headers;
         for (u64 offset = 0; offset + width * 2 <= extent; offset += width) {
             CxxBaseClass type;
@@ -148,6 +194,13 @@ private:
                 slot.executable = slot.target != kNoAddress && image_.memory().isExecutable(slot.target);
                 const auto* method = image_.findSymbol(slot.symbol);
                 if (!slot.executable && !(method && method->undefined && method->isFunction()) && slot.symbol != "__cxa_pure_virtual" && slot.symbol != "__cxa_deleted_virtual") break;
+                thunkAdjustment(slot.symbol, &slot);
+                const u64 before = static_cast<u64>(-slot.vcallOffset);
+                if (slot.adjusts && !slot.adjustmentResolved && slot.vcallOffset < 0 && slot.vcallOffset > -0x10000 && before % width == 0 &&
+                    before > width * 2 && before <= width * 2 + point.prefixDisplacements.size() * width) {
+                    slot.thisAdjustment = slot.thisOffset + point.prefixDisplacements[point.prefixDisplacements.size() - (before / width - 2)];
+                    slot.adjustmentResolved = true;
+                }
                 slot.symbol = displayName(slot.symbol); point.slots.push_back(std::move(slot)); ++totalSlots_; previousEnd = word + width;
             }
             point.complete = symbol.size && previousEnd == end;
@@ -289,7 +342,7 @@ CxxMetadataReport inspectCxxMetadata(const ElfImage& image, size_t limit) {
         report.classes.push_back(std::move(klass));
     }
     report.notes.push_back("Evidence: Itanium symbol names plus mapped bytes/relocations; original linkage names are preserved.");
-    report.notes.push_back("Primary/secondary address points and RTTI-backed virtual-base displacement slots are reconstructed independently; no unproven data-member size or method body is invented. Stripped heuristics, construction vtables and Microsoft RTTI remain separate ABIs. LSDA records relationships, not source-level try/catch reconstruction.");
+    report.notes.push_back("Primary/secondary address points and RTTI-backed virtual-base displacement slots are reconstructed independently; no unproven data-member size or method body is invented. Construction tables are listed apart from the finished classes. Stripped heuristics and Microsoft RTTI remain separate ABIs. LSDA records relationships, not source-level try/catch reconstruction.");
     return report;
 }
 
@@ -304,10 +357,16 @@ std::string cxxMetadataText(const ElfImage& image, size_t limit) {
         if (!r.abiClass.empty()) out << "  ABI class: " << r.abiClass << '\n';
         if (!r.typeName.empty()) out << "  type: " << r.typeName << '\n';
         if (r.addressPoint != kNoAddress) out << "  address-point=0x" << std::hex << r.addressPoint << std::dec << " offset-to-top=" << r.offsetToTop << '\n';
+        const auto prefix = [&](const CxxVtableAddressPoint& point) {
+            if (point.prefixDisplacements.empty()) return;
+            out << "    virtual-base and vcall offsets:"; for (const auto value : point.prefixDisplacements) out << ' ' << value;
+            out << '\n';
+        };
+        if (!r.addressPoints.empty()) prefix(r.addressPoints.front());
         for (const auto& slot : r.slots) {
             out << "  slot 0x" << std::hex << slot.address;
             if (slot.target != kNoAddress) out << " -> 0x" << slot.target;
-            out << std::dec << " " << slot.symbol << (slot.executable ? " [code]" : " [relocation]") << '\n';
+            out << std::dec << " " << slot.symbol << (slot.executable ? " [code]" : " [relocation]") << adjustmentText(slot) << '\n';
         }
         for (const auto& base : r.bases) {
             out << "  base: " << base.name << " offset=" << base.offset;
@@ -318,7 +377,8 @@ std::string cxxMetadataText(const ElfImage& image, size_t limit) {
         for (size_t index = 1; index < r.addressPoints.size(); ++index) {
             const auto& point = r.addressPoints[index];
             out << "  secondary address-point=0x" << std::hex << point.addressPoint << std::dec << " offset-to-top=" << point.offsetToTop << " methods=" << point.slots.size() << '\n';
-            for (const auto& slot : point.slots) out << "    0x" << std::hex << slot.address << std::dec << " " << slot.symbol << '\n';
+            prefix(point);
+            for (const auto& slot : point.slots) out << "    0x" << std::hex << slot.address << std::dec << " " << slot.symbol << adjustmentText(slot) << '\n';
         }
         for (const auto& note : r.notes) out << "  note: " << note << '\n';
     }
@@ -328,7 +388,7 @@ std::string cxxMetadataText(const ElfImage& image, size_t limit) {
         out << "\nclass relationship " << klass.name << " RTTI=0x" << std::hex << klass.typeInfo << std::dec << " address-points=" << klass.addressPoints.size() << '\n';
         for (const auto& base : klass.bases) {
             out << "  " << base.name << (base.isVirtual ? " virtual" : " nonvirtual") << " base";
-            if (!base.isVirtual || base.virtualOffsetResolved) out << " object-offset=" << base.objectOffset;
+            if (!base.isVirtual || base.virtualOffsetResolved) out << " object-offset=" << base.objectOffset << (base.isVirtual ? " [in a complete object of this class; a derived class may move it]" : "");
             else if(base.usesPmd)out << " PMD=("<<base.offset<<", "<<base.vbptrOffset<<", "<<base.vbtableOffset<<") [runtime object required]";
             else out << " vtable-displacement=" << base.offset << " [unresolved object offset]";
             out << '\n';

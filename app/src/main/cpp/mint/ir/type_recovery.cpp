@@ -19,7 +19,7 @@ constexpr u32 kNotAnArgument = ~0u;
 /// floating ones are numbered after the integer ones rather than interleaved. That
 /// ordering is a guess at the source-level order and is only used for display; what
 /// matters for correctness is which registers count at all.
-u32 argumentPosition(Arch arch, const Varnode& storage) {
+u32 argumentPosition(Arch arch, bool windowsAbi, const Varnode& storage) {
     if(static_cast<u8>(arch)>=128) {
         MintArchitectureSemanticsV2 custom{};
         if(architecturePluginAbi(arch,&custom))for(u32 n=0;n<custom.argument_count;++n)if(storage.offset==custom.argument_offsets[n] && storage.size==custom.pointer_size)return n;
@@ -39,6 +39,15 @@ u32 argumentPosition(Arch arch, const Varnode& storage) {
             storage.offset <= arm64::kVn(7) &&
             (storage.offset - arm64::kV0) % 16 == 0) {
             return 8 + static_cast<u32>((storage.offset - arm64::kV0) / 16);
+        }
+        return kNotAnArgument;
+    }
+    if (arch == Arch::kX86_64 && windowsAbi) {
+        // One position consumes a general and a vector register together.
+        static const u64 kSequence[] = {x86::kRcx, x86::kRdx, x86::kGpr(8), x86::kGpr(9)};
+        for (u32 i = 0; i < 4; ++i) {
+            if (storage.size == 8 && storage.offset == kSequence[i]) return i * 2;
+            if (storage.size == 16 && storage.offset == x86::kXmmN(i)) return i * 2 + 1;
         }
         return kNotAnArgument;
     }
@@ -202,6 +211,7 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
             case MintOp::kFloatMul:
             case MintOp::kFloatDiv:
             case MintOp::kFloatFma:
+            case MintOp::kFloatRound:
             case MintOp::kFloatSqrt:
             case MintOp::kFloatAbs:
             case MintOp::kFloatNeg:
@@ -412,7 +422,7 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
         const SsaValue& value = function.values[id];
         if (value.def != SsaDef::kEntry || value.uses == 0) continue;
         if (value.storage.space != Space::kRegister) continue;
-        const u32 position = argumentPosition(function.arch, value.storage);
+        const u32 position = argumentPosition(function.arch, function.windowsAbi, value.storage);
         if (position == kNotAnArgument) continue;
         ordered.push_back({position, id});
     }

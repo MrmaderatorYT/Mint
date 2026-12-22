@@ -26,7 +26,7 @@ statuses that produce usable output; the rest still print their diagnostics.
 ## An unmodelled instruction
 
 ```c
-    /* unmodelled instruction #357 (fcsel); register, memory and control effects may be unknown */
+    /* unmodelled instruction #357 (sqadd); register, memory and control effects may be unknown */
     v38 = op_undefined();
 ```
 
@@ -48,6 +48,11 @@ Partial flow is visible in three places:
 the `5 incomplete` field of `summary` (of 18 edges), and the empty successor
 cells in `cfg` output. A branch Mint could not resolve is printed with its
 computed target and no fake continuation.
+
+A branch to another function is shown as a call and a return when the stack is back
+at its entry value on every path. Otherwise it stays `Branch leaves the recovered
+function`. After a call that cannot return, the listing ends with
+`__builtin_unreachable(); /* the callee does not return */`.
 
 ## Budget exhaustion and cancellation
 
@@ -111,7 +116,7 @@ mint_headless: bad-format: patch must be uniquely mapped and file-backed
 
 | Situation | What you see |
 | --- | --- |
-| Unsupported prototype storage (for example `@aapcs32-vfp` or a Windows ARM64 PE) | The ABI operation fails with the unsupported convention named; listing and scalar analysis still work. |
+| Unsupported prototype storage (for example RISC-V E/Q flags or a Windows ARM64 PE) | The ABI operation fails with the unsupported convention named; listing and scalar analysis still work. |
 | Conflicting inferred layout | The layout is dropped, the decompiler keeps comments and `uintptr_t`, and no field expressions are invented. |
 | Stale or invalid analysis snapshot | Reopen falls back to full discovery with a `restored`/`fallback` diagnostic in the Log instead of trusting the cache. |
 | Indirect target not proven | The call or branch stays unknown and the owning CFG is incomplete. |
@@ -125,6 +130,7 @@ The Pseudo-C details dialog identifies the stage and suggests the next step for 
 | --- | --- | --- |
 | Instruction cannot be modeled | `inspect-listing` | Run `listing ADDRESS` and compare with `ir ADDRESS`. |
 | Branch or call target is unresolved | `inspect-cfg` | Run `cfg ADDRESS` and inspect the transfer and its successors at the reported site. |
+| A register the call may overwrite is read afterwards | `review-prototype` | Check whether the callee returns a value there, and declare its prototype. |
 | ABI argument or return value cannot be bound | `review-prototype` | Review the callee prototype and target ABI storage before relying on its shown values. |
 | Inferred layouts conflict | `review-type` | Compare the observations at the reported call and apply a verified layout in the Data Type Manager. |
 | Analysis reached its budget | `use-listing-or-ir` | Continue at the reported function in Listing or IR. |

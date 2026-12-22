@@ -264,10 +264,13 @@ constexpr OpInfo kTable[] = {
     {"atomic_maxu", 2, true, false, atomicRmwEffects()},
     {"ffma", 3, true, false, pureEffects()},
     {"tailcall", 1, false, true, tailCallEffects()},
+    {"bswap", 1, true, false, pureEffects()},
+    {"bitrev", 1, true, false, pureEffects()},
+    {"fround", 2, true, false, pureEffects()},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) ==
-                  static_cast<size_t>(MintOp::kTailCall) + 1,
+                  static_cast<size_t>(MintOp::kFloatRound) + 1,
               "the opcode table must have exactly one entry per MintOp");
 
 }  // namespace

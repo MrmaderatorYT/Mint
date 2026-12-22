@@ -1,8 +1,10 @@
 #include "mint/ir/lifter.h"
+#include "mint/ir/registers.h"
 
 #include <algorithm>
 #include <map>
 
+#include "mint/disasm/riscv_mode.h"
 #include "mint/base/log.h"
 #include "mint/ir/lifter_internal.h"
 #include "mint/plugin/architecture_bridge.h"
@@ -77,8 +79,8 @@ Status Lifter::open(Arch arch) {
         case Arch::kX86_32:capstoneArch=CS_ARCH_X86;mode=CS_MODE_32;break;
         case Arch::kArm32:capstoneArch=CS_ARCH_ARM;mode=CS_MODE_ARM;break;
         case Arch::kThumb:capstoneArch=CS_ARCH_ARM;mode=CS_MODE_THUMB;break;
-        case Arch::kRiscV32:capstoneArch=CS_ARCH_RISCV;mode=static_cast<cs_mode>(CS_MODE_RISCV32|CS_MODE_RISCV_C|CS_MODE_RISCV_A|CS_MODE_RISCV_FD);break;
-        case Arch::kRiscV64:capstoneArch=CS_ARCH_RISCV;mode=static_cast<cs_mode>(CS_MODE_RISCV64|CS_MODE_RISCV_C|CS_MODE_RISCV_A|CS_MODE_RISCV_FD);break;
+        case Arch::kRiscV32:capstoneArch=CS_ARCH_RISCV;mode=static_cast<cs_mode>(CS_MODE_RISCV32|kRiscVExtensions);break;
+        case Arch::kRiscV64:capstoneArch=CS_ARCH_RISCV;mode=static_cast<cs_mode>(CS_MODE_RISCV64|kRiscVExtensions);break;
         default:
             return Status::error(ErrorCode::kUnsupported,
                                  "no lifter for this architecture");
@@ -175,6 +177,48 @@ const char* Lifter::instructionName(u16 id) const {
     return name != nullptr ? name : "(unknown)";
 }
 
+bool Lifter::liftProgramCounterPush(Address address, ByteView bytes, IrBuilder* builder) {
+    if (arch_ != Arch::kX86_32 || !pushesProgramCounter(bytes)) return false;
+    builder->setAddress(address);
+    const Varnode stack = Varnode::reg(x86::kRsp, 4);
+    const Varnode slot = builder->binary(MintOp::kSub, stack, Varnode::constant(4, 4));
+    builder->assign(stack, slot);
+    builder->emit(MintOp::kStore, Varnode::invalid(), slot, Varnode::constant(static_cast<u32>(address + 5), 4));
+    return true;
+}
+
+bool Lifter::liftProgramCounterPop(Address address, ByteView bytes, IrBuilder* builder) {
+    // The stack slot is written one instruction earlier in the same block, so its value is known.
+    if (arch_ != Arch::kX86_32) return false;
+    const u8 opcode = bytes.data()[0];
+    if (opcode < 0x58 || opcode > 0x5f || opcode == 0x5c) return false;
+    const IrInsn& pushed = builder->last();
+    if (pushed.op != MintOp::kStore || !pushed.b.isConstant() || pushed.b.size != 4 ||
+        pushed.b.offset != address || pushed.address + 5 != address) return false;
+    builder->setAddress(address);
+    const Varnode stack = Varnode::reg(x86::kRsp, 4);
+    builder->assign(Varnode::reg(x86::kGpr(opcode - 0x58), 4), Varnode::constant(address, 4));
+    builder->assign(stack, builder->binary(MintOp::kAdd, stack, Varnode::constant(4, 4)));
+    return true;
+}
+
+bool Lifter::liftProgramCounterThunk(Address address, ByteView bytes, const MemoryMap& memory, IrBuilder* builder) {
+    // GCC shares `mov (%esp),%reg; ret` between functions as __x86.get_pc_thunk.
+    if (arch_ != Arch::kX86_32 || bytes.size() < 5 || bytes.data()[0] != 0xe8) return false;
+    u32 displacement = 0;
+    for (unsigned n = 0; n < 4; ++n) displacement |= u32{bytes.data()[n + 1]} << (n * 8);
+    const u32 next = static_cast<u32>(address) + 5, target = next + displacement;
+    const MemorySegment* segment = memory.segmentAt(target);
+    const ByteView body = memory.viewAt(target, 4);
+    if (!segment || segment->writable() || body.size() != 4 || body.data()[0] != 0x8b ||
+        (body.data()[1] & 0xc7) != 0x04 || body.data()[2] != 0x24 || body.data()[3] != 0xc3) return false;
+    const unsigned reg = (body.data()[1] >> 3) & 7;
+    if (reg == 4) return false;
+    builder->setAddress(address);
+    builder->assign(Varnode::reg(x86::kGpr(reg), 4), Varnode::constant(next, 4));
+    return true;
+}
+
 Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                             IrFunction* out) {
     if(function.decodeArch!=Arch::kUnknown && function.decodeArch!=arch_) {
@@ -192,6 +236,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
     out->name = function.name;
     out->arch = arch_;
     out->byteOrder = memory.byteOrder();
+    out->windowsAbi = memory.windowsAbi() && out->arch == Arch::kX86_64;
     out->exceptionSupport = function.exceptionSupport;
     out->exceptionDiagnostic = function.exceptionDiagnostic;
 
@@ -209,13 +254,17 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
     }
 
     IrBuilder builder(out);
+    builder.allowGuards();
     thumbItRemaining_ = 0;
     thumbItState_ = 0;
     thumbItNextAddress_ = kNoAddress;
 
-    // One IR block per machine block, in the same order and with the same ids, so
-    // that an IR block index and a machine block index mean the same thing. Every
-    // pass above relies on that correspondence.
+    // IR blocks follow the machine blocks in address order. A guarded instruction adds two,
+    // and separateEntryBlock() may put an empty block in front, so match blocks by address,
+    // not by index. Edges are machine block numbers until the renumbering below, except the
+    // ones inside a split block, which carry kLocal.
+    constexpr u32 kLocal = 0x80000000;
+    std::vector<u32> firstPiece;
     for (const BasicBlock& machineBlock : function.cfg.blocks()) {
         IrBlock block;
         block.id = machineBlock.id;
@@ -240,7 +289,9 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 selectors.emplace(jump->branch,selector);
             }
 
-            const u32 consumed = liftInstruction(cursor, view, &builder);
+            const u32 consumed = builder.insnCount() > block.firstInsn && liftProgramCounterPop(cursor, view, &builder)
+                ? 1 : liftProgramCounterPush(cursor, view, &builder) || liftProgramCounterThunk(cursor, view, memory, &builder)
+                ? 5 : liftInstruction(cursor, view, &builder);
             if (consumed == 0) {
                 // Bytes that will not decode still get an op, so the IR admits the
                 // gap instead of silently skipping over it.
@@ -283,6 +334,43 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
 
         closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
         block.insnCount = builder.insnCount() - block.firstInsn;
+        firstPiece.push_back(static_cast<u32>(out->blocks.size()));
+        for (const IrBuilder::Guard& guard : builder.guards()) {
+            // [test] -> [body] -> [rest]; the test jumps over the body to the rest.
+            const u32 test = static_cast<u32>(out->blocks.size());
+            const u32 end = block.firstInsn + block.insnCount;
+            const bool last = guard.next >= machineBlock.end;
+            const bool leaves = guard.end > guard.body && opInfo(out->insns[guard.end - 1].op).terminator;
+            IrBlock head = block, body;
+            head.end = guard.next;
+            head.insnCount = guard.body - block.firstInsn;
+            body.start = body.end = out->insns[guard.body - 1].address;
+            body.firstInsn = guard.body;
+            body.insnCount = guard.end - guard.body;
+            head.successors.clear();  // Taken side first, as in every conditional block.
+            if (last) {
+                // Only the body owns the edges of a computed transfer; the fall-through is the rest.
+                for (const CfgEdge& edge : machineBlock.successors) {
+                    const bool next = function.cfg.blocks()[edge.target].start == guard.next;
+                    if (next) head.successors.push_back(edge.target);
+                    if (next != leaves) body.successors.push_back(edge.target);
+                }
+                body.exceptionSuccessors = machineBlock.exceptionSuccessors;
+            } else {
+                head.successors.push_back(kLocal | (test + 2));
+                if (!leaves) body.successors.push_back(kLocal | (test + 2));
+                body.exceptionSuccessors = machineBlock.exceptionSuccessors;
+            }
+            head.successors.push_back(kLocal | (test + 1));
+            out->blocks.push_back(std::move(head));
+            out->blocks.push_back(std::move(body));
+            block.start = guard.next;
+            block.firstInsn = guard.end;
+            block.insnCount = end - guard.end;
+            if (last) { block.start = kNoAddress; break; }
+        }
+        builder.guards().clear();
+        if (block.start == kNoAddress) continue;
         for (const CfgEdge& edge : machineBlock.successors) {
             block.successors.push_back(edge.target);
         }
@@ -290,6 +378,16 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         out->blocks.push_back(std::move(block));
     }
 
+    const auto renumber = [&](u32 target) {
+        return (target & kLocal) != 0 ? target & ~kLocal : target < firstPiece.size() ? firstPiece[target] : target;
+    };
+    for (u32 index = 0; index < out->blocks.size(); ++index) {
+        IrBlock& block = out->blocks[index];
+        block.id = index;
+        for (u32& successor : block.successors) successor = renumber(successor);
+        for (ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target != kNoBlock) edge.target = renumber(edge.target);
+    }
+    separateEntryBlock(out, renumber(function.cfg.entry()));
     for (IrBlock& block : out->blocks) {
         for (u32 successor : block.successors) {
             if (successor < out->blocks.size()) {

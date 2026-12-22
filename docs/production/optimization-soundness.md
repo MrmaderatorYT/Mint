@@ -19,6 +19,7 @@ missing effect description, an unknown callee, an unknown address or an exhauste
 | `simplifyIr` dead-write removal | Remove a definition no later op can observe | Remove a store, a call, an intrinsic, a fence, an atomic op, a physical register write that a later call/intrinsic/ABI may read, or the native result register |
 | `buildSsa` | Rename whole-unit register storage, place phis at joins | Treat two narrow fields of a unit as one value, or let a clobber disappear from the def-use chain |
 | `decompileSsa`/`simplifySsa` | Propagate copies, drop unused pure definitions and trivial phis | Drop a definition still read implicitly by an opaque op or returned from the function |
+| `reduceForDisplay` (`ssa_reduce.h`) | On a copy of the finished SSA that is used only for text: rewrite a pure instruction as a shorter one with the same bits | Change the number, width or bits of a value, touch an effect, a pinned (user-named or user-typed) value, or feed any analysis |
 | `analyzeMemory` (`memory_analysis.h`) | Publish reaching-definition, call-effect and alias *evidence* | Insert phis, rewrite a load, delete a store, or claim read-only without a validated callee body |
 
 `analyzeMemory` is evidence only (`memory_analysis.h:121`). No load is folded and no store is
@@ -48,6 +49,17 @@ represented but not proven.
 | Unknown / indirect call | n/a | kept | `kill`s every memory fact; `callBarriers` counts it | `call(address)` |
 | Known-target call with a validated body | n/a | kept | `keep`s facts only for bytes the published may-write set does not cover | inlined `call(…)` |
 | `intrinsic` (unmodelled opcode) | not folded | side effect, always kept | barrier | `op_undefined()` + `partial` |
+
+## Shorter text
+
+Every analysis reads the SSA from `buildSsa`. Only the C text is written from the reduced copy.
+A statement is left out when the value is pure and nothing in the text reads it; stores, calls, traps,
+fences and unknown operations are always written. If the emitter meets a value it did not count, it
+starts again with that value declared.
+
+`expression_reduction_c` checks the rules. It builds 12 000 random computations at widths 1, 2, 4 and 8
+and evaluates them with its own code. Every value must have the same bits before and after the pass. The
+C of 400 of them is compiled under UBSan and must return the evaluated result.
 
 Two consequences worth stating plainly:
 
@@ -115,9 +127,9 @@ identical loads stay two loads.
 
 - The wide-divide quotient that does not fit the destination is **truncated, not faulted**. x86 raises
   #DE there; the emitted C returns the low half.
-- `rotl`/`rotr`, count-leading/trailing-zeros, the multiply-high pair and the ABI storage helpers are
-  still **named helpers with no definition in the repository**. Division and remainder used to be in
-  that group and are now emitted inline.
+- Rotates, bit counts, byte swaps and the multiply-high pair are emitted inline. The remaining named
+  helpers are defined in [`mint_pseudo_c.h`](../user/mint_pseudo_c.h), except the ones that stand for an
+  unknown value or target.
 - Memory evidence is single-threaded: an atomic load may be "proven" from a preceding plain store, and
   ordering strength is not an IR field. That is the ISA-04 gap, not this one.
 - `analyzeMemory` treats every atomic RMW as a full barrier regardless of width, so an atomic 1-byte

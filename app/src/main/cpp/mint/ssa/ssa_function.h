@@ -64,7 +64,7 @@ struct SsaInsn {
     u8 laneWidth = 0;
     std::vector<IrSwitchCase> switchCases; // use[1] is the captured table index.
     bool targetsProven = false; // Block successors are every target of this kBranchInd.
-    std::vector<SsaId> tailInputs; // Explicit uses, positional in the proven ABI.
+    std::vector<SsaId> callInputs; // Explicit uses; positional for kTailCall.
     u32 block = 0;
     bool dead = false;
 };
@@ -114,6 +114,7 @@ struct SsaFunction {
     std::string name;
     Arch arch = Arch::kUnknown;
     ByteOrder byteOrder = ByteOrder::kLittle;
+    bool windowsAbi = false;
 
     std::vector<SsaValue> values;
     std::vector<SsaInsn> insns;

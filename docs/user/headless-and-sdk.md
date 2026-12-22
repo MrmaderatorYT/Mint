@@ -58,12 +58,14 @@ distinguish the two reads the status header.
 Read commands: `summary`, `functions`, `listing ADDRESS`, `decompile ADDRESS`,
 `ir ADDRESS`, `cfg ADDRESS`, `refs ADDRESS`, `provenance ADDRESS`,
 `search QUERY`, `types`, `types-c`, `prototypes`, `abi ADDRESS`,
-`locals ADDRESS`, `signatures`, `cxx`, `dwarf`, `source ADDRESS`, `json`,
-`diff PATH`.
+`locals ADDRESS`, `layouts ADDRESS`, `signatures`, `cxx`, `dwarf`,
+`source ADDRESS`, `source-map ADDRESS`, `source-text ADDRESS [CONTEXT]`,
+`source-lines FILE:LINE`, `source-roots`, `json`, `diff PATH`.
 
 Program commands: `type DECLARATION`, `erase-type NAME`, `import-library PATH`,
 `import-debug [ack-unverified] PATH`, `local ADDRESS ID NAME TYPE`,
-`local-clear ADDRESS ID`, `edit ADDRESS KIND VALUE`, `undo`, `redo`,
+`local-clear ADDRESS ID`, `accept-layout ADDRESS ID [NAME]`,
+`source-root FROM TO`, `edit ADDRESS KIND VALUE`, `undo`, `redo`,
 `reanalyze`, `asm-preview ADDRESS SOURCE`, `asm ADDRESS SOURCE`,
 `export-patched NEW_PATH`.
 

@@ -70,6 +70,18 @@ struct Completeness {
 struct DecompileSourceRange {
     size_t firstByte, endByte;
     Address start, end; // Half-open machine-code range for the emitted text.
+    /// The instructions that start in the range are the ones the text computes. Otherwise the
+    /// text is the whole block and says only that the instruction is somewhere in it.
+    bool exact = false;
+};
+
+/// A layout seen through one pointer, offered to the user. Nothing uses it until it is accepted.
+struct LayoutSuggestion {
+    std::string identity;     // Local variable that holds the pointer.
+    std::string pointer;      // Its name in this report.
+    std::string name;         // Proposed type name.
+    std::string declaration;  // Without the name; empty when the accesses contradict each other.
+    std::vector<std::string> notes;  // Fields that hold an address, or the reason of a withheld layout.
 };
 
 struct DecompileReport {
@@ -79,6 +91,7 @@ struct DecompileReport {
     std::string cSource;
     std::vector<DecompileSourceRange> sourceRanges;
     size_t sourcePrefixBytes = 0;
+    std::vector<LayoutSuggestion> layouts;
 
     /// Records one limitation. `analysis` overrides the report's scope analysis
     /// when the limitation belongs to another stage (discovery, ABI).
@@ -124,6 +137,7 @@ using StringResolver = std::function<std::string(Address)>;
 using PrototypeResolver = std::function<UserPrototype(Address)>;
 using TypeLayoutResolver = std::function<Status(const std::string&, DataTypeLayout*)>;
 using LocalResolver = std::function<std::vector<LocalVariableEdit>(Address)>;
+using DebugLocalResolver = std::function<std::vector<DebugLocal>(Address)>;
 
 Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const SymbolNamer& names = {},
@@ -132,7 +146,8 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const PrototypeResolver& prototypes = {},
                     const TypeLayoutResolver& typeLayouts = {},
                     const LocalResolver& locals = {},
-                    const MemoryFunctionResolver& memoryFunctions = {});
+                    const MemoryFunctionResolver& memoryFunctions = {},
+                    const DebugLocalResolver& debugLocals = {});
 Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const SymbolNamer& names = {},
                    const StringResolver& strings = {},
@@ -140,6 +155,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const PrototypeResolver& prototypes = {},
                    const TypeLayoutResolver& typeLayouts = {},
                    const LocalResolver& locals = {},
-                   const MemoryFunctionResolver& memoryFunctions = {});
+                   const MemoryFunctionResolver& memoryFunctions = {},
+                    const DebugLocalResolver& debugLocals = {});
 
 }  // namespace mint

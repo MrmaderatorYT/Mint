@@ -63,8 +63,8 @@ cases where the *identity* of the access is unattributable:
   `kMemoryFence` orders without touching memory.
 - `kTrap` terminates and names the fault.
 - Floating point and SIMD arithmetic are `kNone` on every dimension. FP status
-  flags are a separate, still-unmodelled surface (ISA-03), so they are not
-  claimed here.
+  flags are not modelled, so they are not claimed here; see
+  [the semantic suite](semantic-suite.md#floating-point-and-vectors).
 
 ## What each consumer asks
 

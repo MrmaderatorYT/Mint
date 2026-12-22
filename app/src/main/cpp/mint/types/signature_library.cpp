@@ -10,20 +10,12 @@ Status bad(const std::string& message) { return Status::error(ErrorCode::kBadFor
 SignatureAbi parseAbi(const std::string& name) {
     for (SignatureAbi abi : {SignatureAbi::kAapcs64, SignatureAbi::kSysV64, SignatureAbi::kAapcs32,
          SignatureAbi::kRiscV32, SignatureAbi::kRiscV64, SignatureAbi::kCdecl32,SignatureAbi::kWindows64,SignatureAbi::kStdcall32,
-         SignatureAbi::kRiscV32F,SignatureAbi::kRiscV64F,SignatureAbi::kRiscV32D,SignatureAbi::kRiscV64D}) if (name == signatureAbiName(abi)) return abi;
+         SignatureAbi::kRiscV32F,SignatureAbi::kRiscV64F,SignatureAbi::kRiscV32D,SignatureAbi::kRiscV64D,SignatureAbi::kAapcs32Vfp}) if (name == signatureAbiName(abi)) return abi;
     return SignatureAbi::kUnknown;
 }
+bool arm32(SignatureAbi abi){return abi==SignatureAbi::kAapcs32||abi==SignatureAbi::kAapcs32Vfp;}
 bool rv32(SignatureAbi abi){return abi==SignatureAbi::kRiscV32||abi==SignatureAbi::kRiscV32F||abi==SignatureAbi::kRiscV32D;}
 bool rv64(SignatureAbi abi){return abi==SignatureAbi::kRiscV64||abi==SignatureAbi::kRiscV64F||abi==SignatureAbi::kRiscV64D;}
-size_t parameterSlots(SignatureAbi abi) {
-    switch (abi) {
-        case SignatureAbi::kAapcs64: case SignatureAbi::kRiscV32: case SignatureAbi::kRiscV64:return 8;
-        case SignatureAbi::kSysV64:return 6;
-        case SignatureAbi::kAapcs32:return 4;
-        case SignatureAbi::kCdecl32:return 0;
-        default:return 0;
-    }
-}
 bool symbolName(const std::string& symbol) {
     if (symbol.empty() || symbol.size() > SignatureLibrary::kMaxSymbolBytes || symbol[0] == '#') return false;
     for (unsigned char byte : symbol) {
@@ -44,15 +36,6 @@ std::string canonicalType(const std::string& type) {
         result+=byte;space=false;
     }return result;
 }
-u8 scalarWidth(const std::string& type,u8 pointerWidth) {
-    if(type.find('*')!=std::string::npos)return pointerWidth;
-    if(type=="void")return 0;
-    if(type=="char" || type=="int8_t" || type=="uint8_t")return 1;
-    if(type=="int16_t" || type=="uint16_t")return 2;
-    if(type=="int32_t" || type=="uint32_t")return 4;
-    if(type=="int64_t" || type=="uint64_t")return 8;
-    return 255;
-}
 Status prototype(SignatureAbi abi,const std::string& text,UserPrototype* output,std::string* canonical) {
     if(abi==SignatureAbi::kUnknown || parseAbi(signatureAbiName(abi))!=abi)return bad("explicit supported ABI is required");
     if(text.empty() || text.size()>SignatureLibrary::kMaxPrototypeBytes)return bad("prototype byte limit");
@@ -62,7 +45,7 @@ Status prototype(SignatureAbi abi,const std::string& text,UserPrototype* output,
     parsed.returnType=canonicalType(parsed.returnType);
     if(!parsed.callingConvention.empty() && parsed.callingConvention!=signatureAbiName(abi))return bad("per-definition ABI conflicts with library ABI");
     const auto convention=signatureAbiName(abi);
-    const Arch architecture=abi==SignatureAbi::kAapcs64?Arch::kAArch64:abi==SignatureAbi::kSysV64||abi==SignatureAbi::kWindows64?Arch::kX86_64:abi==SignatureAbi::kAapcs32?Arch::kArm32:rv32(abi)?Arch::kRiscV32:rv64(abi)?Arch::kRiscV64:Arch::kX86_32;
+    const Arch architecture=abi==SignatureAbi::kAapcs64?Arch::kAArch64:abi==SignatureAbi::kSysV64||abi==SignatureAbi::kWindows64?Arch::kX86_64:arm32(abi)?Arch::kArm32:rv32(abi)?Arch::kRiscV32:rv64(abi)?Arch::kRiscV64:Arch::kX86_32;
     for(auto& parameter:parsed.parameters) {
         parameter.type=canonicalType(parameter.type);
     }
@@ -71,7 +54,7 @@ Status prototype(SignatureAbi abi,const std::string& text,UserPrototype* output,
     if(!modeledStatus.ok())return bad(modeledStatus.message());
     // Preserve historical implicit defaults for existing ELF declarations;
     // Windows/stdcall must retain their explicit convention when returned alone.
-    if(abi==SignatureAbi::kWindows64 || abi==SignatureAbi::kStdcall32 || (rv32(abi)&&abi!=SignatureAbi::kRiscV32) || (rv64(abi)&&abi!=SignatureAbi::kRiscV64))parsed.callingConvention=convention;
+    if(abi==SignatureAbi::kWindows64 || abi==SignatureAbi::kStdcall32 || abi==SignatureAbi::kAapcs32Vfp || (rv32(abi)&&abi!=SignatureAbi::kRiscV32) || (rv64(abi)&&abi!=SignatureAbi::kRiscV64))parsed.callingConvention=convention;
     std::ostringstream rendered;rendered<<parsed.returnType<<'(';
     if(parsed.parameters.empty())rendered<<"void";
     for(size_t i=0;i<parsed.parameters.size();++i){if(i)rendered<<", ";rendered<<parsed.parameters[i].type<<' '<<parsed.parameters[i].name;}
@@ -83,7 +66,7 @@ Status prototype(SignatureAbi abi,const std::string& text,UserPrototype* output,
 const char* signatureAbiName(SignatureAbi abi) {
     switch(abi) {
         case SignatureAbi::kAapcs64:return "aapcs64";case SignatureAbi::kSysV64:return "sysv64";
-        case SignatureAbi::kAapcs32:return "aapcs32";case SignatureAbi::kRiscV32:return "riscv32";
+        case SignatureAbi::kAapcs32:return "aapcs32";case SignatureAbi::kAapcs32Vfp:return "aapcs32-vfp";case SignatureAbi::kRiscV32:return "riscv32";
         case SignatureAbi::kRiscV64:return "riscv64";case SignatureAbi::kCdecl32:return "cdecl32";
         case SignatureAbi::kWindows64:return "windows64";case SignatureAbi::kStdcall32:return "stdcall32";
         case SignatureAbi::kRiscV32F:return "riscv32f";case SignatureAbi::kRiscV64F:return "riscv64f";
@@ -93,7 +76,7 @@ const char* signatureAbiName(SignatureAbi abi) {
 }
 u8 SignatureLibrary::pointerSize() const {
     if(abi_==SignatureAbi::kUnknown || parseAbi(signatureAbiName(abi_))!=abi_)return 0;
-    return abi_==SignatureAbi::kAapcs32 || rv32(abi_) || abi_==SignatureAbi::kCdecl32||abi_==SignatureAbi::kStdcall32?4:8;
+    return arm32(abi_) || rv32(abi_) || abi_==SignatureAbi::kCdecl32||abi_==SignatureAbi::kStdcall32?4:8;
 }
 Status SignatureLibrary::validateFor(Arch architecture,ImageFormat format) const {
     if(!pointerSize())return bad("library has no supported ABI");
@@ -102,7 +85,7 @@ Status SignatureLibrary::validateFor(Arch architecture,ImageFormat format) const
     const bool matching=(abi_==SignatureAbi::kAapcs64 && architecture==Arch::kAArch64) ||
         (abi_==SignatureAbi::kSysV64 && architecture==Arch::kX86_64) ||
         (abi_==SignatureAbi::kWindows64 && architecture==Arch::kX86_64) ||
-        (abi_==SignatureAbi::kAapcs32 && (architecture==Arch::kArm32 || architecture==Arch::kThumb)) ||
+        (arm32(abi_) && (architecture==Arch::kArm32 || architecture==Arch::kThumb)) ||
         (rv32(abi_) && architecture==Arch::kRiscV32) ||
         (rv64(abi_) && architecture==Arch::kRiscV64) ||
         ((abi_==SignatureAbi::kCdecl32||abi_==SignatureAbi::kStdcall32) && architecture==Arch::kX86_32);
@@ -110,13 +93,14 @@ Status SignatureLibrary::validateFor(Arch architecture,ImageFormat format) const
     if(format==ImageFormat::kElf64 && pointerSize()!=8)return bad("ABI pointer width does not match the 64-bit native container");
     if(format==ImageFormat::kElf32 && pointerSize()!=4)return bad("ABI pointer width does not match the 32-bit native container");
     if(format!=ImageFormat::kElf64 && format!=ImageFormat::kElf32 && format!=ImageFormat::kMachO64 && format!=ImageFormat::kRaw&&format!=ImageFormat::kPe64)return bad("unknown native container");
-    if(format==ImageFormat::kMachO64 && abi_!=SignatureAbi::kAapcs64 && abi_!=SignatureAbi::kSysV64 && abi_!=SignatureAbi::kAapcs32 && abi_!=SignatureAbi::kCdecl32)return bad("ABI is unsupported for this native container");
+    if(format==ImageFormat::kMachO64 && abi_!=SignatureAbi::kAapcs64 && abi_!=SignatureAbi::kSysV64 && !arm32(abi_) && abi_!=SignatureAbi::kCdecl32)return bad("ABI is unsupported for this native container");
     return Status::success();
 }
 Status SignatureLibrary::validateFor(const ElfImage& image) const {
     auto status=validateFor(image.arch(),image.format());if(!status.ok())return status;
     if((rv32(abi_)||rv64(abi_)) && (image.format()==ImageFormat::kElf32||image.format()==ImageFormat::kElf64) &&
         image.defaultCallingConvention()!=signatureAbiName(abi_))return bad("library calling convention conflicts with RISC-V ELF ABI flags");
+    if(arm32(abi_) && image.defaultCallingConvention()=="aapcs32-vfp" && abi_!=SignatureAbi::kAapcs32Vfp)return bad("library calling convention conflicts with the hard-float ELF ABI flag");
     return Status::success();
 }
 Status SignatureLibrary::define(const std::string& symbol,const std::string& declaration) {

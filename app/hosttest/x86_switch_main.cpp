@@ -1,4 +1,3 @@
-#include "mint/analysis/x86_switch_recovery.h"
 #include "mint/session.h"
 #include "program_fresh_oracle.h"
 #include "mint/ir/registers.h"
@@ -112,11 +111,6 @@ void positiveAndBounds(){
     }
     bool dependency=false;for(const auto& report:analyzer.indirectFlowReports())for(const auto& site:report.second.sites)if(site.address==input.branch)for(const auto& range:site.dependencies)if(range.start<=0x2000&&range.end>=0x200c)dependency=true;
     require(dependency,"immutable table bytes are recorded as an indirect-flow dependency");
-    std::vector<X86SwitchTable> recovered;okay(recoverX86RelativeSwitches(image,analyzer.code(),function,&recovered),"re-prove fully discovered switch");require(recovered.size()==1&&recovered[0].fullyDiscovered,"machine recognizer distinguishes full proof from a discovery proposal");
-    for(unsigned cap=0;cap<5;++cap){X86SwitchRecoveryOptions options;if(cap==0)options.maxEntries=2;else if(cap==1)options.maxInstructions=2;else if(cap==2)options.maxSites=0;else if(cap==3)options.maxBlocks=0;else options.maxWork=1;
-        recovered.clear();const auto status=recoverX86RelativeSwitches(image,analyzer.code(),function,&recovered,options);
-        require(!status.ok()||std::none_of(recovered.begin(),recovered.end(),[](const auto& table){return table.fullyDiscovered;}),"resource cutoff never returns a complete switch proof");
-    }
     const auto saved=analyzer.snapshot();const u32 replacement=static_cast<u32>(Address{0x10c0}-0x2000);okay(image.applyPatch(0x2000,ByteView(reinterpret_cast<const u8*>(&replacement),4)),"patch table dependency");CodeAnalyzer stale;require(!stale.restore(image,analysisOptions(),saved).ok(),"cached target edges are re-proved against changed table bytes");
     for(auto variant:{Variant::kWideJbe,Variant::kLeaFirst}){const auto supported=fixture(variant);ElfImage native;okay(native.load(view(supported.bytes)),"load supported guard/dispatcher ordering");CodeAnalyzer analyzed;okay(analyzed.analyze(native,analysisOptions()),"analyze supported guard/dispatcher ordering");const auto& entry=entryFunction(analyzed);const auto* proven=switchAt(entry,supported.branch);require(proven&&!entry.incomplete&&proven->switchCases.size()==3&&proven->targets==std::vector<Address>({0x10a0,0x10b0}),"CMP64/JBE and LEA-before-MOV preserve exact case recovery");require(proven->selectorWidth==(variant==Variant::kWideJbe?8:4),"captured selector width follows the actual native guard");}
 }
@@ -129,23 +123,27 @@ void rejectedInputs(){
     const auto input=fixture();ElfImage image;okay(image.load(view(input.bytes)),"load instruction-budget fixture");CodeAnalyzer analyzer;auto options=analysisOptions();options.maxInstructions=5;okay(analyzer.analyze(image,options),"analyze under discovery instruction budget");require(entryFunction(analyzer).incomplete,"truncated discovery cannot promote a provisional switch to a complete CFG");
     CodeAnalyzer partiallyDiscovered;options.maxInstructions=11;okay(partiallyDiscovered.analyze(image,options),"bound discovery after the full dispatcher");const auto& partial=entryFunction(partiallyDiscovered);require(partiallyDiscovered.code().find(input.branch)&&(!partiallyDiscovered.code().find(0x10a0)||!partiallyDiscovered.code().find(0x10b0)),"budget fixture reaches the indirect jump but omits at least one case body");require(partial.incomplete&&!switchAt(partial,input.branch),"fully decoded dispatcher cannot export metadata while case discovery is incomplete");
 }
-void provisionalReopen() {
-    const auto input = fixture(Variant::kUnknownCaseExit);
-    ElfImage image;
-    okay(image.load(view(input.bytes)), "load guarded switch with an unresolved case exit");
-    CodeAnalyzer analyzed;
-    okay(analyzed.analyze(image, analysisOptions()), "analyze guarded switch with an unresolved case exit");
-    const auto& function = entryFunction(analyzed);
-    require(function.incomplete && !switchAt(function, input.branch),
-        "a switch proposal with an unresolved case exit remains incomplete");
-    require(std::any_of(analyzed.warnings().begin(), analyzed.warnings().end(), [](const auto& warning) {
-        return warning.find("switch case discovery remained incomplete") != std::string::npos;
-    }), "fresh discovery records why it discarded the provisional switch");
-    CodeAnalyzer restored;
-    const auto status = restored.restore(image, analysisOptions(), analyzed.snapshot());
-    require(!status.ok() && status.toString().find("cached switch cases need further discovery") != std::string::npos &&
-            restored.functions().empty(),
-        "reopen does not publish a provisional switch as complete");
+/// The table is proved but the function around it is not closed: its targets are
+/// followed as candidates, without case labels and without a claim of completeness.
+void openCases() {
+    for (const auto variant : {Variant::kUnknownCaseExit, Variant::kReenter}) {
+        const auto input = fixture(variant);
+        ElfImage image;
+        okay(image.load(view(input.bytes)), "load guarded switch in an open function");
+        CodeAnalyzer analyzed;
+        okay(analyzed.analyze(image, analysisOptions()), "analyze guarded switch in an open function");
+        const auto check = [&](const CodeAnalyzer& analyzer) {
+            const auto& function = entryFunction(analyzer);
+            require(function.incomplete && !switchAt(function, input.branch), "an open function exports no case label");
+            require(function.resolvedIndirectJumps.size() == 1 && !function.resolvedIndirectJumps[0].targetsProven &&
+                    function.resolvedIndirectJumps[0].targets == std::vector<Address>({0x10a0, 0x10b0}),
+                "case bodies are discovered as candidates");
+        };
+        check(analyzed);
+        CodeAnalyzer restored;
+        okay(restored.restore(image, analysisOptions(), analyzed.snapshot()), "restore an open function");
+        check(restored);
+    }
 }
 class TemporaryDirectory {
     std::string path_;
@@ -189,7 +187,7 @@ void checkReopen(const std::string& source, const std::string& project, const st
     require(readFile(project) == authoritative, label + " does not rewrite the authoritative Program");
 }
 
-void provisionalLifecycle() {
+void openLifecycle() {
     TemporaryDirectory temporary;
     const auto source = temporary.file("switch.elf");
     const auto project = temporary.file("program.mint");
@@ -198,14 +196,8 @@ void provisionalLifecycle() {
     open(session, source, project);
     okay(session.editAnnotation(0x1000, "comment", "keep while rebuilding"), "save a confirmed user edit");
     const auto expected = snapshot(session);
-    require(session.analyzer().discardedSwitchProposals() &&
-            session.analysisStatusText().find("derived cache not written: switch case discovery remained incomplete") != std::string::npos,
-        "the Program reports why it skipped the unusable derived state");
-    require(!std::filesystem::exists(project + ".analysis"),
-        "fresh analysis and later reference queries skip the unusable cache");
-    checkReopen(source, project, expected, "full", "provisional switch warm reopen");
-    require(!std::filesystem::exists(project + ".analysis"),
-        "warm reopen also skips the unusable cache");
+    require(!session.analyzer().discardedSwitchProposals(), "candidate edges leave the derived state usable");
+    checkReopen(source, project, expected, "restored", "open switch warm reopen");
 }
 
 void sessionLifecycle() {
@@ -348,7 +340,7 @@ void compilerFixture(const std::string& path,bool copyElided){
 int main(int argc,char** argv){
     if(argc==3&&std::string(argv[1])=="--copy-elided")compilerFixture(argv[2],true);
     else {
-        positiveAndBounds();rejectedInputs();provisionalReopen();provisionalLifecycle();sessionLifecycle();copyElidedLifecycle();
+        positiveAndBounds();rejectedInputs();openCases();openLifecycle();sessionLifecycle();copyElidedLifecycle();
         for(int n=1;n<argc;++n)compilerFixture(argv[n],false);
     }
     std::cout<<checks<<" x86 PIC switch checks passed\n";

@@ -204,7 +204,7 @@ Status proveX86SysvTailState(const SsaFunction& function,u32 branchInsn,const Me
         return Status::error(ErrorCode::kTooLarge,"tail-state SSA bounds exceeded");
     size_t links=0;const size_t maxLinks=std::min<size_t>(options.maxLinks,262144);
     auto take=[&](size_t count){if(count>maxLinks-links)return false;links+=count;return true;};
-    for(const auto& insn:function.insns)if(insn.switchCases.size()>256||insn.tailInputs.size()>6||!take(insn.clobbers.size()+3+insn.switchCases.size()*2+insn.tailInputs.size()))return Status::error(ErrorCode::kTooLarge,"tail-state instruction link bounds exceeded");
+    for(const auto& insn:function.insns)if(insn.switchCases.size()>256||!validCallInputs(insn.op,insn.callInputs.size())||!take(insn.clobbers.size()+3+insn.switchCases.size()*2+insn.callInputs.size()))return Status::error(ErrorCode::kTooLarge,"tail-state instruction link bounds exceeded");
     for(const auto& phi:function.phis)if(!take(phi.args.size()))return Status::error(ErrorCode::kTooLarge,"tail-state phi link bounds exceeded");
     for(const auto& block:function.blocks)if(!take(block.successors.size())||!take(block.predecessors.size())||!take(block.phis.size()))return Status::error(ErrorCode::kTooLarge,"tail-state CFG link bounds exceeded");
     if(branchInsn>=function.insns.size()||function.blocks.empty()||function.blocks[0].start!=function.entry||!function.verify().empty())

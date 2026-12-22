@@ -85,6 +85,15 @@ int main(){
     abiTests(SignatureAbi::kStdcall32,Arch::kX86_32,ImageFormat::kPe64,0,4);
     abiTests(SignatureAbi::kAapcs32,Arch::kArm32,ImageFormat::kElf32,4,4);
     abiTests(SignatureAbi::kAapcs32,Arch::kThumb,ImageFormat::kRaw,4,4);
+    abiTests(SignatureAbi::kAapcs32Vfp,Arch::kArm32,ImageFormat::kElf32,4,4);
+    {
+        SignatureLibrary library(SignatureAbi::kAapcs32Vfp);success(library.define("mix","f64(f32 first, u32 count, f64 second, f32 third)"),"AAPCS32-VFP library definition");
+        SignatureLibrary restored;success(restored.deserialize(library.serialize()),"AAPCS32-VFP library restored");
+        AbiModel model;success(buildAbiModel(Arch::kThumb,restored.prototypeFor("mix"),&model),"stored AAPCS32-VFP model");
+        require(model.parameters[0].pieces[0].storage==Varnode::reg(arm32::kV0,4)&&model.parameters[1].pieces[0].storage.offset==arm32::kRn(0)&&
+            model.parameters[2].pieces[0].storage==Varnode::reg(arm32::kV0+8,8)&&model.parameters[3].pieces[0].storage==Varnode::reg(arm32::kV0+4,4)&&
+            model.result.pieces[0].storage==Varnode::reg(arm32::kV0,8),"a later f32 fills the gap that a double left");
+    }
     abiTests(SignatureAbi::kRiscV32,Arch::kRiscV32,ImageFormat::kElf32,8,4);
     abiTests(SignatureAbi::kRiscV64,Arch::kRiscV64,ImageFormat::kElf64,8,8);
     abiTests(SignatureAbi::kCdecl32,Arch::kX86_32,ImageFormat::kElf32,0,4);

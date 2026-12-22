@@ -34,7 +34,9 @@ bool conventionLayout(Arch arch,const std::string& cc,ConventionLayout* out) {
 }
 struct Builder {
     Arch arch;const UserPrototype& prototype;AbiTypeResolver resolver;AbiModel model;
-    std::vector<u64> gp,fp;u32 nextGp=0,nextFp=0,nextPosition=0;u64 stack=0;u8 word=8,flen=0;
+    std::vector<u64> gp,fp;u32 nextGp=0,nextFp=0,nextPosition=0;
+    u32 vfpUsed=0; // AAPCS32-VFP: one bit per s0-s15, because a later narrow argument fills an earlier gap.
+    u64 stack=0;u8 word=8,flen=0;
     Builder(Arch architecture,const UserPrototype& declaration,AbiTypeResolver layouts)
         :arch(architecture),prototype(declaration),resolver(std::move(layouts)){}
     bool riscv() const {return arch==Arch::kRiscV32||arch==Arch::kRiscV64;}
@@ -152,6 +154,12 @@ struct Builder {
             for(u64 byte=base;byte<base+type.size;++byte)if(!type.isFloating)(*sse)[byte/8]=false;
             return true;
         }
+        if(type.kind==DataTypeKind::kArray) {
+            DataTypeLayout element;
+            if(type.elementType.empty() || !type.elementCount || type.elementCount>16 || !layout(type.elementType,&element).ok() || type.size!=element.size*type.elementCount)return false;
+            for(u64 n=0;n<type.elementCount;++n)if(!sysvClasses(element,base+n*element.size,sse,depth+1))return false;
+            return true;
+        }
         if(type.kind!=DataTypeKind::kStruct && type.kind!=DataTypeKind::kUnion)return false;
         for(const auto& field:type.fields) {
             DataTypeLayout child;if(!layout(field.type,&child).ok() || !sysvClasses(child,base+field.offset,sse,depth+1))return false;
@@ -176,7 +184,7 @@ struct Builder {
         if(model.convention=="aapcs64" && type.alignment==16)nextGp=(nextGp+1)&~1u;
         if(nextGp+count<=gp.size()) {
             for(u32 n=0;n<count;++n)value->pieces.push_back(pieceAt(gp[nextGp++],n));
-        } else if(model.convention=="aapcs32" && !indirect && nextGp<gp.size() && stack==0) {
+        } else if((model.convention=="aapcs32"||model.convention=="aapcs32-vfp") && !indirect && nextGp<gp.size() && stack==0) {
             // AAPCS32 C.5: the first overflowing argument splits at the last
             // available core register, only while NSAA is still entry SP.
             const u32 registers=static_cast<u32>(gp.size())-nextGp;
@@ -198,7 +206,6 @@ struct Builder {
         ConventionLayout layout;
         if(!conventionLayout(arch,model.convention,&layout))return Status::error(ErrorCode::kBadFormat,"calling convention is incompatible with target architecture");
         word=layout.word;gp=std::move(layout.gp);fp=std::move(layout.fp);stack=layout.stack;model.shadowBytes=layout.shadow;flen=layout.flen;
-        if(model.convention=="aapcs32-vfp")return Status::error(ErrorCode::kUnsupported,"AAPCS32 VFP packing/backfill not modeled; select aapcs32 only for proven soft-float binaries");
         return Status::success();
     }
     Status hiddenReturn(const DataTypeLayout& type) {
@@ -220,6 +227,19 @@ struct Builder {
             else {if(nextGp>=gp.size())return Status::error(ErrorCode::kUnsupported,"plugin ABI has no declared stack argument convention");value->pieces.push_back(reg(gp[nextGp++],static_cast<u8>(type.size)));}
             return Status::success();
         }
+        const bool arm=cc=="aapcs32"||cc=="aapcs32-vfp";
+        u8 vfpWidth=0;u32 vfpLanes=0;
+        // A variadic function uses the base convention for all of its arguments.
+        if(cc=="aapcs32-vfp"&&!prototype.variadic&&homogeneous(type,&vfpWidth,&vfpLanes)) {
+            if(vfpWidth!=4&&vfpWidth!=8)return Status::error(ErrorCode::kUnsupported,"AAPCS32 VFP storage covers f32 and f64 units");
+            const u32 units=vfpWidth/4,total=units*vfpLanes,mask=(u32{1}<<total)-1;
+            for(u32 first=0;first+total<=16;first+=units)if(result||!(vfpUsed&(mask<<first))) {
+                if(!result)vfpUsed|=mask<<first;
+                for(u32 n=0;n<vfpLanes;++n)value->pieces.push_back({AbiStorageKind::kRegister,Varnode::reg(arm32::kV0+u64(first+n*units)*4,vfpWidth),0,u64(n)*vfpWidth,vfpWidth,true});
+                return Status::success();
+            }
+            vfpUsed=0xffff;onStack(value,type);return Status::success();
+        }
         u8 hfaWidth=0;u32 lanes=0;const bool hfa=cc=="aapcs64"&&homogeneous(type,&hfaWidth,&lanes);
         if(result) {
             if(type.isFloating && !fp.empty()){value->pieces.push_back(reg(fp[0],static_cast<u8>(type.size),0,true));return Status::success();}
@@ -230,7 +250,7 @@ struct Builder {
                 if(sysvClasses(type,0,&classes)){u32 gi=0,fi=0;for(u32 n=0;n<classes.size();++n)value->pieces.push_back(reg(classes[n]?x86::kXmmN(fi++):(gi++?x86::kRdx:x86::kRax),static_cast<u8>(std::min<u64>(8,type.size-n*8)),n*8,classes[n]));return Status::success();}
                 return hiddenReturn(type);
             }
-            const u64 directLimit=cc=="windows64" || cc=="aapcs32" ? word : word*2;
+            const u64 directLimit=cc=="windows64" || arm ? word : word*2;
             if(composite && (type.size>directLimit || cc=="cdecl32" || cc=="stdcall32" || (cc=="windows64" && type.size!=1&&type.size!=2&&type.size!=4&&type.size!=8)))return hiddenReturn(type);
             if(type.size>word*2)return Status::error(ErrorCode::kUnsupported,"return storage exceeds supported scalar/register pairs");
             integerPieces(value,type,true);return Status::success();
@@ -313,14 +333,27 @@ Status abiArgumentSlots(Arch architecture,const std::string& convention,std::vec
     for(unsigned n=0;n<kStackSlots;++n)slots->push_back({AbiStorageKind::kStack,layout.stack+u64(n)*layout.word,layout.word});
     return Status::success();
 }
+Status abiFloatingSlots(Arch architecture,const std::string& convention,std::vector<AbiSlotLayout>* slots) {
+    if(!slots)return Status::error(ErrorCode::kInternalError,"null ABI slot output");slots->clear();
+    ConventionLayout layout;
+    if(!conventionLayout(architecture,convention,&layout))return Status::success();
+    for(u64 offset:layout.fp)slots->push_back({AbiStorageKind::kRegister,offset,8,true});
+    return Status::success();
+}
 bool prototypeUsesSimpleIntegerRegisters(const UserPrototype& prototype,Arch architecture) {
     const auto& cc=prototype.callingConvention;
     const bool riscvConvention=(architecture==Arch::kRiscV32 && (cc=="riscv32"||cc=="riscv32f"||cc=="riscv32d")) ||
         (architecture==Arch::kRiscV64 && (cc=="riscv64"||cc=="riscv64f"||cc=="riscv64d"));
-    if((!cc.empty()&&!riscvConvention) || prototype.variadic)return false;
+    // Naming the target's own default convention changes no storage.
+    std::string defaultConvention;
+    const bool isDefault=!cc.empty() && defaultAbiConvention(architecture,&defaultConvention).ok() && cc==defaultConvention;
+    // Integers of a hard-float ARM image use the core registers of the base convention.
+    const bool windows=cc=="windows64" && architecture==Arch::kX86_64;
+    const bool hardFloat=cc=="aapcs32-vfp" && (architecture==Arch::kArm32||architecture==Arch::kThumb);
+    if((!cc.empty()&&!riscvConvention&&!isDefault&&!windows&&!hardFloat) || prototype.variadic)return false;
     const auto scalar=[](const std::string& type){const auto t=localTypeExpression(type);return t=="void"||t=="char"||t=="bool"||t.find('*')!=std::string::npos||t=="u8"||t=="u16"||t=="u32"||t=="u64"||t=="i8"||t=="i16"||t=="i32"||t=="i64";};
     if(!scalar(prototype.returnType))return false;
-    size_t slots=architecture==Arch::kX86_64 ? 6 : architecture==Arch::kArm32||architecture==Arch::kThumb ? 4 : architecture==Arch::kX86_32 ? 0 : 8;
+    size_t slots=windows ? 4 : architecture==Arch::kX86_64 ? 6 : architecture==Arch::kArm32||architecture==Arch::kThumb ? 4 : architecture==Arch::kX86_32 ? 0 : 8;
     if(prototype.parameters.size()>slots)return false;
     const u8 word=architecture==Arch::kX86_32||architecture==Arch::kArm32||architecture==Arch::kThumb||architecture==Arch::kRiscV32?4:8;
     DataTypeManager types(word);

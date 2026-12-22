@@ -77,9 +77,12 @@ struct Reader {
         bool isSigned = false;
         switch (encoding & 0x0f) {
             case 0x00:
+                // A distance as wide as an address goes backwards by wrapping (Mach-O writes 0x10).
+                isSigned = application != 0;
                 if (pointerWidth == 8) { if (!fixed(&raw)) return false; }
                 else if (pointerWidth == 4) {
-                    u32 value = 0; if (!fixed(&value)) return false; raw = value;
+                    u32 value = 0; if (!fixed(&value)) return false;
+                    raw = isSigned ? static_cast<u64>(static_cast<i64>(static_cast<i32>(value))) : value;
                 } else return false;
                 break;
             case 0x01: if (!leb(false, &raw)) return false; break;
@@ -330,6 +333,8 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
     }
     std::sort(frames.begin(), frames.end(), [](const UnwindFrame& a, const UnwindFrame& b) { return a.entry != b.entry ? a.entry < b.entry : a.fde < b.fde; });
     if (notes && rejected) notes->push_back(".eh_frame: excluded " + std::to_string(rejected) + " unsupported/invalid CIE/FDE records; no CFI execution or guessed roots");
+    // Four bytes are the terminator every link has. More than that without one record is damage.
+    if (notes && frames.empty() && !rejected && section.size() > 8) notes->push_back(".eh_frame: the section has " + std::to_string(section.size()) + " bytes and no record before its terminator");
     *out = std::move(frames);
     return Status::success();
 }
@@ -337,8 +342,27 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
 std::vector<UnwindFrame> collectUnwindFrames(const ElfImage& image, size_t maxEntries, std::vector<std::string>* warnings) {
     std::vector<UnwindFrame> frames;
     const auto* section = image.findSection(".eh_frame");
-    if (!section) section = image.findSection("__eh_frame"); // Mach-O section uses the same EH record format.
-    if (!section) return frames;
+    if (!section) section = image.findSection("__TEXT,__eh_frame"); // Mach-O section uses the same EH record format.
+    if (!section) {
+        // No section table: the search table still names every record, so the records it covers are the extent.
+        const ByteView header = image.memory().viewAt(image.ehFrameHeaderAddress(), image.ehFrameHeaderSize());
+        std::vector<UnwindFunctionRoot> roots;
+        if (!image.ehFrameHeaderSize() || header.size() != image.ehFrameHeaderSize() ||
+            !parseEhFrameHeader(header, image.ehFrameHeaderAddress(), image.memory(), image.pointerSize(), maxEntries, &roots).ok() || roots.empty()) return frames;
+        Reader reader{header, image.ehFrameHeaderAddress(), image.memory(), static_cast<size_t>(image.pointerSize()), 1};
+        u8 encoding = 0; Address first = 0, last = 0; u32 length = 0;
+        if (!reader.fixed(&encoding)) return frames;
+        reader.cursor = 4;
+        if (!reader.encoded(encoding, false, &first)) return frames;
+        for (const auto& root : roots) last = std::max(last, root.fde);
+        if (last < first || !image.memory().readInt(last, &length) || length == 0xffffffff) return frames;
+        const u64 size = last - first + 4 + length;
+        const ByteView records = image.memory().viewAt(first, size);
+        if (records.size() != size) return frames;
+        const auto status = parseEhFrameSection(records, first, image.memory(), image.pointerSize(), maxEntries, &frames, warnings);
+        if (!status.ok() && warnings) warnings->push_back(status.message());
+        return frames;
+    }
     const ByteView bytes = image.memory().viewAt(section->addr, section->data.size());
     if (bytes.size() != section->data.size()) {
         if (warnings) warnings->push_back(".eh_frame: section is not fully file-backed in one mapped segment; excluded");
@@ -358,6 +382,13 @@ std::vector<UnwindFunctionRoot> collectUnwindRoots(
         const Status status = bytes.size() == section->data.size()
             ? parseEhFrameHeader(bytes, section->addr, image.memory(), image.pointerSize(), maxEntries, &roots)
             : malformed("section is not fully file-backed in one mapped segment");
+        if (!status.ok() && warnings) warnings->push_back(status.message());
+        if (status.ok() && !roots.empty()) return roots;
+    } else if (image.ehFrameHeaderSize()) {
+        const ByteView bytes = image.memory().viewAt(image.ehFrameHeaderAddress(), image.ehFrameHeaderSize());
+        const Status status = bytes.size() == image.ehFrameHeaderSize()
+            ? parseEhFrameHeader(bytes, image.ehFrameHeaderAddress(), image.memory(), image.pointerSize(), maxEntries, &roots)
+            : malformed("PT_GNU_EH_FRAME is not file-backed");
         if (!status.ok() && warnings) warnings->push_back(status.message());
         if (status.ok() && !roots.empty()) return roots;
     }

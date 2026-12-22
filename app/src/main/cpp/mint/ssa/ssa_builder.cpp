@@ -68,8 +68,9 @@ constexpr size_t kMaxIntrinsicClobbers = 1000000;
 
 class Builder {
 public:
-    Builder(const IrFunction& input, SsaFunction* output, SsaBuildStats* stats)
-        : input_(input), output_(output), stats_(stats) {}
+    Builder(const IrFunction& input, SsaFunction* output, SsaBuildStats* stats,
+            std::vector<SsaRegisterRead>* dispatchReads)
+        : input_(input), output_(output), stats_(stats), dispatchReads_(dispatchReads) {}
 
     Status run();
 
@@ -78,6 +79,7 @@ private:
     SsaFunction* output_;
     SsaBuildStats localStats_;
     SsaBuildStats* stats_ = nullptr;
+    std::vector<SsaRegisterRead>* dispatchReads_ = nullptr;
 
     Dominance dominance_;
     std::vector<u32> variableForBlock_;
@@ -137,7 +139,7 @@ Status Builder::validateInput() const {
             return accessIsWholeUnit(input_.arch, node.offset, node.size);
         };
         if (!check(insn.dest) || !check(insn.a) || !check(insn.b) || !check(insn.c) ||
-            std::any_of(insn.tailInputs.begin(),insn.tailInputs.end(),[&](const auto& input){return !check(input);})) {
+            std::any_of(insn.callInputs.begin(),insn.callInputs.end(),[&](const auto& input){return !check(input);})) {
             return Status::error(
                 ErrorCode::kBadFormat,
                 "register access is not a whole storage unit; normalize before SSA");
@@ -211,7 +213,11 @@ Status Builder::collectClobbers() {
     // Only registers the function already mentions are worth clobbering: a register
     // never read or written anywhere has no variable, and inventing one would place
     // phis for a value nothing can observe.
-    for (const Varnode& unit : abiCallerSavedRegisters(input_.arch)) {
+    for (const Varnode& unit : abiCallerSavedRegisters(input_.arch, input_.windowsAbi)) {
+        // AAPCS64 keeps the low 64 bits of v8 to v15. A caller that follows it never
+        // reads the upper halves after a call, so the register survives as a whole.
+        if (input_.arch == Arch::kAArch64 && unit.size == 16 &&
+            unit.offset >= arm64::kVn(8) && unit.offset <= arm64::kVn(15)) continue;
         const VarKey key{unit.space, unit.offset, unit.size};
         const auto found = variableIds_.find(key);
         if (found != variableIds_.end()) callerSaved_.push_back(found->second);
@@ -258,7 +264,7 @@ void Builder::computeVariableLiveness() {
         const IrBlock& block = input_.blocks[b];
         for (u32 i = 0; i < block.insnCount; ++i) {
             const IrInsn& insn = input_.insns[block.firstInsn + i];
-            for (unsigned slot = 0; slot < 3+insn.tailInputs.size(); ++slot) {
+            for (unsigned slot = 0; slot < 3+insn.callInputs.size(); ++slot) {
                 const Varnode& source = insn.source(slot);
                 if (!source.valid() || source.isConstant()) continue;
                 const u32 variable = variableFor(source, false);
@@ -495,6 +501,8 @@ void Builder::renameBlock(u32 block) {
     const IrBlock& inputBlock = input_.blocks[block];
     SsaBlock& outputBlock = output_->blocks[block];
     outputBlock.firstInsn = static_cast<u32>(output_->insns.size());
+    const bool dispatches = dispatchReads_ != nullptr && inputBlock.insnCount != 0 &&
+        input_.insns[inputBlock.firstInsn + inputBlock.insnCount - 1].op == MintOp::kBranchInd;
     bool exceptionFilled = inputBlock.exceptionSuccessors.empty();
     for (u32 i = 0; i < inputBlock.insnCount; ++i) {
         const IrInsn& inputInsn = input_.insns[inputBlock.firstInsn + i];
@@ -510,8 +518,13 @@ void Builder::renameBlock(u32 block) {
             const SsaId use = read(inputInsn.source(slot));
             insn.use[slot] = use;
             if (use != kNoValue) ++output_->values[use].uses;
+            if (!dispatches || use == kNoValue || !inputInsn.source(slot).isRegister()) continue;
+            // Only what the register held before the instruction started.
+            const SsaValue& value = output_->values[use];
+            if (value.def != SsaDef::kInsn || output_->insns[value.defIndex].address != inputInsn.address)
+                dispatchReads_->push_back({block, inputInsn.address, inputInsn.source(slot), use});
         }
-        for(const auto& input:inputInsn.tailInputs){const auto use=read(input);insn.tailInputs.push_back(use);if(use!=kNoValue)++output_->values[use].uses;}
+        for(const auto& input:inputInsn.callInputs){const auto use=read(input);insn.callInputs.push_back(use);if(use!=kNoValue)++output_->values[use].uses;}
         const u32 instructionIndex = static_cast<u32>(output_->insns.size());
         if (inputInsn.dest.valid() && !inputInsn.dest.isConstant()) {
             const u32 variable = variableFor(inputInsn.dest, true);
@@ -632,7 +645,7 @@ void Builder::simplifyAliases() {
 
     for (SsaInsn& insn : output_->insns) {
         for (SsaId& use : insn.use) use = findAlias(use, &parent);
-        for(auto& use:insn.tailInputs)use=findAlias(use,&parent);
+        for(auto& use:insn.callInputs)use=findAlias(use,&parent);
     }
     for (SsaPhi& phi : output_->phis) {
         for (SsaId& arg : phi.args) arg = findAlias(arg, &parent);
@@ -641,6 +654,7 @@ void Builder::simplifyAliases() {
     // definition as ordinary operands before removing copy/phi aliases.
     for(auto& returned:output_->returnValues)returned.second=findAlias(returned.second,&parent);
     for(auto& returned:output_->abiReturnValues)returned.value=findAlias(returned.value,&parent);
+    if(dispatchReads_)for(auto& item:*dispatchReads_)item.value=findAlias(item.value,&parent);
 }
 
 void Builder::recalculateUses() {
@@ -649,7 +663,7 @@ void Builder::recalculateUses() {
         for (SsaId use : insn.use) {
             if (use != kNoValue && use < output_->values.size()) ++output_->values[use].uses;
         }
-        for(auto use:insn.tailInputs)if(use<output_->values.size())++output_->values[use].uses;
+        for(auto use:insn.callInputs)if(use<output_->values.size())++output_->values[use].uses;
     }
     for (const SsaPhi& phi : output_->phis) {
         for (SsaId arg : phi.args) {
@@ -673,6 +687,7 @@ Status Builder::run() {
     }
     *output_ = SsaFunction();
     if (stats_ != nullptr) *stats_ = {};
+    if (dispatchReads_ != nullptr) dispatchReads_->clear();
     const Status inputStatus = validateInput();
     if (!inputStatus.ok()) return inputStatus;
 
@@ -680,6 +695,7 @@ Status Builder::run() {
     output_->name = input_.name;
     output_->arch = input_.arch;
     output_->byteOrder = input_.byteOrder;
+    output_->windowsAbi = input_.windowsAbi;
     output_->machineInsnCount = input_.machineInsnCount;
     output_->intrinsicCount = input_.intrinsicCount;
     output_->intrinsicNames = input_.intrinsicNames;
@@ -706,6 +722,8 @@ Status Builder::run() {
             graph[i].push_back(edge.target);
     }
     dominance_ = computeDominance(graph);
+    if (!dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
+        return Status::error(ErrorCode::kBadFormat, "the entry block of the IR has a predecessor");
     for (size_t i = 0; i < output_->blocks.size(); ++i) {
         output_->blocks[i].predecessors = dominance_.predecessors[i];
     }
@@ -717,7 +735,7 @@ Status Builder::run() {
                 const u32 variable = variableFor(insn.dest, true);
                 defBlocks_[variable].insert(block.id);
             }
-            for (unsigned slot = 0; slot < 3+insn.tailInputs.size(); ++slot) {
+            for (unsigned slot = 0; slot < 3+insn.callInputs.size(); ++slot) {
                 if (insn.source(slot).valid() && !insn.source(slot).isConstant()) {
                     variableFor(insn.source(slot), true);
                 }
@@ -744,8 +762,9 @@ Status Builder::run() {
 
 }  // namespace
 
-Status buildSsa(const IrFunction& function, SsaFunction* out, SsaBuildStats* stats) {
-    Builder builder(function, out, stats);
+Status buildSsa(const IrFunction& function, SsaFunction* out, SsaBuildStats* stats,
+                std::vector<SsaRegisterRead>* dispatchReads) {
+    Builder builder(function, out, stats, dispatchReads);
     return builder.run();
 }
 

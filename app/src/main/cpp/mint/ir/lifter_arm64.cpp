@@ -60,6 +60,13 @@ private:
     /// for nearly every AArch64 data-processing instruction.
     u8 operationWidth() const {
         if (opCount() == 0) return 8;
+        // The zero registers are not storage, but their name still states the width:
+        // `str wzr, [x0]` writes four bytes.
+        for (unsigned i = 0; i < opCount() && i < 2 && op(i).type == AARCH64_OP_REG; ++i) {
+            if (op(i).reg == AARCH64_REG_WZR) return 4;
+            if (op(i).reg == AARCH64_REG_XZR) return 8;
+            if (registerFromCapstone(Arch::kAArch64, op(i).reg).valid()) break;
+        }
         const Varnode dest = op(0).type == AARCH64_OP_REG
                                  ? registerFromCapstone(Arch::kAArch64, op(0).reg)
                                  : Varnode::invalid();
@@ -349,6 +356,12 @@ private:
             return Varnode::invalid();
         }
         if (operand.type != AARCH64_OP_REG) return Varnode::invalid();
+        if (operand.vector_index >= 0) {
+            // One element of a vector, as in `fmul s0, s1, v2.s[1]`.
+            const Varnode whole = vectorRegister(operand.reg);
+            if (!whole.valid() || (size != 4 && size != 8) || unsigned(operand.vector_index) >= 16u / size) return Varnode::invalid();
+            return extractLane(whole, size, unsigned(operand.vector_index));
+        }
         return b_.resize(readReg(operand.reg, size), size, false);
     }
 
@@ -407,6 +420,22 @@ private:
             setFloatCompareFlags(packed);
             return;
         }
+        if ((mnemonic == "fccmp" || mnemonic == "fccmpe") && opCount() >= 3 && op(2).type == AARCH64_OP_IMM) {
+            const Varnode compared = b_.newTemp(4), chosen = b_.newTemp(4);
+            const Varnode holds = condition(detail_.cc);
+            b_.emit(MintOp::kFloatCmp, compared, readFpOperand(0, width), readFpOperand(1, width));
+            b_.emit(MintOp::kSelect, chosen, holds, compared, Varnode::constant((u64(op(2).imm) & 15) << 28, 4));
+            setFloatCompareFlags(chosen);
+            return;
+        }
+        if ((mnemonic == "fmla" || mnemonic == "fmls") && opCount() == 3 && (width == 4 || width == 8)) {
+            Varnode n = readFpOperand(1, width);
+            const Varnode m = readFpOperand(2, width);
+            if (!n.valid() || !m.valid()) return b_.emitIntrinsic(u16(insn_.id));
+            if (mnemonic == "fmls") n = b_.unary(MintOp::kFloatNeg, n, width);
+            writeReg(op(0).reg, b_.ternary(MintOp::kFloatFma, n, m, readFpOperand(0, width)));
+            return;
+        }
         if (mnemonic == "fmov") {
             if (opCount() < 2) return b_.emitIntrinsic(u16(insn_.id));
             const Varnode value = readFpOperand(1, width);
@@ -432,6 +461,38 @@ private:
             return;
         }
 
+        if (mnemonic == "fnmul" && opCount() == 3) {
+            const Varnode product = b_.binary(MintOp::kFloatMul, readFpOperand(1, width), readFpOperand(2, width));
+            writeReg(op(0).reg, b_.unary(MintOp::kFloatNeg, product, width));
+            return;
+        }
+        if ((mnemonic == "fmadd" || mnemonic == "fmsub" || mnemonic == "fnmadd" || mnemonic == "fnmsub") &&
+            opCount() == 4 && (width == 4 || width == 8)) {
+            // One rounding: +-(n * m) +- a, with the signs applied to the operands.
+            Varnode n = readFpOperand(1, width), addend = readFpOperand(3, width);
+            const Varnode m = readFpOperand(2, width);
+            if (mnemonic == "fmsub" || mnemonic == "fnmadd") n = b_.unary(MintOp::kFloatNeg, n, width);
+            if (mnemonic[1] == 'n') addend = b_.unary(MintOp::kFloatNeg, addend, width);
+            writeReg(op(0).reg, b_.ternary(MintOp::kFloatFma, n, m, addend));
+            return;
+        }
+        if ((mnemonic == "fmin" || mnemonic == "fmax" || mnemonic == "fminnm" || mnemonic == "fmaxnm") &&
+            opCount() == 3 && (width == 4 || width == 8)) {
+            writeReg(op(0).reg, floatMinMax(mnemonic, readFpOperand(1, width), readFpOperand(2, width)));
+            return;
+        }
+        if (mnemonic == "fcsel" && opCount() >= 3) {
+            const Varnode chosen = b_.newTemp(width);
+            b_.emit(MintOp::kSelect, chosen, condition(detail_.cc), readFpOperand(1, width), readFpOperand(2, width));
+            writeReg(op(0).reg, chosen);
+            return;
+        }
+        if ((mnemonic == "add" || mnemonic == "sub") && opCount() == 3 && width == 8) {
+            writeReg(op(0).reg, b_.binary(mnemonic == "add" ? MintOp::kAdd : MintOp::kSub,
+                                          readFpOperand(1, width), readFpOperand(2, width)));
+            return;
+        }
+
         MintOp unaryOpCode = MintOp::kInvalid;
         if (mnemonic == "fsqrt") unaryOpCode = MintOp::kFloatSqrt;
         if (mnemonic == "fabs") unaryOpCode = MintOp::kFloatAbs;
@@ -440,6 +501,21 @@ private:
             const Varnode value = readFpOperand(1, width);
             if (!value.valid()) return b_.emitIntrinsic(u16(insn_.id));
             writeReg(op(0).reg, b_.unary(unaryOpCode, value, width));
+            return;
+        }
+
+        if (const int mode = roundingMode(mnemonic, "frint"); mode >= 0 && opCount() == 2) {
+            const Varnode value = readFpOperand(1, width);
+            if (!value.valid() || (width != 4 && width != 8)) return b_.emitIntrinsic(u16(insn_.id));
+            writeReg(op(0).reg, b_.binary(MintOp::kFloatRound, value, Varnode::constant(u64(mode), 1)));
+            return;
+        }
+        if (const int mode = roundingMode(mnemonic, "fcvt"); mode >= 0 && opCount() == 2 && op(1).type == AARCH64_OP_REG) {
+            const u8 size = registerFromCapstone(Arch::kAArch64, op(1).reg).size;
+            const Varnode value = size == 4 || size == 8 ? readFpOperand(1, size) : Varnode::invalid();
+            if (!value.valid() || (width != 4 && width != 8)) return b_.emitIntrinsic(u16(insn_.id));
+            const Varnode rounded = b_.binary(MintOp::kFloatRound, value, Varnode::constant(u64(mode), 1));
+            writeReg(op(0).reg, b_.unary(mnemonic.back() == 'u' ? MintOp::kFloatToIntU : MintOp::kFloatToInt, rounded, width));
             return;
         }
 
@@ -456,6 +532,21 @@ private:
             writeReg(op(0).reg, b_.unary(conversion, source, width));
             return;
         }
+        // Fixed point: the integer counts units of 2^-bits. Scaling by a power of two is
+        // exact, so the conversion stays the only rounding step.
+        if (conversion != MintOp::kInvalid && opCount() == 3 && op(1).type == AARCH64_OP_REG && op(2).type == AARCH64_OP_IMM) {
+            const u8 size = registerFromCapstone(Arch::kAArch64, op(1).reg).size;
+            const bool toFloat = conversion == MintOp::kIntToFloat || conversion == MintOp::kIntToFloatU;
+            const u8 floatSize = toFloat ? width : size;
+            const u64 bits = u64(op(2).imm);
+            const Varnode source = size == 4 || size == 8 ? readFpOperand(1, size) : Varnode::invalid();
+            if (!source.valid() || (width != 4 && width != 8) || bits == 0 || bits > 64) return b_.emitIntrinsic(u16(insn_.id));
+            const u64 exponent = (floatSize == 4 ? 127 : 1023) + (toFloat ? u64(0) - bits : bits);
+            const Varnode scale = Varnode::constant(exponent << (floatSize == 4 ? 23 : 52), floatSize);
+            writeReg(op(0).reg, toFloat ? b_.binary(MintOp::kFloatMul, b_.unary(conversion, source, width), scale)
+                                        : b_.unary(conversion, b_.binary(MintOp::kFloatMul, source, scale), width));
+            return;
+        }
         if (mnemonic == "fcvt" && opCount() == 2 && op(1).type==AARCH64_OP_REG) {
             const auto sourceView=registerFromCapstone(Arch::kAArch64,op(1).reg);
             if((width!=4&&width!=8)||(sourceView.size!=4&&sourceView.size!=8))return b_.emitIntrinsic(u16(insn_.id));
@@ -467,11 +558,40 @@ private:
         b_.emitIntrinsic(u16(insn_.id));
     }
 
+    /// The kFloatRound mode of FRINT<r> and FCVT<r>S/U, or -1. FRINTI and FRINTX use the
+    /// current mode, which is taken to be the default one.
+    static int roundingMode(const std::string& mnemonic, const std::string& family) {
+        const bool converts = family == "fcvt";
+        if (mnemonic.size() != family.size() + (converts ? 2 : 1) || mnemonic.compare(0, family.size(), family) != 0 ||
+            (converts && mnemonic.back() != 's' && mnemonic.back() != 'u')) return -1;
+        switch (mnemonic[family.size()]) {
+            case 'n': return 0;
+            case 'm': return 1;
+            case 'p': return 2;
+            case 'a': return 4;
+            case 'z': return converts ? -1 : 3;  // FCVTZ* needs no separate rounding.
+            case 'i': case 'x': return converts ? -1 : 0;
+            default: return -1;
+        }
+    }
+
+    /// The base register update of a pre- or post-indexed access.
+    void updateBase(const cs_aarch64_op& memOperand, bool postIndex, const Varnode& address) {
+        if (memOperand.mem.base == AARCH64_REG_INVALID) return;
+        if (!postIndex) {
+            // Pre-indexed: the updated base is exactly the address already
+            // computed, so reusing it saves recomputing base+disp.
+            writeReg(memOperand.mem.base, address);
+            return;
+        }
+        // Post-indexed: the address was the unmodified base, so the update has to be
+        // computed.
+        const Varnode base = readReg(memOperand.mem.base, 8);
+        writeReg(memOperand.mem.base, b_.binary(MintOp::kAdd, base,
+            Varnode::constant(static_cast<u64>(memOperand.mem.disp), 8)));
+    }
+
     void vectorMemory(bool isLoad) {
-        const std::string mnemonic(insn_.mnemonic);
-        // Structure/interleaved and post-indexed vector memory operations have
-        // lane/stride/base effects not represented by sequential full-Q slots.
-        if((mnemonic!="ldr"&&mnemonic!="ldur"&&mnemonic!="str"&&mnemonic!="stur"&&mnemonic!="ldp"&&mnemonic!="stp") || insn_.detail->writeback)return b_.emitIntrinsic(u16(insn_.id));
         unsigned memIndex = opCount();
         for (unsigned i = 0; i < opCount(); ++i) {
             if (op(i).type == AARCH64_OP_MEM) {
@@ -480,7 +600,19 @@ private:
             }
         }
         if (memIndex >= opCount()) return b_.emitIntrinsic(u16(insn_.id));
-        const Varnode address = memoryAddress(op(memIndex), true);
+        const bool writeback = insn_.detail->writeback;
+        const bool postIndex = writeback && detail_.post_index;
+        const Varnode address = memoryAddress(op(memIndex), !postIndex);
+        // LDR Q moves one 128-bit value; LD1 and ST1 move elements, lane 0 at the lowest
+        // address. The two differ on a big-endian target.
+        const bool elements = insn_.id == AARCH64_INS_LD1 || insn_.id == AARCH64_INS_ST1;
+        const auto ordered = [&](const Varnode& value, unsigned i) {
+            const u8 lane = elements && b_.function()->byteOrder == ByteOrder::kBig ? laneBytesFrom(op(i).vas) : 0;
+            if (lane == 0) return value;
+            std::vector<unsigned> indices;
+            for (unsigned n = 0; n < 16; ++n) indices.push_back(16 - lane - n / lane * lane + n % lane);
+            return shuffle(value, value, indices);
+        };
         for (unsigned i = 0; i < memIndex; ++i) {
             const Varnode reg = vectorRegister(op(i).reg);
             if (!reg.valid()) return b_.emitIntrinsic(u16(insn_.id));
@@ -492,114 +624,456 @@ private:
             if (isLoad) {
                 const Varnode value = b_.newTemp(16);
                 b_.emit(MintOp::kVectorLoad, value, slotAddress);
-                writeVectorReg(op(i).reg, value);
+                writeVectorReg(op(i).reg, ordered(value, i));
             } else {
                 b_.emit(MintOp::kVectorStore, Varnode::invalid(), slotAddress,
-                        reg);
+                        ordered(reg, i));
             }
         }
+        if (writeback) updateBase(op(memIndex), postIndex, address);
+    }
+
+    // ------------------------------------------------------------------ lanes
+
+    Varnode lane128(MintOp operation, u8 lane, const Varnode& a, const Varnode& c = Varnode::invalid()) {
+        return b_.vector(operation, lane, a, c);
+    }
+    Varnode extractLane(const Varnode& vector, u8 lane, unsigned index) {
+        return b_.vector(MintOp::kVectorExtract, lane, vector, Varnode::constant(index, 1), Varnode::invalid(), lane);
+    }
+    Varnode insertLane(const Varnode& vector, u8 lane, unsigned index, const Varnode& value) {
+        return b_.vector(MintOp::kVectorInsert, lane, vector, value, Varnode::constant(index, 1));
+    }
+    Varnode splat(u64 value, u8 lane) {
+        if (lane < 8) value &= (u64(1) << (lane * 8)) - 1;
+        return b_.vector(MintOp::kVectorSplat, lane, Varnode::constant(value, lane));
+    }
+    Varnode invert(const Varnode& value) { return b_.unary(MintOp::kNot, value, 16); }
+    /// The upper 64 bits moved down, which is what the "2" forms read.
+    Varnode upperHalf(const Varnode& value) { return b_.binary(MintOp::kShrU, value, Varnode::constant(64, 1)); }
+
+    /// Bytes of b:a picked by index; 32 and above give zero.
+    Varnode shuffle(const Varnode& a, const Varnode& c, const std::vector<unsigned>& indices) {
+        u64 half[2] = {0, 0};
+        for (unsigned n = 0; n < 16; ++n) {
+            const u64 index = n < indices.size() ? indices[n] : 0xff;
+            half[n / 8] |= index << (n % 8 * 8);
+        }
+        const Varnode low = b_.resize(Varnode::constant(half[0], 8), 16, false);
+        return b_.vector(MintOp::kVectorShuffle, 1, a, c, insertLane(low, 8, 1, Varnode::constant(half[1], 8)));
+    }
+    /// Whole lanes of b:a. Lane numbers from `perRegister` on select from `c`.
+    Varnode shuffleLanes(const Varnode& a, const Varnode& c, u8 lane, unsigned perRegister,
+                         const std::vector<unsigned>& picks) {
+        std::vector<unsigned> bytes;
+        for (unsigned pick : picks)
+            for (unsigned n = 0; n < lane; ++n)
+                bytes.push_back(pick < perRegister ? pick * lane + n : 16 + (pick - perRegister) * lane + n);
+        return shuffle(a, c, bytes);
+    }
+
+    /// Writes a vector result. A 64-bit arrangement clears the upper half.
+    void writeArrangement(const Varnode& value, unsigned bytes) {
+        writeVectorReg(op(0).reg, bytes == 16 ? value : b_.resize(b_.resize(value, 8, false), 16, false));
+    }
+
+    unsigned laneCount(unsigned index) const { return static_cast<unsigned>(op(index).vas) >> 8; }
+
+    /// A vector source: a register, one element repeated, or an immediate repeated.
+    Varnode laneOperand(unsigned index, u8 lane) {
+        if (index >= opCount()) return Varnode::invalid();
+        const cs_aarch64_op& operand = op(index);
+        if (operand.type == AARCH64_OP_IMM) return splat(static_cast<u64>(operand.imm), lane);
+        if (operand.type == AARCH64_OP_FP) return operand.fp == 0 ? splat(0, lane) : Varnode::invalid();
+        if (operand.type != AARCH64_OP_REG) return Varnode::invalid();
+        const Varnode whole = vectorRegister(operand.reg);
+        if (!whole.valid() || operand.vector_index < 0) return whole;
+        if (static_cast<unsigned>(operand.vector_index) >= 16u / lane) return Varnode::invalid();
+        return b_.vector(MintOp::kVectorSplat, lane, extractLane(whole, lane, unsigned(operand.vector_index)));
+    }
+
+    /// fmin, fmax and their "nm" forms on the bits of one pair of numbers.
+    Varnode floatMinMax(const std::string& mnemonic, const Varnode& a, const Varnode& c) {
+        const bool maximum = mnemonic.rfind("fmax", 0) == 0;
+        const Varnode less = b_.binary(MintOp::kFloatLess, a, c), equal = b_.binary(MintOp::kFloatEqual, a, c);
+        const auto choose = [&](const Varnode& condition, const Varnode& yes, const Varnode& no) {
+            const Varnode result = b_.newTemp(a.size);
+            b_.emit(MintOp::kSelect, result, condition, yes, no);
+            return result;
+        };
+        // Equal numbers differ in the sign of zero at most: +0 is the larger.
+        const Varnode same = b_.binary(maximum ? MintOp::kAnd : MintOp::kOr, a, c);
+        const Varnode ordered = choose(equal, same, maximum ? choose(less, c, a) : choose(less, a, c));
+        // Adding propagates a NaN from either side.
+        Varnode unordered = b_.binary(MintOp::kFloatAdd, a, c);
+        if (mnemonic.rfind("fmaxnm", 0) == 0 || mnemonic.rfind("fminnm", 0) == 0) {
+            // A quiet NaN on one side only gives the number on the other side.
+            const Varnode quiet = Varnode::constant(a.size == 4 ? 0x00400000ull : 0x0008000000000000ull, a.size);
+            const auto quietNan = [&](const Varnode& value) {
+                return b_.binary(MintOp::kAnd, b_.binary(MintOp::kFloatUnordered, value, value),
+                                 b_.binary(MintOp::kNotEqual, b_.binary(MintOp::kAnd, value, quiet), zero(a.size)));
+            };
+            const auto number = [&](const Varnode& value) { return b_.binary(MintOp::kFloatEqual, value, value); };
+            unordered = choose(b_.binary(MintOp::kAnd, quietNan(a), number(c)), c,
+                               choose(b_.binary(MintOp::kAnd, quietNan(c), number(a)), a, unordered));
+        }
+        return choose(b_.binary(MintOp::kFloatUnordered, a, c), unordered, ordered);
+    }
+
+    /// Every arrangement of the common integer and floating-point lane instructions.
+    /// Returns false, having emitted nothing, for one it does not know.
+    bool liftLanes(std::string mnemonic) {
+        if (opCount() < 2 || op(0).type != AARCH64_OP_REG || op(1).type == AARCH64_OP_MEM) return false;
+        for (unsigned n = 0; n < opCount(); ++n)
+            if (op(n).type != AARCH64_OP_REG && op(n).type != AARCH64_OP_IMM && op(n).type != AARCH64_OP_FP) return false;
+        const bool shifted = op(1).shift.type != AARCH64_SFT_INVALID;
+        const u8 sourceLane = op(1).type == AARCH64_OP_REG ? laneBytesFrom(op(1).vas) : 0;
+        const bool element1 = op(1).type == AARCH64_OP_REG && op(1).vector_index >= 0;
+
+        // Moves of one element.
+        if (mnemonic == "mov" || mnemonic == "ins" || mnemonic == "fmov" || mnemonic == "umov" || mnemonic == "smov") {
+            if (opCount() != 2 || op(1).type != AARCH64_OP_REG) return false;
+            if (element1 && (!sourceLane || sourceLane > 8 || unsigned(op(1).vector_index) >= 16u / sourceLane)) return false;
+            if (op(0).vector_index >= 0) {
+                const u8 lane = laneBytesFrom(op(0).vas);
+                if (!lane || lane > 8 || unsigned(op(0).vector_index) >= 16u / lane) return false;
+                if (element1 && sourceLane != lane) return false;
+                const Varnode value = element1 ? extractLane(vectorRegister(op(1).reg), lane, unsigned(op(1).vector_index))
+                                               : b_.resize(readReg(op(1).reg, lane), lane, false);
+                writeVectorReg(op(0).reg, insertLane(vectorRegister(op(0).reg), lane, unsigned(op(0).vector_index), value));
+                return true;
+            }
+            if (!element1) return false;
+            const Varnode target = registerFromCapstone(Arch::kAArch64, op(0).reg);
+            if (!target.valid() || target.size > 8) return false;
+            const Varnode value = extractLane(vectorRegister(op(1).reg), sourceLane, unsigned(op(1).vector_index));
+            writeReg(op(0).reg, b_.resize(value, target.size, mnemonic == "smov"));
+            return true;
+        }
+
+        // Reductions to a scalar register.
+        const Varnode target = registerFromCapstone(Arch::kAArch64, op(0).reg);
+        const unsigned count1 = laneCount(1);
+        if (laneCount(0) == 0) {
+            if (opCount() != 2 || !target.valid() || target.size > 8 || !sourceLane || !count1 || element1) return false;
+            Varnode value = vectorRegister(op(1).reg);
+            if (mnemonic == "faddp" || mnemonic == "addp") {
+                if (count1 != 2) return false;
+                writeReg(op(0).reg, b_.binary(mnemonic == "addp" ? MintOp::kAdd : MintOp::kFloatAdd,
+                                              extractLane(value, sourceLane, 0), extractLane(value, sourceLane, 1)));
+                return true;
+            }
+            static const std::unordered_map<std::string, MintOp> kReductions = {
+                {"addv", MintOp::kVectorAdd}, {"uaddlv", MintOp::kVectorAdd}, {"saddlv", MintOp::kVectorAdd},
+                {"umaxv", MintOp::kVectorMaxU}, {"uminv", MintOp::kVectorMinU},
+                {"smaxv", MintOp::kVectorMaxS}, {"sminv", MintOp::kVectorMinS}};
+            const auto found = kReductions.find(mnemonic);
+            if (found == kReductions.end()) return false;
+            u8 lane = sourceLane;
+            unsigned bytes = lane * count1;
+            if (mnemonic[1] == 'a' && mnemonic != "addv") {  // uaddlv, saddlv
+                if (lane > 4) return false;
+                const MintOp extend = mnemonic[0] == 's' ? MintOp::kVectorExtendS : MintOp::kVectorExtendU;
+                const Varnode low = lane128(extend, lane, value);
+                value = bytes == 16 ? lane128(MintOp::kVectorAdd, lane * 2, low, lane128(extend, lane, upperHalf(value))) : low;
+                lane *= 2;
+                bytes = 16;
+            }
+            for (unsigned width = bytes / 2; width >= lane; width /= 2)
+                value = lane128(found->second, lane, value, b_.binary(MintOp::kShrU, value, Varnode::constant(width * 8, 1)));
+            writeReg(op(0).reg, extractLane(value, lane, 0));
+            return true;
+        }
+
+        const u8 lane = laneBytesFrom(op(0).vas);
+        const unsigned count = laneCount(0), bytes = lane * count;
+        if (!lane || lane > 8 || (bytes != 8 && bytes != 16) || op(0).vector_index >= 0) return false;
+
+        // Constants.
+        if (mnemonic == "movi" || mnemonic == "mvni" || mnemonic == "dup" ||
+            ((mnemonic == "orr" || mnemonic == "bic") && opCount() == 2 && op(1).type == AARCH64_OP_IMM)) {
+            Varnode value;
+            if (op(1).type == AARCH64_OP_IMM) {
+                if (shifted && (op(1).shift.type != AARCH64_SFT_LSL || op(1).shift.value >= lane * 8u)) return false;
+                value = splat(static_cast<u64>(op(1).imm) << (shifted ? op(1).shift.value : 0), lane);
+            } else if (element1) {
+                value = laneOperand(1, lane);
+            } else {
+                value = b_.vector(MintOp::kVectorSplat, lane, b_.resize(readReg(op(1).reg, lane), lane, false));
+            }
+            if (!value.valid()) return false;
+            if (mnemonic == "mvni") value = invert(value);
+            if (mnemonic == "orr") value = b_.binary(MintOp::kOr, vectorRegister(op(0).reg), value);
+            if (mnemonic == "bic") value = b_.binary(MintOp::kAnd, vectorRegister(op(0).reg), invert(value));
+            writeArrangement(value, bytes);
+            return true;
+        }
+        if (shifted || op(1).type != AARCH64_OP_REG) return false;
+
+        const Varnode destination = vectorRegister(op(0).reg);
+        const bool three = opCount() == 3;
+        const auto finish = [&](const Varnode& value) { writeArrangement(value, bytes); return true; };
+
+        // Bitwise forms, whatever the arrangement says.
+        if (three && op(2).type == AARCH64_OP_REG) {
+            const Varnode a = vectorRegister(op(1).reg), c = vectorRegister(op(2).reg);
+            if (mnemonic == "and") return finish(b_.binary(MintOp::kAnd, a, c));
+            if (mnemonic == "orr") return finish(b_.binary(MintOp::kOr, a, c));
+            if (mnemonic == "eor") return finish(b_.binary(MintOp::kXor, a, c));
+            if (mnemonic == "bic") return finish(b_.binary(MintOp::kAnd, a, invert(c)));
+            if (mnemonic == "orn") return finish(b_.binary(MintOp::kOr, a, invert(c)));
+            const auto mix = [&](const Varnode& mask, const Varnode& ones, const Varnode& zeros) {
+                return finish(b_.binary(MintOp::kOr, b_.binary(MintOp::kAnd, ones, mask),
+                                        b_.binary(MintOp::kAnd, zeros, invert(mask))));
+            };
+            if (mnemonic == "bsl") return mix(destination, a, c);
+            if (mnemonic == "bit") return mix(c, a, destination);
+            if (mnemonic == "bif") return mix(c, destination, a);
+        }
+        if (opCount() == 2 && (mnemonic == "not" || mnemonic == "mvn")) return finish(invert(vectorRegister(op(1).reg)));
+
+        // Lane-wise integer forms with operands of the destination arrangement.
+        static const std::unordered_map<std::string, MintOp> kLaneOps = {
+            {"add", MintOp::kVectorAdd}, {"sub", MintOp::kVectorSub}, {"mul", MintOp::kVectorMul},
+            {"mla", MintOp::kVectorMul}, {"mls", MintOp::kVectorMul}, {"cmeq", MintOp::kVectorCmpEq},
+            {"cmgt", MintOp::kVectorCmpGtS}, {"smin", MintOp::kVectorMinS}, {"smax", MintOp::kVectorMaxS},
+            {"umin", MintOp::kVectorMinU}, {"umax", MintOp::kVectorMaxU}};
+        const auto laneOp = kLaneOps.find(mnemonic);
+        const bool compares = mnemonic.rfind("cm", 0) == 0;
+        if (three && (laneOp != kLaneOps.end() || compares)) {
+            const Varnode a = laneOperand(1, lane), c = laneOperand(2, lane);
+            if (!a.valid() || !c.valid() || sourceLane != lane) return false;
+            if (mnemonic == "mla") return finish(lane128(MintOp::kVectorAdd, lane, destination, lane128(MintOp::kVectorMul, lane, a, c)));
+            if (mnemonic == "mls") return finish(lane128(MintOp::kVectorSub, lane, destination, lane128(MintOp::kVectorMul, lane, a, c)));
+            if (laneOp != kLaneOps.end()) return finish(lane128(laneOp->second, lane, a, c));
+            if (mnemonic == "cmlt") return finish(lane128(MintOp::kVectorCmpGtS, lane, c, a));
+            if (mnemonic == "cmge") return finish(invert(lane128(MintOp::kVectorCmpGtS, lane, c, a)));
+            if (mnemonic == "cmle") return finish(invert(lane128(MintOp::kVectorCmpGtS, lane, a, c)));
+            if (mnemonic == "cmhs") return finish(lane128(MintOp::kVectorCmpEq, lane, lane128(MintOp::kVectorMaxU, lane, a, c), a));
+            if (mnemonic == "cmhi") return finish(invert(lane128(MintOp::kVectorCmpEq, lane, lane128(MintOp::kVectorMinU, lane, a, c), a)));
+            if (mnemonic == "cmtst") return finish(invert(lane128(MintOp::kVectorCmpEq, lane, b_.binary(MintOp::kAnd, a, c), splat(0, lane))));
+            return false;
+        }
+        if (opCount() == 2 && sourceLane == lane && (mnemonic == "neg" || mnemonic == "abs")) {
+            const Varnode a = vectorRegister(op(1).reg);
+            const Varnode negative = lane128(MintOp::kVectorSub, lane, splat(0, lane), a);
+            return finish(mnemonic == "neg" ? negative : lane128(MintOp::kVectorMaxS, lane, a, negative));
+        }
+        if (opCount() == 2 && mnemonic == "cnt" && lane == 1) {
+            const auto down = [&](const Varnode& value, unsigned by) {
+                return lane128(MintOp::kVectorShrU, 1, value, Varnode::constant(by, 1));
+            };
+            const auto masked = [&](const Varnode& value, u64 mask) { return b_.binary(MintOp::kAnd, value, splat(mask, 1)); };
+            const Varnode a = vectorRegister(op(1).reg);
+            const Varnode pairs = lane128(MintOp::kVectorSub, 1, a, masked(down(a, 1), 0x55));
+            const Varnode nibbles = lane128(MintOp::kVectorAdd, 1, masked(pairs, 0x33), masked(down(pairs, 2), 0x33));
+            return finish(masked(lane128(MintOp::kVectorAdd, 1, nibbles, down(nibbles, 4)), 0x0f));
+        }
+        if (three && op(2).type == AARCH64_OP_IMM && sourceLane == lane &&
+            (mnemonic == "shl" || mnemonic == "ushr" || mnemonic == "sshr" || mnemonic == "usra" || mnemonic == "ssra")) {
+            const MintOp shift = mnemonic == "shl" ? MintOp::kVectorShl : mnemonic[0] == 'u' ? MintOp::kVectorShrU : MintOp::kVectorShrS;
+            const Varnode value = lane128(shift, lane, vectorRegister(op(1).reg), Varnode::constant(u64(op(2).imm), 1));
+            return finish(mnemonic.substr(2) == "ra" ? lane128(MintOp::kVectorAdd, lane, destination, value) : value);
+        }
+
+        // Permutations.
+        const auto everyLane = [&](auto pick) {
+            std::vector<unsigned> picks;
+            for (unsigned n = 0; n < count; ++n) picks.push_back(pick(n));
+            return picks;
+        };
+        if (three && op(2).type == AARCH64_OP_REG && sourceLane == lane && op(2).vector_index < 0) {
+            const Varnode a = vectorRegister(op(1).reg), c = vectorRegister(op(2).reg);
+            const unsigned second = !mnemonic.empty() && mnemonic.back() == '2';
+            const std::string family = mnemonic.substr(0, 3);
+            const auto permuted = [&](auto pick) { return finish(shuffleLanes(a, c, lane, count, everyLane(pick))); };
+            if (mnemonic == "zip1" || mnemonic == "zip2")
+                return permuted([&](unsigned n) { return n / 2 + second * (count / 2) + (n & 1) * count; });
+            if (mnemonic == "uzp1" || mnemonic == "uzp2") return permuted([&](unsigned n) { return n * 2 + second; });
+            if (mnemonic == "trn1" || mnemonic == "trn2")
+                return permuted([&](unsigned n) { return (n & ~1u) + second + (n & 1) * count; });
+            static const std::unordered_map<std::string, MintOp> kPairwise = {
+                {"addp", MintOp::kVectorAdd}, {"smaxp", MintOp::kVectorMaxS}, {"sminp", MintOp::kVectorMinS},
+                {"umaxp", MintOp::kVectorMaxU}, {"uminp", MintOp::kVectorMinU}};
+            const auto pairwise = kPairwise.find(mnemonic);
+            if (pairwise != kPairwise.end()) {
+                const Varnode even = shuffleLanes(a, c, lane, count, everyLane([](unsigned n) { return n * 2; }));
+                const Varnode odd = shuffleLanes(a, c, lane, count, everyLane([](unsigned n) { return n * 2 + 1; }));
+                return finish(lane128(pairwise->second, lane, even, odd));
+            }
+        }
+        if (mnemonic == "ext" && opCount() == 4 && lane == 1 && op(3).type == AARCH64_OP_IMM && u64(op(3).imm) < bytes)
+            return finish(shuffleLanes(vectorRegister(op(1).reg), vectorRegister(op(2).reg), 1, bytes,
+                                       everyLane([&](unsigned n) { return n + unsigned(op(3).imm); })));
+        if (opCount() == 2 && (mnemonic == "rev16" || mnemonic == "rev32" || mnemonic == "rev64")) {
+            const unsigned group = (mnemonic == "rev16" ? 2 : mnemonic == "rev32" ? 4 : 8) / lane;
+            if (group < 2) return false;
+            const Varnode a = vectorRegister(op(1).reg);
+            return finish(shuffleLanes(a, a, lane, 16, everyLane([&](unsigned n) { return n / group * group + group - 1 - n % group; })));
+        }
+        if (mnemonic == "tbl" && lane == 1 && (three || opCount() == 4)) {
+            const unsigned last = opCount() - 1;
+            if (op(last).type != AARCH64_OP_REG || (!three && op(2).type != AARCH64_OP_REG)) return false;
+            return finish(b_.vector(MintOp::kVectorShuffle, 1, vectorRegister(op(1).reg),
+                                    three ? splat(0, 1) : vectorRegister(op(2).reg), vectorRegister(op(last).reg)));
+        }
+
+        // Forms that change the lane width. The "2" forms use the upper half of the
+        // narrow register.
+        const bool upper = !mnemonic.empty() && mnemonic.back() == '2';
+        if (upper) mnemonic.pop_back();
+        if ((mnemonic == "xtn" || mnemonic == "shrn") && lane < 8 && (upper ? bytes == 16 : bytes == 8)) {
+            Varnode wide = vectorRegister(op(1).reg);
+            if (mnemonic == "shrn") {
+                if (!three || op(2).type != AARCH64_OP_IMM) return false;
+                wide = lane128(MintOp::kVectorShrU, lane * 2, wide, Varnode::constant(u64(op(2).imm), 1));
+            } else if (opCount() != 2) {
+                return false;
+            }
+            const unsigned perRegister = 16 / lane;
+            std::vector<unsigned> picks;
+            for (unsigned n = 0; upper && n < perRegister / 2; ++n) picks.push_back(n);
+            for (unsigned n = 0; n < perRegister / 2; ++n) picks.push_back(perRegister + n * 2);
+            writeVectorReg(op(0).reg, shuffleLanes(destination, wide, lane, perRegister, picks));
+            return true;
+        }
+        if (lane >= 2 && bytes == 16) {
+            const u8 narrow = lane / 2;
+            const auto widened = [&](unsigned index, bool isSigned) {
+                Varnode value = laneOperand(index, narrow);
+                if (value.valid() && upper && op(index).vector_index < 0) value = upperHalf(value);
+                return value.valid() ? lane128(isSigned ? MintOp::kVectorExtendS : MintOp::kVectorExtendU, narrow, value) : value;
+            };
+            const bool isSigned = !mnemonic.empty() && mnemonic[0] == 's';
+            if ((mnemonic == "ushll" || mnemonic == "sshll" || mnemonic == "uxtl" || mnemonic == "sxtl" || mnemonic == "shll") &&
+                sourceLane == narrow) {
+                const Varnode value = widened(1, isSigned && mnemonic != "shll");
+                const u64 by = three ? u64(op(2).imm) : 0;
+                return finish(by ? lane128(MintOp::kVectorShl, lane, value, Varnode::constant(by, 1)) : value);
+            }
+            if (three && op(2).type == AARCH64_OP_REG && (mnemonic[0] == 's' || mnemonic[0] == 'u')) {
+                const std::string kind = mnemonic.substr(1);
+                if (kind == "addw" || kind == "subw") {
+                    if (sourceLane != lane) return false;
+                    return finish(lane128(kind == "addw" ? MintOp::kVectorAdd : MintOp::kVectorSub, lane,
+                                          vectorRegister(op(1).reg), widened(2, isSigned)));
+                }
+                const bool product = kind == "mull" || kind == "mlal" || kind == "mlsl";
+                if ((product || kind == "addl" || kind == "subl") && sourceLane == narrow) {
+                    const Varnode a = widened(1, isSigned), c = widened(2, isSigned);
+                    if (!a.valid() || !c.valid()) return false;
+                    const Varnode value = lane128(product ? MintOp::kVectorMul : kind == "addl" ? MintOp::kVectorAdd : MintOp::kVectorSub,
+                                                  lane, a, c);
+                    if (kind == "mlal") return finish(lane128(MintOp::kVectorAdd, lane, destination, value));
+                    if (kind == "mlsl") return finish(lane128(MintOp::kVectorSub, lane, destination, value));
+                    return finish(value);
+                }
+            }
+        }
+        if (upper) mnemonic.push_back('2');
+
+        // Floating point, one lane at a time.
+        if (lane != 4 && lane != 8) return false;
+        const auto eachLane = [&](auto compute) {
+            std::vector<Varnode> values;
+            for (unsigned n = 0; n < count; ++n) values.push_back(compute(n));
+            Varnode result = splat(0, lane);
+            for (unsigned n = 0; n < count; ++n) result = insertLane(result, lane, n, values[n]);
+            writeVectorReg(op(0).reg, result);
+            return true;
+        };
+        static const std::unordered_map<std::string, MintOp> kUnaryFp = {
+            {"fneg", MintOp::kFloatNeg}, {"fabs", MintOp::kFloatAbs}, {"fsqrt", MintOp::kFloatSqrt},
+            {"scvtf", MintOp::kIntToFloat}, {"ucvtf", MintOp::kIntToFloatU},
+            {"fcvtzs", MintOp::kFloatToInt}, {"fcvtzu", MintOp::kFloatToIntU}};
+        const auto unaryFp = kUnaryFp.find(mnemonic);
+        if (opCount() == 2 && unaryFp != kUnaryFp.end() && sourceLane == lane) {
+            const Varnode a = vectorRegister(op(1).reg);
+            return eachLane([&](unsigned n) { return b_.unary(unaryFp->second, extractLane(a, lane, n), lane); });
+        }
+        const int frint = roundingMode(mnemonic, "frint"), fcvt = roundingMode(mnemonic, "fcvt");
+        if (opCount() == 2 && (frint >= 0 || fcvt >= 0) && sourceLane == lane) {
+            const Varnode a = vectorRegister(op(1).reg);
+            return eachLane([&](unsigned n) {
+                const Varnode rounded = b_.binary(MintOp::kFloatRound, extractLane(a, lane, n), Varnode::constant(u64(frint >= 0 ? frint : fcvt), 1));
+                return frint >= 0 ? rounded : b_.unary(mnemonic.back() == 'u' ? MintOp::kFloatToIntU : MintOp::kFloatToInt, rounded, lane);
+            });
+        }
+        if (opCount() == 2 && (mnemonic == "fcvtl" || mnemonic == "fcvtl2") && lane == 8) {
+            const Varnode a = vectorRegister(op(1).reg);
+            return eachLane([&](unsigned n) { return b_.unary(MintOp::kFloatConvert, extractLane(a, 4, n + (upper ? 2 : 0)), 8); });
+        }
+        if (opCount() == 2 && (mnemonic == "fcvtn" || mnemonic == "fcvtn2") && lane == 4) {
+            const Varnode a = vectorRegister(op(1).reg);
+            const Varnode low = b_.unary(MintOp::kFloatConvert, extractLane(a, 8, 0), 4);
+            const Varnode high = b_.unary(MintOp::kFloatConvert, extractLane(a, 8, 1), 4);
+            const unsigned at = upper ? 2 : 0;
+            writeVectorReg(op(0).reg, insertLane(insertLane(upper ? destination : splat(0, 4), 4, at, low), 4, at + 1, high));
+            return true;
+        }
+        static const std::unordered_map<std::string, MintOp> kBinaryFp = {
+            {"fadd", MintOp::kFloatAdd}, {"fsub", MintOp::kFloatSub}, {"fmul", MintOp::kFloatMul}, {"fdiv", MintOp::kFloatDiv}};
+        const auto binaryFp = kBinaryFp.find(mnemonic);
+        const bool minMax = mnemonic == "fmin" || mnemonic == "fmax" || mnemonic == "fminnm" || mnemonic == "fmaxnm";
+        const bool fused = mnemonic == "fmla" || mnemonic == "fmls";
+        const bool fpCompare = mnemonic == "fcmeq" || mnemonic == "fcmgt" || mnemonic == "fcmge" || mnemonic == "fcmlt" || mnemonic == "fcmle";
+        if (three && sourceLane == lane && (binaryFp != kBinaryFp.end() || minMax || fused || fpCompare || mnemonic == "faddp")) {
+            const Varnode a = laneOperand(1, lane), c = laneOperand(2, lane);
+            if (!a.valid() || !c.valid()) return false;
+            return eachLane([&](unsigned n) {
+                if (mnemonic == "faddp") {
+                    const Varnode source = n < count / 2 ? a : c;
+                    const unsigned first = n % (count / 2) * 2;
+                    return b_.binary(MintOp::kFloatAdd, extractLane(source, lane, first), extractLane(source, lane, first + 1));
+                }
+                Varnode x = extractLane(a, lane, n), y = extractLane(c, lane, n);
+                if (binaryFp != kBinaryFp.end()) return b_.binary(binaryFp->second, x, y);
+                if (minMax) return floatMinMax(mnemonic, x, y);
+                if (fused) {
+                    if (mnemonic == "fmls") x = b_.unary(MintOp::kFloatNeg, x, lane);
+                    return b_.ternary(MintOp::kFloatFma, x, y, extractLane(destination, lane, n));
+                }
+                if (mnemonic == "fcmgt" || mnemonic == "fcmge") std::swap(x, y);
+                Varnode holds = b_.binary(mnemonic == "fcmeq" ? MintOp::kFloatEqual : MintOp::kFloatLess, x, y);
+                if (mnemonic == "fcmge" || mnemonic == "fcmle") holds = b_.binary(MintOp::kOr, holds, b_.binary(MintOp::kFloatEqual, x, y));
+                const Varnode mask = b_.newTemp(lane);
+                b_.emit(MintOp::kSelect, mask, holds, Varnode::constant(lane == 4 ? 0xffffffffull : ~u64(0), lane), zero(lane));
+                return mask;
+            });
+        }
+        return false;
     }
 
     void liftVector() {
         const std::string mnemonic(insn_.mnemonic);
-        if(mnemonic=="fadd"||mnemonic=="fsub"||mnemonic=="fmul")return b_.emitIntrinsic(u16(insn_.id));
-        // The current lane IR is full 128-bit only. A 64-bit arrangement also
-        // clears the upper half, and cannot be silently widened to more lanes.
-        if(opCount() && op(0).vas!=AARCH64LAYOUT_INVALID && (static_cast<unsigned>(op(0).vas)>>8)*laneBytesFrom(op(0).vas)!=16)return b_.emitIntrinsic(u16(insn_.id));
-        if (mnemonic == "ldr" || mnemonic == "ldur" || mnemonic == "ldp" ||
-            mnemonic == "ld1" ||
-            mnemonic.rfind("ld1", 0) == 0 || mnemonic.rfind("ld2", 0) == 0 ||
-            mnemonic.rfind("ld3", 0) == 0 || mnemonic.rfind("ld4", 0) == 0) {
-            vectorMemory(true);
-            return;
-        }
-        if (mnemonic == "str" || mnemonic == "stur" || mnemonic == "stp" ||
-            mnemonic == "st1" ||
-            mnemonic.rfind("st1", 0) == 0 || mnemonic.rfind("st2", 0) == 0 ||
-            mnemonic.rfind("st3", 0) == 0 || mnemonic.rfind("st4", 0) == 0) {
-            vectorMemory(false);
-            return;
-        }
-        if ((mnemonic == "add" || mnemonic == "sub" || mnemonic == "mul") &&
-            opCount() >= 3) {
-            const Varnode a = vectorRegister(op(1).reg);
-            const Varnode c = vectorRegister(op(2).reg);
-            if (!a.valid() || !c.valid()) return b_.emitIntrinsic(u16(insn_.id));
-            const MintOp operation = mnemonic == "add" || mnemonic == "fadd"
-                                         ? MintOp::kVectorAdd
-                                         : (mnemonic == "sub" || mnemonic == "fsub"
-                                                ? MintOp::kVectorSub
-                                                               : MintOp::kVectorMul);
-            // `add v0.4s` and `add v0.16b` are different arithmetic and used to lift
-            // identically. Without an arrangement there is nothing to record, so the
-            // instruction stays an intrinsic rather than becoming a vector op that
-            // does not say what it operates on.
+        // `fmul s0, s1, v2.s[1]`: a scalar operation that reads one element.
+        if ((mnemonic == "fmul" || mnemonic == "fmla" || mnemonic == "fmls") && laneCount(0) == 0 &&
+            op(0).vector_index < 0 && opCount() == 3 && op(2).vector_index >= 0) return liftFloating();
+        if (mnemonic == "ld1r" && opCount() == 2 && !insn_.detail->writeback) {
             const u8 lane = laneBytesFrom(op(0).vas);
-            if (lane == 0) return b_.emitIntrinsic(u16(insn_.id));
-            writeVectorReg(op(0).reg, b_.vector(operation, lane, a, c));
-            return;
-        }
-        if (mnemonic == "dup" || mnemonic == "movi") {
-            if (opCount() < 2) return b_.emitIntrinsic(u16(insn_.id));
-            const u8 lane=laneBytesFrom(op(0).vas);
-            if(!lane || lane>8)return b_.emitIntrinsic(u16(insn_.id));
-            Varnode source;
-            if (op(1).type == AARCH64_OP_REG) {
-                if(op(1).vector_index>=0) {
-                    const auto vector=vectorRegister(op(1).reg);if(!vector.valid() || static_cast<unsigned>(op(1).vector_index)>=16/lane)return b_.emitIntrinsic(u16(insn_.id));
-                    source=b_.vector(MintOp::kVectorExtract,lane,vector,Varnode::constant(op(1).vector_index,1),Varnode::invalid(),lane);
-                } else source=b_.resize(readReg(op(1).reg,lane),lane,false);
+            const unsigned bytes = lane * laneCount(0);
+            if (lane && lane <= 8 && (bytes == 8 || bytes == 16)) {
+                const Varnode loaded = b_.newTemp(lane);
+                b_.emit(MintOp::kLoad, loaded, memoryAddress(op(1), true));
+                writeArrangement(b_.vector(MintOp::kVectorSplat, lane, loaded), bytes);
+                return;
             }
-            if (op(1).type == AARCH64_OP_IMM) {
-                if(op(1).shift.type!=AARCH64_SFT_INVALID && op(1).shift.type!=AARCH64_SFT_LSL)return b_.emitIntrinsic(u16(insn_.id));
-                if(op(1).shift.value>=lane*8)return b_.emitIntrinsic(u16(insn_.id));
-                u64 immediate=static_cast<u64>(op(1).imm)<<op(1).shift.value;
-                if(lane<8)immediate&=(u64{1}<<(lane*8))-1;
-                source=Varnode::constant(immediate,lane);
-            }
-            if (!source.valid()) return b_.emitIntrinsic(u16(insn_.id));
-            writeVectorReg(op(0).reg, b_.vector(MintOp::kVectorSplat,lane,source));
-            return;
         }
-        if (mnemonic == "tbl" || mnemonic == "tbx" || mnemonic == "uzp1" ||
-            mnemonic == "uzp2" || mnemonic == "zip1" || mnemonic == "zip2") {
-            // These are different selectors, not one generic binary shuffle.
-            return b_.emitIntrinsic(u16(insn_.id));
+        const auto whole = [&] {
+            for (unsigned i = 0; i < opCount(); ++i)
+                if (op(i).type == AARCH64_OP_REG && (op(i).vector_index >= 0 || laneBytesFrom(op(i).vas) * laneCount(i) != 16)) return false;
+            return true;
+        };
+        const bool plainMemory = mnemonic == "ldr" || mnemonic == "ldur" || mnemonic == "ldp" ||
+                                 mnemonic == "str" || mnemonic == "stur" || mnemonic == "stp" ||
+                                 ((mnemonic == "ld1" || mnemonic == "st1") && !insn_.detail->writeback && whole());
+        // Interleaved, single-element and post-indexed structure accesses stay unmodelled.
+        if (plainMemory) return vectorMemory(mnemonic[0] == 'l');
+        if (mnemonic == "mov" && opCount() == 2 && op(1).type == AARCH64_OP_REG && op(0).vector_index < 0 &&
+            op(1).vector_index < 0 && vectorRegister(op(1).reg).valid() && laneCount(0)) {
+            return writeArrangement(vectorRegister(op(1).reg), laneBytesFrom(op(0).vas) * laneCount(0));
         }
-        if (mnemonic == "bit" || mnemonic == "bif") {
-            if (opCount() < 3) return b_.emitIntrinsic(u16(insn_.id));
-            const Varnode dest = vectorRegister(op(0).reg);
-            const Varnode first = vectorRegister(op(1).reg);
-            const Varnode second = vectorRegister(op(2).reg);
-            if (!dest.valid() || !first.valid() || !second.valid()) {
-                return b_.emitIntrinsic(u16(insn_.id));
-            }
-            const Varnode output = vectorRegister(op(0).reg);
-            b_.emit(mnemonic == "bit" ? MintOp::kVectorBit : MintOp::kVectorBif,
-                    output, dest, first, second);
-            return;
-        }
-        if ((mnemonic == "and" || mnemonic == "orr" || mnemonic == "eor" ||
-             mnemonic == "bic") && opCount() >= 3) {
-            const Varnode a = vectorRegister(op(1).reg);
-            const Varnode c = vectorRegister(op(2).reg);
-            if (!a.valid() || !c.valid()) return b_.emitIntrinsic(u16(insn_.id));
-            const MintOp operation = mnemonic == "and" || mnemonic == "bic"
-                                         ? MintOp::kAnd
-                                         : (mnemonic == "orr" ? MintOp::kOr : MintOp::kXor);
-            const Varnode source = mnemonic == "bic"
-                                       ? b_.unary(MintOp::kNot, c, 16)
-                                       : c;
-            writeVectorReg(op(0).reg, b_.binary(operation, a, source));
-            return;
-        }
-        if ((mnemonic == "mov" || mnemonic == "orr") && opCount() == 2) {
-            const Varnode source = vectorRegister(op(1).reg);
-            if (!source.valid()) return b_.emitIntrinsic(u16(insn_.id));
-            writeVectorReg(op(0).reg, source);
-            return;
-        }
-        b_.emitIntrinsic(u16(insn_.id));
+        if (!liftLanes(mnemonic)) b_.emitIntrinsic(u16(insn_.id));
     }
 
     Varnode notBool(const Varnode& value) {
@@ -812,11 +1286,13 @@ private:
                               Varnode::constant(lowMask(fieldWidth, width), width));
         }
 
-        if (signExtend && fieldWidth < registerBits) {
+        // sbfiz has already moved the field, so its sign bit sits above `position`.
+        const unsigned signedBits = fieldWidth + (insertForm ? position : 0);
+        if (signExtend && signedBits < registerBits) {
             // Sign-extending an arbitrary bit width means shifting the field's top
             // bit up to the register's top bit and back down arithmetically; there
             // is no byte-aligned extension that would do it.
-            const unsigned slack = registerBits - fieldWidth;
+            const unsigned slack = registerBits - signedBits;
             const Varnode up = b_.binary(MintOp::kShl, field,
                                          Varnode::constant(slack, 1));
             field = b_.binary(MintOp::kShrS, up, Varnode::constant(slack, 1));
@@ -916,6 +1392,8 @@ private:
         // afterwards; pre-indexed forms use base+displacement for both.
         Varnode address = memoryAddress(memOperand, !postIndex);
 
+        // `ldp x0, x1, [x0]` may name its own base: every read comes before any write.
+        std::vector<Varnode> loadedValues;
         for (unsigned i = 0; i < memIndex; ++i) {
             Varnode slotAddress = address;
             if (i != 0) {
@@ -927,31 +1405,16 @@ private:
                 const u8 registerWidth = dest.valid() ? dest.size : accessBytes;
                 const Varnode loaded = b_.newTemp(accessBytes);
                 b_.emit(MintOp::kLoad, loaded, slotAddress);
-                writeReg(op(i).reg, b_.resize(loaded, registerWidth, signExtend));
+                loadedValues.push_back(b_.resize(loaded, registerWidth, signExtend));
             } else {
                 Varnode value = readReg(op(i).reg, accessBytes);
                 value = b_.resize(value, accessBytes, false);
                 b_.emit(MintOp::kStore, Varnode::invalid(), slotAddress, value);
             }
         }
+        for (unsigned i = 0; i < loadedValues.size(); ++i) writeReg(op(i).reg, loadedValues[i]);
 
-        if (writeback && memOperand.mem.base != AARCH64_REG_INVALID) {
-            if (!postIndex) {
-                // Pre-indexed: the updated base is exactly the address already
-                // computed above, so reusing it saves recomputing base+disp. Worth
-                // doing rather than leaving to a later simplifier — every function
-                // prologue and epilogue in the library is a pre-indexed stp or ldp.
-                writeReg(memOperand.mem.base, address);
-            } else {
-                // Post-indexed: the address was the unmodified base, so the update
-                // has to be computed.
-                const Varnode base = readReg(memOperand.mem.base, 8);
-                const Varnode updated = b_.binary(
-                    MintOp::kAdd, base,
-                    Varnode::constant(static_cast<u64>(memOperand.mem.disp), 8));
-                writeReg(memOperand.mem.base, updated);
-            }
-        }
+        if (writeback) updateBase(memOperand, postIndex, address);
     }
 
     /// csel, csinc, csinv, csneg and the cset family, all of which are a select.
@@ -1120,11 +1583,11 @@ enum class A64Mnemonic {
     kMov, kMovz, kMovk, kMovn, kMvn,
     kAdd, kAdds, kSub, kSubs, kCmp, kCmn, kNeg, kNegs,
     kAnd, kAnds, kOrr, kEor, kTst, kBic, kBics, kOrn, kEon,
-    kLsl, kLsr, kAsr, kRor,
+    kLsl, kLsr, kAsr, kRor, kExtr,
     kMul, kMadd, kMsub, kMneg, kSmull, kUmull, kSmaddl, kUmaddl, kSdiv, kUdiv,
     kUmulh, kSmulh, kAdc, kAdcs, kSbc, kSbcs,
     kUbfx, kSbfx, kUbfiz, kSbfiz, kBfi, kBfxil,
-    kSxtb, kSxth, kSxtw, kUxtb, kUxth, kClz,
+    kSxtb, kSxth, kSxtw, kUxtb, kUxth, kClz, kMrs, kRbit, kRev, kRev16, kRev32,
     kAdr, kAdrp,
     kLdr, kLdrb, kLdrh, kLdrsb, kLdrsh, kLdrsw, kLdp,
     kStr, kStrb, kStrh, kStp,
@@ -1155,6 +1618,7 @@ A64Mnemonic lookupMnemonic(const char* text) {
         {"eon", A64Mnemonic::kEon},
         {"lsl", A64Mnemonic::kLsl},     {"lsr", A64Mnemonic::kLsr},
         {"asr", A64Mnemonic::kAsr},     {"ror", A64Mnemonic::kRor},
+        {"extr", A64Mnemonic::kExtr},
         {"mul", A64Mnemonic::kMul},     {"madd", A64Mnemonic::kMadd},
         {"msub", A64Mnemonic::kMsub},   {"mneg", A64Mnemonic::kMneg},
         {"smull", A64Mnemonic::kSmull}, {"umull", A64Mnemonic::kUmull},
@@ -1169,6 +1633,9 @@ A64Mnemonic lookupMnemonic(const char* text) {
         {"sxtb", A64Mnemonic::kSxtb},   {"sxth", A64Mnemonic::kSxth},
         {"sxtw", A64Mnemonic::kSxtw},   {"uxtb", A64Mnemonic::kUxtb},
         {"uxth", A64Mnemonic::kUxth},   {"clz", A64Mnemonic::kClz},
+        {"mrs", A64Mnemonic::kMrs},
+        {"rbit", A64Mnemonic::kRbit},   {"rev", A64Mnemonic::kRev},
+        {"rev16", A64Mnemonic::kRev16}, {"rev32", A64Mnemonic::kRev32},
         {"adr", A64Mnemonic::kAdr},     {"adrp", A64Mnemonic::kAdrp},
         // The unscaled (ldur/stur) forms differ only in encoding, so they share a
         // handler with the scaled ones.
@@ -1381,6 +1848,20 @@ void Arm64Lifter::lift() {
         case A64Mnemonic::kLsr: shift(MintOp::kShrU); break;
         case A64Mnemonic::kAsr: shift(MintOp::kShrS); break;
         case A64Mnemonic::kRor: shift(MintOp::kRotR); break;
+        case A64Mnemonic::kExtr: {
+            // Bits lsb and up of Rn:Rm. With lsb 0 nothing of Rn takes part.
+            const Varnode high = opCount() == 4 ? readOperand(1, width) : Varnode::invalid();
+            const Varnode low = opCount() == 4 ? readOperand(2, width) : Varnode::invalid();
+            const u64 lsb = opCount() == 4 ? static_cast<u64>(op(3).imm) : 64;
+            if (!high.valid() || !low.valid() || op(3).type != AARCH64_OP_IMM || lsb >= u64(width) * 8) {
+                b_.emitIntrinsic(u16(insn_.id));
+                break;
+            }
+            writeReg(op(0).reg, lsb == 0 ? low : b_.binary(MintOp::kOr,
+                b_.binary(MintOp::kShrU, low, Varnode::constant(lsb, 1)),
+                b_.binary(MintOp::kShl, high, Varnode::constant(u64(width) * 8 - lsb, 1))));
+            break;
+        }
 
         // -- multiply and divide -------------------------------------------
         case A64Mnemonic::kMul: multiplyAccumulate(false, false); break;
@@ -1416,6 +1897,33 @@ void Arm64Lifter::lift() {
         case A64Mnemonic::kUxtb: extend(1, false); break;
         case A64Mnemonic::kUxth: extend(2, false); break;
         case A64Mnemonic::kClz: unaryOp(MintOp::kClz, false); break;
+        case A64Mnemonic::kMrs:
+            if (opCount() != 2 || op(1).type != AARCH64_OP_SYSREG || op(1).sysop.reg.sysreg != AARCH64_SYSREG_TPIDR_EL0) return b_.emitIntrinsic(u16(insn_.id));
+            writeReg(op(0).reg, Varnode::reg(arm64::kTpidr, 8));
+            break;
+        case A64Mnemonic::kRbit: unaryOp(MintOp::kBitReverse, false); break;
+        case A64Mnemonic::kRev: unaryOp(MintOp::kByteSwap, false); break;
+        case A64Mnemonic::kRev16:
+        case A64Mnemonic::kRev32: {
+            // Bytes are reversed inside each halfword or word, not across the register.
+            const Varnode source = opCount() == 2 ? readOperand(1, width) : Varnode::invalid();
+            const bool words = lookupMnemonic(insn_.mnemonic) == A64Mnemonic::kRev32;
+            if (!source.valid() || (words && width != 8)) {
+                b_.emitIntrinsic(u16(insn_.id));
+                break;
+            }
+            if (words) {
+                writeReg(op(0).reg, b_.binary(MintOp::kRotR, b_.unary(MintOp::kByteSwap, source, 8),
+                                              Varnode::constant(32, 1)));
+                break;
+            }
+            const Varnode low = Varnode::constant(width == 8 ? 0x00ff00ff00ff00ffull : 0x00ff00ffull, width);
+            const Varnode eight = Varnode::constant(8, 1);
+            writeReg(op(0).reg, b_.binary(MintOp::kOr,
+                b_.binary(MintOp::kAnd, b_.binary(MintOp::kShrU, source, eight), low),
+                b_.binary(MintOp::kShl, b_.binary(MintOp::kAnd, source, low), eight)));
+            break;
+        }
 
         // -- addresses -----------------------------------------------------
         case A64Mnemonic::kAdr:

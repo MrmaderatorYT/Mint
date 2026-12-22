@@ -177,7 +177,8 @@ def main():
     if args.verify:
         corpus.verify(args.directory.resolve(), args.verify)
     else:
-        corpus.build(args.directory.resolve(), corpus.targets)
+        corpus.build(args.directory.resolve(),
+                     [arch for arch, target in corpus.targets.items() if target["toolchain"] == "android"])
 
 
 if __name__ == "__main__":

@@ -628,9 +628,10 @@
     },
     "windows64": {
       "status": "experimental",
-      "limits": "AMD64 Windows64 declarations with shadow space. Automatic Windows prototype inference is disabled.",
+      "limits": "AMD64 Windows64 declarations with shadow space. Without a declaration, calls and inferred positions use the Windows registers; floating and stack positions are not inferred.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
+        "abi_matrix",
         "analysis_depth",
         "native_loaders",
         "pdb_program_integration"
@@ -659,7 +660,7 @@
     },
     "aapcs32": {
       "status": "experimental",
-      "limits": "Select the base/soft-float convention for proven binaries only. VFP hard-float packing/backfill is unavailable; lifting some VFP opcodes does not implement its ABI.",
+      "limits": "Base (soft-float) convention. An ELF32 image whose EABI5 flags declare hard float selects aapcs32-vfp instead.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "native_isa",
@@ -669,10 +670,11 @@
       "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "aapcs32_vfp": {
-      "status": "unsupported",
-      "limits": "Explicitly rejected by the ABI model; loader, listing and scalar analysis can still open the image.",
+      "status": "experimental",
+      "limits": "Declared f32/f64 scalars and homogeneous aggregates of up to four such members in s0-s15, with gap filling. Half-precision and vector members are rejected. Undeclared functions show no VFP parameters.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
+        "abi_matrix",
         "analysis_depth"
       ],
       "release_observation": "No release qualification."
@@ -729,11 +731,12 @@
     },
     "cfg_x64": {
       "status": "production",
-      "limits": "Bounded ELF64 PIC signed-rel32 switches with proven guards and indices, groups of labels, and supported direct tail transfers. Unknown bounds, unresolved targets or undecodable sites leave incomplete edges. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
-      "source": "app/src/main/cpp/mint/analysis/x86_switch_recovery.cpp",
+      "limits": "Jump tables with proven guards and indices (at most 256 entries), groups of labels, and supported direct tail transfers. Unknown bounds, unresolved targets or undecodable sites leave incomplete edges. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "source": "app/src/main/cpp/mint/analysis/guarded_switch.cpp",
       "suites": [
         "x86_pic_switch",
         "x86_pic_switch_copy_elided_corpus",
+        "switch_matrix",
         "x86_tail_call_compiler_corpus",
         "elf64_reproducibility_x86_64",
         "production_elf64_corpus"

@@ -1024,17 +1024,17 @@ void randomEditSequence(const Fixture& fixture) {
 
     auto operation = [&](u64 pick) -> std::function<Status()> {
         switch (pick % 11) {
-            case 0: return [&] { return session.editAnnotation(kEntry, "patch", kPatched); };
-            case 1: return [&] { return session.editAnnotation(kEntry, "patch", kUncommitted); };
-            case 2: return [&] { return session.editAnnotation(kEntry, "patch", ""); };
-            case 3: return [&] { return session.editAnnotation(kEntry, "comment", "comment " + std::to_string(pick % 7)); };
-            case 4: return [&] { return session.editAnnotation(kEntry, "bookmark", pick % 2 ? "jam" : ""); };
-            case 5: return [&] { return session.editAnnotation(kEntry, "name", pick % 2 ? "renamed" : "sub_entry"); };
-            case 6: return [&] { return session.editAnnotation(kEntry, "prototype", pick % 2 ? "uint64_t(void)" : ""); };
-            case 7: return [&] { return session.editAnnotation(kEntry, "data", "u32"); };
-            case 8: return [&] { return session.editAnnotation(kEntry, "function", "code"); };
-            case 9: return [&] { return pick % 2 ? session.undoEdit(true) : session.undoEdit(false); };
-            default: return [&] { return session.editLocalVariable(kEntry, "x0", pick % 2 ? "count" : "", "u32"); };
+            case 0: return [&, pick] { return session.editAnnotation(kEntry, "patch", kPatched); };
+            case 1: return [&, pick] { return session.editAnnotation(kEntry, "patch", kUncommitted); };
+            case 2: return [&, pick] { return session.editAnnotation(kEntry, "patch", ""); };
+            case 3: return [&, pick] { return session.editAnnotation(kEntry, "comment", "comment " + std::to_string(pick % 7)); };
+            case 4: return [&, pick] { return session.editAnnotation(kEntry, "bookmark", pick % 2 ? "jam" : ""); };
+            case 5: return [&, pick] { return session.editAnnotation(kEntry, "name", pick % 2 ? "renamed" : "sub_entry"); };
+            case 6: return [&, pick] { return session.editAnnotation(kEntry, "prototype", pick % 2 ? "uint64_t(void)" : ""); };
+            case 7: return [&, pick] { return session.editAnnotation(kEntry, "data", "u32"); };
+            case 8: return [&, pick] { return session.editAnnotation(kEntry, "function", "code"); };
+            case 9: return [&, pick] { return pick % 2 ? session.undoEdit(true) : session.undoEdit(false); };
+            default: return [&, pick] { return session.editLocalVariable(kEntry, "x0", pick % 2 ? "count" : "", "u32"); };
         }
     };
 

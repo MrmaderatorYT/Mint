@@ -61,10 +61,10 @@ Status readCodeViewLines(const ElfImage& image,ByteView bytes,ByteView globalStr
                 if(flags&1){fragment.read(cursor+12+u64(count)*8+u64(n)*4,&column);fragment.read(cursor+14+u64(count)*8+u64(n)*4,&columnEnd);
                     if(columnEnd && columnEnd<column)return bad("reversed source columns");}
                 const u32 line=lineFlags&0xffffff;
-                // Special CodeView step-control markers do not denote source lines.
-                if(!line || line==0xfeefee || line==0xf00f00)continue;
+                // Step-control markers are code without a line, as DWARF line 0; the line before must not claim it.
+                const bool hidden=!line || line==0xfeefee || line==0xf00f00;
                 textBytes+=filename->second.size();if(textBytes>8*1024*1024)return bad("source text budget exceeded");
-                rows.push_back({start+code,filename->second,line,column,false});
+                rows.push_back({start+code,filename->second,hidden?0:line,hidden?u16{0}:column,false});
             }
             if(count){if(rows.size()>=100000)return bad("source row budget exceeded");rows.push_back({end,{},0,0,true});}
             cursor+=blockSize;

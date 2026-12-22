@@ -18,9 +18,6 @@ struct IndirectFlowSite {
     Address address = 0;
     bool call = false;
     bool complete = false;
-    // Private discovery proposals must be re-proved with all case bodies before
-    // analysis may publish them as complete. Never persisted as trusted facts.
-    bool discoveryOnly = false;
     // The targets come from a locally proved table but the function around it is
     // not closed yet. They are followed as candidates; the CFG stays incomplete.
     bool candidate = false;

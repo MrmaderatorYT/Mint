@@ -114,7 +114,7 @@ void emit(IrFunction* function, MintOp op, const Varnode& dest = Varnode::invali
 /// read as "nothing happens". If someone adds an opcode and forgets its row, this
 /// fails rather than letting the default silence pass as a proof.
 bool checkEffectTable() {
-    if (!expectEffect(opCount() == unsigned(MintOp::kTailCall) + 1,
+    if (!expectEffect(opCount() == unsigned(MintOp::kFloatRound) + 1,
                       "effect table must stay in step with the opcode enum"))
         return false;
     for (unsigned index = 0; index < opCount(); ++index) {

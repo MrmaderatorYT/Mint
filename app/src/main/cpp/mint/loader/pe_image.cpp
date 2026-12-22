@@ -44,6 +44,7 @@ Status ElfImage::loadPe64(ByteView file) {
     else if (machine == 0xaa64) arch_ = Arch::kAArch64;
     else return Status::error(ErrorCode::kUnsupported, "PE supports x86 PE32, AMD64 and ARM64 PE32+; ARM/Thumb and other Windows ABIs are unsupported");
     if (sectionCount == 0 || sectionCount > 4096) return bad("invalid PE section count");
+    memory_.setWindowsAbi(arch_ == Arch::kX86_64);
     const u64 optional = coff + 20;
     ByteView header = file.subview(optional, optionalSize);
     u16 magic = 0, dllFlags = 0;
@@ -175,6 +176,9 @@ Status ElfImage::loadPe64(ByteView file) {
                     // forwarder string, not a function body.
                     symbol.undefined = target >= exportRva && static_cast<u64>(target) - exportRva < exportSize;
                     symbol.value = symbol.undefined ? 0 : imageBase_ + target;
+                    std::string forwarder;
+                    if (symbol.undefined && stringAtRva(target, &forwarder) && forwarder.find('.') != std::string::npos)
+                        exportForwarders_.emplace(symbol.name, std::move(forwarder));
                     symbol.type = !symbol.undefined && memory_.isExecutable(symbol.value)
                         ? elf::kSttFunc : elf::kSttObject;
                     symbols_.push_back(std::move(symbol));
@@ -333,10 +337,23 @@ Status ElfImage::loadPe64(ByteView file) {
             if (stride == 12) { entries.read(pos + 4, &end); entries.read(pos + 8, &unwind); }
             else {
                 entries.read(pos + 4, &unwind);
-                u32 length = 0;
-                if (unwind & 3) length = ((unwind >> 2) & 0x7ff) * 4;
-                else { u32 header = 0; if (!rvaView(unwind, 4).read(0, &header)) { valid = false; break; } length = (header & 0x3ffff) * 4; }
+                u32 length = 0, record = 0;
+                // Flag 3 and record versions other than 0 are reserved: their length field means nothing here.
+                if (!(unwind & 3) && !rvaView(unwind, 4).read(0, &record)) { valid = false; break; }
+                if ((unwind & 3) == 3 || (!(unwind & 3) && ((record >> 18) & 3) != 0)) {
+                    addWarning("PE ARM64 exception entry has a reserved encoding; no range is taken from it");
+                    continue;
+                }
+                length = unwind & 3 ? ((unwind >> 2) & 0x7ff) * 4 : (record & 0x3ffff) * 4;
                 if (length > imageSize - std::min(begin, imageSize)) { valid = false; break; } end = begin + length;
+                // Code does not run past the end of a function: the last instruction jumps, returns, calls something
+                // that does not return, or traps. A length that says otherwise would cut a body in two.
+                u32 last = 0;
+                if (length >= 4 && rvaView(end - 4, 4).read(0, &last) && (last & 0x7c000000) != 0x14000000 && (last & 0xfe000000) != 0xd6000000 &&
+                    (last & 0xff000000) != 0xd4000000 && (last >> 16) != 0) {
+                    addWarning("PE ARM64 exception entry has a length that contradicts the code; no range is taken from it");
+                    continue;
+                }
             }
             if (!begin || begin >= end || end > imageSize || !memory_.isExecutable(imageBase_ + begin) ||
                 !memory_.isExecutable(imageBase_ + end - 1) ||
@@ -378,7 +395,45 @@ Status ElfImage::loadPe64(ByteView file) {
                 }
                 frame.unwindValidated = structural;
                 if (!structural) addWarning("PE x64 function range retained, but its UNWIND_INFO opcode/handler/chain is malformed or unsupported");
-            } else frame.unwindValidated = (unwind & 3) != 0; // packed ARM64 header is structurally self-contained.
+            } else if (unwind & 3) frame.unwindValidated = true; // The packed ARM64 form has no other data.
+            else {
+                const ByteView info = rvaView(unwind, 8 + 65535 * 4 + 255 * 4 + 8);
+                u32 word = 0, extended = 0;
+                bool structural = info.read(0, &word);
+                u64 cursor = 4;
+                const bool handled = word & (1u << 20), oneEpilog = word & (1u << 21);
+                u32 epilogs = (word >> 22) & 31, codeWords = word >> 27;
+                if (structural && !epilogs && !codeWords) {
+                    structural = info.read(4, &extended) && !(extended >> 24);
+                    epilogs = extended & 0xffff; codeWords = (extended >> 16) & 0xff; cursor = 8;
+                }
+                const u64 scopes = cursor, codeBytes = u64{codeWords} * 4;
+                if (!oneEpilog) cursor += u64{epilogs} * 4;
+                structural = structural && codeBytes && info.covers(cursor, codeBytes + (handled ? 4 : 0));
+                // Every sequence starts on an opcode boundary and reaches an end opcode inside the array.
+                const auto sequence = [&](u64 at) {
+                    while (at < codeBytes) {
+                        const u8 code = info.data()[cursor + at];
+                        if (code == 0xe4 || code == 0xe5) return true;
+                        if (code >= 0xed && code != 0xfc) return false;
+                        at += code < 0xc0 ? 1 : code < 0xe0 || code == 0xe2 ? 2 : code == 0xe0 ? 4 : code == 0xe7 ? 3 : 1;
+                    }
+                    return false;
+                };
+                structural = structural && sequence(0);
+                if (structural && oneEpilog) structural = sequence(epilogs);
+                for (u32 scope = 0; structural && !oneEpilog && scope < epilogs; ++scope) {
+                    u32 epilog = 0; info.read(scopes + u64{scope} * 4, &epilog);
+                    structural = (epilog & 0x3ffff) * 4 < end - begin && sequence(epilog >> 22);
+                }
+                if (structural && handled) {
+                    u32 handler = 0;
+                    structural = info.read(cursor + codeBytes, &handler) && handler < imageSize && memory_.isExecutable(imageBase_ + handler);
+                    if (structural) { frame.handler = imageBase_ + handler; frame.personality = frame.handler; frame.handlerData = imageBase_ + unwind + cursor + codeBytes + 4; }
+                }
+                frame.unwindValidated = structural;
+                if (!structural) addWarning("PE ARM64 function range retained, but its exception record is malformed or unsupported");
+            }
             frames.push_back(std::move(frame));
         }
         if (valid) runtimeFunctions_.insert(runtimeFunctions_.end(), frames.begin(), frames.end());

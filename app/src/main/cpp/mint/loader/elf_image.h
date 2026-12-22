@@ -208,6 +208,15 @@ public:
     /// the disassembly reads `bl <dlopen>`.
     const std::unordered_map<Address, std::string>& pltStubs() const { return pltStubs_; }
 
+    /// Exports that only name a function of another library: PE forwarders ("KERNEL32.Sleep") and
+    /// Mach-O re-exports ("libother.dylib!_name"). Such an export has no address here.
+    const std::unordered_map<std::string, std::string>& exportForwarders() const { return exportForwarders_; }
+
+    /// The source-level name of an external symbol: Mach-O puts one underscore before every C name.
+    std::string sourceName(const std::string& symbol) const {
+        return format_ == ImageFormat::kMachO64 && symbol.size() > 1 && symbol[0] == '_' ? symbol.substr(1) : symbol;
+    }
+
     /// Structural problems found while parsing. Non-fatal by design, but shown
     /// to the user: a library whose section table disagrees with its program
     /// headers has usually been processed by a protector.
@@ -235,6 +244,10 @@ public:
     /// Not a constant: a BTI-enabled AArch64 library uses 24-byte stubs where a
     /// plain one uses 16.
     u64 pltStubStride() const { return pltStride_; }
+
+    /// PT_GNU_EH_FRAME, which survives when the section table does not.
+    Address ehFrameHeaderAddress() const { return ehFrameHeader_; }
+    u64 ehFrameHeaderSize() const { return ehFrameHeaderSize_; }
 
     /// Best available name for `addr`: an exact symbol match, else a
     /// `symbol+offset` form when the address is inside a sized symbol, else
@@ -265,6 +278,13 @@ private:
     /// Locates the PT_DYNAMIC contents, preferring the segment over the
     /// .dynamic section.
     ByteView findDynamicView(ByteView file) const;
+
+    /// Entries of the dynamic symbol table according to the hash tables, 0 when neither says.
+    u64 hashedSymbolCount(Address sysvHash, Address gnuHash) const;
+
+    /// The import slot a PLT stub at `at` jumps through, read from its instructions.
+    /// `length` receives the bytes of the stub.
+    bool stubSlot(Address at, Address* slot, u64* length) const;
 
     /// Reads a symbol table of `count` entries and appends to symbols_.
     void readSymbolTable(ByteView table, ByteView strings, bool fromDynsym);
@@ -322,6 +342,7 @@ private:
     std::vector<Address> initializers_;
     std::vector<Address> finalizers_;
     std::unordered_map<Address, std::string> pltStubs_;
+    std::unordered_map<std::string, std::string> exportForwarders_;
     std::vector<std::string> warnings_;
 
     /// Index into symbols_ of the .dynsym range, so relocations can name their
@@ -346,6 +367,8 @@ private:
     /// Addresses recovered from the dynamic segment, used when the section table
     /// is missing or untrustworthy.
     Address dynStrTabAddr_ = 0;
+    Address ehFrameHeader_ = 0;
+    u64 ehFrameHeaderSize_ = 0;
     u64 dynStrTabSize_ = 0;
     Address dynSymTabAddr_ = 0;
     Address pltGotAddr_ = 0;

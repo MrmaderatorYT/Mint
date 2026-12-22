@@ -98,6 +98,11 @@ function(mint_tool target source)
 endfunction()
 mint_tool(mint_probe probe_main.cpp)
 mint_tool(mint_function_origin_test function_origin_main.cpp)
+mint_tool(mint_isa_inventory isa_inventory_main.cpp)
+mint_tool(mint_machine_execution_test machine_execution_main.cpp)
+mint_tool(mint_abi_matrix_test abi_matrix_main.cpp)
+mint_tool(mint_switch_matrix_test switch_matrix_main.cpp)
+mint_tool(mint_signature_inference_test signature_inference_main.cpp)
 mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_ssa_depth_test ssa_depth_main.cpp)
 mint_tool(mint_perf_test perf_main.cpp)
@@ -150,6 +155,8 @@ mint_tool(mint_riscv_abi_tests riscv_abi_main.cpp)
 mint_tool(mint_aapcs_aggregate_tests aapcs_aggregate_main.cpp)
 mint_tool(mint_memory_phi_tests memory_phi_main.cpp)
 mint_tool(mint_optimization_soundness_test optimization_soundness_main.cpp)
+mint_tool(mint_expression_reduction_test expression_reduction_main.cpp)
+mint_tool(mint_source_navigation_test source_navigation_main.cpp)
 mint_tool(mint_pdb_omap_test pdb_omap_main.cpp)
 mint_tool(mint_arm_vfp_tests arm_vfp_main.cpp)
 mint_tool(mint_debugger_portability_tests debugger_portability_main.cpp)
@@ -165,7 +172,12 @@ mint_tool(mint_x86_tail_call_test x86_tail_call_main.cpp)
 mint_tool(mint_tail_call_state_test tail_call_state_main.cpp)
 mint_tool(mint_tail_call_ir_test tail_call_ir_main.cpp)
 mint_tool(mint_interprocedural_type_session_test interprocedural_type_session_main.cpp)
+mint_tool(mint_prototype_edit_test prototype_edit_main.cpp)
+mint_tool(mint_type_memory_test type_memory_main.cpp)
+mint_tool(mint_memory_dependency_test memory_dependency_main.cpp)
 mint_tool(mint_loader_depth_test loader_depth_main.cpp)
+mint_tool(mint_container_facts container_facts_main.cpp)
+mint_tool(mint_optional_metadata_test optional_metadata_main.cpp)
 mint_tool(mint_security_open_test security_open_main.cpp)
 mint_tool(mint_determinism_test determinism_main.cpp)
 option(MINT_HOST_CORPUS "Generate a reproducible seven-mode native compiler corpus" OFF)
@@ -272,6 +284,12 @@ add_test(NAME stage_boundary_generated_c COMMAND ${CMAKE_COMMAND}
     -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_LIST_DIR}/stage_boundary_c_test.cmake)
 set_tests_properties(stage_boundary_generated_c PROPERTIES TIMEOUT 60)
+add_test(NAME control_flow_random_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_control_flow_ast_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -P ${CMAKE_CURRENT_LIST_DIR}/control_flow_random_test.cmake)
+set_tests_properties(control_flow_random_c PROPERTIES TIMEOUT 600)
 add_test(NAME function_origin COMMAND mint_function_origin_test $<TARGET_FILE:mint_headless>)
 add_dependencies(mint_function_origin_test mint_headless)
 add_test(NAME signature_libraries COMMAND mint_signature_library_test)
@@ -292,6 +310,16 @@ add_test(NAME optimization_soundness_c COMMAND ${CMAKE_COMMAND}
     -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_LIST_DIR}/optimization_soundness_c_test.cmake)
 set_tests_properties(optimization_soundness_c PROPERTIES TIMEOUT 180 LABELS prod006)
+add_test(NAME expression_reduction_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_expression_reduction_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -DCASES=expression-reduction-cases
+    # Random code compares values with themselves and may not read a parameter.
+    "-DALLOWED_WARNINGS=-Wno-tautological-compare$<SEMICOLON>-Wno-tautological-constant-compare$<SEMICOLON>-Wno-unused-parameter$<SEMICOLON>-Wno-type-limits"
+    -P ${CMAKE_CURRENT_LIST_DIR}/optimization_soundness_c_test.cmake)
+set_tests_properties(expression_reduction_c PROPERTIES TIMEOUT 180 LABELS prod006)
+add_test(NAME source_navigation COMMAND mint_source_navigation_test)
 add_test(NAME pdb_omap_mapping COMMAND mint_pdb_omap_test)
 add_test(NAME arm_vfp_semantics COMMAND mint_arm_vfp_tests)
 add_test(NAME debugger_portability COMMAND mint_debugger_portability_tests)
@@ -313,11 +341,20 @@ add_test(NAME tail_call_generated_c COMMAND ${CMAKE_COMMAND}
     -P ${CMAKE_CURRENT_LIST_DIR}/tail_call_c_test.cmake)
 set_tests_properties(tail_call_generated_c PROPERTIES TIMEOUT 60)
 add_test(NAME interprocedural_type_session COMMAND mint_interprocedural_type_session_test)
+add_test(NAME prototype_edit COMMAND mint_prototype_edit_test)
+add_test(NAME type_memory_contract COMMAND mint_type_memory_test)
+add_test(NAME memory_dependencies COMMAND mint_memory_dependency_test)
+add_test(NAME type_memory_generated_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_type_memory_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -P ${CMAKE_CURRENT_LIST_DIR}/type_memory_c_test.cmake)
+set_tests_properties(type_memory_generated_c PROPERTIES TIMEOUT 60)
 set_tests_properties(
     program_platform program_cache program_recovery invalidation program_migration
     program_state
     interprocedural_session_memory interprocedural_memory_effects
-    interprocedural_type_evidence interprocedural_type_session
+    interprocedural_type_evidence interprocedural_type_session prototype_edit
     indirect_flow x86_pic_switch x86_tail_calls tail_call_state
     PROPERTIES LABELS prod003)
 add_custom_target(mint_state_tests DEPENDS
@@ -325,7 +362,7 @@ add_custom_target(mint_state_tests DEPENDS
     mint_invalidation_test
     mint_program_migration_test mint_program_state_test
     mint_interprocedural_session_test mint_interprocedural_memory_tests
-    mint_interprocedural_types_test mint_interprocedural_type_session_test
+    mint_interprocedural_types_test mint_interprocedural_type_session_test mint_prototype_edit_test
     mint_indirect_flow_test mint_x86_switch_test mint_arm64_switch_test mint_x86_tail_call_test mint_tail_call_state_test)
 if(MINT_HOST_CORPUS)
     add_dependencies(mint_state_tests mint_debug_loader_corpus_files)
@@ -343,6 +380,60 @@ if(MINT_HOST_CORPUS)
         set_tests_properties(elf64_production_semantics_${_arch} elf64_reproducibility_${_arch}
             PROPERTIES TIMEOUT 120 LABELS prod004)
     endforeach()
+    # Recovered C against the source it was compiled from, both ISAs, five levels.
+    foreach(_suite IN ITEMS semantic_differential semantic_differential_fp)
+        add_test(NAME ${_suite} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/semantic_differential_test.py" $<TARGET_FILE:mint_headless>
+            "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/${_suite}.c")
+        set_tests_properties(${_suite} PROPERTIES TIMEOUT 600 LABELS prod004)
+    endforeach()
+    add_test(NAME compiler_idioms COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/compiler_idioms_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/compiler_idioms.c")
+    set_tests_properties(compiler_idioms PROPERTIES TIMEOUT 300 LABELS prod004)
+    find_program(MINT_PDBUTIL llvm-pdbutil HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+    if(MINT_PDBUTIL)
+        add_test(NAME pdb_matrix COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pdb_matrix_test.py"
+            $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${MINT_PDBUTIL}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/pdb_matrix.cpp")
+        set_tests_properties(pdb_matrix PROPERTIES TIMEOUT 300 LABELS prod004)
+    endif()
+    add_test(NAME layout_acceptance COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/layout_acceptance_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/layouts.c")
+    set_tests_properties(layout_acceptance PROPERTIES TIMEOUT 300 LABELS prod004)
+    add_test(NAME cxx_layout COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/cxx_layout_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/cxx_layouts.cpp")
+    set_tests_properties(cxx_layout PROPERTIES TIMEOUT 300 LABELS prod004)
+    add_test(NAME dwarf_matrix COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/dwarf_matrix_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/dwarf_matrix.c")
+    set_tests_properties(dwarf_matrix PROPERTIES TIMEOUT 600 LABELS prod004)
+    add_test(NAME source_navigation_compiled COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/source_navigation_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    set_tests_properties(source_navigation_compiled PROPERTIES TIMEOUT 300 LABELS prod004)
+    add_test(NAME local_variables COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/local_variables_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/local_variables.c")
+    set_tests_properties(local_variables PROPERTIES TIMEOUT 900 LABELS prod004)
+    add_test(NAME pseudo_map COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pseudo_map_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/semantic_differential.c")
+    set_tests_properties(pseudo_map PROPERTIES TIMEOUT 300 LABELS prod004)
+    # Lifted code of the same fixtures run in the interpreter, all seven modes.
+    add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
+        $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
+    add_test(NAME isa_inventory COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/isa_inventory_test.py"
+        $<TARGET_FILE:mint_isa_inventory> $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}"
+        "${CORE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/corpus")
+    # Values placed by the ABI model against the code Clang emits for the same prototype.
+    add_test(NAME abi_matrix COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/abi_matrix_test.py"
+        $<TARGET_FILE:mint_abi_matrix_test> "${_mint_corpus_clang}")
+    # Every recovered case label against the block the lifted code really enters.
+    add_test(NAME switch_matrix COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/switch_matrix_test.py"
+        $<TARGET_FILE:mint_switch_matrix_test> "${_mint_corpus_clang}" --host-compiler "${CMAKE_C_COMPILER}")
+    # Signatures inferred without declarations against the storage of the declared types.
+    add_test(NAME signature_inference COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/signature_inference_test.py"
+        $<TARGET_FILE:mint_signature_inference_test> "${_mint_corpus_clang}")
+    add_test(NAME container_matrix COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/container_matrix_test.py"
+        $<TARGET_FILE:mint_container_facts> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/container_matrix.c")
+    add_test(NAME optional_metadata COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/container_matrix_test.py"
+        $<TARGET_FILE:mint_optional_metadata_test> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/container_matrix.c" --damage)
+    set_tests_properties(machine_execution isa_inventory abi_matrix switch_matrix signature_inference container_matrix optional_metadata PROPERTIES TIMEOUT 300 LABELS prod004)
     add_test(NAME x86_pic_switch_compiler_corpus COMMAND mint_x86_switch_test ${MINT_X86_SWITCH_BINARIES})
     add_test(NAME arm64_guarded_switch_compiler_corpus COMMAND mint_arm64_switch_test ${MINT_ARM64_SWITCH_BINARIES})
     add_test(NAME x86_pic_switch_copy_elided_corpus COMMAND mint_x86_switch_test --copy-elided ${MINT_X86_COPY_ELIDED_BINARY})
