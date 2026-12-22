@@ -123,7 +123,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
 - [x] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
 - [x] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
-- [ ] **TYPE-07 / P1:** Стабільні function/local names та code-to-pseudo mapping після локальних правок; cross-navigation до відповідних instructions/IR/CFG nodes. При неоднозначній mapping показувати range/невизначеність.
+- [x] **TYPE-07 / P1:** Стабільні function/local names та code-to-pseudo mapping після локальних правок; cross-navigation до відповідних instructions/IR/CFG nodes. При неоднозначній mapping показувати range/невизначеність.
 
 ### 5.3. Аналіз пам’яті та міжпроцедурні факти
 
@@ -147,7 +147,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
 - [x] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
 - [x] **DBGDATA-05 / P0:** Exception/unwind control flow не губиться при звичайній структуризації. Якщо try/catch reconstruction не доведена, зберігати низькорівневі landing-pad/exception edges та межі підтримки.
-- [ ] **DBGDATA-06 / P1:** Source navigation має працювати з відсутнім source file, кількома compilation units і неоднозначними line ranges. Не відкривати довільні шляхи з metadata автоматично; користувач задає source roots/remapping.
+- [x] **DBGDATA-06 / P1:** Source navigation має працювати з відсутнім source file, кількома compilation units і неоднозначними line ranges. Не відкривати довільні шляхи з metadata автоматично; користувач задає source roots/remapping.
 
 **Приймання:** compiler/linker fixtures із source truth та stripped/debug-sidecar variants; конфлікти user/debug не стирають edits. Повна реконструкція довільних C++ класів, шаблонів та source-level exceptions не є умовою 1.0, але UI не має видавати inventory за повне відновлення класу.
 

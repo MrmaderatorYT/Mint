@@ -51,6 +51,14 @@ public final class FaultDocumentsControl extends ContentProvider {
                 case "grant":
                     getContext().grantUriPermission(TARGET, documentUri(arg), GRANT);
                     break;
+                case "grantTree": {
+                    // What the system picker does when the user chooses a folder.
+                    Uri tree = DocumentsContract.buildTreeDocumentUri(FaultDocumentsProvider.AUTHORITY, FaultDocumentsProvider.ROOT);
+                    getContext().grantUriPermission(TARGET, tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    result.putString("tree", tree.toString());
+                    break;
+                }
                 case "revoke":
                     getContext().revokeUriPermission(TARGET, documentUri(arg), GRANT);
                     break;

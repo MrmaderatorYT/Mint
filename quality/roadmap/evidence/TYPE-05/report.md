@@ -16,8 +16,10 @@ It also checks that a suggestion alone changes nothing, that the accepted type s
 reopening, that a user declaration replaces it, that a taken name is refused, and that one undo removes both the
 type and its use.
 
+`CodeNavigationDeviceTest` accepts a layout on the tablet SM-T720 and removes it with undo.
+
 Defect found and fixed: a variable typed as a pointer was assigned an integer without a conversion where paths
 join and after calls, so the recovered C did not compile.
 
 Limits: pointers kept in stack slots, unaligned fields and parameters with a prototype get no field names this
-way. The Android screen is checked separately. Reviewed only by the author.
+way. Reviewed only by the author.

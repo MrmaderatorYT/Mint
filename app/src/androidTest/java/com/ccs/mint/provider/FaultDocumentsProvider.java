@@ -58,6 +58,9 @@ public final class FaultDocumentsProvider extends DocumentsProvider {
         return roots;
     }
 
+    /** Every document lies in the root, so a grant for the root tree covers all of them. */
+    @Override public boolean isChildDocument(String parent, String id) { return ROOT.equals(parent); }
+
     @Override public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
         MatrixCursor documents = new MatrixCursor(projection == null ? DOCUMENT_COLUMNS : projection);
         if (ROOT.equals(id)) {

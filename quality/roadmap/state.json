@@ -64,8 +64,8 @@
       "status": "open"
     }
   },
-  "revision": 267,
-  "roadmap_sha256": "806b2e938f39e5fa37df9e509020a7238f63a05986582b50a73a2ee96ab46516",
+  "revision": 275,
+  "roadmap_sha256": "6e3c297b7713701f8aad7c7505f680541f7fa8fdee42c831100df3280b3decdf",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
@@ -669,10 +669,29 @@
     },
     "DBGDATA-06": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/DBGDATA-06/report.md",
+        "app/hosttest/source_navigation_test.py",
+        "app/src/androidTest/java/com/ccs/mint/ui/CodeNavigationDeviceTest.java",
+        "docs/production/debug-data.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:53:10+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:53:10+00:00",
+          "note": "",
+          "owner": "source_navigation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Source lines open only from folders that the user chose; missing files, several units and ambiguous lines are handled. Checked on the host and on the tablet SM-T720.",
+      "owner": "source_navigation",
+      "status": "done"
     },
     "DIFF-01": {
       "blocked_by": [],
@@ -1400,9 +1419,23 @@
     "QA-08": {
       "blocked_by": [],
       "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "history": [
+        {
+          "at": "2026-12-22T23:53:10+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:53:10+00:00",
+          "note": "",
+          "owner": "android_matrix",
+          "status": "in_progress"
+        }
+      ],
+      "note": "All arm64 checks pass on the tablet SM-T720. The x86_64 library is built but cannot be started without an x86_64 device or an emulator, and the user excluded emulators. See quality/roadmap/evidence/QA-08/report.md",
+      "owner": "android_matrix",
+      "status": "blocked"
     },
     "QA-09": {
       "blocked_by": [],
@@ -2448,10 +2481,28 @@
     },
     "TYPE-07": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-07/report.md",
+        "app/hosttest/pseudo_map_test.py",
+        "app/src/androidTest/java/com/ccs/mint/ui/CodeNavigationDeviceTest.java"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:53:09+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:53:10+00:00",
+          "note": "",
+          "owner": "source_mapping",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Names survive edits elsewhere; pseudo-C, instructions, IR and blocks lead to each other, with a range where only the block is known. Checked on the host and on the tablet SM-T720.",
+      "owner": "source_mapping",
+      "status": "done"
     },
     "UX-01": {
       "blocked_by": [],
@@ -2517,5 +2568,5 @@
       "status": "pending"
     }
   },
-  "updated": "2026-12-22T23:39:07+00:00"
+  "updated": "2026-12-22T23:53:10+00:00"
 }
