@@ -1,0 +1,185 @@
+{
+ "schema": 1,
+ "inputs": {
+  "aarch64-O2.elf": "825d242ffae7dd52a8f17f26417eda4bd3583e74f4178795104f8022787b8134",
+  "x86_64-O2.elf": "1b5e0fbeaee23d347a5b04e745c28caa5596660359f0ebc4884042f9a67a64fe",
+  "arm-O2.elf": "75d0821e785f119709f87a4a0359721849ab748a5f331f405917640ae4c1fb16",
+  "thumb-O2.elf": "fc7c81b77b8ada6418b11234fb37a00426722cd552b2b9fca01d7199bff4b4dc",
+  "x86_32-O2.elf": "4dab000a314007eb548acbf9fe23ca5e62730ced0920049de8361660ed6673d5",
+  "riscv32-O2.elf": "ad0e2337177b6c25c7ce0c6a38082b6c14dfb4417c95616c531d734642c51066",
+  "riscv64-O2.elf": "bd0efe5faeca063d06b2fda08860d99495b6ec05faa07cebd37b010a4b579132",
+  "upstream/lua-aarch64-stripped.elf": "e4ac57e3b4cd131bcf63511e229d18eef5f87cbce50950ed26178afd409d1181",
+  "upstream/lua-x86_64-stripped.elf": "dc5ec40af6ab650462fd0e7e0a19c9c299fa277c8fa166db5e205dd9a39a5c57",
+  "upstream/llvm-openmp-aarch64-packaged.elf": "55dedb923405c99e208f5d00dc70abe09912b532ff4e1a49d88e7a375dafd20c",
+  "upstream/llvm-openmp-x86_64-packaged.elf": "eca34126ba1252da7f24774cf01a955db56d1db29f006ea13f221a204cfbc3b5",
+  "upstream/llvm-libcxx-aarch64-packaged.elf": "ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2",
+  "upstream/llvm-libcxx-x86_64-packaged.elf": "e4cd73c8a3607269f3be58d15c21f78bff112e27f9398d6261e5f965668f8746"
+ },
+ "coverage": {
+  "aarch64-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 249,
+   "gotos": 0,
+   "casts": 58
+  },
+  "x86_64-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 250,
+   "gotos": 0,
+   "casts": 66
+  },
+  "arm-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 269,
+   "gotos": 0,
+   "casts": 53
+  },
+  "thumb-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 270,
+   "gotos": 0,
+   "casts": 53
+  },
+  "x86_32-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 292,
+   "gotos": 0,
+   "casts": 71
+  },
+  "riscv32-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 257,
+   "gotos": 0,
+   "casts": 46
+  },
+  "riscv64-O2.elf": {
+   "functions": 10,
+   "incomplete": 0,
+   "complete": 8,
+   "partial": 2,
+   "none": 0,
+   "lines": 253,
+   "gotos": 0,
+   "casts": 125
+  },
+  "upstream/lua-aarch64-stripped.elf": {
+   "functions": 782,
+   "incomplete": 94,
+   "complete": 5,
+   "partial": 55,
+   "none": 0,
+   "lines": 5332,
+   "gotos": 171,
+   "casts": 1902
+  },
+  "upstream/lua-x86_64-stripped.elf": {
+   "functions": 777,
+   "incomplete": 99,
+   "complete": 7,
+   "partial": 53,
+   "none": 0,
+   "lines": 4278,
+   "gotos": 81,
+   "casts": 1403
+  },
+  "upstream/llvm-openmp-aarch64-packaged.elf": {
+   "functions": 1977,
+   "incomplete": 461,
+   "complete": 1,
+   "partial": 59,
+   "none": 0,
+   "lines": 12098,
+   "gotos": 344,
+   "casts": 3982
+  },
+  "upstream/llvm-openmp-x86_64-packaged.elf": {
+   "functions": 2129,
+   "incomplete": 425,
+   "complete": 11,
+   "partial": 49,
+   "none": 0,
+   "lines": 10600,
+   "gotos": 281,
+   "casts": 2971
+  },
+  "upstream/llvm-libcxx-aarch64-packaged.elf": {
+   "functions": 2878,
+   "incomplete": 592,
+   "complete": 10,
+   "partial": 50,
+   "none": 0,
+   "lines": 5849,
+   "gotos": 144,
+   "casts": 1738
+  },
+  "upstream/llvm-libcxx-x86_64-packaged.elf": {
+   "functions": 2859,
+   "incomplete": 594,
+   "complete": 14,
+   "partial": 46,
+   "none": 0,
+   "lines": 5946,
+   "gotos": 173,
+   "casts": 1447
+  }
+ },
+ "cost": {
+  "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
+   "instructions": 27584151725,
+   "peak_bytes": 21923136
+  },
+  "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
+   "instructions": 38959414396,
+   "peak_bytes": 25806080
+  },
+  "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
+   "instructions": 61915551857,
+   "peak_bytes": 48874816
+  },
+  "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
+   "instructions": 94003834641,
+   "peak_bytes": 54707456
+  },
+  "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
+   "instructions": 35299084493,
+   "peak_bytes": 119702784
+  },
+  "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
+   "instructions": 58641068794,
+   "peak_bytes": 118801600
+  }
+ },
+ "changes": [
+  {
+   "date": "2026-12-23",
+   "reason": "First baseline",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [],
+   "other": 34
+  }
+ ]
+}

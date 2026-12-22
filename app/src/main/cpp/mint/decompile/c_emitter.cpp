@@ -522,7 +522,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         memoryStatus.ok() ? &memory : nullptr, options.memoryFunctions, typeOptions);
     noteLimit(typeStatus, "Type recovery", "types");
     if (types.interproceduralLimited)
-        note(DecompileStatus::kBudgetExhausted, "Interprocedural type evidence did not finish within its bounds",
+        // Only hints about callee layouts are missing, the statements do not depend on them.
+        note(DecompileStatus::kPartial, "Interprocedural type evidence did not finish within its bounds",
              function.entry, "types", DecompileAction::kUseListingOrIr);
     if (!types.conflictingLayouts.empty()) {
         const std::unordered_set<SsaId> conflicted(types.conflictingLayouts.begin(), types.conflictingLayouts.end());

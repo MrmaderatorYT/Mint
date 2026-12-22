@@ -1,0 +1,401 @@
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t branch_phi(uint32_t a, uint32_t b) {
+    uint32_t v8;
+    uint32_t v8_2;
+    v8 = a;
+    v8_2 = b;
+    return (uint32_t)(((b < a) ? (v8 - v8_2) : ((v8 == v8_2) ? 0x7 : (b + (b << 1)))) ^ (((a & 0x1) == 0x0) ? a : b));
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t short_circuit(uint32_t a, uint32_t b) {
+    if (((a < 0xb) || (b >= 0x14)) && ((a == 0x3) || (a != b))) {
+        return (uint32_t)(b - 0x1);
+    }
+    return (uint32_t)(a + 0x1);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 1, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t loop_exits(uint32_t a, uint32_t b) {
+    uint64_t j8_x0;
+    uint64_t j8_x8;
+    uint64_t j34_x0;
+    uint64_t j38_x0;
+    uint64_t v24_x0;
+    uint32_t v28_4;
+    j8_x0 = 0x0;
+    j8_x8 = a;
+    while (true) {
+        if ((uint32_t)j8_x8 == 0x1) {
+            j38_x0 = j8_x0;
+            goto block_5;
+        }
+        if ((uint32_t)j8_x0 == 0x29) {
+            j34_x0 = j8_x0;
+            break;
+        }
+        v24_x0 = (uint32_t)j8_x0 + 0x1;
+        v28_4 = (((uint32_t)j8_x8 & 0x1) == 0x0) ? ((uint32_t)j8_x8 >> 1) : (((uint32_t)j8_x8 + ((uint32_t)j8_x8 << 1)) + 0x1);
+        if (v28_4 == b) {
+            j34_x0 = v24_x0;
+            break;
+        }
+        j8_x0 = v24_x0;
+        j8_x8 = v28_4;
+    }
+    j38_x0 = (uint32_t)j34_x0 + 0x3e8;
+
+block_5:;
+    return (uint32_t)(j38_x0);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t switch_dense(uint32_t a, uint32_t b) {
+    /* v0_2 is tested against {0, 1, 2, 5, 6, 9} */
+    uint64_t j78_x0;
+    uint64_t j84_x8;
+    uint64_t j88_x0;
+    uint32_t v0_2;
+    uint32_t v4;
+    uint64_t v4_x0;
+    v0_2 = a & 0xf;
+    v4 = b;
+    v4_x0 = v4;
+    if ((int32_t)v0_2 <= 0x2) {
+        if (v0_2 == 0x0) {
+            j88_x0 = v4_x0;
+            goto block_18;
+        }
+        if (v0_2 == 0x1) {
+            j78_x0 = v4 + 0xb;
+        } else {
+            if (v0_2 != 0x2) {
+                goto block_16;
+            }
+            j78_x0 = v4_x0;
+        }
+        j84_x8 = (uint32_t)j78_x0 ^ 0x3;
+        goto block_17;
+    }
+    if ((int32_t)v0_2 > 0x5) {
+        if (v0_2 == 0x6) {
+            j84_x8 = v4 - 0x9;
+            goto block_17;
+        }
+        if (v0_2 == 0x9) {
+            j84_x8 = ~v4;
+            goto block_17;
+        }
+    } else {
+        if ((v0_2 - 0x3) < 0x2) {
+            j84_x8 = v4 + (v4 << 2);
+            goto block_17;
+        }
+        if (v0_2 == 0x5) {
+            return (uint32_t)(v4 >> 3);
+        }
+    }
+
+block_16:;
+    j84_x8 = v4 | 0x1;
+
+block_17:;
+    j88_x0 = (uint32_t)j84_x8 + 0x2;
+
+block_18:;
+    return (uint32_t)(j88_x0);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 1, switch-like blocks: 0 */
+/* stack slots: 9; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 1 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t string_length(uint32_t a, uint32_t b) {
+    /* v10_2 is tested against {0, 7} */
+    uint64_t j74_x0;
+    uint64_t in_sp;
+    uint32_t v10_2;
+    uint32_t v14_2;
+    uint32_t v74_2;
+    uint64_t v74_x0;
+    uint8_t v78_4;
+    uint8_t *const mint_stack_mc_1 = (uint8_t*)((uintptr_t)in_sp - 0xc); /* entry SP - 12; memory-backed alias */
+    uint8_t *const mint_stack_mb_1 = (uint8_t*)((uintptr_t)in_sp - 0xb); /* entry SP - 11; memory-backed alias */
+    uint8_t *const mint_stack_ma_1 = (uint8_t*)((uintptr_t)in_sp - 0xa); /* entry SP - 10; memory-backed alias */
+    uint8_t *const mint_stack_m9_1 = (uint8_t*)((uintptr_t)in_sp - 0x9); /* entry SP - 9; memory-backed alias */
+    uint8_t *const mint_stack_m8_1 = (uint8_t*)((uintptr_t)in_sp - 0x8); /* entry SP - 8; memory-backed alias */
+    uint8_t *const mint_stack_m7_1 = (uint8_t*)((uintptr_t)in_sp - 0x7); /* entry SP - 7; memory-backed alias */
+    uint8_t *const mint_stack_m6_1 = (uint8_t*)((uintptr_t)in_sp - 0x6); /* entry SP - 6; memory-backed alias */
+    uint8_t *const mint_stack_m5_1 = (uint8_t*)((uintptr_t)in_sp - 0x5); /* entry SP - 5; memory-backed alias */
+    uint8_t *const mint_stack_m4_1 = (uint8_t*)((uintptr_t)in_sp - 0x4); /* entry SP - 4; memory-backed alias */
+    v10_2 = a & 0x7;
+    v14_2 = (b & 0xf) + 0x61;
+    *mint_stack_mc_1 = (uint8_t)((v10_2 == 0x0) ? 0x0 : v14_2);
+    *mint_stack_mb_1 = (uint8_t)((v10_2 > 0x1) ? v14_2 : 0x0);
+    *mint_stack_ma_1 = (uint8_t)((v10_2 > 0x2) ? v14_2 : 0x0);
+    *mint_stack_m9_1 = (uint8_t)((v10_2 > 0x3) ? v14_2 : 0x0);
+    *mint_stack_m8_1 = (uint8_t)((v10_2 > 0x4) ? v14_2 : 0x0);
+    *mint_stack_m7_1 = (uint8_t)((v10_2 > 0x5) ? v14_2 : 0x0);
+    *mint_stack_m6_1 = (uint8_t)((v10_2 == 0x7) ? v14_2 : 0x0);
+    *mint_stack_m5_1 = 0x0;
+    *mint_stack_m4_1 = 0x0;
+    j74_x0 = 0xffffffff;
+    while (true) {
+        v74_2 = (uint32_t)j74_x0 + 0x1;
+        v74_x0 = v74_2;
+        v78_4 = *(uint8_t*)(((in_sp - 0x10) + 0x4) + v74_2);
+        if (v78_4 == 0x0) {
+            break;
+        }
+        j74_x0 = v74_x0;
+    }
+    return (uint32_t)(v74_x0);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 8; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 1 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t local_array(uint32_t a, uint32_t b) {
+    uint64_t in_sp;
+    uint32_t vc_4;
+    uint32_t v14_4;
+    uint32_t v18_4;
+    uint32_t v24_4;
+    uint32_t v28_4;
+    uint32_t v34_4;
+    uint32_t v38_4;
+    uint32_t v44_4;
+    uint32_t v48_4;
+    uint32_t v50_4;
+    uint32_t v5c_5;
+    uint32_t *const mint_stack_m20_4 = (uint32_t*)((uintptr_t)in_sp - 0x20); /* entry SP - 32; memory-backed alias */
+    uint32_t *const mint_stack_m1c_4 = (uint32_t*)((uintptr_t)in_sp - 0x1c); /* entry SP - 28; memory-backed alias */
+    uint32_t *const mint_stack_m18_4 = (uint32_t*)((uintptr_t)in_sp - 0x18); /* entry SP - 24; memory-backed alias */
+    uint32_t *const mint_stack_m14_4 = (uint32_t*)((uintptr_t)in_sp - 0x14); /* entry SP - 20; memory-backed alias */
+    uint32_t *const mint_stack_m10_4 = (uint32_t*)((uintptr_t)in_sp - 0x10); /* entry SP - 16; memory-backed alias */
+    uint32_t *const mint_stack_mc_4 = (uint32_t*)((uintptr_t)in_sp - 0xc); /* entry SP - 12; memory-backed alias */
+    uint32_t *const mint_stack_m8_4 = (uint32_t*)((uintptr_t)in_sp - 0x8); /* entry SP - 8; memory-backed alias */
+    uint32_t *const mint_stack_m4_4 = (uint32_t*)((uintptr_t)in_sp - 0x4); /* entry SP - 4; memory-backed alias */
+    vc_4 = b + (a << 2);
+    v14_4 = (b - a) + (a << 3);
+    v18_4 = b + (a << 1);
+    v24_4 = (b + (a * 0x6)) ^ (v14_4 >> 3);
+    v28_4 = (vc_4 + a) ^ (v24_4 >> 3);
+    *mint_stack_m8_4 = v24_4;
+    *mint_stack_m4_4 = v14_4;
+    v34_4 = vc_4 ^ (v28_4 >> 3);
+    v38_4 = (v18_4 + a) ^ (v34_4 >> 3);
+    *mint_stack_m10_4 = v34_4;
+    *mint_stack_mc_4 = v28_4;
+    v44_4 = v18_4 ^ (v38_4 >> 3);
+    v48_4 = (a + b) ^ (v44_4 >> 3);
+    *mint_stack_m18_4 = v44_4;
+    *mint_stack_m14_4 = v38_4;
+    v50_4 = b ^ (v48_4 >> 3);
+    *mint_stack_m20_4 = v50_4;
+    *mint_stack_m1c_4 = v48_4;
+    v5c_5 = *(uint32_t*)((in_sp - 0x20) + ((uint64_t)(a & 0x7) << 2));
+    return (uint32_t)(v50_4 + v5c_5);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+int32_t signed_divide(int32_t a, int32_t b) {
+    int32_t v24_3;
+    uint32_t v34_3;
+    if (((uint32_t)b == 0x0) || (((uint32_t)a == 0x80000000) && ((uint32_t)b == 0xffffffff))) {
+        return (int32_t)(0x4d);
+    }
+    v24_3 = (uint32_t)((int32_t)((uint32_t)a) / (int32_t)((uint32_t)b));
+    v34_3 = (uint32_t)(((uint64_t)(int32_t)((uint32_t)a) * (uint64_t)(int32_t)((uint32_t)0x2493 | 0x92490000)) >> 32) + (uint32_t)a;
+    return (int32_t)((((uint32_t)a - ((uint32_t)v24_3 * (uint32_t)b)) + ((uint32_t)((int32_t)v34_3 >> 2) + (v34_3 >> 31))) + ((uint32_t)v24_3 << 4));
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 1; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t alias_words(uint32_t* p, uint32_t* q) {
+    uint32_t v0;
+    uint32_t v10;
+    v0 = *(uint32_t*)((uintptr_t)p);
+    *(uint32_t*)((uintptr_t)q) = v0 + 0x5;
+    v10 = *(uint32_t*)((uintptr_t)p);
+    return (uint32_t)(v10 + (v0 * 0xa));
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 16; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 1 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 11; exact store/load dependencies: 0; alias/call barriers: 1; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j) {
+    uintptr_t in_sp;
+    uint64_t in_x29;
+    uint64_t in_x30;
+    uint64_t in_x25;
+    uint64_t vc;
+    uint64_t in_x24;
+    uint64_t in_x23;
+    uint64_t v14_2;
+    uint64_t v14_4;
+    uint64_t in_x22;
+    uint64_t in_x21;
+    uint64_t in_x20;
+    uint64_t in_x19;
+    uint64_t v34_x0;
+    uint64_t *const mint_stack_m50_8 = (uint64_t*)((uintptr_t)in_sp - 0x50); /* entry SP - 80; memory-backed alias */
+    uint64_t *const mint_stack_m48_8 = (uint64_t*)((uintptr_t)in_sp - 0x48); /* entry SP - 72; memory-backed alias */
+    uint64_t *const mint_stack_m40_8 = (uint64_t*)((uintptr_t)in_sp - 0x40); /* entry SP - 64; memory-backed alias */
+    uint64_t *const mint_stack_m30_8 = (uint64_t*)((uintptr_t)in_sp - 0x30); /* entry SP - 48; memory-backed alias */
+    uint64_t *const mint_stack_m28_8 = (uint64_t*)((uintptr_t)in_sp - 0x28); /* entry SP - 40; memory-backed alias */
+    uint64_t *const mint_stack_m20_8 = (uint64_t*)((uintptr_t)in_sp - 0x20); /* entry SP - 32; memory-backed alias */
+    uint64_t *const mint_stack_m18_8 = (uint64_t*)((uintptr_t)in_sp - 0x18); /* entry SP - 24; memory-backed alias */
+    uint64_t *const mint_stack_m10_8 = (uint64_t*)((uintptr_t)in_sp - 0x10); /* entry SP - 16; memory-backed alias */
+    uint64_t *const mint_stack_m8_8 = (uint64_t*)((uintptr_t)in_sp - 0x8); /* entry SP - 8; memory-backed alias */
+    uint64_t *const mint_stack_p0_8 = (uint64_t*)((uintptr_t)in_sp); /* entry SP + 0; memory-backed alias */
+    uint64_t *const mint_stack_p8_8 = (uint64_t*)((uintptr_t)in_sp + 0x8); /* entry SP + 8; memory-backed alias */
+    *(uint64_t*)((uintptr_t)in_sp + 0) = i;
+    *(uint64_t*)((uintptr_t)in_sp + 8) = j;
+    *mint_stack_m50_8 = in_x29;
+    *mint_stack_m48_8 = in_x30;
+    *mint_stack_m40_8 = in_x25;
+    vc = h + b;
+    *mint_stack_m30_8 = in_x24;
+    *mint_stack_m28_8 = in_x23;
+    v14_2 = *mint_stack_p0_8;
+    v14_4 = *mint_stack_p8_8;
+    *mint_stack_m20_8 = in_x22;
+    *mint_stack_m18_8 = in_x21;
+    *mint_stack_m10_8 = in_x20;
+    *mint_stack_m8_8 = in_x19;
+    v34_x0 = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(vc));
+    return (uint64_t)(((d * c) + (f * e)) + (((g + (v14_2 + (v14_2 << 1))) + v14_4) + v34_x0));
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 5 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 3 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 5; exact store/load dependencies: 0; alias/call barriers: 3; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t tail_framed(uint32_t a, uint32_t b) {
+    uint64_t in_sp;
+    uint64_t in_x29;
+    uint64_t in_x30;
+    uint64_t in_x21;
+    uint64_t in_x20;
+    uint64_t in_x19;
+    uint32_t v14;
+    uint64_t v18_x0;
+    uint64_t v1c_x1;
+    uint64_t v24_x0;
+    uint64_t v2c_x1;
+    uint64_t v34_x0;
+    uint64_t v40_x0;
+    uint64_t *const mint_stack_m30_8 = (uint64_t*)((uintptr_t)in_sp - 0x30); /* entry SP - 48; memory-backed alias */
+    uint64_t *const mint_stack_m28_8 = (uint64_t*)((uintptr_t)in_sp - 0x28); /* entry SP - 40; memory-backed alias */
+    uint64_t *const mint_stack_m20_8 = (uint64_t*)((uintptr_t)in_sp - 0x20); /* entry SP - 32; memory-backed alias */
+    uint64_t *const mint_stack_m10_8 = (uint64_t*)((uintptr_t)in_sp - 0x10); /* entry SP - 16; memory-backed alias */
+    uint64_t *const mint_stack_m8_8 = (uint64_t*)((uintptr_t)in_sp - 0x8); /* entry SP - 8; memory-backed alias */
+    *mint_stack_m30_8 = in_x29;
+    *mint_stack_m28_8 = in_x30;
+    *mint_stack_m20_8 = in_x21;
+    *mint_stack_m10_8 = in_x20;
+    *mint_stack_m8_8 = in_x19;
+    v14 = a;
+    v18_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_other)((uint32_t)(((uint64_t)a)), (uint32_t)(((uint64_t)b)));
+    v1c_x1 = v14;
+    v24_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v18_x0), (uint32_t)(v1c_x1));
+    v2c_x1 = v14;
+    v34_x0 = ((uint32_t)v24_x0 ^ (uint32_t)v18_x0) + b;
+    v40_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v34_x0), (uint32_t)(v2c_x1));
+    return (uint32_t)(v40_x0);
+}
+
+/* Decompilation status: complete */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint64_t wide_multiply(uint64_t a, uint64_t b) {
+    uint64_t v0;
+    uint64_t v8;
+    uint64_t v10;
+    v0 = (uint64_t)(((__int128)(int64_t)a * (__int128)(int64_t)b) >> 64);
+    v8 = a * b;
+    v10 = (uint64_t)((int64_t)v8 >> 63);
+    return (uint64_t)(((((uint64_t)(((unsigned __int128)a * (unsigned __int128)b) >> 64) != 0x0) ? ((v0 != v10) ? ((uint64_t)0x2 + 0x1) : 0x2) : (v0 != v10)) ^ (v8 >> 7)) ^ v8);
+}
+
+/* Decompilation status: partial */
+/* partial: Indirect call signature is unknown (0x10000005544) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005544) [analysis=discovery profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
+/* Mint pseudo-C; irreducible edges remain explicit labels. */
+/* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
+/* General memory: 0 exact store/load dependencies; 1 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* loops: 0, switch-like blocks: 0 */
+/* stack slots: 3; exact store/load dependencies: 0; alias/call barriers: 2; unresolved stack accesses: 0 */
+/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
+uint32_t unknown_call(uint64_t fn, uint32_t* p, uint32_t v) {
+    uint64_t in_sp;
+    uint64_t in_x29;
+    uint64_t in_x30;
+    uint64_t in_x19;
+    uint64_t v20_x0;
+    uint32_t v24;
+    uint64_t *const mint_stack_m20_8 = (uint64_t*)((uintptr_t)in_sp - 0x20); /* entry SP - 32; memory-backed alias */
+    uint64_t *const mint_stack_m18_8 = (uint64_t*)((uintptr_t)in_sp - 0x18); /* entry SP - 24; memory-backed alias */
+    uint64_t *const mint_stack_m10_8 = (uint64_t*)((uintptr_t)in_sp - 0x10); /* entry SP - 16; memory-backed alias */
+    *mint_stack_m20_8 = in_x29;
+    *mint_stack_m18_8 = in_x30;
+    *mint_stack_m10_8 = in_x19;
+    *(uint32_t*)((uintptr_t)p) = v;
+    v20_x0 = ((uint64_t(*)(uintptr_t))call)(fn, ((uintptr_t)p), ((uint64_t)(v + 0x1)));
+    v24 = *(uint32_t*)((uintptr_t)p);
+    return (uint32_t)(((uint32_t)v20_x0 + ((uint32_t)v20_x0 << 1)) + v24);
+}

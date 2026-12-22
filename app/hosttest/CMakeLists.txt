@@ -396,6 +396,12 @@ if(MINT_HOST_CORPUS)
             $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${MINT_PDBUTIL}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/pdb_matrix.cpp")
         set_tests_properties(pdb_matrix PROPERTIES TIMEOUT 300 LABELS prod004)
     endif()
+    # Cost needs an optimized build without sanitizers and a quiet machine.
+    if(NOT MINT_HOST_SANITIZE)
+        add_test(NAME quality_baseline COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/mint_baseline.py" check
+            $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_BINARY_DIR}/corpus" --cost)
+        set_tests_properties(quality_baseline PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE LABELS prod004)
+    endif()
     add_test(NAME layout_acceptance COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/layout_acceptance_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/layouts.c")
     set_tests_properties(layout_acceptance PROPERTIES TIMEOUT 300 LABELS prod004)

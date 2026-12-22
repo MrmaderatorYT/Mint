@@ -117,11 +117,11 @@ Production-рівень означає перевірений контракт, 
 
 ### 5.2. Змінні, expressions і типи
 
-- [ ] **TYPE-01 / P1:** Стабільне відновлення локальних змінних: live ranges, split/reused stack slots, spills, overlapping accesses, pointer escapes. Promoted locals мають зберігати memory semantics та debug/user bindings.
+- [x] **TYPE-01 / P1:** Стабільне відновлення локальних змінних: live ranges, split/reused stack slots, spills, overlapping accesses, pointer escapes. Promoted locals мають зберігати memory semantics та debug/user bindings.
 - [x] **TYPE-02 / P1:** Зменшити шум temporaries, flag calculations, зайвих casts і low-level ABI helpers там, де є доведена заміна. Не прибирати statements лише тому, що вони погано виглядають.
 - [x] **TYPE-03 / P0:** Пріоритет і provenance: user declaration → підтримані authoritative debug facts → analysis evidence → heuristic suggestion. Конфлікт зберігати та показувати; imported metadata теж може бути stale або непідтриманою.
 - [ ] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
-- [ ] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
+- [x] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
 - [x] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
 - [ ] **TYPE-07 / P1:** Стабільні function/local names та code-to-pseudo mapping після локальних правок; cross-navigation до відповідних instructions/IR/CFG nodes. При неоднозначній mapping показувати range/невизначеність.
 
@@ -143,9 +143,9 @@ Production-рівень означає перевірений контракт, 
 ## 6. DEBUGDATA — DWARF, PDB, C++ та source mapping
 
 - [x] **DBGDATA-01 / P0:** Перевіряти identity external debug objects: build IDs, debuglink CRC, split-unit IDs, PDB GUID/age та доступні інші ознаки. Реальний mismatch не обходиться підтвердженням користувача про відсутній ID.
-- [ ] **DBGDATA-02 / P1:** DWARF: optimized locations, ranges, inlining, type references, compressed/external/split дані, DWARF32/64 і byte order у production-матриці. Непідтримані expressions або supplementary references лишають часткові дані з причиною.
+- [x] **DBGDATA-02 / P1:** DWARF: optimized locations, ranges, inlining, type references, compressed/external/split дані, DWARF32/64 і byte order у production-матриці. Непідтримані expressions або supplementary references лишають часткові дані з причиною.
 - [ ] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
-- [ ] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
+- [x] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
 - [x] **DBGDATA-05 / P0:** Exception/unwind control flow не губиться при звичайній структуризації. Якщо try/catch reconstruction не доведена, зберігати низькорівневі landing-pad/exception edges та межі підтримки.
 - [ ] **DBGDATA-06 / P1:** Source navigation має працювати з відсутнім source file, кількома compilation units і неоднозначними line ranges. Не відкривати довільні шляхи з metadata автоматично; користувач задає source roots/remapping.
 
@@ -271,7 +271,7 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 - [x] **QA-06 / P0:** Semantic suite охоплює branch/phi/loop/switch edge effects, signed widths, ABI spill/exhaustion, alias, recursion, unknown calls, exceptions/fallback, patches і resource limits. Новий pass не приймається лише за snapshot тексту.
 - [x] **QA-07 / P0:** Stateful Program suite: редагування, prototype/type changes, code/table patches, undo/redo, cache corruptions, migration, archive/reopen та incremental-vs-full equivalence.
 - [ ] **QA-08 / P1:** Android unit/JNI/instrumentation та physical-device matrix; обидва shipping app ABIs (`arm64-v8a`, `x86_64`) проходять build/native smoke, ARM64 — фізичні acceptance journeys. Emulated target ISA не плутати з ABI самого Android-застосунку.
-- [ ] **QA-09 / P1:** Versioned baselines для coverage, latency/memory і reviewed pseudo-C. Кожне погіршення має пояснення; автоматичне оновлення snapshots не закриває semantic regression.
+- [x] **QA-09 / P1:** Versioned baselines для coverage, latency/memory і reviewed pseudo-C. Кожне погіршення має пояснення; автоматичне оновлення snapshots не закриває semantic regression.
 - [x] **QA-10 / P1:** Кожен виправлений production bug отримує minimized regression і вказання, чому старі перевірки його пропустили. Flaky tests виправляються або явно блокують gate; тихі reruns до зеленого заборонені.
 
 **Приймання:** один release report показує результати всіх рівнів на одному source revision/engine identity, toolchain versions, failures/skips, sanitizer/fuzz artifacts, device evidence та performance comparisons. Corpus size не замінює семантичне покриття; явно перелічені неперевірені класи сценаріїв.

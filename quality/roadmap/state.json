@@ -64,8 +64,8 @@
       "status": "open"
     }
   },
-  "revision": 246,
-  "roadmap_sha256": "c0576fc0284edcbe709d99b3b937e2ec808e8624fd3623b06e879a59fc02ceb3",
+  "revision": 267,
+  "roadmap_sha256": "806b2e938f39e5fa37df9e509020a7238f63a05986582b50a73a2ee96ab46516",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
@@ -573,24 +573,74 @@
     },
     "DBGDATA-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/DBGDATA-02/report.md",
+        "app/hosttest/dwarf_matrix_test.py",
+        "docs/production/debug-data.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": "dwarf_matrix",
+          "status": "in_progress"
+        }
+      ],
+      "note": "DWARF 2 to 5 facts equal llvm-dwarfdump on 40 files; unsupported data stays partial with a reason. Full host suite 145/145 with ASan and UBSan and 145/145 without.",
+      "owner": "dwarf_matrix",
+      "status": "done"
     },
     "DBGDATA-03": {
       "blocked_by": [],
       "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "history": [
+        {
+          "at": "2026-12-22T23:39:06+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:06+00:00",
+          "note": "",
+          "owner": "pdb_matrix",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Code is done and equals llvm-pdbutil on clang output. No PDB written by MSVC is available to check against. See quality/roadmap/evidence/DBGDATA-03/report.md",
+      "owner": "pdb_matrix",
+      "status": "blocked"
     },
     "DBGDATA-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/DBGDATA-04/report.md",
+        "app/hosttest/cxx_layout_test.py",
+        "docs/production/debug-data.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": "cxx_layout",
+          "status": "in_progress"
+        }
+      ],
+      "note": "C++ tables, adjustments and bases equal the layouts printed by clang; construction tables are separate records. Full host suite 145/145 with ASan and UBSan and 145/145 without.",
+      "owner": "cxx_layout",
+      "status": "done"
     },
     "DBGDATA-05": {
       "blocked_by": [],
@@ -1240,16 +1290,44 @@
     "QA-04": {
       "blocked_by": [],
       "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "history": [
+        {
+          "at": "2026-12-22T23:39:07+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:07+00:00",
+          "note": "",
+          "owner": "corpus_size",
+          "status": "in_progress"
+        }
+      ],
+      "note": "The corpus has 7 different programs, the task needs 200. Needs permission to download about 200 licensed source projects. See quality/roadmap/evidence/QA-04/report.md",
+      "owner": "corpus_size",
+      "status": "blocked"
     },
     "QA-05": {
       "blocked_by": [],
       "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "history": [
+        {
+          "at": "2026-12-22T23:39:07+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:07+00:00",
+          "note": "",
+          "owner": "compiler_matrix",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Only Clang/LLD binaries. GCC and MSVC are not available here. See quality/roadmap/evidence/QA-05/report.md",
+      "owner": "compiler_matrix",
+      "status": "blocked"
     },
     "QA-06": {
       "blocked_by": [],
@@ -1328,10 +1406,29 @@
     },
     "QA-09": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/QA-09/report.md",
+        "tools/mint_baseline.py",
+        "quality/baselines/host.json",
+        "docs/production/baselines.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": "quality_baseline",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Coverage, cost and reviewed pseudo-C are compared with stored values; an update needs a reason, a reviewer and equal semantics.",
+      "owner": "quality_baseline",
+      "status": "done"
     },
     "QA-10": {
       "blocked_by": [],
@@ -2216,10 +2313,27 @@
     },
     "TYPE-01": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-01/report.md",
+        "app/hosttest/local_variables_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": "local_variables",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Stack slots take DWARF names only for a proven place; 108 recovered bodies equal the source with debug and user bindings. Full host suite 145/145 with ASan and UBSan and 145/145 without.",
+      "owner": "local_variables",
+      "status": "done"
     },
     "TYPE-02": {
       "blocked_by": [],
@@ -2281,10 +2395,28 @@
     },
     "TYPE-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-05/report.md",
+        "app/hosttest/layout_acceptance_test.py",
+        "docs/production/type-provenance.md"
+      ],
+      "history": [
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-22T23:39:00+00:00",
+          "note": "",
+          "owner": "layout_acceptance",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Suggested layouts can be viewed and accepted as a type; accepted types stay marked as inferred and their fields are used by name. Full host suite 145/145 with ASan and UBSan and 145/145 without.",
+      "owner": "layout_acceptance",
+      "status": "done"
     },
     "TYPE-06": {
       "blocked_by": [],
@@ -2385,5 +2517,5 @@
       "status": "pending"
     }
   },
-  "updated": "2026-12-22T21:29:20+00:00"
+  "updated": "2026-12-22T23:39:07+00:00"
 }
