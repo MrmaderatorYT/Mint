@@ -1,0 +1,33 @@
+#pragma once
+
+#include <vector>
+
+#include "mint/ir/ir_function.h"
+
+namespace mint {
+
+/// What the code in front of a call says about a list of registers. Bit n stands for entry n.
+struct CallRegisters {
+    u32 instruction = 0;  ///< Index of the call.
+    u32 written = 0;      ///< Written for this call and for nothing else.
+    u32 copied = 0;       ///< The part of `written` that is a copy of another register a call destroys.
+    u32 untouched = 0;    ///< Still holds its entry value on some path to the call.
+    u32 destroyed = 0;    ///< Holds what an earlier call left there on some path.
+    u32 returned = 0;     ///< The same for the registers that can hold the result of a call.
+    u32 used = 0;         ///< Holds a result of this call, because an instruction behind it reads one there.
+};
+
+/// What the code in front of every call says about the arguments of that call.
+///
+/// A machine call does not name its arguments. A value in an argument register proves
+/// little: it may be left over from an earlier computation. A value that nothing else can
+/// read is different. Compilers do not compute what nobody uses, so the call uses it.
+///
+/// `registers` are at most 32 whole storage units that calls destroy, and the function is
+/// normalized but not simplified: folding constants takes readers away from the values they
+/// were put together from. Inputs already named in `callInputs` count as uses.
+///
+/// The search is bounded. What it did not look at is not reported.
+std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers);
+
+}  // namespace mint

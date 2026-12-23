@@ -1,0 +1,108 @@
+#include "mint/session.h"
+
+#include <algorithm>
+#include <memory>
+
+#include "mint/analysis/library_contracts.h"
+#include "mint/decompile/c_emitter.h"
+#include "mint/ir/ir_simplify.h"
+#include "mint/ssa/ssa_builder.h"
+
+namespace mint {
+namespace {
+/// Bytes that are no instruction put reads into the text that nobody performs. The call in front of
+/// them does not return, so all that follows it goes.
+bool stopAtUndecodable(IrFunction* function) {
+    for (const IrBlock& block : function->blocks) {
+        const u32 end = block.firstInsn + block.insnCount;
+        u32 after = end;
+        for (u32 index = block.firstInsn; index < end; ++index) {
+            const IrInsn& insn = function->insns[index];
+            if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd) after = index + 1;
+            if (insn.op != MintOp::kIntrinsic || insn.intrinsicId != 0) continue;
+            if (after == end || !block.successors.empty()) return false;
+            for (index = after; index < end; ++index) {
+                const Address address = function->insns[index].address;
+                function->insns[index] = {};
+                function->insns[index].op = MintOp::kTrap;
+                function->insns[index].address = address;
+            }
+        }
+    }
+    return true;
+}
+}  // namespace
+/// What the code of one function says about its arguments. Nothing for a function outside of the image.
+SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
+    const auto known = signatureFacts_.find(target);
+    if (known != signatureFacts_.end()) return known->second;
+    SignatureFacts& result = signatureFacts_[target];
+    Address entry = image_.canonicalAddress(target);
+    // On x86-32 only a file's own functions get arguments in registers.
+    result.own.foreign = image_.arch() == Arch::kX86_32;
+    if (const auto stub = image_.pltStubs().find(target); stub != image_.pltStubs().end()) {
+        // A call through the image's own linkage table. Another library can replace the
+        // function, but not what its callers pass to it.
+        const ElfSymbol* symbol = image_.findSymbol(stub->second);
+        if (symbol == nullptr || symbol->undefined || symbol->value == 0) return result;
+        entry = image_.canonicalAddress(symbol->value);
+    }
+    CallSignatureOptions options;
+    options.convention = image_.defaultCallingConvention();
+    options.prototypes = [this](Address address) { return prototypeAt(address); };
+    options.typeLayouts = [this](const std::string& type, DataTypeLayout* layout) { return program_.types().resolve(type, layout); };
+    const Function* function = analyzer_.functionAt(entry);
+    IrFunction ir;
+    if (function == nullptr) return result;
+    result.own.foreign = false;
+    if (!liftBody(*function, lifter, &ir)) return result;
+    if (function->undecodableSites != 0 && !stopAtUndecodable(&ir)) return result;
+    const ArgumentLayout layout = argumentLayout(ir.arch, ir.windowsAbi, options.convention);
+    if (const UserPrototype declared = prototypeAt(entry); declared.valid())
+        return result = declaredSignature(declared, evidenceLayout(ir.arch, ir.windowsAbi, options.convention), ir.arch, options.typeLayouts);
+    const auto contracts = libraryContracts(image_);
+    options.callees = [&](Address address) {
+        const auto contract = contracts(address, false);
+        return contract ? contractSignature(*contract, layout).own : CalleeSignature{};
+    };
+    SignatureFacts facts;
+    bindCallInputs(&ir, options.prototypes, options.typeLayouts);
+    inferCallSignatures(&ir, options, &facts);
+    SsaFunction body;
+    if (!simplifyIr(&ir).ok() || !buildSsa(ir, &body).ok() || !body.verify().empty()) return result;
+    readOwnArguments(body, options.convention, &facts);
+    if (function->incomplete || function->undecodableSites != 0) facts.own.open = ~facts.own.read;
+    return result = std::move(facts);
+}
+
+CallSignatureOptions Session::callSignatures() {
+    // Scoped to one decompilation: a function is asked about once, and the bound counts
+    // questions, not the bodies somebody happened to look at before.
+    struct Work {
+        Lifter lifter;
+        MemoryContractResolver contracts;
+        ArgumentLayout layout;
+        std::map<Address, SignatureFacts> facts;
+        std::map<Address, CalleeSignature> signatures;
+    };
+    constexpr size_t kMaxFunctions = 2048;
+    auto work = std::make_shared<Work>();
+    CallSignatureOptions options;
+    options.convention = image_.defaultCallingConvention();
+    work->contracts = libraryContracts(image_);
+    work->layout = argumentLayout(image_.arch(), image_.format() == ImageFormat::kPe64, options.convention);
+    options.callees = [this, work](Address target) -> CalleeSignature {
+        const auto [entry, added] = work->signatures.try_emplace(target);
+        if (!added) return entry->second;
+        return entry->second = resolveCalleeSignature(target, [&](Address address) -> SignatureFacts {
+            if (cancel_.load(std::memory_order_relaxed)) return {};
+            const auto known = work->facts.find(address);
+            if (known != work->facts.end()) return known->second;
+            if (work->facts.size() >= kMaxFunctions) return {};
+            const auto contract = work->contracts(address, false);
+            return work->facts[address] = contract ? contractSignature(*contract, work->layout) : signatureFacts(address, &work->lifter);
+        });
+    };
+    return options;
+}
+}  // namespace mint

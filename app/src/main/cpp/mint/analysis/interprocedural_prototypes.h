@@ -25,7 +25,9 @@ struct PrototypeScalarEvidence {
     /// short of `kProven` so callers can see the missing proof.
     PrototypeBindingState binding = PrototypeBindingState::kNoBinding;
     bool floating = false; ///< The position is a floating-point register.
+    bool vector = false;   ///< More of that register is used than a scalar fills.
     bool stack = false;    ///< The position is a stack slot.
+    bool kept = false;     ///< The body puts the register into its frame, as unoptimized code does with every parameter.
 };
 struct FunctionPrototypeEvidence {
     Address entry = 0;
@@ -43,6 +45,15 @@ struct FunctionPrototypeEvidence {
     /// The body saves its unnamed argument registers. Only named positions with a use
     /// of their own are reported then, and no stack position is.
     bool variadic = false;
+    /// A register position the body pushes for a call. It is a parameter only if that callee
+    /// reads the stack argument: a push makes room for something else as often.
+    struct Pushed { u32 position = 0; Address target = 0; u32 word = 0; };
+    std::vector<Pushed> pushed;   ///< The target of an indirect call is kNoAddress.
+    bool stackKept = false;       ///< It keeps the address of a stack argument, so there can be more of them.
+    u32 stackWords = 0;           ///< Words up to the last stack argument it loads, listed below or not.
+    u32 packed = 0;               ///< `aapcs32-vfp`: bit n for the use of something the caller left in register q<n>.
+    u32 passedBack = 0;           ///< Bit per position: its register can hold the entry value and a result at a return.
+                                  ///< The registers of `packed` follow behind the last position.
     /// ABI position, including unknown holes: integer registers, stack slots, then
     /// floating-point registers. x86-32's stack arguments keep
     /// their position in the stack instead of being misread as SysV64 registers.

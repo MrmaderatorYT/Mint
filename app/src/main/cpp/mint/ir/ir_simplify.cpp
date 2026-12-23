@@ -27,37 +27,38 @@ u64 signExtend(u64 value, u8 size) {
 bool fold(const IrInsn& input, Varnode* result) {
     const Varnode& a = input.a;
     const Varnode& b = input.b;
-    const Varnode& c = input.c;
     // Varnode constants carry only a 64-bit payload. A folded 128-bit NOT,
     // signed extend or arithmetic result cannot retain its upper half.
-    if (input.dest.size == 0 || input.dest.size>8) return false;
-    if (input.op == MintOp::kCopy && a.isConstant()) {
-        *result = Varnode::constant(a.offset & maskFor(input.dest.size), input.dest.size);
-        return true;
+    if (input.dest.size == 0 || input.dest.size>8 || !a.isConstant()) return false;
+    const unsigned sources = opInfo(input.op).sources;
+    if (input.op == MintOp::kSelect) {
+        if (!b.isConstant()) return false;
+        *result = (a.offset != 0 ? b : input.c);
+        return result->valid();
     }
-    if (input.op == MintOp::kZeroExt && a.isConstant()) {
-        *result = Varnode::constant(a.offset & maskFor(input.dest.size), input.dest.size);
-        return true;
-    }
-    if (input.op == MintOp::kSignExt && a.isConstant()) {
-        *result = Varnode::constant(signExtend(a.offset, a.size) & maskFor(input.dest.size),
-                                    input.dest.size);
-        return true;
-    }
-    if (input.op == MintOp::kTrunc && a.isConstant()) {
-        *result = Varnode::constant(a.offset & maskFor(input.dest.size), input.dest.size);
-        return true;
-    }
-    if (!a.isConstant() || (opInfo(input.op).sources >= 2 && !b.isConstant())) return false;
-
-    const bool comparison=input.op==MintOp::kEqual||input.op==MintOp::kNotEqual||input.op==MintOp::kLessU||input.op==MintOp::kLessS||input.op==MintOp::kLessEqU||input.op==MintOp::kLessEqS;
-    if(comparison && (a.size>8 || b.size>8))return false;
-    const u64 widthMask = maskFor(comparison?a.size:input.dest.size);
-    const u64 av = a.offset & widthMask;
-    const u64 bv = b.offset & widthMask;
+    if (sources >= 2 && !b.isConstant()) return false;
     u64 value = 0;
-    bool folded = true;
-    switch (input.op) {
+    if (!foldConstants(input.op, input.dest.size, a.size, a.offset, sources >= 2 ? b.offset : 0, &value)) return false;
+    *result = Varnode::constant(value, input.dest.size);
+    return true;
+}
+
+}  // namespace
+
+bool foldConstants(MintOp op, u8 size, u8 operandSize, u64 a, u64 b, u64* result) {
+    if (size == 0 || size > 8) return false;
+    switch (op) {
+        case MintOp::kCopy: case MintOp::kZeroExt: case MintOp::kTrunc: *result = a & maskFor(size); return true;
+        case MintOp::kSignExt: *result = signExtend(a, operandSize) & maskFor(size); return true;
+        default: break;
+    }
+    const bool comparison=op==MintOp::kEqual||op==MintOp::kNotEqual||op==MintOp::kLessU||op==MintOp::kLessS||op==MintOp::kLessEqU||op==MintOp::kLessEqS;
+    if(comparison && operandSize>8)return false;
+    const u64 widthMask = maskFor(comparison?operandSize:size);
+    const u64 av = a & widthMask;
+    const u64 bv = b & widthMask;
+    u64 value = 0;
+    switch (op) {
         case MintOp::kAdd: value = av + bv; break;
         case MintOp::kSub: value = av - bv; break;
         case MintOp::kMul: value = av * bv; break;
@@ -71,30 +72,23 @@ bool fold(const IrInsn& input, Varnode* result) {
         // count, but raw IR and plugins may not, and a count above the width is
         // where the three implementations used to drift apart (and where the C
         // shift itself is undefined).
-        case MintOp::kShl: value = av << (bv & (unsigned(input.dest.size) * 8 - 1)); break;
-        case MintOp::kShrU: value = av >> (bv & (unsigned(input.dest.size) * 8 - 1)); break;
+        case MintOp::kShl: value = av << (bv & (unsigned(size) * 8 - 1)); break;
+        case MintOp::kShrU: value = av >> (bv & (unsigned(size) * 8 - 1)); break;
         case MintOp::kShrS:
-            value = static_cast<u64>(static_cast<i64>(signExtend(av, input.dest.size)) >>
-                                     (bv & (unsigned(input.dest.size) * 8 - 1)));
+            value = static_cast<u64>(static_cast<i64>(signExtend(av, size)) >>
+                                     (bv & (unsigned(size) * 8 - 1)));
             break;
         case MintOp::kEqual: value = av == bv; break;
         case MintOp::kNotEqual: value = av != bv; break;
         case MintOp::kLessU: value = av < bv; break;
-        case MintOp::kLessS: value = static_cast<i64>(signExtend(av, a.size)) < static_cast<i64>(signExtend(bv, b.size)); break;
+        case MintOp::kLessS: value = static_cast<i64>(signExtend(av, operandSize)) < static_cast<i64>(signExtend(bv, operandSize)); break;
         case MintOp::kLessEqU: value = av <= bv; break;
-        case MintOp::kLessEqS: value = static_cast<i64>(signExtend(av, a.size)) <= static_cast<i64>(signExtend(bv, b.size)); break;
-        case MintOp::kSelect:
-            if (!a.isConstant()) return false;
-            *result = (a.offset != 0 ? b : c);
-            return result->valid();
-        default: folded = false; break;
+        case MintOp::kLessEqS: value = static_cast<i64>(signExtend(av, operandSize)) <= static_cast<i64>(signExtend(bv, operandSize)); break;
+        default: return false;
     }
-    if (!folded) return false;
-    *result = Varnode::constant(value & maskFor(input.dest.size), input.dest.size);
+    *result = value & maskFor(size);
     return true;
 }
-
-}  // namespace
 
 Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
     if (function == nullptr) {

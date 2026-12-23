@@ -77,7 +77,7 @@ Status Session::setAnalysisOption(const std::string& name, bool enabled) {
 }
 
 void Session::invalidateArtifacts(const std::string& kind, Address address, size_t patchLength) {
-    memoryBodies_.clear();
+    dropDerivedBodies();
     auto edit=invalidation::classify(kind);
     std::vector<Address> functions;
     if(address!=kNoAddress) {
@@ -156,7 +156,7 @@ void Session::invalidateAllArtifacts(const std::string& cause) {
         artifactCause_[i]=cause;
         artifactStaleAt_[i]=program_.revision();
     }
-    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();memoryBodies_.clear();
+    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();dropDerivedBodies();
 }
 
 void Session::markAnalysisArtifactsCurrent() {

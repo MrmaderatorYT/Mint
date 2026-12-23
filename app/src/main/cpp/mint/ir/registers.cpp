@@ -72,7 +72,8 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi) {
     } else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64) {
         const u8 word=arch==Arch::kRiscV32?4:8;
         for(unsigned n:{1,5,6,7,10,11,12,13,14,15,16,17,28,29,30,31})units.push_back(Varnode::reg(riscv::kXn(n),word));
-        for(unsigned n=0;n<32;++n)units.push_back(Varnode::reg(riscv::kF0+n*8,8));
+        // fs0 to fs11 survive with the D extension. Code for the other ABIs does not read them after a call.
+        for(unsigned n=0;n<32;++n)if(!(n==8 || n==9 || (n>=18 && n<=27)))units.push_back(Varnode::reg(riscv::kF0+n*8,8));
         units.push_back(Varnode::reg(riscv::kFflags,8));
         units.push_back(Varnode::reg(riscv::kFrm,8));
     }

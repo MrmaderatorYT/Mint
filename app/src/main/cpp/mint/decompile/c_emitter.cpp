@@ -3,6 +3,7 @@
 #include "mint/decompile/tail_call.h"
 #include "mint/ir/interprocedural_types.h"
 #include "mint/ir/memory_analysis.h"
+#include "mint/ir/memory_model.h"
 #include "mint/analysis/abi_model.h"
 #include "mint/plugin/architecture_bridge.h"
 
@@ -121,27 +122,6 @@ std::string identifier(const std::string& name) {
     return out;
 }
 
-/// The registers a call's arguments arrive in, in convention order.
-std::vector<Varnode> argumentRegisters(Arch arch, bool windowsAbi) {
-    std::vector<Varnode> out;
-    if (arch == Arch::kAArch64) {
-        for (unsigned n = 0; n <= 7; ++n) out.push_back(Varnode::reg(arm64::kXn(n), 8));
-    } else if (arch == Arch::kX86_64 && windowsAbi) {
-        for (u64 offset : {x86::kRcx, x86::kRdx, x86::kGpr(8), x86::kGpr(9)}) out.push_back(Varnode::reg(offset, 8));
-    } else if (arch == Arch::kX86_64) {
-        for (u64 offset : {x86::kRdi, x86::kRsi, x86::kRdx, x86::kRcx,
-                           x86::kGpr(8), x86::kGpr(9)}) {
-            out.push_back(Varnode::reg(offset, 8));
-        }
-    } else if(arch==Arch::kArm32 || arch==Arch::kThumb) {
-        for(unsigned n=0;n<4;++n)out.push_back(Varnode::reg(arm32::kRn(n),4));
-    } else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64) {
-        for(unsigned n=10;n<18;++n)out.push_back(Varnode::reg(riscv::kXn(n),arch==Arch::kRiscV32?4:8));
-    }
-    else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom))for(u32 n=0;n<custom.argument_count;++n)out.push_back(Varnode::reg(custom.argument_offsets[n],custom.pointer_size));}
-    return out;
-}
-
 /// The register a return value comes back in.
 Varnode returnRegister(Arch arch) {
     switch (arch) {
@@ -238,7 +218,7 @@ std::string localDeclaration(const std::string& type, u8 width, const std::strin
 /// instead produced `return in_x30`, which is the address the function returns to.
 class ReachingDefs {
 public:
-    explicit ReachingDefs(const SsaFunction& function) : function_(function) {}
+    ReachingDefs(const SsaFunction& function, const std::vector<bool>& pinned) : function_(function), pinned_(pinned) {}
 
     /// kNoValue also means that paths disagree: SSA has a phi only for a value something
     /// reads, so a definition in the dominator can be stale on one of them.
@@ -298,9 +278,16 @@ private:
             const SsaInsn& insn = function_.insns[i];
             if (insn.op == MintOp::kIntrinsic && !insn.dead) state = kNoValue;
             for (SsaId clobber : insn.clobbers) if (matches(clobber, unit)) state = clobber;
-            if (matches(insn.dest, unit)) state = insn.dest;
+            if (matches(insn.dest, unit)) state = held(insn.dest, unit);
         }
         return state;
+    }
+
+    /// Paths agree when the register holds the same value on them, not when the same
+    /// instruction put it there: compilers load an argument again on every path.
+    SsaId held(SsaId id, const Varnode& unit) const {
+        id = copySource(function_, id, pinned_);
+        return function_.values[id].def == SsaDef::kEntry && matches(id, unit) ? kCallerState : id;
     }
 
     /// The value of `unit` at the start of every block, agreed on by all paths.
@@ -339,21 +326,107 @@ private:
     }
 
     const SsaFunction& function_;
+    const std::vector<bool>& pinned_;
     mutable std::map<std::tuple<u8, u64, u8>, std::vector<SsaId>> incoming_;
 };
 
 }  // namespace
 
+/// What a call is shown with: its declaration, or the signature found for this call.
+struct ShownCall {
+    UserPrototype prototype;             // Not valid when nothing is known.
+    const CallSignature* found = nullptr;
+    size_t declared = 0;                 // Leading parameters that a declaration names.
+    bool authoritative = false;
+};
+static ShownCall shownCall(const SsaFunction& function, const SsaInsn& insn, const CEmitterOptions& options) {
+    ShownCall shown;
+    const SsaId target = insn.use[0];
+    if (options.prototypes && insn.op == MintOp::kCall && target < function.values.size() && function.values[target].storage.isConstant())
+        shown.prototype = options.prototypes(function.values[target].storage.offset);
+    shown.authoritative = shown.prototype.valid();
+    shown.declared = shown.prototype.parameters.size();
+    if (options.calls != nullptr) if (const auto found = options.calls->calls.find(insn.address); found != options.calls->calls.end()) {
+        shown.found = &found->second;
+        shown.prototype = found->second.prototype;
+    }
+    shown.prototype.byteOrder = function.byteOrder;
+    return shown;
+}
+
+/// The words of the arguments a literal format asks for. Negative: `text` is no literal.
+static int formatWords(const std::string& text, u8 word) {
+    if (text.empty() || text[0] != '"') return -1;
+    int words = 0;
+    for (size_t at = 1; at + 1 < text.size(); ++at) {
+        if (text[at] != '%' || text[++at] == '%') continue;
+        bool wide = false;
+        for (; at + 1 < text.size() && std::strchr("-+ #0123456789.*hljztLq", text[at]) != nullptr; ++at) {
+            words += text[at] == '*';
+            wide |= text[at] == 'j' || text[at] == 'q' || text.compare(at, 2, "ll") == 0;
+        }
+        if (text.compare(at, 3, "I64") == 0) { wide = true; at += 3; }
+        if (!std::isalpha(static_cast<unsigned char>(text[at])) && text[at] != '[') { --at; continue; }
+        wide |= std::strchr("aAeEfFgG", text[at]) != nullptr;
+        words += wide && word == 4 ? 2 : 1;
+    }
+    return words;
+}
+
+static ArgumentLayout argumentStorageOf(const SsaFunction& function, const CEmitterOptions& options) {
+    return options.calls != nullptr && options.calls->layout.word != 0 ? options.calls->layout : argumentLayout(function.arch, function.windowsAbi, {});
+}
+
+/// How many bytes of the floating-point result register somebody reads after a call without a
+/// declaration, by the index of the call. Such a call returns a floating-point value: the
+/// register is only destroyed otherwise, and nobody reads that. A return does not count.
+static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmitterOptions& options) {
+    std::map<u32, u8> found;
+    const ArgumentLayout layout = argumentStorageOf(function, options);
+    if (layout.integers >= layout.units.size()) return found;
+    const Varnode result = layout.units[layout.integers], integer = returnRegister(function.arch);
+    std::vector<u8> read(function.values.size());
+    const auto raise = [&](SsaId id, u8 bytes) {
+        if (id >= read.size() || read[id] >= bytes) return false;
+        read[id] = bytes;
+        return true;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const SsaPhi& phi : function.phis) if (!phi.dead) for (SsaId id : phi.args) changed |= raise(id, read[phi.dest]);
+        for (size_t n = function.insns.size(); n--;) {
+            const SsaInsn& insn = function.insns[n];
+            if (insn.dead) continue;
+            const u8 width = insn.dest < function.values.size() ? function.values[insn.dest].storage.size : u8(8);
+            for (unsigned slot = 0; slot < 3; ++slot) {
+                if (insn.op == MintOp::kCopy) changed |= raise(insn.use[slot], insn.dest < read.size() ? read[insn.dest] : u8(8));
+                // A narrow write keeps the rest of the register, which nobody asked for.
+                else if (insn.op != MintOp::kVectorInsert || slot != 0) changed |= raise(insn.use[slot], insn.op == MintOp::kTrunc && width == 4 ? u8(4) : u8(8));
+            }
+            for (SsaId id : insn.callInputs) changed |= raise(id, 8);
+        }
+    }
+    for (u32 index = 0; index < function.insns.size(); ++index) {
+        const SsaInsn& insn = function.insns[index];
+        if (insn.dead || (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd) || shownCall(function, insn, options).authoritative) continue;
+        u8 bytes = 0;
+        bool words = false;
+        for (SsaId id : insn.clobbers) {
+            if (function.values[id].storage == result) bytes = read[id];
+            if (function.values[id].storage == integer) words = read[id] != 0;
+        }
+        if (bytes != 0 && !words) found.emplace(index, bytes);
+    }
+    return found;
+}
+
 /// Registers that hold the result of the call `insn`; every other register it clobbers is unknown.
 std::vector<Varnode> callResults(const SsaFunction& function, const SsaInsn& insn, const CEmitterOptions& options) {
     const Varnode result = returnRegister(function.arch);
-    const SsaId target = insn.use[0];
-    if (!options.prototypes || insn.op != MintOp::kCall || target >= function.values.size() || !function.values[target].storage.isConstant()) return {result};
-    auto prototype = options.prototypes(function.values[target].storage.offset);
-    if (!prototype.valid()) return {result};
-    prototype.byteOrder = function.byteOrder;
+    const ShownCall shown = shownCall(function, insn, options);
+    if (!shown.authoritative) return {result};
     AbiModel model;
-    if (!buildAbiModel(function.arch, prototype, &model, options.typeLayouts).ok()) return {};
+    if (!buildAbiModel(function.arch, shown.prototype, &model, options.typeLayouts).ok()) return {};
     carryVfpPieces(function.arch, &model);
     std::vector<Varnode> storages;
     for (const auto& piece : model.result.pieces) storages.push_back(piece.storage);
@@ -402,35 +475,34 @@ void bindCallInputs(IrFunction* function, const std::function<UserPrototype(Addr
 }
 
 /// The values the calls read by contract, which no operand names.
-std::vector<SsaId> callContractInputs(const SsaFunction& function, const ReachingDefs& reaching, const CEmitterOptions& options) {
+std::vector<SsaId> callContractInputs(const SsaFunction& function, const ReachingDefs& reaching, const CEmitterOptions& options, const std::vector<bool>& pinned) {
     std::vector<SsaId> read;
-    std::map<Address, std::vector<Varnode>> known;
+    const ArgumentLayout layout = argumentStorageOf(function, options);
     for (const SsaBlock& block : function.blocks) for (u32 n = 0; n < block.insnCount; ++n) {
         const u32 index = block.firstInsn + n;
         const SsaInsn& insn = function.insns[index];
         if (insn.dead || (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd)) continue;
-        const SsaId target = insn.use[0];
-        std::vector<Varnode> inputs = argumentRegisters(function.arch, function.windowsAbi);
-        if (options.prototypes && target < function.values.size() && function.values[target].storage.isConstant()) {
-            const Address at = function.values[target].storage.offset;
-            const auto found = known.find(at);
-            if (found != known.end()) inputs = found->second;
-            else {
-                auto prototype = options.prototypes(at);
-                prototype.byteOrder = function.byteOrder;
-                AbiModel model;
-                if (prototype.valid()) {
-                    inputs.clear();
-                    if (buildAbiModel(function.arch, prototype, &model, options.typeLayouts).ok()) carryVfpPieces(function.arch, &model);
-                    for (const auto& parameter : model.parameters) for (const auto& piece : parameter.pieces)
-                        inputs.push_back(piece.storage.valid() ? piece.storage : stackPointer(function.arch, model.pointerWidth));
-                }
-                known.emplace(at, inputs);
+        const ShownCall shown = shownCall(function, insn, options);
+        const auto first = static_cast<std::ptrdiff_t>(read.size());
+        std::vector<SsaId> operands;
+        for (SsaId id : insn.callInputs) operands.push_back(copySource(function, id, pinned));
+        AbiModel model;
+        if (shown.prototype.valid() && buildAbiModel(function.arch, shown.prototype, &model, options.typeLayouts).ok()) {
+            carryVfpPieces(function.arch, &model);
+            for (const auto& parameter : model.parameters) for (const auto& piece : parameter.pieces) {
+                const SsaId id = reaching.at(block.id, index, piece.storage.valid() ? piece.storage : stackPointer(function.arch, model.pointerWidth));
+                if (id == kNoValue) continue;
+                const auto operand = std::find(operands.begin(), operands.end(), copySource(function, id, pinned));
+                if (operand == operands.end()) read.push_back(id);
+                else operands.erase(operand);
             }
         }
-        for (const Varnode& input : inputs) {
-            const SsaId id = reaching.at(block.id, index, input);
-            if (id != kNoValue) read.push_back(id);
+        if (shown.authoritative || (shown.found != nullptr && shown.found->complete)) continue;
+        // There can be more arguments. What nobody else reads in their registers stays visible.
+        for (const Varnode& unit : layout.units) {
+            const SsaId id = reaching.at(block.id, index, unit);
+            if (id != kNoValue && function.values[id].def == SsaDef::kInsn && function.values[id].uses == 0 &&
+                std::find(read.begin() + first, read.end(), id) == read.end()) read.push_back(id);
         }
     }
     return read;
@@ -574,7 +646,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             }
         }
     }
-    const ReachingDefs reaching(function);
+    const ReachingDefs reaching(function, pinned);
+    const std::map<u32, u8> floatingCalls = floatingResults(function, options);
+    const ArgumentLayout argumentStorage = argumentStorageOf(function, options);
     std::map<u32, std::vector<Varnode>> resultsOfCalls;
     const auto opaqueDefinition = [&](SsaId id) {
         if (id >= function.values.size() || handedExceptions.count(id) != 0) return false;
@@ -583,13 +657,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         const auto op = function.insns[value.defIndex].op;
         if (op == MintOp::kCall || op == MintOp::kCallInd) {
             auto known = resultsOfCalls.find(value.defIndex);
-            if (known == resultsOfCalls.end()) known = resultsOfCalls.emplace(value.defIndex, callResults(function, function.insns[value.defIndex], options)).first;
+            if (known == resultsOfCalls.end())
+                known = resultsOfCalls.emplace(value.defIndex, floatingCalls.count(value.defIndex) ? std::vector<Varnode>{argumentStorage.units[argumentStorage.integers]}
+                                                                                                   : callResults(function, function.insns[value.defIndex], options)).first;
             return std::find(known->second.begin(), known->second.end(), value.storage) == known->second.end();
         }
         return op == MintOp::kIntrinsic || op == MintOp::kUndefined;
     };
     const auto usableHiddenValue = [&](SsaId id) {
-        return id < source.values.size() && (source.values[id].uses != 0 ||
+        // The reduction for display adds constants only.
+        if (id >= source.values.size()) return id < function.values.size();
+        return (source.values[id].uses != 0 ||
             (function.values[id].def != SsaDef::kPhi && !opaqueDefinition(id)));
     };
 
@@ -625,12 +703,13 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     //
     // Done by overriding the printed name rather than by teaching ExprBuilder about
     // the image: the override already exists for parameters, and a constant has no
-    // defining instruction to intercept.
+    // defining instruction to intercept. A constant narrower than an address is a number.
+    const u8 addressBytes = memory::pointerWidth(function.arch);
     if (options.strings) {
         for (SsaId id = 0; id < function.values.size(); ++id) {
             const SsaValue& value = function.values[id];
             if (value.def != SsaDef::kConstant) continue;
-            if (value.storage.space != Space::kConstant) continue;
+            if (value.storage.space != Space::kConstant || value.storage.size < addressBytes) continue;
             const std::string literal = options.strings(value.storage.offset);
             if (!literal.empty()) expr.setName(id, literal);
         }
@@ -798,7 +877,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     {
         UseRoots roots;
         roots.values.assign(needed.begin(), needed.end());
-        for (SsaId id : callContractInputs(function, reaching, options)) if (usableHiddenValue(id) && !opaqueDefinition(id)) roots.values.push_back(id);
+        for (SsaId id : callContractInputs(function, reaching, options, pinned)) if (usableHiddenValue(id) && !opaqueDefinition(id)) roots.values.push_back(id);
         const bool oneResult = userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size() <= 1 && !functionAbi.result.indirect && !compositeLayout(functionResultLayout);
         if (oneResult) {
             for (u32 index = 0; returnsValue && index < function.insns.size(); ++index)
@@ -866,6 +945,22 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if(memoryStatus.ok())out<<"/* General memory: "<<memorySummary(memory)<<" */\n";
         else out<<"/* General memory evidence unavailable; explicit loads/stores retained. */\n";
         if(const auto contracts=memoryStatus.ok()?contractSummary(memory):std::string{};!contracts.empty())out<<"/* Library memory contracts: "<<contracts<<" */\n";
+        if(options.calls!=nullptr) {
+            std::map<CallSignature::Source,size_t> sources;bool mixed=false;
+            for(const SsaInsn& insn:function.insns) {
+                if(insn.dead || (insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd))continue;
+                const auto found=options.calls->calls.find(insn.address);if(found==options.calls->calls.end())continue;
+                ++sources[found->second.source];
+                const auto& parameters=found->second.prototype.parameters;
+                const auto floating=std::count_if(parameters.begin(),parameters.end(),[](const auto& parameter){return parameter.type=="float" || parameter.type=="double";});
+                mixed|=floating!=0 && floating!=static_cast<std::ptrdiff_t>(parameters.size());
+            }
+            if(!sources.empty())
+                out<<"/* Inferred call signatures: "<<sources[CallSignature::Source::kCallee]<<" from the code of the callee, "
+                   <<sources[CallSignature::Source::kContract]<<" from library contracts, "
+                   <<sources[CallSignature::Source::kSite]+sources[CallSignature::Source::kDeclared]<<" from what is written for the call. Types are only the storage"
+                   <<(mixed ? "; the order of integer and floating-point arguments is not known" : "")<<". */\n";
+        }
         if(!types.callEvidence.empty()||!types.conflictingLayouts.empty()||types.interproceduralLimited) {
             const auto count=[&](TypeCallEvidence::Kind kind){return std::count_if(types.callEvidence.begin(),types.callEvidence.end(),[&](const auto& item){return item.kind==kind;});};
             out<<"/* Interprocedural type evidence: "<<count(TypeCallEvidence::Kind::kArgument)<<" bound argument observations, "
@@ -962,8 +1057,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if (options.strings) {
             for (SsaId id = 0; id < function.values.size(); ++id) {
                 const SsaValue& value = function.values[id];
-                if (value.def != SsaDef::kConstant) continue;
-                if (value.storage.space != Space::kConstant) continue;
+                if (value.def != SsaDef::kConstant || value.uses == 0) continue;
+                if (value.storage.space != Space::kConstant || value.storage.size < addressBytes) continue;
                 if (!options.strings(value.storage.offset).empty()) {
                     literals.insert(value.storage.offset);
                 }
@@ -1104,7 +1199,6 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             Pointee pointee;
             if (structure(edited.second, function.values[edited.first].storage.size, &pointee)) pointees.emplace(edited.first, std::move(pointee));
         }
-        const auto registers = argumentRegisters(function.arch, function.windowsAbi);
         for (size_t i = 0; userPrototype.valid() && i < userPrototype.parameters.size() && abiStatus.ok() && i<functionAbi.parameters.size(); ++i) {
             if(functionAbi.parameters[i].pieces.size()!=1 || !functionAbi.parameters[i].pieces[0].storage.valid() || functionAbi.parameters[i].pieces[0].floating)continue;
             const auto parameterRegister=functionAbi.parameters[i].pieces[0].storage;
@@ -1598,29 +1692,37 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                 }
                 case MintOp::kCall:
                 case MintOp::kCallInd: {
-                    // Arguments are whatever the argument registers hold here. How
-                    // many there are is not knowable without the callee's prototype,
-                    // so the count is taken as the longest run from the first
-                    // argument register in which every one has been given a value
-                    // inside this function. A register the function never wrote is
-                    // holding the caller's leftovers, not an argument being passed —
-                    // and once one is missing, the ones after it cannot be arguments
-                    // either, because the convention fills them in order.
+                    // How many arguments there are follows from the declaration of the
+                    // callee, or from what its code reads and what is written for this
+                    // call. What a register happens to hold is no evidence.
                     std::string arguments;
-                    UserPrototype calleePrototype;
-                    if (options.prototypes && insn.op==MintOp::kCall && insn.use[0]<function.values.size() && function.values[insn.use[0]].storage.isConstant())
-                        calleePrototype=options.prototypes(function.values[insn.use[0]].storage.offset);
+                    const ShownCall shown=shownCall(function,insn,options);
+                    UserPrototype calleePrototype=shown.prototype;
+                    if(const auto floating=floatingCalls.find(index);floating!=floatingCalls.end() && calleePrototype.valid())calleePrototype.returnType=floating->second==4 ? "float" : "double";
+                    std::vector<std::string> shownTypes;
+                    for(const auto& parameter:calleePrototype.parameters)shownTypes.push_back(localCType(parameter.type));
                     AbiModel calleeAbi;
-                    calleePrototype.byteOrder=function.byteOrder;
                     const auto calleeStatus=calleePrototype.valid() ? buildAbiModel(function.arch,calleePrototype,&calleeAbi,options.typeLayouts) : Status::error(ErrorCode::kNotFound,"unknown callee ABI");
                     carryVfpPieces(function.arch,&calleeAbi);
-                    if (!calleeStatus.ok()) note(DecompileStatus::kPartial,
-                        insn.op == MintOp::kCallInd ? "Indirect call signature is unknown" : "Call signature is unverified",
-                        insn.address, "abi", DecompileAction::kReviewPrototype);
-                    size_t argumentIndex=0;
+                    if (!shown.authoritative || !calleeStatus.ok()) {
+                        const auto source=shown.found==nullptr || shown.authoritative ? CallSignature::Source::kSite : shown.found->source;
+                        note(DecompileStatus::kPartial,
+                             insn.op == MintOp::kCallInd ? "Indirect call signature is unknown" :
+                             source == CallSignature::Source::kCallee ? "Call signature is inferred from the code of the callee" :
+                             source == CallSignature::Source::kContract ? "Call signature comes from a library contract, which has no types" :
+                                                                          "Call signature is unverified",
+                             insn.address, "abi", DecompileAction::kReviewPrototype);
+                    }
+                    int wanted=-1;
+                    const size_t named=calleePrototype.variadic && shown.found!=nullptr ? shown.found->named : shownTypes.size();
                     if(calleeStatus.ok()) {
                         for(size_t i=0;i<calleeAbi.parameters.size();++i) {
                             if(!arguments.empty())arguments+=", ";const auto& argument=calleeAbi.parameters[i];
+                            const std::string type=shownTypes[i];
+                            DataTypeLayout argumentLayout;const bool known=declaredLayout(calleePrototype.parameters[i].type,&argumentLayout).ok();
+                            // C converts an integer to the type of a named parameter, as in an assignment.
+                            const bool converted=i<named && known && !argumentLayout.isFloating && (argumentLayout.kind==DataTypeKind::kPrimitive || argumentLayout.kind==DataTypeKind::kEnum) &&
+                                                 !argument.indirect && argument.pieces.size()==1 && argument.pieces[0].registerShift==0;
                             std::vector<std::string> pieces;
                             std::set<std::pair<u64,u8>> seenComponents;
                             bool unproven = false;
@@ -1633,7 +1735,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                                     const auto id=reaching.at(block.id,index,piece.storage);
                                     const auto incoming=incomingRegisters.find({piece.storage.offset,piece.storage.size});
                                     if (usableHiddenValue(id) && !opaqueDefinition(id)) {
-                                        value = expr.value(id);
+                                        value = converted ? expr.assigned(id) : expr.value(id);
                                         // A register the declared prototype does not pass was never given a value.
                                         if (function.values[id].def == SsaDef::kEntry && value.compare(0, 14, "op_undefined()") == 0) unproven = true;
                                     }
@@ -1659,26 +1761,29 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                                 }
                                 pieces.push_back(abiContentBits(piece,value));
                             }
-                            if (unproven)
+                            if(calleePrototype.variadic && shown.found!=nullptr && i+1==shown.found->named && pieces.size()==1)wanted=formatWords(pieces[0],calleeAbi.pointerWidth);
+                            const bool inferred=i>=shown.declared;
+                            if (unproven && !inferred)
                                 note(DecompileStatus::kPartial,
                                      "Call argument " + std::to_string(i + 1) + " could not be bound to a value at its ABI storage",
                                      insn.address, "abi", DecompileAction::kReviewPrototype);
-                            const auto type=localCType(calleePrototype.parameters[i].type);
-                            DataTypeLayout argumentLayout;const bool known=declaredLayout(calleePrototype.parameters[i].type,&argumentLayout).ok();
                             if(argument.indirect && pieces.size()==1)arguments+="*("+type+"*)(uintptr_t)("+pieces[0]+")";
                             else if(pieces.size()==1 && known && argumentLayout.isFloating)arguments+="op_abi_float_argument("+pieces[0]+", "+std::to_string(argumentLayout.size)+")";
+                            else if(inferred && pieces.size()==1) {
+                                // A word needs no conversion. A literal is an address, and C wants to see one.
+                                if(pieces[0][0]=='"')shownTypes[i]="const char*";
+                                arguments+=pieces[0];
+                            }
                             else if(pieces.size()==1 && !(known&&compositeLayout(argumentLayout)))arguments+="("+type+")("+pieces[0]+")";
                             else {arguments+="op_abi_unpack_"+std::string(function.byteOrder==ByteOrder::kBig?"be_":"")+identifier(type)+"(";for(size_t p=0;p<pieces.size();++p){if(p)arguments+=", ";arguments+=pieces[p];}arguments+=")";}
                         }
-                    } else if(!calleePrototype.valid())for (const Varnode& reg : argumentRegisters(function.arch, function.windowsAbi)) {
-                        if (calleePrototype.valid() && argumentIndex>=calleePrototype.parameters.size()) break;
-                        const SsaId value = reaching.at(block.id, index, reg);
-                        if (!usableHiddenValue(value) || function.values[value].def == SsaDef::kEntry ||
-                            opaqueDefinition(value)) break;
-                        if (!arguments.empty()) arguments += ", ";
-                        const std::string expression=value==kNoValue ? "op_undefined()" : expr.value(value);
-                        arguments += calleePrototype.valid() ? "("+calleePrototype.parameters[argumentIndex].type+")("+expression+")" : expression;
-                        ++argumentIndex;
+                    }
+                    if (shown.found != nullptr) {
+                        // Conversions in a literal format say how many unnamed arguments there are.
+                        int words=0;
+                        for(size_t i=shown.found->named;i<shownTypes.size();++i)words+=calleeAbi.pointerWidth==4 && (shownTypes[i]=="uint64_t" || shownTypes[i]=="double") ? 2 : 1;
+                        if (wanted>0 ? wanted>words : shown.found->more && !(wanted==0 && shown.found->passing))
+                            note(DecompileStatus::kPartial, "A call can have more arguments than are shown", insn.address, "abi", DecompileAction::kReviewPrototype);
                     }
                     // The call's result is the definition it makes of the result
                     // register, so that clobber is what receives it. The other
@@ -1713,44 +1818,27 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                                 ? expr.value(targetValue)
                                 : expr.value(targetValue) + ", " + arguments;
                     }
-                    // Called through a cast when arguments are passed. The number of
-                    // arguments here comes from what this function loaded into the
-                    // argument registers, while the callee's own parameter list comes
-                    // from what that function was seen to read — and the two disagree
-                    // whenever a callee forwards an argument it never touches. Neither
-                    // side is wrong; recovering the true arity needs the callee's
-                    // prototype, which nothing here has. The cast states that honestly
-                    // instead of letting one guess silently override the other.
                     const bool wantsResult =
                             produced != kNoValue && produced < function.values.size()
                             && function.values[produced].uses != 0;
-                    // The cast is needed for the arguments and, independently, for the
-                    // result: a callee recovered as returning nothing cannot be
-                    // assigned from, even when this function clearly reads what it
-                    // left in the result register.
-                    // Always through a cast. The emitter decompiles one function at a
-                    // time and so never knows the callee's recovered signature, and
-                    // the two disagree in both directions: a caller loads argument
-                    // registers a callee was never seen to read, and a callee reads
-                    // parameters its caller was never seen to set. The cast commits to
-                    // neither guess.
+                    // Always through a cast, which is the signature this call is shown
+                    // with. The callee's own text can still name fewer parameters, and a
+                    // callee recovered as returning nothing could not be assigned from.
                     // The address-callee form passes the target as the first
                     // argument, so it is the first cast parameter too. Without this
                     // the cast claims an arity the argument list does not match and
                     // the emitted call is a hard C error.
                     std::string parameterTypes;
                     if (callee == "call") parameterTypes = "uintptr_t";
-                    if(calleePrototype.valid()) {
-                        for(const auto& parameter:calleePrototype.parameters){if(!parameterTypes.empty())parameterTypes+=", ";parameterTypes+=localCType(parameter.type);}
-                        if(calleePrototype.variadic)parameterTypes+=", ...";
-                    }
+                    for(size_t i=0;i<named;++i){if(!parameterTypes.empty())parameterTypes+=", ";parameterTypes+=shownTypes[i];}
+                    if(calleePrototype.variadic && !parameterTypes.empty())parameterTypes+=", ...";
                     if (parameterTypes.empty()) parameterTypes = "void";
                     // A declared convention that cannot be mapped places neither
                     // the arguments nor the result. Falling back to the target's
                     // default registers would replace the user's ABI unseen.
                     const bool unmappedAbi=calleePrototype.valid() && !calleeStatus.ok();
                     const std::string site = unmappedAbi ? "op_unmapped_abi_call("+(callee=="call"?expr.value(targetValue):callee)+")" :
-                            "((" + (calleePrototype.valid() ? localCType(calleePrototype.returnType) : "uint64_t") + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
+                            "((" + (calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
                     DataTypeLayout calleeReturnLayout;
                     const bool knownReturnLayout=calleePrototype.valid()&&declaredLayout(calleePrototype.returnType,&calleeReturnLayout).ok();
                     const bool compositeReturn=calleeStatus.ok() && (calleeAbi.result.indirect || calleeAbi.result.pieces.size()>1 || (knownReturnLayout&&compositeLayout(calleeReturnLayout)));

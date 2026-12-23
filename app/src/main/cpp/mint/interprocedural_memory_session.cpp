@@ -11,13 +11,12 @@
 #include <map>
 
 namespace mint {
-std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifter* lifter) const {
-    const auto* function=analyzer_.functionAt(target);
-    if(!function || function->incomplete || function->instructions.size()>10000)return {};
-    const auto mode=function->decodeArch==Arch::kUnknown?image_.arch():function->decodeArch;
-    if((!lifter->ready() || lifter->arch()!=mode) && !lifter->open(mode).ok())return {};
-    IrFunction ir;
-    if(!lifter->liftFunction(*function,image_.memory(),&ir).ok() || !ir.verify().empty() || ir.insns.size()>50000)return {};
+bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* output) const {
+    if(function.instructions.size()>10000)return false;
+    const auto mode=function.decodeArch==Arch::kUnknown?image_.arch():function.decodeArch;
+    if((!lifter->ready() || lifter->arch()!=mode) && !lifter->open(mode).ok())return false;
+    IrFunction& ir=*output;
+    if(!lifter->liftFunction(function,image_.memory(),&ir).ok() || !ir.verify().empty() || ir.insns.size()>50000)return false;
     // The same control flow the decompiler shows: jump tables, calls that do not
     // return, callees that remove their arguments, and a jump to another function as
     // the call and return it stands for.
@@ -28,9 +27,13 @@ std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifte
     addCalleeCleanup(&ir,removed);
     lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr;},[](Address){return false;},removed);
     normalizeRegisterAccesses(&ir);
+    return ir.insns.size()<=100000;
+}
+std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifter* lifter) const {
+    const auto* function=analyzer_.functionAt(target);IrFunction ir;
     // Constants written to a part of a register become constants again, as they do
     // in the function that is shown.
-    if(ir.insns.size()>100000 || !simplifyIr(&ir).ok())return {};
+    if(!function || function->incomplete || !liftBody(*function,lifter,&ir) || !simplifyIr(&ir).ok())return {};
     auto ssa=std::make_shared<SsaFunction>();
     if(!buildSsa(ir,ssa.get()).ok() || !ssa->verify().empty())return {};
     return ssa;

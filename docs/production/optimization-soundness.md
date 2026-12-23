@@ -19,7 +19,7 @@ missing effect description, an unknown callee, an unknown address or an exhauste
 | `simplifyIr` dead-write removal | Remove a definition no later op can observe | Remove a store, a call, an intrinsic, a fence, an atomic op, a physical register write that a later call/intrinsic/ABI may read, or the native result register |
 | `buildSsa` | Rename whole-unit register storage, place phis at joins | Treat two narrow fields of a unit as one value, or let a clobber disappear from the def-use chain |
 | `decompileSsa`/`simplifySsa` | Propagate copies, drop unused pure definitions and trivial phis | Drop a definition still read implicitly by an opaque op or returned from the function |
-| `reduceForDisplay` (`ssa_reduce.h`) | On a copy of the finished SSA that is used only for text: rewrite a pure instruction as a shorter one with the same bits | Change the number, width or bits of a value, touch an effect, a pinned (user-named or user-typed) value, or feed any analysis |
+| `reduceForDisplay` (`ssa_reduce.h`) | On a copy of the finished SSA that is used only for text: rewrite a pure instruction as a shorter one with the same bits, or as its value when all operands are constants | Change the number, width or bits of a value, touch an effect, a pinned (user-named or user-typed) value, or feed any analysis |
 | `analyzeMemory` (`memory_analysis.h`) | Publish reaching-definition, call-effect and alias *evidence* | Insert phis, rewrite a load, delete a store, or claim read-only without a validated callee body |
 
 `analyzeMemory` is evidence only (`memory_analysis.h:121`). No load is folded and no store is
@@ -33,7 +33,7 @@ represented but not proven.
 
 | Hazard | Folding | Dead-write / store | Memory evidence | Emitted C |
 | --- | --- | --- | --- | --- |
-| Destination narrower than the operands | result masked to the destination width (`fold()` → `maskFor(input.dest.size)`) | `dest.overlaps(...)` is width-aware | access extent from the access width | `unsignedCast(width, …)` on the result |
+| Destination narrower than the operands | result masked to the destination width (`foldConstants()` → `maskFor(size)`) | `dest.overlaps(...)` is width-aware | access extent from the access width | `unsignedCast(width, …)` on the result |
 | Sign / zero extension | `sign_ext` extends from the *source* width, `zero_ext` masks | overlap compares storage, not signedness | none | cast from the operand's `signedType`/`unsignedType(width)` |
 | Overflow (add/sub/mul wrap) | unsigned arithmetic, result masked | none | none | evaluated in an unsigned type, so wrap is defined |
 | Shift count above the width | `kill`s the raw count: count is reduced modulo the destination bit width first | none | none | count masked to the destination width before the C shift |
@@ -78,7 +78,7 @@ IR rule. An ISA with a different count rule must express it in the lifted operat
 
 | Case | Machine semantics | Where |
 | --- | --- | --- |
-| MintIR shift count ≥ result width | count reduced modulo the IR result bit width | `fold()`, `Executor::binary`, `ExprBuilder::operation` |
+| MintIR shift count ≥ result width | count reduced modulo the IR result bit width | `foldConstants()`, `Executor::binary`, `ExprBuilder::operation` |
 | x86 scalar SHL/SAL, SHR and SAR | five-bit count for byte, word and doubleword operands, six-bit count for quadwords. For byte and word shifts, extend to 32 bits before the shift and truncate the result. SAR sign-extends the original operand. | `LifterX86` |
 | Signed right shift | arithmetic | same three |
 | Narrow arithmetic | wraps at the destination width, upper bits untouched until the insert | `normalize` insert + masked fold |

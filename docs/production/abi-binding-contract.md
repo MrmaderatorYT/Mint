@@ -87,6 +87,58 @@ two 32-bit slots as two slots. Hard-float ARM registers are not inferred. On con
 unnamed argument on the stack, a `va_arg` that the compiler folded to a fixed slot looks like a parameter. An
 x87 result is not seen. A parameter the body ignores is not found.
 
+## Calls to a function without a declaration
+
+Roadmap: ABI-03. Source: `analysis/call_signatures.cpp`, `ir/call_arguments.cpp`, `ssa/path_conditions.cpp`.
+Suites: `call_signatures`, `call_arguments`.
+
+A machine call does not name its arguments, and an argument register can hold a leftover. Pseudo-C shows an
+argument only when one of these proves it:
+
+| Proof | Rule |
+| --- | --- |
+| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. |
+| A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
+| It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. |
+
+Registers are filled in order, so a register below a proven one is an argument as well. Paths may put the value
+there with different instructions; the argument is then the joined value. A register that an earlier call
+overwrote on some path is no argument at the end of the list, and nothing is assumed to be passed behind it.
+
+The call is written through a cast with this signature. Its types are storage: words, `float` and `double`. The
+order of integer and floating-point arguments is not known. The report says where each signature comes from:
+
+| Reason | Meaning |
+| --- | --- |
+| `Call signature is inferred from the code of the callee` | The callee was analyzed. A parameter it never uses can be missing. |
+| `Call signature comes from a library contract, which has no types` | The number of arguments is right. |
+| `Call signature is unverified` | Nothing is known about the callee. Only what is written for the call is shown. |
+| `Indirect call signature is unknown` | The same for a call through a pointer. |
+| `A call can have more arguments than are shown` | Something else can be an argument too, but it is not proven or has no place in the list. |
+
+A call of a variadic function shows the named arguments and what was written for it. The conversions of a literal
+format say how many unnamed arguments there are; the last reason appears only when some are missing.
+
+On 32-bit x86 the compiler chooses the registers of a function that only its own file calls. Mint knows two such
+conventions, `clang-local32` and `gcc-local32`, and applies them only to functions of the image. A prototype can
+name them too: `@clang-local32 uint32_t(uint32_t a, uint32_t b)`.
+
+Only announced, never shown:
+
+- floating-point arguments on hard-float ARM, where one register holds several, and vector arguments;
+- a floating-point parameter that comes back in its own register, because its width is unknown;
+- unnamed arguments whose value has another reader, or that lie on the stack.
+
+A parameter that is only handed back is missed without a note when the caller itself only returns the result or
+passes it straight on. The second register of a 64-bit result on a 32-bit target is not followed.
+
+`call_arguments` compiles 28 callees and 28 callers for 9 targets at four levels. The shape of each call is
+compared with the source. On AArch64 and x86-64 the recovered callers also run against the original callees, so a
+lost, moved or invented argument changes a result. On 2026-12-23 the signatures were also compared with the debug
+data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed argument list, 82 299
+show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are parameters that the
+callee never uses, or belong to callees whose body is not known.
+
 ## Effect on output
 
 `Session::interproceduralText` prints `[proven binding]`, `[unproven binding]` or `[no call input]` per
@@ -103,8 +155,8 @@ now shows its missing proof instead of silently widening a signature.
 - A register that a call may overwrite and that does not hold its result is not an argument of the next
   call.
 - Preserved registers: AArch64 `x19`-`x28`; x86-64 System V `rbx`, `rbp`, `r12`-`r15`; Windows x64 also
-  `rsi`, `rdi`, `xmm6`-`xmm15`; ARM `r4`-`r11` and `d8`-`d15`; RISC-V `s0`-`s11` (`fs0`-`fs11` are treated as
-  overwritten, which can only lose a value).
+  `rsi`, `rdi`, `xmm6`-`xmm15`; ARM `r4`-`r11` and `d8`-`d15`; RISC-V `s0`-`s11` and `fs0`-`fs11`. RISC-V code
+  built without the D extension may lose `fs0`-`fs11` in a call, but then it does not read them afterwards.
 - AAPCS64 keeps the low 64 bits of `v8` to `v15`. Mint keeps the whole register, because conforming code
   does not read the upper halves after a call.
 - A statement or result that reads a register the call may overwrite makes the report partial.
@@ -167,9 +219,10 @@ Undefined bits hold noise. It covers `-O0` and `-O2` of every convention below.
 | `aapcs64` (little and big endian) | scalars, HFAs, aggregates in registers, on the stack and by reference, `x8` result | `x0`-`x7`, `v0`-`v7`, result in `x0` |
 | `sysv64` | scalars, INTEGER/SSE eightbytes including arrays, MEMORY class, hidden result | `rdi`...`r9`, `xmm0`-`xmm7`, result in `rax` |
 | `windows64` | scalars, 1/2/4/8-byte aggregates, by-reference aggregates, shadow space | `rcx`, `rdx`, `r8`, `r9`, `xmm0`-`xmm3`, result in `rax` |
-| `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result; an x87 result is refused | none |
+| `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result; an x87 result is refused | stack words the callee loads |
+| `clang-local32`, `gcc-local32` | scalars in `ecx`, `edx` or `eax`, `edx`, `ecx` and in `xmm0`-`xmm2` | the same, for functions of the image |
 | `aapcs32` | scalars, aligned pairs, aggregates split between registers and stack | `r0`-`r3`, result in `r0` |
-| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0` |
+| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0`; `s0`-`s15` are only announced |
 | `riscv32`, `riscv64`, `f` and `d` variants | scalars, mixed aggregates, NaN boxing, split pairs | `a0`-`a7`, result in `a0` |
 
 An ELF header that declares its float convention (RISC-V flags, ARM EABI5 hard float) selects the

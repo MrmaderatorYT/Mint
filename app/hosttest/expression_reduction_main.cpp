@@ -10,6 +10,7 @@
 #include <sstream>
 
 #include "mint/decompile/decompiler.h"
+#include "mint/ir/ir_simplify.h"
 #include "mint/ir/registers.h"
 #include "mint/ssa/ssa_builder.h"
 #include "mint/ssa/ssa_reduce.h"
@@ -206,6 +207,18 @@ void one(u64 seed, bool emit) {
         results.push_back(before[original.returnValues.at(0).second]);
     }
     ++checks;
+    // What constants alone decide is a constant for the reader too.
+    const auto constant = [&](SsaId id) {
+        id = copySource(reduced, id, pinned);
+        return id < reduced.values.size() && reduced.values[id].def == SsaDef::kConstant;
+    };
+    for (const auto& insn : reduced.insns) {
+        const unsigned sources = opInfo(insn.op).sources;
+        u64 value = 0;
+        if (insn.op == MintOp::kCopy || insn.dest == kNoValue || sources < 1 || sources > 2 || !constant(insn.use[0]) || (sources == 2 && !constant(insn.use[1]))) continue;
+        if (foldConstants(insn.op, reduced.values[insn.dest].storage.size, reduced.values[insn.use[0]].storage.size, 1, 1, &value))
+            require(false, "constants left for seed " + std::to_string(seed), reduced.toText());
+    }
     for (size_t index = 0; index < original.insns.size(); ++index)
         if (hasSideEffect(original.insns[index].op) && (reduced.insns[index].op != original.insns[index].op || reduced.insns[index].use[0] != original.insns[index].use[0]))
             require(false, "effect changed for seed " + std::to_string(seed));

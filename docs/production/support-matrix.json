@@ -628,7 +628,7 @@
     },
     "windows64": {
       "status": "experimental",
-      "limits": "AMD64 Windows64 declarations with shadow space. Without a declaration, calls and inferred positions use the Windows registers; floating and stack positions are not inferred.",
+      "limits": "AMD64 Windows64 declarations with shadow space. Without a declaration, a call shows the arguments that the code of the callee uses, in the Windows registers and on the stack.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "abi_matrix",
@@ -649,7 +649,7 @@
     },
     "cdecl_stdcall": {
       "status": "experimental",
-      "limits": "32-bit stack storage for supported authoritative declarations. Automatic recovery of stack call arguments is limited.",
+      "limits": "32-bit stack storage for supported authoritative declarations. Without a declaration, a call shows the stack words that the callee loads; a header lists no stack parameters.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "pe32",
@@ -671,7 +671,7 @@
     },
     "aapcs32_vfp": {
       "status": "experimental",
-      "limits": "Declared f32/f64 scalars and homogeneous aggregates of up to four such members in s0-s15, with gap filling. Half-precision and vector members are rejected. Undeclared functions show no VFP parameters.",
+      "limits": "Declared f32/f64 scalars and homogeneous aggregates of up to four such members in s0-s15, with gap filling. Half-precision and vector members are rejected. Undeclared functions show no VFP parameters; a call of one says that there can be more arguments.",
       "source": "app/src/main/cpp/mint/analysis/abi_model.cpp",
       "suites": [
         "abi_matrix",

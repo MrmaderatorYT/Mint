@@ -48,6 +48,13 @@ Contract fresh(u8 arguments, u8 size, u8 count = kNone) {
     return c;
 }
 Contract stops(Contract c) { c.noReturn = true; return c; }
+// Floating-point functions look at no memory of the caller.
+Contract mathematics(u8 arguments, u8 bytes) {
+    Contract c = mayFail(reads(0));
+    c.floating = arguments;
+    c.floatingBytes = bytes;
+    return c;
+}
 // memcpy and the like: `length` bytes from the object of `from` to `to`, which is also the result.
 Contract copy(u8 arguments, u8 to, u8 from, u8 length) {
     return returns(copies(writes(reads(arguments), to, Extent::kArgument, length), from, to), to);
@@ -75,7 +82,6 @@ struct Row {
     u32 providers;
     const char* symbols;
     Contract contract;
-    bool floating = false;  // Takes arguments the positions do not count.
 };
 
 std::vector<Row> buildRows(u8 pointer) {
@@ -238,11 +244,12 @@ std::vector<Row> buildRows(u8 pointer) {
         {kBionicLog, "__android_log_print", variadic(library(reads(3)))},
         {kBionicLog, "__android_log_write", library(reads(3))},
         {kBionicLog, "__android_log_vprint", library(writes(reads(4), 3))},
-        // Floating-point functions look at no memory of the caller.
-        {kMath, "sin cos tan asin acos atan atan2 sinh cosh tanh exp exp2 expm1 log log2 log10 log1p pow sqrt cbrt hypot fmod remainder "
-                "floor ceil trunc round rint nearbyint fabs fmin fmax copysign "
-                "sinf cosf tanf asinf acosf atanf atan2f sinhf coshf tanhf expf exp2f expm1f logf log2f log10f log1pf powf sqrtf cbrtf hypotf "
-                "fmodf remainderf floorf ceilf truncf roundf rintf nearbyintf fabsf fminf fmaxf copysignf", mayFail(reads(0)), true},
+        {kMath, "sin cos tan asin acos atan sinh cosh tanh exp exp2 expm1 log log2 log10 log1p sqrt cbrt "
+                "floor ceil trunc round rint nearbyint fabs", mathematics(1, 8)},
+        {kMath, "atan2 pow hypot fmod remainder fmin fmax copysign", mathematics(2, 8)},
+        {kMath, "sinf cosf tanf asinf acosf atanf sinhf coshf tanhf expf exp2f expm1f logf log2f log10f log1pf sqrtf cbrtf "
+                "floorf ceilf truncf roundf rintf nearbyintf fabsf", mathematics(1, 4)},
+        {kMath, "atan2f powf hypotf fmodf remainderf fminf fmaxf copysignf", mathematics(2, 4)},
         // C++ runtime. A replaced new-handler that changes program memory is not modelled.
         {kCxx, names[0].c_str(), fresh(1, 0)},
         {kCxx, names[1].c_str(), fresh(2, 0)},
@@ -429,7 +436,7 @@ std::shared_ptr<const MemoryContract> libraryContract(const ElfImage& image, con
         }
         if (provider == nullptr) continue;
         // 32-bit x86 passes these in the area the callee may overwrite.
-        if (row->floating && image.arch() == Arch::kX86_32) continue;
+        if (row->contract.floating != 0 && image.arch() == Arch::kX86_32) continue;
         auto result = std::make_shared<MemoryContract>(row->contract);
         result->set = provider->set;
         result->revision = kRevision;

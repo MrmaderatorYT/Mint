@@ -26,4 +26,8 @@ Defects of the previous inference, found by these builds and fixed:
 - Callers widened parameters with bytes the ABI leaves unspecified.
 
 Limits: `docs/production/abi-binding-contract.md`, "What inference reports without a declaration". Clang only.
-Inference feeds the prototype report; pseudo-C signatures still need a declaration. Reviewed only by the author.
+Reviewed only by the author.
+
+Since 2026-12-23 the calls in pseudo-C are shown with inferred signatures too (BLK-11). The rules and the comparison
+with debug data are in the same document, "Calls to a function without a declaration"; the tests are
+`call_signatures` and `call_arguments`. Function headers do not follow these signatures yet (BLK-16).

@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "mint/analysis/call_signatures.h"
 #include "mint/analysis/code_analyzer.h"
 #include "mint/analysis/invalidation.h"
 #include "mint/analysis/program.h"
@@ -423,6 +424,13 @@ private:
     /// and the analysis alone, so every edit and every analysis drops the kept ones.
     std::shared_ptr<const SsaFunction> memoryBody(Address target, Lifter* lifter);
     std::shared_ptr<const SsaFunction> buildMemoryBody(Address target, Lifter* lifter) const;
+    /// Another function as the decompiler sees it: the same control flow, normalized and not simplified.
+    bool liftBody(const Function& function, Lifter* lifter, IrFunction* output) const;
+    /// How the arguments of undeclared callees are found. What a function reads follows from the
+    /// code and the declarations, so it is dropped together with the memory bodies.
+    CallSignatureOptions callSignatures();
+    SignatureFacts signatureFacts(Address target, Lifter* lifter);
+    std::map<Address, SignatureFacts> signatureFacts_;
     struct MemoryBodies {
         struct Body {
             std::shared_ptr<const SsaFunction> function;  // Null for a function that is refused.
@@ -434,6 +442,8 @@ private:
         void clear() { functions.clear(); instructions = 0; }
     };
     MemoryBodies memoryBodies_;
+    /// Forgets what was derived from other functions. Every edit and every analysis does.
+    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); }
     /// The calling convention model with the contracts of this image's imports.
     MemoryAnalysisOptions decompilerMemoryModel(const MemoryFunctionResolver& functions);
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
@@ -446,7 +456,12 @@ private:
     /// Gives transfers that leave the body their meaning once every function is known:
     /// calls that do not return end their block, proved tail branches call and return.
     void lowerExits(IrFunction* ir) const;
-    Status prepareLocalSsa(Address function,SsaFunction* output);
+    /// With `inferred` false the calls without a declaration do not name their inputs, as in
+    /// earlier versions.
+    Status prepareLocalSsa(Address function,SsaFunction* output,bool inferred=true);
+    /// The saved edits under the identities of the current analysis. `identity`, when given, is
+    /// brought up to date in the same way.
+    std::vector<LocalVariableEdit> localEdits(Address entry,std::string* identity=nullptr);
     std::vector<DebugLocal> debugLocals(Address function) const;
     Program program_;
     PluginManager plugins_;

@@ -42,6 +42,8 @@ struct MemoryContract {
     std::string version;   ///< Symbol version the caller is bound to; empty where the format has none.
 
     u8 arguments = 0;      ///< Leading integer or pointer positions the function reads.
+    u8 floating = 0;       ///< Floating-point arguments, which the positions do not count.
+    u8 floatingBytes = 8;  ///< Bytes of each of them.
     bool variadic = false; ///< Reads further positions as well.
     std::vector<Write> writes;
     u16 captures = 0;      ///< Positions whose pointer can be used after the call returned.

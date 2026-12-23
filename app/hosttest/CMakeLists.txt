@@ -139,6 +139,7 @@ mint_tool(mint_debugger_test debugger_main.cpp)
 mint_tool(mint_version_tracking_test version_tracking_main.cpp)
 mint_tool(mint_indirect_flow_test indirect_flow_main.cpp)
 mint_tool(mint_interprocedural_test interprocedural_prototypes_main.cpp)
+mint_tool(mint_call_signature_test call_signature_main.cpp)
 mint_tool(mint_exception_metadata_test exception_metadata_main.cpp)
 mint_tool(mint_control_flow_ast_test control_flow_ast_main.cpp)
 mint_tool(mint_signature_library_test signature_library_main.cpp)
@@ -284,6 +285,7 @@ add_test(NAME debugger_protocols COMMAND mint_debugger_test)
 add_test(NAME version_tracking COMMAND mint_version_tracking_test)
 add_test(NAME indirect_flow COMMAND mint_indirect_flow_test)
 add_test(NAME interprocedural_prototypes COMMAND mint_interprocedural_test)
+add_test(NAME call_signatures COMMAND mint_call_signature_test)
 add_test(NAME exception_metadata COMMAND mint_exception_metadata_test)
 add_test(NAME control_flow_ast COMMAND mint_control_flow_ast_test)
 add_test(NAME stage_boundary_generated_c COMMAND ${CMAKE_COMMAND}
@@ -436,7 +438,12 @@ if(MINT_HOST_CORPUS)
     set_tests_properties(local_variables PROPERTIES TIMEOUT 900 LABELS prod004)
     add_test(NAME pseudo_map COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pseudo_map_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/semantic_differential.c")
-    set_tests_properties(pseudo_map PROPERTIES TIMEOUT 300 LABELS prod004)
+    add_test(NAME string_addresses COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/string_addresses_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    # The arguments shown for undeclared callees against the source of every call.
+    add_test(NAME call_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/call_arguments_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/call_arguments.c")
+    set_tests_properties(pseudo_map string_addresses call_arguments PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

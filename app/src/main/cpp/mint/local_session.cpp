@@ -6,11 +6,12 @@
 #include "mint/decompile/c_emitter.h"
 #include "mint/obfuscation/deobfuscator.h"
 #include <algorithm>
+#include <map>
 #include <set>
 #include <sstream>
 
 namespace mint {
-Status Session::prepareLocalSsa(Address address,SsaFunction* output) {
+Status Session::prepareLocalSsa(Address address,SsaFunction* output,bool inferred) {
     if(!output || !analyzed_ || isDexLike())return Status::error(ErrorCode::kBadFormat,"locals require an analyzed native function");
     const Function* function=analyzer_.functionContaining(address);
     if(!function)function=analyzer_.functionAt(address);
@@ -23,8 +24,25 @@ Status Session::prepareLocalSsa(Address address,SsaFunction* output) {
     // The same uses as in the decompiler: the variables offered here are the ones it prints.
     bindCallInputs(&ir,[this](Address target){return prototypeAt(target);},
         [this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);});
-    normalizeRegisterAccesses(&ir);IrSimplifyStats simplified;status=simplifyIr(&ir,&simplified);if(!status.ok())return status;
+    normalizeRegisterAccesses(&ir);
+    if(inferred) {
+        auto calls=callSignatures();calls.prototypes=[this](Address target){return prototypeAt(target);};
+        calls.typeLayouts=[this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);};
+        inferCallSignatures(&ir,calls);
+    }
+    IrSimplifyStats simplified;status=simplifyIr(&ir,&simplified);if(!status.ok())return status;
     return buildSsa(ir,output);
+}
+std::vector<LocalVariableEdit> Session::localEdits(Address entry,std::string* identity) {
+    auto edits=program_.locals(entry);SsaFunction former;
+    if((edits.empty() && !identity) || !prepareLocalSsa(entry,&former,false).ok())return edits;
+    // The numbers in an old identity change with the inputs of a call, the place of a value does not.
+    std::map<std::string,std::string> current;std::set<std::string> taken;
+    for(const auto& candidate:localVariables(former))current.emplace(candidate.former,candidate.identity);
+    for(const auto& edit:edits)taken.insert(edit.identity);
+    for(auto& edit:edits)if(const auto found=current.find(edit.identity);found!=current.end() && taken.insert(found->second).second)edit.identity=found->second;
+    if(identity)if(const auto found=current.find(*identity);found!=current.end())*identity=found->second;
+    return edits;
 }
 std::vector<DebugLocal> Session::debugLocals(Address address) const {
     std::vector<DebugLocal> result;
@@ -64,7 +82,7 @@ std::vector<DebugLocal> Session::debugLocals(Address address) const {
 }
 std::string Session::localVariablesText(Address address) {
     SsaFunction function;auto status=prepareLocalSsa(address,&function);if(!status.ok())return status.toString();
-    const auto candidates=localVariables(function,debugLocals(function.entry));const auto edits=program_.locals(function.entry);
+    const auto candidates=localVariables(function,debugLocals(function.entry));const auto edits=localEdits(function.entry);
     std::set<std::string> identities;std::ostringstream text;
     text<<"identity\tname\ttype\tbytes\tstorage\n";size_t displayed=0;
     for(const auto& candidate:candidates) {
@@ -83,13 +101,13 @@ std::string Session::localVariablesText(Address address) {
     if(candidates.size()>5000)text<<"! "<<candidates.size()-5000<<" variables omitted by interactive display limit.\n";
     return text.str();
 }
-Status Session::editLocalVariable(Address address,const std::string& identity,const std::string& name,const std::string& type) {
+Status Session::editLocalVariable(Address address,const std::string& selected,const std::string& name,const std::string& type) {
     SsaFunction function;auto status=prepareLocalSsa(address,&function);if(!status.ok())return status;
     // The binding is committed as an ordinary overlay record, so it goes through
     // the same transaction and the same invalidation table as every other edit:
     // the pseudo-C artifact is invalidated for this function and republished. A
     // direct Program::editLocal would leave the previous rendering current.
-    auto edits=program_.locals(function.entry);
+    std::string identity=selected;auto edits=localEdits(function.entry,&identity);
     const auto candidates=localVariables(function);
     const auto found=std::find_if(candidates.begin(),candidates.end(),[&](const auto& candidate){return candidate.is(identity);});
     // An edit saved by an earlier version is the same edit, not a second one.
@@ -141,7 +159,7 @@ Status Session::acceptLayout(Address address,const std::string& identity,const s
     auto types=program_.types();std::ostringstream origin;origin<<"0x"<<std::hex<<function.entry<<":layout";
     status=types.propose(type+"="+offer->declaration,TypeProvenanceRank::kAnalysisEvidence,kCaveatObservedFields,0,{origin.str()});if(!status.ok())return status;
     status=validateLocalVariableEdit(function,*holder,types,"",type+"*",!prototypeAt(function.entry).valid());if(!status.ok())return status;
-    auto edits=program_.locals(function.entry);
+    auto edits=localEdits(function.entry);
     const auto saved=std::find_if(edits.begin(),edits.end(),[&](const auto& edit){return holder->is(edit.identity);});
     if(saved==edits.end())edits.push_back({holder->identity,"",type+"*"});else saved->type=type+"*";
     return editAnnotations({{0,"type-library",types.serialize()},{function.entry,"locals",serializeLocalVariableEdits(edits)}});

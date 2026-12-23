@@ -243,7 +243,7 @@ int32_t signed_divide(int32_t a, int32_t b) {
         return (int32_t)(0x4d);
     }
     v24_3 = (uint32_t)((int32_t)((uint32_t)a) / (int32_t)((uint32_t)b));
-    v34_3 = (uint32_t)(((uint64_t)(int32_t)((uint32_t)a) * (uint64_t)(int32_t)((uint32_t)0x2493 | 0x92490000)) >> 32) + (uint32_t)a;
+    v34_3 = (uint32_t)(((uint64_t)(int32_t)((uint32_t)a) * 0xffffffff92492493) >> 32) + (uint32_t)a;
     return (int32_t)((((uint32_t)a - ((uint32_t)v24_3 * (uint32_t)b)) + ((uint32_t)((int32_t)v34_3 >> 2) + (v34_3 >> 31))) + ((uint32_t)v24_3 << 4));
 }
 
@@ -275,7 +275,6 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t in_x29;
     uint64_t in_x30;
     uint64_t in_x25;
-    uint64_t vc;
     uint64_t in_x24;
     uint64_t in_x23;
     uint64_t v14_2;
@@ -301,7 +300,6 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     *mint_stack_m50_8 = in_x29;
     *mint_stack_m48_8 = in_x30;
     *mint_stack_m40_8 = in_x25;
-    vc = h + b;
     *mint_stack_m30_8 = in_x24;
     *mint_stack_m28_8 = in_x23;
     v14_2 = *mint_stack_p0_8;
@@ -310,7 +308,7 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     *mint_stack_m18_8 = in_x21;
     *mint_stack_m10_8 = in_x20;
     *mint_stack_m8_8 = in_x19;
-    v34_x0 = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(vc));
+    v34_x0 = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(h + b));
     return (uint64_t)(((d * c) + (f * e)) + (((g + (v14_2 + (v14_2 << 1))) + v14_4) + v34_x0));
 }
 
@@ -330,10 +328,7 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
     uint64_t in_x19;
     uint32_t v14;
     uint64_t v18_x0;
-    uint64_t v1c_x1;
     uint64_t v24_x0;
-    uint64_t v2c_x1;
-    uint64_t v34_x0;
     uint64_t v40_x0;
     uint64_t *const mint_stack_m30_8 = (uint64_t*)((uintptr_t)in_sp - 0x30); /* entry SP - 48; memory-backed alias */
     uint64_t *const mint_stack_m28_8 = (uint64_t*)((uintptr_t)in_sp - 0x28); /* entry SP - 40; memory-backed alias */
@@ -346,12 +341,9 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
     *mint_stack_m10_8 = in_x20;
     *mint_stack_m8_8 = in_x19;
     v14 = a;
-    v18_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_other)((uint32_t)(((uint64_t)a)), (uint32_t)(((uint64_t)b)));
-    v1c_x1 = v14;
-    v24_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v18_x0), (uint32_t)(v1c_x1));
-    v2c_x1 = v14;
-    v34_x0 = ((uint32_t)v24_x0 ^ (uint32_t)v18_x0) + b;
-    v40_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v34_x0), (uint32_t)(v2c_x1));
+    v18_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_other)((uint32_t)(a), (uint32_t)(b));
+    v24_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v18_x0), (uint32_t)(v14));
+    v40_x0 = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(((uint32_t)v24_x0 ^ (uint32_t)v18_x0) + b), (uint32_t)(v14));
     return (uint32_t)(v40_x0);
 }
 
@@ -369,7 +361,7 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
     v0 = (uint64_t)(((__int128)(int64_t)a * (__int128)(int64_t)b) >> 64);
     v8 = a * b;
     v10 = (uint64_t)((int64_t)v8 >> 63);
-    return (uint64_t)(((((uint64_t)(((unsigned __int128)a * (unsigned __int128)b) >> 64) != 0x0) ? ((v0 != v10) ? ((uint64_t)0x2 + 0x1) : 0x2) : (v0 != v10)) ^ (v8 >> 7)) ^ v8);
+    return (uint64_t)(((((uint64_t)(((unsigned __int128)a * (unsigned __int128)b) >> 64) != 0x0) ? ((v0 != v10) ? 0x3 : 0x2) : (v0 != v10)) ^ (v8 >> 7)) ^ v8);
 }
 
 /* Decompilation status: partial */
@@ -378,6 +370,7 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 3 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 3 dependencies and 1 calls assume the calling convention. */
+/* Inferred call signatures: 0 from the code of the callee, 0 from library contracts, 1 from what is written for the call. Types are only the storage. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 3; exact store/load dependencies: 0; alias/call barriers: 2; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -395,7 +388,7 @@ uint32_t unknown_call(uint64_t fn, uint32_t* p, uint32_t v) {
     *mint_stack_m18_8 = in_x30;
     *mint_stack_m10_8 = in_x19;
     *(uint32_t*)((uintptr_t)p) = v;
-    v20_x0 = ((uint64_t(*)(uintptr_t))call)(fn, ((uintptr_t)p), ((uint64_t)(v + 0x1)));
+    v20_x0 = ((uint64_t(*)(uintptr_t, uint64_t, uint64_t))call)(fn, (uintptr_t)p, v + 0x1);
     v24 = *(uint32_t*)((uintptr_t)p);
     return (uint32_t)(((uint32_t)v20_x0 + ((uint32_t)v20_x0 << 1)) + v24);
 }

@@ -5,12 +5,13 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register at commit 4dcfdf3`. Nothing
+Status of this page: `restated from the register on 2026-12-23`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: **one** (BLK-07). The 0.6-era findings BLK-01 to
-BLK-04 and BLK-06 are fixed in the development tree. BLK-05 was a build-procedure
-defect; the 0.8 artifact no longer shows it, but no pipeline guard was verified.
+Open findings on this revision: BLK-07, BLK-09, BLK-10 and BLK-13 to BLK-19. The
+0.6-era findings BLK-01 to BLK-04 and BLK-06 are fixed in the development tree.
+BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no
+pipeline guard was verified. BLK-08 was not confirmed.
 
 ## Open
 
@@ -23,6 +24,20 @@ has not been measured again, so the entry stays open.
 *Workaround on 0.9 and older:* keep the project open; or accept the wait on
 reopen. A slow reopen is not a sign that edits were lost.
 
+### What else you can run into
+
+| ID | What you see | What you can do |
+| --- | --- | --- |
+| BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
+| BLK-10 | 32-bit Windows: behind a call of a WinAPI function, stack variables in Pseudo-C are off by the size of its arguments. | Check stack offsets in the listing after such a call. |
+| BLK-13 | 32-bit x86: Pseudo-C folds less and suggests fewer structure layouts than for other architectures. | Nothing is wrong in the output; it is only longer. |
+| BLK-14 | ARM and Thumb: some functions stay incomplete, for example behind a call that never returns. | The incomplete places are marked; continue in the listing. |
+| BLK-15 | ARM and Thumb: a string argument appears as a number plus a loaded word. | Add the two values and open that address. |
+| BLK-16 | The header of a function can name other parameters than its calls. On 32-bit x86 it says `(void)`. | Trust the calls, and declare the prototype. |
+| BLK-17 | A name given to a local variable in 0.9 is missing from Pseudo-C. It is kept and marked as stale in the list of local variables. | Name the variable again. |
+| BLK-18 | A listing that starts in ARM code of a mostly Thumb library shows wrong instructions. | Open IR or Pseudo-C of the function; both are right. |
+| BLK-19 | 32-bit targets: the upper half of a 64-bit call result is `op_undefined()`. | Declare the called function with a 64-bit result. |
+
 ## Fixed since 0.6, keep in mind on older builds
 
 | ID | Effect on old builds | Now |
@@ -33,6 +48,8 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-04 | Default corpus build could not generate the big-endian fixture with stock NDK `llvm-objcopy`. | Reproducible recipe; four sanitized big-endian suites. |
 | BLK-05 | The 0.6 APK/AAB embedded a different revision than the tag. | Build after commit. Checked here: the local `Mint-0.8-Preview-Pixel.apk` embeds `4dcfdf3…`, which is the `0.8-preview` commit. A pipeline rejection rule is still not verified. |
 | BLK-06 | PE32+ ARM64 was documented as if Windows64 prototype storage worked for it. | PE32+ AArch64 loads; the Windows ARM64 ABI is explicitly unsupported (see the [matrix page](support-matrix.md#what-is-experimental)). |
+| BLK-11 | Pseudo-C left out arguments of a call when the called function had no declaration. | Mint finds them and says how; see [a call without a declaration](unknown-and-fallback.md#a-call-without-a-declaration). |
+| BLK-12 | On AArch64 a string could be shown as another string plus a distance. | The string itself is shown. |
 
 ## Gaps, not defects
 

@@ -44,7 +44,7 @@ void Session::beginOpen() {
     artifactEpoch_.fill(1);artifactStale_.fill(false);artifactStaleAt_.fill(0);
     artifactBuiltAt_.fill(0);for(auto& cause:artifactCause_)cause.clear();
     artifactBuilds_.fill(0);
-    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();memoryBodies_.clear();
+    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();dropDerivedBodies();
     analysisOverrides_.clear();
     allowCacheRestore_=true;detectorFindings_.clear();debugInfo_={};referenceGroupsUpdated_=0;
     analysisPhase_.store(AnalysisPhase::kIdle, std::memory_order_relaxed);
@@ -246,7 +246,7 @@ Status Session::analyze() {
         return Status::error(ErrorCode::kInternalError, "session has no open file");
     }
     if (analyzed_) return Status::success();
-    memoryBodies_.clear();
+    dropDerivedBodies();
     if (cancel_.load(std::memory_order_relaxed)) {
         return Status::error(ErrorCode::kCancelled, "analysis cancelled");
     }
@@ -499,11 +499,12 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address base) { return offsetTableText(base); },
         [this](Address target) { return prototypeAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
-        [this](Address entry) {return program_.locals(entry);},
+        [this](Address entry) {return localEdits(entry);},
         memoryFunctions,
         [this](Address entry) {return debugLocals(entry);},
         decompilerMemoryModel(memoryFunctions),
-        [this](Address entry) {return analyzer_.everyCallerOf(entry);});
+        [this](Address entry) {return analyzer_.everyCallerOf(entry);},
+        callSignatures());
     if (!status.ok()) {
         if (result.report.diagnostics.empty()) return failure(status, "decompiler failed");
         result.report.stampScope(completenessScope("decompile"));
@@ -883,6 +884,8 @@ void Session::buildPrototypes() {
                   functions.size());
     out = line;
 
+    // A parameter that a function only passes on is known from the function it calls.
+    const CallSignatureOptions signatures = callSignatures();
     size_t recovered = 0;
     for (size_t i = 0; i < examined; ++i) {
         const Function& function = functions[i];
@@ -894,7 +897,7 @@ void Session::buildPrototypes() {
         DecompileResult result;
         const Status status = decompileIr(
             ir, &result, [this](Address target) { return nameAt(target); }, {}, {},
-            [this](Address target) { return prototypeAt(target); });
+            [this](Address target) { return prototypeAt(target); }, {}, {}, {}, {}, {}, {}, signatures);
         if (!status.ok()) continue;
 
         // The emitter's first line is the signature followed by " {". Reusing it

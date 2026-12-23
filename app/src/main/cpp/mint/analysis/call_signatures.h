@@ -1,0 +1,114 @@
+#pragma once
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "mint/analysis/user_prototype.h"
+#include "mint/base/status.h"
+#include "mint/ir/ir_function.h"
+#include "mint/ir/memory_contract.h"
+#include "mint/ssa/ssa_function.h"
+#include "mint/types/data_type_manager.h"
+
+namespace mint {
+
+/// The argument registers of a calling convention as whole storage units: the integer
+/// registers in order, then the floating-point registers. Masks count these entries.
+struct ArgumentLayout {
+    std::string convention;
+    std::vector<Varnode> units;
+    u32 integers = 0;     ///< How many entries are integer registers.
+    u8 word = 0;          ///< Bytes of an integer register and of a stack slot. Zero: no such convention.
+    bool shared = false;  ///< Windows x64: integer and floating-point entry n are the same argument.
+    bool pairs = false;   ///< AAPCS32: a 64-bit argument starts at an even register.
+    bool local = false;   ///< x86-32: the compiler's own choice for a function local to its file.
+    bool packed = false;  ///< AAPCS32 with floating-point registers: one entry behind the integers can hold
+                          ///< several arguments. They are not told apart, only announced.
+};
+ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& convention);
+/// The registers to look at. x86-32 passes nothing in one, except to a function that only its own
+/// file calls: there the compiler chooses them itself. Everything else uses its convention.
+ArgumentLayout evidenceLayout(Arch arch, bool windowsAbi, const std::string& convention);
+
+/// What is known about the arguments of a function nobody declared. The masks count the registers
+/// of evidenceLayout().
+struct CalleeSignature {
+    enum class Source : u8 {
+        kNone,      ///< Nothing.
+        kCode,      ///< Its own code reads these arguments.
+        kContract,  ///< A reviewed library contract counts them.
+    };
+    Source source = Source::kNone;
+    u32 read = 0;         ///< Argument registers it uses.
+    u32 single = 0;       ///< The part of `read` that is a four-byte floating-point value.
+    u32 vectors = 0;      ///< The part of `read` that is more than a scalar.
+    u32 open = 0;         ///< Registers that also reach code nobody looked at.
+    u32 passedBack = 0;   ///< Registers it can leave alone where its result lies. An argument if a caller reads that result.
+    u32 stackWords = 0;   ///< Words it loads from its stack arguments.
+    bool variadic = false;
+    bool keeps = false;   ///< It puts every register it uses into its frame first, as unoptimized code does.
+    bool more = false;    ///< It can load stack words behind the counted ones.
+    bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called.
+};
+using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
+
+/// What one function says about its own arguments. A register that still holds its entry value
+/// at a call is an argument if the callee of that call reads it.
+struct SignatureFacts {
+    struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; };  ///< `used`: those that hold a result behind the call.
+    struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
+    CalleeSignature own;
+    std::vector<Passed> passed;
+    std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
+};
+
+/// Follows the registers a function passes on. `facts` answers for one function at a time and is
+/// asked for a bounded number of them; what lies behind that bound stays in `open`.
+CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts);
+
+/// The facts a declaration, a library contract or the code of a function gives.
+SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentLayout& layout, Arch arch,
+                                 const std::function<Status(const std::string&, DataTypeLayout*)>& typeLayouts);
+SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentLayout& layout);
+
+/// The signature one call is shown with. The types are the storage the arguments travel in: words
+/// and floating-point registers. A register does not say more.
+struct CallSignature {
+    enum class Source : u8 {
+        kSite,      ///< Only what is written for the call. There can be more arguments.
+        kCallee,    ///< The code of the callee reads them.
+        kContract,
+        kDeclared,  ///< A variadic declaration, continued by what is written for the call.
+    };
+    Source source = Source::kSite;
+    UserPrototype prototype;
+    size_t named = 0;       ///< Parameters in front of the ellipsis.
+    bool complete = false;  ///< No other register is an argument.
+    bool more = false;      ///< There can be arguments behind the shown ones.
+    bool passing = false;   ///< The only sign of `more` is a register this function never wrote.
+};
+/// The signatures of the calls without a full declaration, by the address of the call.
+struct CallSignatures {
+    ArgumentLayout layout;
+    std::map<Address, CallSignature> calls;
+};
+
+struct CallSignatureOptions {
+    std::string convention;  ///< The one the container declares; empty selects the default.
+    std::function<UserPrototype(Address)> prototypes;
+    std::function<Status(const std::string&, DataTypeLayout*)> typeLayouts;
+    CalleeSignatureResolver callees;
+};
+
+/// Finds the arguments of every call without a declaration and makes their registers explicit
+/// uses of the call, as `bindCallInputs` does for the declared ones, whose inputs are set already.
+/// The function is normalized and not simplified. `facts` receives what the calls say about the
+/// arguments of the function itself.
+CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts = nullptr);
+
+/// Adds what the body reads of its own arguments. The calls of `body` name their inputs.
+void readOwnArguments(const SsaFunction& body, const std::string& convention, SignatureFacts* facts);
+
+}  // namespace mint

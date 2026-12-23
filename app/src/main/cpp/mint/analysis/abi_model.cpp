@@ -23,6 +23,12 @@ bool conventionLayout(Arch arch,const std::string& cc,ConventionLayout* out) {
     if(cc=="sysv64" && arch==Arch::kX86_64){out->gp={x86::kRdi,x86::kRsi,x86::kRdx,x86::kRcx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<8;++n)out->fp.push_back(x86::kXmmN(n));out->stack=8;return true;}
     if(cc=="windows64" && arch==Arch::kX86_64){out->gp={x86::kRcx,x86::kRdx,x86::kGpr(8),x86::kGpr(9)};for(unsigned n=0;n<4;++n)out->fp.push_back(x86::kXmmN(n));out->stack=40;out->shadow=32;return true;}
     if((cc=="cdecl32"||cc=="stdcall32") && arch==Arch::kX86_32){out->word=4;out->stack=4;return true;}
+    // What Clang and GCC give to a function that only its own file calls.
+    if((cc=="clang-local32"||cc=="gcc-local32") && arch==Arch::kX86_32) {
+        out->word=4;out->stack=4;for(unsigned n=0;n<3;++n)out->fp.push_back(x86::kXmmN(n));
+        if(cc=="clang-local32")out->gp={x86::kRcx,x86::kRdx};else out->gp={x86::kRax,x86::kRdx,x86::kRcx};
+        return true;
+    }
     if((cc=="aapcs32"||cc=="aapcs32-vfp") && (arch==Arch::kArm32||arch==Arch::kThumb)){out->word=4;for(unsigned n=0;n<4;++n)out->gp.push_back(arm32::kRn(n));return true;}
     if(((cc=="riscv32"||cc=="riscv32f"||cc=="riscv32d") && arch==Arch::kRiscV32) || ((cc=="riscv64"||cc=="riscv64f"||cc=="riscv64d") && arch==Arch::kRiscV64)) {
         out->word=arch==Arch::kRiscV32?4:8;for(unsigned n=10;n<18;++n)out->gp.push_back(riscv::kXn(n));
@@ -119,8 +125,8 @@ struct Builder {
         return Status::success();
     }
     void onStack(AbiValue* value,const DataTypeLayout& type,bool indirect=false) {
-        const u64 skew=model.convention=="sysv64" ? 8 : model.convention=="cdecl32"||model.convention=="stdcall32" ? 4 : 0;
-        const u64 alignment=indirect?word:model.convention=="cdecl32"||model.convention=="stdcall32" ? 4 : std::max<u64>(word,std::min<u64>(type.alignment,16));
+        const u64 skew=model.convention=="sysv64" ? 8 : arch==Arch::kX86_32 ? 4 : 0;
+        const u64 alignment=indirect?word:arch==Arch::kX86_32 ? 4 : std::max<u64>(word,std::min<u64>(type.alignment,16));
         stack=rounded(stack-skew,alignment)+skew;
         // Composite bytes are split into bounded pieces, preserving exact offset.
         const u64 size=indirect ? word : type.size;
@@ -210,7 +216,7 @@ struct Builder {
     }
     Status hiddenReturn(const DataTypeLayout& type) {
         if(model.convention=="aapcs64")model.hiddenResult.push_back(reg(arm64::kXn(8),word));
-        else if(model.convention=="cdecl32"||model.convention=="stdcall32") {model.hiddenResult.push_back({AbiStorageKind::kStack,{},4,0,word,false});stack+=word;}
+        else if(arch==Arch::kX86_32 && gp.empty()) {model.hiddenResult.push_back({AbiStorageKind::kStack,{},4,0,word,false});stack+=word;}
         else if(!gp.empty()){model.hiddenResult.push_back(reg(gp[0],word));nextGp=1;nextPosition=1;}
         else return Status::error(ErrorCode::kUnsupported,"indirect return has no known hidden-pointer storage");
         model.result.indirect=true;model.result.size=type.size;return Status::success();
@@ -228,6 +234,19 @@ struct Builder {
             return Status::success();
         }
         const bool arm=cc=="aapcs32"||cc=="aapcs32-vfp";
+        if(arch==Arch::kX86_32 && !gp.empty()) {
+            if(composite || prototype.variadic)return Status::error(ErrorCode::kUnsupported,"a compiler-local x86-32 convention covers scalars only");
+            const u32 count=static_cast<u32>((type.size+word-1)/word);
+            if(!result && !type.isFloating && count>1 && nextGp<gp.size()) {
+                // Clang places every word of a wide integer by itself. GCC keeps them together and then uses no other register.
+                if(cc=="gcc-local32" && nextGp+count>gp.size()){nextGp=static_cast<u32>(gp.size());onStack(value,type);return Status::success();}
+                for(u32 n=0;n<count;++n) {
+                    if(nextGp<gp.size()){value->pieces.push_back(reg(gp[nextGp++],word,n*word));continue;}
+                    auto rest=type;rest.size=word;rest.alignment=word;onStack(value,rest);value->pieces.back().valueOffset=n*word;
+                }
+                return Status::success();
+            }
+        }
         u8 vfpWidth=0;u32 vfpLanes=0;
         // A variadic function uses the base convention for all of its arguments.
         if(cc=="aapcs32-vfp"&&!prototype.variadic&&homogeneous(type,&vfpWidth,&vfpLanes)) {

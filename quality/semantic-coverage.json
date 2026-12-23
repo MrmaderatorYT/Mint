@@ -177,6 +177,14 @@
   "unwind_semantics": {
    "kind": "recovered-c",
    "proof": "throws through compiled code on the host and compares what each recovered landing pad reads"
+  },
+  "call_arguments": {
+   "kind": "recovered-c",
+   "proof": "compares the arguments shown for undeclared callees with the source on nine targets and runs the recovered callers on two"
+  },
+  "call_signatures": {
+   "kind": "model",
+   "proof": "checks each rule for a proven argument on constructed calls and callees"
   }
  },
  "classes": [
@@ -244,7 +252,8 @@
     "semantic_differential",
     "semantic_differential_fp",
     "riscv_calling_conventions",
-    "aapcs_aggregate_storage"
+    "aapcs_aggregate_storage",
+    "call_arguments"
    ],
    "functions": [
     "many_arguments",
@@ -349,7 +358,12 @@
    "semantic_differential",
    "semantic_differential_fp",
    "riscv_calling_conventions",
-   "aapcs_aggregate_storage"
+   "aapcs_aggregate_storage",
+   "call_arguments"
+  ],
+  "app/src/main/cpp/mint/analysis/call_signatures.cpp": [
+   "call_arguments",
+   "call_signatures"
   ],
   "app/src/main/cpp/mint/analysis/cfg.cpp": [
    "semantic_differential",
@@ -373,7 +387,8 @@
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
-   "interprocedural_prototypes"
+   "interprocedural_prototypes",
+   "call_arguments"
   ],
   "app/src/main/cpp/mint/analysis/jump_table_recovery.cpp": [
    "semantic_differential",
@@ -386,7 +401,8 @@
   "app/src/main/cpp/mint/decompile/c_emitter.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
-   "stage_boundary_generated_c"
+   "stage_boundary_generated_c",
+   "call_arguments"
   ],
   "app/src/main/cpp/mint/decompile/cfg_structurer.cpp": [
    "semantic_differential",
@@ -425,6 +441,10 @@
   ],
   "app/src/main/cpp/mint/interp/value.cpp": [
    "floating_atomic_semantics"
+  ],
+  "app/src/main/cpp/mint/ir/call_arguments.cpp": [
+   "call_arguments",
+   "call_signatures"
   ],
   "app/src/main/cpp/mint/ir/dominance.cpp": [
    "semantic_differential",
@@ -515,6 +535,10 @@
    "layout_propagation_rules",
    "compiled_layouts"
   ],
+  "app/src/main/cpp/mint/ssa/path_conditions.cpp": [
+   "call_arguments",
+   "call_signatures"
+  ],
   "app/src/main/cpp/mint/ssa/ssa_builder.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
@@ -548,6 +572,7 @@
   "app/src/main/cpp/mint/analysis/*switch*.cpp",
   "app/src/main/cpp/mint/analysis/*table*.cpp",
   "app/src/main/cpp/mint/analysis/abi_model.cpp",
+  "app/src/main/cpp/mint/analysis/call_signatures.cpp",
   "app/src/main/cpp/mint/analysis/cfg.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp",

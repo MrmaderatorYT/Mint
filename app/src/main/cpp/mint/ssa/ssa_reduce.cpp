@@ -4,6 +4,7 @@
 #include <map>
 
 #include "mint/ir/ir_op.h"
+#include "mint/ir/ir_simplify.h"
 
 namespace mint {
 namespace {
@@ -158,7 +159,11 @@ private:
         const u8 size = width(insn.dest);
         if (size == 0 || size > 8) return false;
         const SsaId a = insn.use[0], b = insn.use[1];
-        u64 value = 0;
+        u64 value = 0, other = 0;
+        // An address put together from two constants is one address.
+        const unsigned sources = opInfo(insn.op).sources;
+        if (insn.op != MintOp::kCopy && sources >= 1 && sources <= 2 && constant(a, &value) && (sources == 1 || constant(b, &other)) &&
+            foldConstants(insn.op, size, width(a), value, other, &value)) return copy(insn, literal(value, size));
         switch (insn.op) {
             case MintOp::kTrunc: return truncation(insn, a, size);
             case MintOp::kZeroExt: {

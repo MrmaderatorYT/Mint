@@ -1,0 +1,112 @@
+/* Calls whose callee nobody declared (ABI-03). The callers return what the callees make of their
+   arguments, so a lost, moved or invented argument changes the result. Every callee uses all of
+   its parameters. */
+typedef unsigned u32;
+typedef unsigned long long u64;
+#ifndef EXPORT
+#define EXPORT __attribute__((noinline))
+#endif
+#ifndef CALLEE
+#define CALLEE __attribute__((noinline))
+#endif
+
+#define ALWAYS static inline __attribute__((always_inline))
+ALWAYS u64 bits(double v) { union { double d; u64 u; } x; x.d = v; return x.u; }
+ALWAYS u32 bits32(float v) { union { float f; u32 u; } x; x.f = v; return x.u; }
+
+CALLEE u32 take1(u32 a) { return a * 31 + 5; }
+CALLEE u32 take2(u32 a, u32 b) { return a * 7 + (b ^ 0x51); }
+CALLEE u32 take3(u32 a, u32 b, u32 c) { return a * 131 + b * 17 + (c ^ 0x2a); }
+CALLEE u64 wide2(u64 a, u64 b) { return a * 3 + (b >> 7); }
+CALLEE u64 wide_mixed(u32 a, u64 b, u32 c) { return b * c + a; }
+/* 32-bit ARM has no even register left for the last one and passes all of it on the stack. */
+CALLEE u64 wide_last(u32 a, u32 b, u32 c, u64 d) { return d * 3 + a * 5 + b * 7 + c; }
+CALLEE u64 many(u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 g, u64 h, u64 i, u64 j) {
+    return a + b * 2 + c * 3 + d * 5 + e * 7 + f * 11 + g * 13 + h * 17 + i * 19 + (j ^ 0x55) * 23;
+}
+CALLEE u64 real1(double a) { return bits(a) ^ 0x1234; }
+CALLEE u64 real2(double a, double b) { return bits(a) * 3 + bits(b); }
+CALLEE u64 real_mixed(u32 a, double b, u32 c, double d, u32 e) { return bits(b) * a + bits(d) * c + e; }
+CALLEE u32 single2(float a, u32 b, float c) { return bits32(a) * 5 + b * 3 + bits32(c); }
+CALLEE double halved(double a) { return a * 0.5; }
+/* What only passes its parameters on says nothing about them itself. */
+CALLEE u32 relay(u32 a, u32 b, u32 c) { return take3(a, b, c) + 1; }
+CALLEE u32 relay_twice(u32 a, u32 b, u32 c) { return relay(a, b, c) + 1; }
+CALLEE u64 relay_real(double a, double b) { return real2(a, b) + 1; }
+/* The rest of the code follows a call that does not return. */
+CALLEE __attribute__((noreturn)) void stop(u32 a) { for (;;) *(volatile u32 *)4096 = a; }
+CALLEE u32 checked(u32 a, u32 b) {
+    if (a == 0x7654321) stop(b);
+    return a * 9 + b * 0x12345677;
+}
+CALLEE u64 collect(const char *kinds, ...) {
+    __builtin_va_list list;
+    u64 sum = 1;
+    __builtin_va_start(list, kinds);
+    for (; *kinds; ++kinds) {
+        if (*kinds == 'w') sum = sum * 33 + __builtin_va_arg(list, u32);
+        if (*kinds == 'u') sum = sum * 33 + __builtin_va_arg(list, u64);
+        if (*kinds == 'd') sum = sum * 33 + bits(__builtin_va_arg(list, double));
+    }
+    __builtin_va_end(list);
+    return sum;
+}
+/* For a zero source an x86 bit scan leaves its register alone, which reads nothing of the caller. */
+CALLEE u32 scanned(u32 a, u32 b) { return (31 - (u32)__builtin_clz(a | 1)) * 3 + (u32)__builtin_ctz(b | 256) * 5 + (a ^ b); }
+/* Values that are stored next to each other share a vector register on the way. */
+CALLEE void store_pair(double *out, double a, double b) { out[0] = a; out[1] = b; }
+CALLEE void store_singles(float *out, float a, float b, float c, float d) { out[0] = a; out[1] = b; out[2] = c; out[3] = d; }
+/* The parameter is left where the result goes, on one way or always. Whoever reads the result shows that it was one. */
+u32 chosen = 1;
+CALLEE u32 kept(u32 a) { return chosen ? a : 7; }
+CALLEE u64 kept_wide(u64 a) { return chosen ? a : 7; }
+CALLEE unsigned char low_byte(u32 a) { return (unsigned char)a; }
+CALLEE double kept_real(double a) { return chosen ? a : 7.5; }
+CALLEE u32 relay_kept(u32 a) { return kept(a) + 1; }
+/* The compiler chooses the convention of a function that only this file calls. */
+static __attribute__((noinline)) u32 local3(u32 a, u32 b, u32 c) { return a * 29 + b * 3 + (c ^ 0x33); }
+static __attribute__((noinline)) u32 local4(u32 a, u32 b, u32 c, u32 d) { return a * 29 + b * 3 + (c ^ 0x33) - d; }
+
+EXPORT u32 passed_on(u32 a, u32 b) { return take3(a, b, 7) + 1; }
+EXPORT u32 passed_swapped(u32 a, u32 b) { return take3(b, 9, a) ^ a; }
+EXPORT u32 joined(u32 a, u32 b) { u32 x = a > b ? b : 3; return take3(a, x, 5) + x; }
+EXPORT u32 joined_calls(u32 a, u32 b) { u32 x; if (a & 1) x = take1(b); else x = b * 3; return take2(a, x) + 1; }
+EXPORT u32 loaded_again(u32 a, u32 b) {
+    u32 x;
+    if (a > 10) x = take1(a) * (b | 1); else if (a == 3) x = 0; else x = take2(a, 1);
+    return take2(b, x) + 2;
+}
+EXPORT u32 through(u32 a, u32 b) { return relay_twice(a, b, 6) + 3; }
+EXPORT u32 result_passed(u32 a, u32 b) { return take2(take1(a), take1(b)); }
+EXPORT u32 in_loop(u32 a, u32 b) { u32 s = 1; for (u32 i = 0; i < (b & 7); ++i) s = take3(s, i, a); return s; }
+EXPORT u32 behind_check(u32 a, u32 b) { return checked(b, a) + checked(a, 11); }
+EXPORT u32 to_local(u32 a, u32 b) { return local3(a, b, 13) + local3(b, 14, a) + local4(b, a, 15, b ^ a) + local4(16, a, b, 17); }
+EXPORT u64 passed_wide(u64 a, u64 b) { return wide2(b, a) + wide_mixed((u32)a, b, 4) + wide_last((u32)b, 8, (u32)a, b); }
+EXPORT u64 on_the_stack(u64 a, u64 b) { return many(a, b, 21, 22, 23, 24, 25, 26, a ^ b, b + 3); }
+/* These say something to the processor and leave every register alone. */
+#if defined(__aarch64__)
+#define HINTS() __asm__ volatile("yield; hint #7; csdb")
+#elif defined(__x86_64__) || defined(__i386__)
+#define HINTS() __asm__ volatile("pause")
+#elif defined(__arm__)
+#define HINTS() __asm__ volatile("yield; sev")
+#else
+#define HINTS() __asm__ volatile("")
+#endif
+EXPORT u32 behind_hints(u32 a, u32 b) { HINTS(); return take3(a, b, 19); }
+/* The last argument is read in front of the call too, so its register proves nothing. */
+EXPORT u64 also_read(u64 a, u64 b) { u64 x = b ^ 21; if (x < 4) return a; return collect("%llu:%llu", a, x) + collect("one %w", 22u); }
+EXPORT u64 not_counted(u64 a, u64 b) { return collect("wuwu", (u32)a, b, 18u, b ^ 20) + collect("uuudd", a, b, a ^ 19, 2.5, 0.25); }
+EXPORT u64 real_passed(double a, double b) { return real2(a, b) + 1; }
+EXPORT u64 real_swapped(double a, double b) { return real2(b, a) ^ real1(b); }
+EXPORT u64 real_joined(double a, double b) { double x = a < b ? a : 2.5; return real2(x, b) + 1; }
+EXPORT u64 real_between(double a, double b) { return real_mixed(31, a, 32, b, 33) + relay_real(b, 0.75); }
+EXPORT u64 real_result(double a, double b) { return real2(halved(b), a); }
+EXPORT u32 real_single(float a, float b) { return single2(b, 34, a) + 1; }
+EXPORT u32 scans(u32 a, u32 b) { return scanned(a, b) + scanned(b, 48); }
+EXPORT u64 real_stored(double a, double b) { double v[2]; store_pair(v, b, a); return bits(v[0]) * 3 + bits(v[1]); }
+EXPORT u32 singles_stored(float a, float b) { float v[4]; store_singles(v, b, a, 1.5f, a); return bits32(v[0]) * 3 + bits32(v[1]) * 5 + bits32(v[2]) * 7 + bits32(v[3]); }
+EXPORT u32 result_kept(u32 a, u32 b) { return kept(b) * 3 + low_byte(a) * 5 + relay_kept(b ^ 1); }
+EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
+EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
+EXPORT u32 unknown_target(u32 (*fn)(u32 *, u32), u32 *p, u32 v) { return fn(p, v) + *p; }

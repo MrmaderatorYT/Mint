@@ -122,8 +122,9 @@ def undeclared_calls(tool, clang, directory):
             if not body or re.search(r"\bcall\(", body):
                 problems.append(f"{target} {name}: {body or 'not found'}")
         chain = found.get("chain", "")
-        first = re.search(r"(\w+) = \(\(uint64_t\(\*\)\(void\)\)leaf\)\(", chain)
-        if chain.count("leaf)(") != 2 or not first or not re.search(rf"leaf\)\({first.group(1)}\b", chain):
+        # The parameter that is still in its register is the first argument, the first result is the second one.
+        first = re.search(r"(\w+) = \(\((uint(?:32|64)_t)\(\*\)\(\2\)\)leaf\)\(a_\w+\);", chain)
+        if chain.count("leaf)(") != 2 or not first or not re.search(rf"leaf\)\({first.group(1)}\);", chain):
             problems.append(f"{target} chain: the first result is not the second argument\n{chain}")
         moved = found.get("moved", "")
         loaded = re.search(r"(\w+) = \*[^\n]*;", moved)

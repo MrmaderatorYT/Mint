@@ -85,7 +85,7 @@ Examples that surprise people, spelled out:
 - ARM/Thumb declarations select `aapcs32` (experimental). An ELF that declares
   hard float selects `aapcs32-vfp` (experimental): `f32`, `f64` and aggregates of
   up to four of them use VFP registers. Undeclared functions show no VFP
-  parameters.
+  parameters; a call of one says that there can be more arguments.
 - RISC-V E/Q flags are recognised and rejected; `riscv_eq` is **unsupported**.
 - Mach-O load is experimental and there is no dSYM binding: `macho_debug` is
   **unsupported**, so an external debug reader takes ELF or PE-bound PDB

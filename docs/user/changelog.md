@@ -40,6 +40,9 @@ Towards 1.0, in progress — nothing here is released:
   the old analysis invented for callers are gone.
 - Large x86-64 libraries with a jump table inside an exception handler reopen from the
   saved analysis.
+- Calls of functions without a declaration no longer lose arguments. Mint takes them from the code of
+  the called function, from a library contract or from what is written for the call, and says which.
+- Strings on AArch64 are shown as themselves, not as another string plus a distance.
 - Declared stack parameters that a function changes or passes by address keep their value. An
   argument that depends on the path to the call is no longer taken from one of the paths.
   Tail calls with floating-point, stack or aggregate arguments are shown as a call and return.

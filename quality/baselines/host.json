@@ -22,9 +22,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 249,
+   "lines": 241,
    "gotos": 0,
-   "casts": 58
+   "casts": 53
   },
   "x86_64-O2.elf": {
    "functions": 10,
@@ -32,9 +32,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 250,
+   "lines": 242,
    "gotos": 0,
-   "casts": 66
+   "casts": 62
   },
   "arm-O2.elf": {
    "functions": 10,
@@ -42,9 +42,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 269,
+   "lines": 267,
    "gotos": 0,
-   "casts": 53
+   "casts": 49
   },
   "thumb-O2.elf": {
    "functions": 10,
@@ -52,9 +52,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 270,
+   "lines": 268,
    "gotos": 0,
-   "casts": 53
+   "casts": 49
   },
   "x86_32-O2.elf": {
    "functions": 10,
@@ -64,7 +64,7 @@
    "none": 0,
    "lines": 292,
    "gotos": 0,
-   "casts": 70
+   "casts": 74
   },
   "riscv32-O2.elf": {
    "functions": 10,
@@ -72,9 +72,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 257,
+   "lines": 255,
    "gotos": 0,
-   "casts": 46
+   "casts": 30
   },
   "riscv64-O2.elf": {
    "functions": 10,
@@ -82,9 +82,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 253,
+   "lines": 251,
    "gotos": 0,
-   "casts": 125
+   "casts": 111
   },
   "upstream/lua-aarch64-stripped.elf": {
    "functions": 782,
@@ -92,9 +92,9 @@
    "complete": 5,
    "partial": 55,
    "none": 0,
-   "lines": 5332,
+   "lines": 5375,
    "gotos": 171,
-   "casts": 1899
+   "casts": 1791
   },
   "upstream/lua-x86_64-stripped.elf": {
    "functions": 777,
@@ -102,9 +102,9 @@
    "complete": 7,
    "partial": 53,
    "none": 0,
-   "lines": 4278,
+   "lines": 4274,
    "gotos": 81,
-   "casts": 1403
+   "casts": 1427
   },
   "upstream/llvm-openmp-aarch64-packaged.elf": {
    "functions": 1977,
@@ -112,19 +112,19 @@
    "complete": 1,
    "partial": 59,
    "none": 0,
-   "lines": 12098,
+   "lines": 10917,
    "gotos": 344,
-   "casts": 3974
+   "casts": 3360
   },
   "upstream/llvm-openmp-x86_64-packaged.elf": {
    "functions": 2129,
-   "incomplete": 425,
+   "incomplete": 423,
    "complete": 11,
    "partial": 49,
    "none": 0,
-   "lines": 10600,
+   "lines": 9863,
    "gotos": 281,
-   "casts": 2971
+   "casts": 2858
   },
   "upstream/llvm-libcxx-aarch64-packaged.elf": {
    "functions": 2878,
@@ -132,9 +132,9 @@
    "complete": 10,
    "partial": 50,
    "none": 0,
-   "lines": 5879,
+   "lines": 5896,
    "gotos": 144,
-   "casts": 1732
+   "casts": 1776
   },
   "upstream/llvm-libcxx-x86_64-packaged.elf": {
    "functions": 2859,
@@ -142,35 +142,35 @@
    "complete": 14,
    "partial": 46,
    "none": 0,
-   "lines": 5954,
+   "lines": 5966,
    "gotos": 174,
-   "casts": 1447
+   "casts": 1549
   }
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 29371981549,
-   "peak_bytes": 25019328
+   "instructions": 30629056448,
+   "peak_bytes": 25117696
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 42139743839,
-   "peak_bytes": 29016960
+   "instructions": 43763735168,
+   "peak_bytes": 29164416
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 61508871752,
-   "peak_bytes": 47809472
+   "instructions": 62518097261,
+   "peak_bytes": 49349568
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 77029764105,
-   "peak_bytes": 59311104
+   "instructions": 78598835516,
+   "peak_bytes": 58770368
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 32695683358,
-   "peak_bytes": 118686784
+   "instructions": 33473922996,
+   "peak_bytes": 118703232
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 43901285943,
-   "peak_bytes": 118441024
+   "instructions": 45326450827,
+   "peak_bytes": 118457472
   }
  },
  "changes": [
@@ -202,6 +202,21 @@
     "cost Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf peak_bytes: 41371008 -> 59311104"
    ],
    "other": 0
+  },
+  {
+   "date": "2026-12-23",
+   "reason": "Calls of functions without a declaration show the arguments that are proven (BLK-11), and an AArch64 address put together from two constants is one constant (BLK-12). Signatures need the code of the callees, which costs 2 to 5 % instructions. Some files have more casts and lines because more arguments are shown. An argument that nothing else reads now stands in its call.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "coverage x86_32-O2.elf casts: 70 -> 74",
+    "coverage upstream/lua-aarch64-stripped.elf lines: 5332 -> 5375",
+    "coverage upstream/lua-x86_64-stripped.elf casts: 1403 -> 1427",
+    "coverage upstream/llvm-libcxx-aarch64-packaged.elf casts: 1732 -> 1776",
+    "coverage upstream/llvm-libcxx-aarch64-packaged.elf lines: 5879 -> 5896",
+    "coverage upstream/llvm-libcxx-x86_64-packaged.elf casts: 1447 -> 1549",
+    "coverage upstream/llvm-libcxx-x86_64-packaged.elf lines: 5954 -> 5966"
+   ],
+   "other": 21
   }
  ]
 }

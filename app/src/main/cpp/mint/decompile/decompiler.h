@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 
+#include "mint/analysis/call_signatures.h"
 #include "mint/base/status.h"
 #include "mint/decompile/cfg_structurer.h"
 #include "mint/ir/normalize.h"
@@ -150,7 +151,8 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const MemoryFunctionResolver& memoryFunctions = {},
                     const DebugLocalResolver& debugLocals = {},
                     const MemoryAnalysisOptions& memoryModel = {},
-                    const CallerResolver& callers = {});
+                    const CallerResolver& callers = {},
+                    const CallSignatures& calls = {});
 Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const SymbolNamer& names = {},
                    const StringResolver& strings = {},
@@ -161,6 +163,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const MemoryFunctionResolver& memoryFunctions = {},
                    const DebugLocalResolver& debugLocals = {},
                    const MemoryAnalysisOptions& memoryModel = {},
-                   const CallerResolver& callers = {});
+                   const CallerResolver& callers = {},
+                   const CallSignatureOptions& signatures = {});
 
 }  // namespace mint

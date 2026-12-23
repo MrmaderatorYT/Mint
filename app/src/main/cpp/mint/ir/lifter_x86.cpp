@@ -871,7 +871,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
     const u8 count = x86Insn.op_count;
 
     if (liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
-    if (insn.id == X86_INS_NOP || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
+    if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
     // Legacy prefixes may follow one another in any order (`66 f0 83 ...` is as
     // valid as `f0 66 83 ...`), so scan all four slots instead of trusting the

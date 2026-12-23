@@ -858,7 +858,8 @@ void Arm32Lifter::lift() {
         case ARM_INS_VADDL:case ARM_INS_VSUBL:case ARM_INS_VADDW:case ARM_INS_VSUBW:case ARM_INS_VPADD:
         case ARM_INS_VZIP:case ARM_INS_VUZP:case ARM_INS_VTRN:
             floating();return;
-        case ARM_INS_HINT:if(d_.op_count==1 && op(0).type==ARM_OP_IMM && op(0).imm==0)return;return fail();
+        // nop, yield, wfe, wfi, sev, sevl, csdb. Others of this row write a register.
+        case ARM_INS_HINT:if(d_.op_count==1 && op(0).type==ARM_OP_IMM && ((op(0).imm>=0 && op(0).imm<=5) || op(0).imm==20))return;return fail();
         case ARM_INS_IT:return fail();
         case ARM_INS_MOV:case ARM_INS_MOVS:case ARM_INS_MVN:case ARM_INS_MOVW:case ARM_INS_MOVT:{
             if(d_.op_count<2 || op(0).type!=ARM_OP_REG || !scalarReg(op(0).reg))return fail();

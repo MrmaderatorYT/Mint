@@ -1687,6 +1687,14 @@ A64Mnemonic lookupMnemonic(const char* text) {
         {"pacibsp", A64Mnemonic::kNoEffect}, {"autiasp", A64Mnemonic::kNoEffect},
         {"autibsp", A64Mnemonic::kNoEffect}, {"dmb", A64Mnemonic::kNoEffect},
         {"dsb", A64Mnemonic::kNoEffect},     {"isb", A64Mnemonic::kNoEffect},
+        {"paciaz", A64Mnemonic::kNoEffect},  {"autiaz", A64Mnemonic::kNoEffect},
+        {"pacibz", A64Mnemonic::kNoEffect},  {"autibz", A64Mnemonic::kNoEffect},
+        {"pacia1716", A64Mnemonic::kNoEffect}, {"autia1716", A64Mnemonic::kNoEffect},
+        {"pacib1716", A64Mnemonic::kNoEffect}, {"autib1716", A64Mnemonic::kNoEffect},
+        {"xpaclri", A64Mnemonic::kNoEffect}, {"yield", A64Mnemonic::kNoEffect},
+        {"wfe", A64Mnemonic::kNoEffect},     {"wfi", A64Mnemonic::kNoEffect},
+        {"sev", A64Mnemonic::kNoEffect},     {"sevl", A64Mnemonic::kNoEffect},
+        {"csdb", A64Mnemonic::kNoEffect},
     };
 
     const auto found = kTable.find(key);

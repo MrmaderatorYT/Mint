@@ -54,6 +54,22 @@ at its entry value on every path. Otherwise it stays `Branch leaves the recovere
 function`. After a call that cannot return, the listing ends with
 `__builtin_unreachable(); /* the callee does not return */`.
 
+## A call without a declaration
+
+A machine call does not say which arguments it has. When you have not declared the called function, Mint finds
+them itself and says how:
+
+```text
+/* partial: Call signature is inferred from the code of the callee (0x31528) */
+/* Inferred call signatures: 9 from the code of the callee, 1 from library contracts, 0 from what is written for the call. … */
+    v18_x0 = ((uint64_t(*)(uint64_t, uint64_t))lua_isinteger)(a_x0, 0x1);
+```
+
+The types in the cast are only the storage of the arguments: a word, a `float` or a `double`. Integer and
+floating-point arguments may be in another order in the source. `A call can have more arguments than are shown`
+means that something else can be an argument too, but nothing proves it. Declare the called function to replace all
+of this with your own prototype.
+
 ## Budget exhaustion and cancellation
 
 Long or pathological functions stop at explicit bounds (nested IR/SSA work,
@@ -132,6 +148,8 @@ The Pseudo-C details dialog identifies the stage and suggests the next step for 
 | Branch or call target is unresolved | `inspect-cfg` | Run `cfg ADDRESS` and inspect the transfer and its successors at the reported site. |
 | A register the call may overwrite is read afterwards | `review-prototype` | Check whether the callee returns a value there, and declare its prototype. |
 | ABI argument or return value cannot be bound | `review-prototype` | Review the callee prototype and target ABI storage before relying on its shown values. |
+| Call signature is inferred, unverified or comes from a library contract | `review-prototype` | Declare the prototype of the called function when you know it. |
+| A call can have more arguments than are shown | `review-prototype` | Look at the registers and stack words written before the call in Listing. |
 | Inferred layouts conflict | `review-type` | Compare the observations at the reported call and apply a verified layout in the Data Type Manager. |
 | Analysis reached its budget | `use-listing-or-ir` | Continue at the reported function in Listing or IR. |
 

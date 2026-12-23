@@ -5,6 +5,7 @@
 
 #include "mint/decompile/cfg_structurer.h"
 #include "mint/decompile/expr_builder.h"
+#include "mint/analysis/call_signatures.h"
 #include "mint/analysis/user_prototype.h"
 #include "mint/types/data_type_manager.h"
 #include "mint/analysis/local_variables.h"
@@ -50,11 +51,14 @@ struct CEmitterOptions {
     MemoryAnalysisOptions memoryModel;
     // Entries of the functions that call this one directly. Only layout hints use them.
     std::function<std::vector<Address>(Address)> callers;
+    /// The signatures of calls without a declaration, by the address of the call.
+    const CallSignatures* calls = nullptr;
 };
 
 /// Makes the argument registers of every call to a declared function explicit uses, before
 /// normalization and SSA, so that a value chosen by a branch gets its phi. Names the
-/// registers of the declared result of the function itself.
+/// registers of the declared result of the function itself. `inferCallSignatures` does the
+/// same for the other calls.
 void bindCallInputs(IrFunction* function, const std::function<UserPrototype(Address)>& prototypes,
                     const std::function<Status(const std::string&, DataTypeLayout*)>& typeLayouts);
 

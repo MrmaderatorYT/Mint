@@ -11,6 +11,10 @@ struct IrSimplifyStats {
     u32 deadWritesRemoved = 0;
 };
 
+/// Computes a pure operation whose operands are all constants, for results and operands of up
+/// to eight bytes. False when `op` is no such operation. `operandSize` is the width of `a`.
+bool foldConstants(MintOp op, u8 size, u8 operandSize, u64 a, u64 b, u64* value);
+
 /// Performs conservative, architecture-independent simplification on raw IR.
 /// Callers normally run normalizeRegisterAccesses before this pass; the pass never
 /// invents partial-register semantics and never removes stores, calls or intrinsics.

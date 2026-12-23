@@ -62,7 +62,7 @@ uint32_t loop_exits(uint32_t a, uint32_t b) {
             break;
         }
         if ((uint32_t)j10_rax == 0x28) {
-            return (uint32_t)((uint32_t)0x29 + 0x3e8);
+            return (uint32_t)(0x411);
         }
         v3d_3 = (((uint8_t)v21_3 & 0x1) == 0x0) ? (v21_3 >> 1) : (uint32_t)((v21_4 + (v21_4 * 0x2)) + 0x1);
         v40_2 = (uint32_t)j10_rax + 0x2;
@@ -312,7 +312,6 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t in_rax;
     uint64_t v1a_2;
     uint64_t v1e_2;
-    uint64_t v1e_3;
     uint64_t v22_rax;
     uint64_t v3d_2;
     uint64_t v44_2;
@@ -340,8 +339,7 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     *mint_stack_m38_8 = in_rax;
     v1a_2 = *mint_stack_p18_8;
     v1e_2 = *mint_stack_p10_8;
-    v1e_3 = b + v1e_2;
-    v22_rax = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(v1e_3));
+    v22_rax = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(b + v1e_2));
     v3d_2 = *mint_stack_p8_8;
     v44_2 = *mint_stack_p20_8;
     return (uint64_t)(v22_rax + (((((e * f) + (c * d)) + v3d_2) + ((v1a_2 * 0x2) + v1a_2)) + v44_2));
@@ -363,11 +361,7 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
     uint64_t in_rax;
     uint32_t vc;
     uint64_t vf_rax;
-    uint64_t v17_2;
-    uint64_t v19_2;
     uint64_t v1c_rax;
-    uint64_t v27_2;
-    uint64_t v2a_2;
     uint64_t v37_rax;
     uint64_t *const mint_stack_m28_8 = (uint64_t*)((uintptr_t)in_rsp - 0x28); /* entry SP - 40; memory-backed alias */
     uint64_t *const mint_stack_m20_8 = (uint64_t*)((uintptr_t)in_rsp - 0x20); /* entry SP - 32; memory-backed alias */
@@ -380,13 +374,9 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
     *mint_stack_m20_8 = in_rbx;
     *mint_stack_m28_8 = in_rax;
     vc = a;
-    vf_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_other)((uint32_t)(((uint64_t)a)), (uint32_t)(((uint64_t)b)));
-    v17_2 = (uint32_t)vf_rax;
-    v19_2 = vc;
-    v1c_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v17_2), (uint32_t)(v19_2));
-    v27_2 = ((uint32_t)vf_rax ^ (uint32_t)v1c_rax) + b;
-    v2a_2 = vc;
-    v37_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(v27_2), (uint32_t)(v2a_2));
+    vf_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_other)((uint32_t)(a), (uint32_t)(b));
+    v1c_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)((uint32_t)vf_rax), (uint32_t)(vc));
+    v37_rax = ((uint32_t(*)(uint32_t, uint32_t))tail_target)((uint32_t)(((uint32_t)vf_rax ^ (uint32_t)v1c_rax) + b), (uint32_t)(vc));
     return (uint32_t)(v37_rax);
 }
 
@@ -412,6 +402,7 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 2 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 2 dependencies and 1 calls assume the calling convention. */
+/* Inferred call signatures: 0 from the code of the callee, 0 from library contracts, 1 from what is written for the call. Types are only the storage. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 4; exact store/load dependencies: 0; alias/call barriers: 2; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -429,7 +420,7 @@ uint32_t unknown_call(uint64_t fn, uint32_t* p, uint32_t v) {
     *mint_stack_m10_8 = in_rbx;
     *mint_stack_m18_8 = in_rax;
     *(uint32_t*)((uintptr_t)p) = v;
-    v14_rax = ((uint64_t(*)(uintptr_t))call)(fn, ((uintptr_t)p), ((uint64_t)((uint32_t)((uint64_t)v + 0x1))));
+    v14_rax = ((uint64_t(*)(uintptr_t, uint64_t, uint64_t))call)(fn, (uintptr_t)p, (uint32_t)((uint64_t)v + 0x1));
     v19 = *(uint32_t*)((uintptr_t)p);
     return (uint32_t)((uint32_t)(v14_rax + (v14_rax * 0x2)) + v19);
 }
