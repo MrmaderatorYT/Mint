@@ -2,6 +2,7 @@
 #include "mint/disasm/disassembler.h"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 
 namespace mint {
@@ -29,9 +30,22 @@ private:
     const ElfImage& image_;const SsaFunction& f_;const IndirectFlowOptions& o_;
     std::vector<Fact> facts_;
     size_t work_=0;bool workLimit_=false;
+    std::vector<u64> smallest_;  // Of `bound`, kept for its storage.
     bool work(){if(work_>=o_.maxWork){workLimit_=true;return false;}++work_;return true;}
     void bound(Fact* fact){
-        std::sort(fact->values.begin(),fact->values.end());fact->values.erase(std::unique(fact->values.begin(),fact->values.end()),fact->values.end());
+        // The smallest values that fit, in order, and one more to know that there are others.
+        // A product of two sets has a thousand values and most of them are in the way.
+        auto& values=fact->values;
+        if(std::adjacent_find(values.begin(),values.end(),std::greater_equal<>())!=values.end()) {
+            smallest_.clear();
+            for(const u64 value:values) {
+                if(smallest_.size()>o_.maxSetSize && value>=smallest_.back())continue;
+                const auto at=std::lower_bound(smallest_.begin(),smallest_.end(),value);
+                if(at!=smallest_.end() && *at==value)continue;
+                smallest_.insert(at,value);if(smallest_.size()>o_.maxSetSize+1)smallest_.pop_back();
+            }
+            values.assign(smallest_.begin(),smallest_.end());
+        }
         if(fact->values.size()>o_.maxSetSize){fact->values.resize(o_.maxSetSize);fact->unknown=true;}
         // These cases already satisfy the dependency bound. Keep the bounded
         // compact vector for larger inputs so a wide phi cannot pin temporary storage.

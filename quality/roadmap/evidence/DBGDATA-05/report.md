@@ -118,3 +118,22 @@ Still a limit: SSA state on the edge is taken at the block's first call (see the
 Full host ctest on this tree (ASan+UBSan): 115/117. The two failures, `production_upstream_elf64_{aarch64,x86_64}`,
 need the unfetched upstream corpus manifest and failed identically before these edits.
 Per-test list: `quality/roadmap/evidence/FMT-05/ctest-2026-12-22.log`. JNI suite: 270 checks, 0 failures.
+
+## Values at a landing pad · 2026-12-23
+
+Defect in the closed task, found while MEM-03 was built: an exception edge stood for its whole block. A handler
+read what a variable became after the block, or the result register of a call that never returned.
+
+Fix: `separateProtectedCalls` (`ir/ir_function.cpp`) ends a block at every call that can throw, and a pad starts
+with the values of that call. The registers the unwinder writes are shown as `op_exception_object()` and
+`op_exception_selector()`. On x86 the edge also accounts for arguments that the unwinder drops from the stack.
+
+Test: `unwind_semantics`. Nine C++ functions, AArch64, x86-64 and RISC-V, five option sets. Every marked edge
+becomes a jump, and the recovered C runs beside the source with a throw at every step.
+
+| | Builds that differ from the source | Exception edges |
+| --- | --- | --- |
+| before | 15 of 15 | 312 |
+| after | 0 of 15 | 459 |
+
+`exception_metadata` on the compiler binaries: 1377 checks. Reviewed only by the author.

@@ -89,10 +89,11 @@ struct SsaBlock {
     u32 insnCount = 0;
     std::vector<u32> phis;  ///< indices into SsaFunction::phis
     std::vector<u32> successors;
+    /// Every block with an edge to this one, ordinary or exceptional. Phi arguments
+    /// follow this order.
     std::vector<u32> predecessors;
-    /// Exception edge targets, in their own relation. Not part of `successors`,
-    /// so `predecessors`, phi placement and structuring keep their static
-    /// meaning; a landing pad is entered later and from elsewhere.
+    /// Exception edge targets, in their own relation. Not part of `successors`, so
+    /// structuring does not take a landing pad for the next statement.
     std::vector<ExceptionCfgEdge> exceptionSuccessors;
 };
 

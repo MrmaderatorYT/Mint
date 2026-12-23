@@ -23,6 +23,7 @@
 #include "mint/analysis/cfg.h"
 #include "mint/decompile/control_flow_ast.h"
 #include "mint/decompile/tail_call.h"
+#include "mint/ir/dominance.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/stack_analysis.h"
 #include "mint/ir/type_recovery.h"
@@ -163,26 +164,37 @@ Varnode returnAddressRegister(Arch arch) {
     }
 }
 
+std::string hexText(u64 value) { std::ostringstream out; out << "0x" << std::hex << value; return out.str(); }
+/// `field_10` lies 0x10 bytes behind the pointer, `field_m10` in front of it.
+std::string fieldName(i64 offset) {
+    std::ostringstream out; out << (offset < 0 ? "field_m" : "field_") << std::hex << (offset < 0 ? -offset : offset);
+    return out.str();
+}
+
 /// The observed fields as a declaration of the type language. Nothing is added between or after them.
-LayoutSuggestion suggestLayout(const std::vector<RecoveredField>& fields, bool conflict, u8 pointerWidth) {
+LayoutSuggestion suggestLayout(const std::vector<RecoveredField>& fields, bool conflict, u8 pointerWidth, u64 size = 0) {
     LayoutSuggestion result;
-    if (conflict) { result.notes.push_back("accesses in this function and its callees contradict each other"); return result; }
-    std::ostringstream body; u64 end = 0; bool packed = false;
+    if (conflict) { result.notes.push_back("accesses in this function and in the functions around it contradict each other"); return result; }
+    if (!fields.empty() && fields.front().offset < 0) {
+        result.notes.push_back("the pointer lies inside the object, fields begin " + hexText(static_cast<u64>(-fields.front().offset)) + " bytes in front of it"); return result;
+    }
+    std::ostringstream body; i64 end = 0; bool packed = false;
     for (const auto& field : fields) {
         if (field.width != 1 && field.width != 2 && field.width != 4 && field.width != 8) {
             result.notes.push_back("the access at offset " + std::to_string(field.offset) + " has no scalar type"); return result;
         }
-        if (field.offset < end || field.offset >= DataTypeManager::kMaxTypeBytes) {
+        if (field.offset < end || field.offset >= static_cast<i64>(DataTypeManager::kMaxTypeBytes)) {
             result.notes.push_back("the access at offset " + std::to_string(field.offset) + " overlaps another field or lies too far"); return result;
         }
         const bool floating = field.type.kind == RecoveredTypeKind::kFloat && field.width >= 4;
         const char* prefix = floating ? "f" : field.type.kind == RecoveredTypeKind::kSignedInteger ? "i" : "u";
-        std::ostringstream name; name << "field_" << std::hex << field.offset;
-        body << (end ? ";" : "") << name.str() << ':' << prefix << unsigned(field.width) * 8 << '@' << field.offset;
-        if (field.type.kind == RecoveredTypeKind::kPointer && field.width == pointerWidth) result.notes.push_back(name.str() + " holds an address");
+        const std::string name = fieldName(field.offset);
+        body << (end ? ";" : "") << name << ':' << prefix << unsigned(field.width) * 8 << '@' << field.offset;
+        if (field.type.kind == RecoveredTypeKind::kPointer && field.width == pointerWidth) result.notes.push_back(name + " holds an address");
         packed = packed || field.offset % field.width; end = field.offset + field.width;
     }
     if (packed) result.notes.push_back("fields are not aligned, so the code keeps raw accesses");
+    if (size > static_cast<u64>(end)) result.notes.push_back("the allocation has " + std::to_string(size) + " bytes");
     result.declaration = (packed ? "packed{" : "struct{") + body.str() + '}';
     return result;
 }
@@ -350,8 +362,15 @@ std::vector<Varnode> callResults(const SsaFunction& function, const SsaInsn& ins
 
 void bindCallInputs(IrFunction* function, const std::function<UserPrototype(Address)>& prototypes, const AbiTypeResolver& typeLayouts) {
     for (IrInsn& insn : function->insns) insn.callInputs.clear();
+    function->declaredResult.clear();
     if (!prototypes) return;
-    const UserPrototype caller = prototypes(function->entry);
+    UserPrototype caller = prototypes(function->entry);
+    caller.byteOrder = function->byteOrder;
+    AbiModel own;
+    if (caller.valid() && buildAbiModel(function->arch, caller, &own, typeLayouts).ok() && !own.result.indirect) {
+        carryVfpPieces(function->arch, &own);
+        for (const auto& piece : own.result.pieces) if (piece.storage.valid()) function->declaredResult.push_back(piece.storage);
+    }
     std::map<Address, std::vector<Varnode>> known;
     for (IrInsn& insn : function->insns) {
         if (!insn.a.isConstant()) continue;
@@ -419,6 +438,30 @@ std::vector<SsaId> callContractInputs(const SsaFunction& function, const Reachin
 
 /// `source` is what every analysis reads. `needed` holds the values an earlier attempt read
 /// although no use of them was counted; `missing` returns the ones this attempt found.
+// Counts of the memory facts. Those of the convention model are not called proven, and the
+// note says how many of them would not hold for code that breaks the calling convention.
+static std::string memorySummary(const MemoryAnalysis& memory) {
+    const auto count = [](size_t number, const char* what) { return std::to_string(number) + what; };
+    std::string out = count(memory.exactDependencies, " exact store/load dependencies; ") + count(memory.callBarriers, " alias barriers; ") +
+                      count(memory.unresolvedAccesses, " unresolved accesses; ") + count(memory.readOnlyCalls, memory.convention ? " read-only calls; " : " proven read-only calls; ") +
+                      count(memory.selectiveCalls, " selective write calls");
+    if (!memory.convention) return out + ".";
+    const auto assumed = std::count_if(memory.calls.begin(), memory.calls.end(), [](const auto& call) { return call.assumed && call.state != MemorySummaryState::kUnknown; });
+    return out + "; " + count(memory.reachableCalls, " calls that write only what they can reach. ") +
+           count(memory.assumedDependencies, " dependencies and ") + count(static_cast<size_t>(assumed), " calls assume the calling convention.");
+}
+static std::string contractSummary(const MemoryAnalysis& memory) {
+    std::map<std::string, std::set<std::string>> sets;
+    for (const auto& call : memory.calls)
+        if (call.contract) sets[call.contract->set + " r" + std::to_string(call.contract->revision)].insert(call.contract->symbol);
+    std::string out;
+    for (const auto& [set, symbols] : sets) {
+        out += (out.empty() ? "" : "; ") + set + ":";
+        for (const auto& symbol : symbols) out += " " + symbol;
+    }
+    return out;
+}
+
 static std::string emitAttempt(const SsaFunction& source, const ControlFlowStructure& structure,
                                const CEmitterOptions& options, DecompileReport* report,
                                const std::set<SsaId>& needed, std::set<SsaId>* missing) {
@@ -432,8 +475,13 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             report->noteFailure(status, description, source.entry, analysis);
     };
     StackAnalysis stack;
-    MemoryAnalysis memory;
-    const auto memoryStatus=analyzeMemory(source,&memory,options.memoryFunctions);
+    MemoryAnalysis memory;std::map<Address,MemoryBody> bodies;
+    auto memoryOptions=options.memoryModel;memoryOptions.bodies=&bodies;
+    const auto memoryStatus=memoryOptions.convention?analyzeMemory(source,&memory,memoryOptions):analyzeMemory(source,&memory,options.memoryFunctions);
+    // What a tail call has to prove must not rest on assumptions about other code.
+    MemoryAnalysis strictMemory;const MemoryAnalysis* provenMemory=memoryStatus.ok()&&!memory.convention?&memory:nullptr;
+    if(!provenMemory&&std::any_of(source.insns.begin(),source.insns.end(),[](const SsaInsn& insn){return !insn.dead&&insn.op==MintOp::kTailCall;})&&
+        analyzeMemory(source,&strictMemory,options.memoryFunctions).ok())provenMemory=&strictMemory;
     const Status stackStatus = options.recoverStackVariables
         ? analyzeStackMemory(source, &stack) : Status::success();
     if (options.recoverStackVariables && stackStatus.ok() && options.debugLocals) nameDebugSlots(source, options.debugLocals(source.entry), &stack);
@@ -496,10 +544,40 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
              "Exception unwind control flow is kept as a low-level landing-pad edge; try/catch is not reconstructed",
              firstPad, "exception");
     }
+    // A pad starts with what the unwinder writes: the exception and the selector.
+    std::set<SsaId> handedExceptions;
+    // A handler that can throw back into its own pad still needs what the pad joined when
+    // nothing is thrown, so copies to such a pad go to variables of their own.
+    std::set<u32> rethrowing;
+    const auto handlerCopy = [&](SsaId id) { return "unwind_" + expr.name(id); };
+    if (exceptionEdges != 0) {
+        std::vector<std::vector<u32>> graph(function.blocks.size());
+        for (const auto& block : function.blocks) {
+            graph[block.id] = block.successors;
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) graph[block.id].push_back(edge.target);
+        }
+        const Dominance dominance = computeDominance(graph);
+        for (const auto& block : function.blocks)
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors)
+                if (edge.target < function.blocks.size() && dominance.reachable(block.id) && dominance.dominates(edge.target, block.id))
+                    rethrowing.insert(edge.target);
+        const std::vector<Varnode> results = abiResultRegisters(function.arch);
+        for (const auto& block : function.blocks) {
+            if (exceptionPredecessors[block.id] == 0) continue;
+            for (u32 i = block.firstInsn; i < block.firstInsn + block.insnCount && function.insns[i].op == MintOp::kUndefined; ++i) {
+                const SsaId id = function.insns[i].dest;
+                if (id >= function.values.size() || function.insns[i].address != block.start) break;
+                const bool object = !results.empty() && function.values[id].storage == results[0];
+                if (!object && (results.size() < 2 || function.values[id].storage != results[1])) break;
+                expr.setUnwinderValue(id, object ? "op_exception_object()" : "op_exception_selector()");
+                if (object) handedExceptions.insert(id);
+            }
+        }
+    }
     const ReachingDefs reaching(function);
     std::map<u32, std::vector<Varnode>> resultsOfCalls;
     const auto opaqueDefinition = [&](SsaId id) {
-        if (id >= function.values.size()) return false;
+        if (id >= function.values.size() || handedExceptions.count(id) != 0) return false;
         const auto& value = function.values[id];
         if (value.def != SsaDef::kInsn || value.defIndex >= function.insns.size()) return false;
         const auto op = function.insns[value.defIndex].op;
@@ -518,6 +596,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     TypeRecovery types;
     InterproceduralTypeOptions typeOptions;
     typeOptions.prototypes=options.prototypes;typeOptions.typeLayouts=options.typeLayouts;
+    typeOptions.bodies=&bodies;typeOptions.model=options.memoryModel;typeOptions.callers=options.callers;
     const Status typeStatus = recoverInterproceduralTypes(source, &types,
         memoryStatus.ok() ? &memory : nullptr, options.memoryFunctions, typeOptions);
     noteLimit(typeStatus, "Type recovery", "types");
@@ -784,11 +863,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             else out<<"/* Authoritative ABI cannot be mapped: "<<abiStatus.message()<<". Storage kept explicit, no positional register guess. */\n";
         }
         if(staleLocalEdits)out<<"/* "<<staleLocalEdits<<" saved local edits do not match the current analysis; retained in project, not applied. */\n";
-        if(memoryStatus.ok())out<<"/* General memory: "<<memory.exactDependencies<<" exact store/load dependencies; "<<memory.callBarriers<<" alias barriers; "<<memory.unresolvedAccesses<<" unresolved accesses; "<<memory.readOnlyCalls<<" proven read-only calls; "<<memory.selectiveCalls<<" selective write calls. */\n";
+        if(memoryStatus.ok())out<<"/* General memory: "<<memorySummary(memory)<<" */\n";
         else out<<"/* General memory evidence unavailable; explicit loads/stores retained. */\n";
-        if(!types.callEvidence.empty()||!types.conflictingLayouts.empty()||types.interproceduralLimited)            out<<"/* Interprocedural type evidence: "<<types.callEvidence.size()<<" bound argument observations; "
+        if(const auto contracts=memoryStatus.ok()?contractSummary(memory):std::string{};!contracts.empty())out<<"/* Library memory contracts: "<<contracts<<" */\n";
+        if(!types.callEvidence.empty()||!types.conflictingLayouts.empty()||types.interproceduralLimited) {
+            const auto count=[&](TypeCallEvidence::Kind kind){return std::count_if(types.callEvidence.begin(),types.callEvidence.end(),[&](const auto& item){return item.kind==kind;});};
+            out<<"/* Interprocedural type evidence: "<<count(TypeCallEvidence::Kind::kArgument)<<" bound argument observations, "
+               <<count(TypeCallEvidence::Kind::kResult)<<" returned objects, "<<count(TypeCallEvidence::Kind::kCaller)<<" arguments at call sites of this function; "
                <<types.conflictingLayouts.size()<<" conflicting layouts suppressed"
-               <<(types.interproceduralLimited?"; bounded analysis incomplete":"")<<". Layouts are hypotheses. */\n";        out << "/* loops: " << structure.loops.size() << ", switch-like blocks: "
+               <<(types.interproceduralLimited?"; bounded analysis incomplete":"")<<". Layouts are hypotheses. */\n";
+        }
+        out << "/* loops: " << structure.loops.size() << ", switch-like blocks: "
             << structure.switchBlocks.size() << " */\n";
         if (!stackStatus.ok()) {
             out << "/* Stack analysis unavailable: " << stackStatus.message() << "; raw addresses retained. */\n";
@@ -1084,23 +1169,28 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     std::map<SsaId, std::string> holders;  // Pointer value -> identity of the local that holds it.
     if (report && options.typeLayouts && (!types.structs.empty() || !types.conflictingLayouts.empty()))
         for (const auto& candidate : localVariables(source)) if (!candidate.stack) holders.emplace(candidate.value, candidate.identity);
-    const auto suggest = [&](SsaId base, const std::vector<RecoveredField>& fields, bool conflict) {
+    const auto suggest = [&](SsaId base, const std::vector<RecoveredField>& fields, bool conflict, u64 size = 0) {
         const auto holder = holders.find(base);
         if (holder == holders.end() || report->layouts.size() >= 256 || pointees.count(base)) return;
         std::ostringstream name; name << "Layout_" << std::hex << function.entry << '_' << std::dec << report->layouts.size() + 1;
-        report->layouts.push_back(suggestLayout(fields, conflict, function.values[base].storage.size));
+        report->layouts.push_back(suggestLayout(fields, conflict, function.values[base].storage.size, size));
         report->layouts.back().identity = holder->second; report->layouts.back().pointer = expr.name(base); report->layouts.back().name = name.str();
     };
     for (const SsaId base : types.conflictingLayouts) if (base < function.values.size()) suggest(base, {}, true);
     for (const RecoveredStruct& layout : types.structs) {
         if (layout.fields.size() < 2 || pointees.count(layout.base) || editedTypes.count(layout.base)) continue;
         if (layout.base < stack.values.size() && stack.values[layout.base].mayBeStack) continue;
-        suggest(layout.base, layout.fields, false);
-        out << "    /* layout via " << expr.describe(layout.base) << ":";
+        const bool contradicted = std::binary_search(types.conflictingLayouts.begin(), types.conflictingLayouts.end(), layout.base);
+        if (!contradicted) suggest(layout.base, layout.fields, false, layout.size);
+        out << "    /* layout via " << expr.describe(layout.base);
+        if (layout.size) out << ", " << layout.size << " bytes allocated";
+        if (contradicted) out << ", in this function only";
+        out << ":";
+        if (layout.fields.front().offset < 0) out << "\n     *   the pointer lies inside the object";
         for (const RecoveredField& field : layout.fields) {
-            out << "\n     *   +0x" << std::hex << field.offset << std::dec << "  "
+            out << "\n     *   " << (field.offset < 0 ? '-' : '+') << hexText(static_cast<u64>(field.offset < 0 ? -field.offset : field.offset)) << "  "
                 << typeName(field.type.kind, field.width == 0 ? u8(8) : field.width)
-                << "  field_" << std::hex << field.offset << std::dec;
+                << "  " << fieldName(field.offset);
             if(!field.origins.empty()) {
                 out<<"  [from ";size_t count=0;
                 for(const auto& origin:field.origins) {
@@ -1130,6 +1220,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         out << "    " << localDeclaration(edited==editedTypes.end() ? typeName(kindOf(id), widthOf(id)) : edited->second,
                                            widthOf(id), expr.name(id)) << "\n";
     }
+    const auto handlerJoins = [&](u32 pad) {
+        std::vector<SsaId> joined;
+        for (u32 index : function.blocks[pad].phis) {
+            const SsaPhi& phi = function.phis[index];
+            if (!phi.dead && phi.dest != kNoValue && function.values[phi.dest].uses != 0) joined.push_back(phi.dest);
+        }
+        return joined;
+    };
+    for (const u32 pad : rethrowing)
+        for (const SsaId id : handlerJoins(pad))
+            out << "    " << (widthOf(id) == 16 ? "__uint128_t " : "uint64_t ") << handlerCopy(id) << ";\n";
     for (const StackSlot& slot : stack.slots) {
         if (slot.overlaps || stack.entryStackValue == kNoValue || !usedSlots[static_cast<size_t>(&slot - stack.slots.data())]) continue;
         if(stackParameters.count({slot.offset,slot.width}))continue;
@@ -1180,13 +1281,15 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         return expr.name(id) + " = " + (type != editedTypes.end() && type->second.find('*') != std::string::npos
             ? "(" + type->second + ")(uintptr_t)(" + value + ")" : value) + ";";
     };
-    const auto edgeCopies = [&](u32 from, u32 successor) {
+    // `occurrence` tells apart several edges between the same two blocks.
+    const auto copiesOnEdge = [&](u32 from, u32 successor, size_t occurrence) {
         std::vector<std::pair<SsaId, SsaId>> copies;  // Phi result and the value this edge gives it.
         if (successor >= function.blocks.size()) return copies;
         const SsaBlock& target = function.blocks[successor];
-        const auto found = std::find(target.predecessors.begin(), target.predecessors.end(), from);
-        if (found == target.predecessors.end()) return copies;
-        const size_t slot = static_cast<size_t>(found - target.predecessors.begin());
+        size_t slot = 0;
+        for (; slot < target.predecessors.size(); ++slot)
+            if (target.predecessors[slot] == from && occurrence-- == 0) break;
+        if (slot == target.predecessors.size()) return copies;
         for (u32 phiIndex : target.phis) {
             const SsaPhi& phi = function.phis[phiIndex];
             if (phi.dead || phi.dest == kNoValue || slot >= phi.args.size()) continue;
@@ -1195,21 +1298,50 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         }
         return copies;
     };
-    auto emitEdgeCopies = [&](const SsaBlock& from, u32 successor) {
-        const auto copies = edgeCopies(from.id, successor);
+    const auto edgeCopies = [&](u32 from, u32 successor) { return copiesOnEdge(from, successor, 0); };
+    const auto emitCopies = [&](const std::vector<std::pair<SsaId, SsaId>>& copies, u32 from, u32 successor) {
+        const bool later = rethrowing.count(successor) != 0;
         // A source that reads an earlier destination of the same edge is captured first.
         std::vector<std::string> captured(copies.size());
         std::set<SsaId> written;
         for (size_t i = 0; i < copies.size(); ++i) {
             if (expr.reads(copies[i].second, written)) {
-                captured[i] = "phi" + std::to_string(i) + "_" + std::to_string(from.id) + "_" + std::to_string(successor);
+                captured[i] = "phi" + std::to_string(i) + "_" + std::to_string(from) + "_" + std::to_string(successor);
                 out << "    " << (widthOf(copies[i].first) == 16 ? "__uint128_t " : "uint64_t ") << captured[i] << " = " << expr.assigned(copies[i].second) << ";\n";
             }
-            written.insert(copies[i].first);
+            if (!later) written.insert(copies[i].first);
         }
         for (size_t i = 0; i < copies.size(); ++i) {
             const std::string value = captured[i].empty() ? expr.assigned(copies[i].second) : captured[i];
-            if (value != expr.name(copies[i].first)) out << "    " << assign(copies[i].first, value) << "\n";
+            if (later) out << "    " << handlerCopy(copies[i].first) << " = " << value << ";\n";
+            else if (value != expr.name(copies[i].first)) out << "    " << assign(copies[i].first, value) << "\n";
+        }
+    };
+    auto emitEdgeCopies = [&](const SsaBlock& from, u32 successor) { emitCopies(edgeCopies(from.id, successor), from.id, successor); };
+    // The edges the unwinder takes out of instruction `position` of the block. C has no
+    // statement for them, so what the pad joins is written ahead of the call: the call
+    // changes none of it, and nothing reads it where the call returns.
+    const auto emitUnwindEdges = [&](const SsaBlock& block, u32 position) {
+        const auto& edges = block.exceptionSuccessors;
+        for (size_t k = 0; k < edges.size(); ++k) {
+            if (unwindPosition(function.insns.data() + block.firstInsn, block.insnCount, edges[k]) != position) continue;
+            const u32 target = edges[k].target;
+            if (options.includeComments)
+                out << "    /* may unwind to " << blockLabel(target) << " [" << exceptionActions(edges[k].actions)
+                    << "]: low-level exception edge, try/catch not reconstructed */\n";
+            size_t occurrence = static_cast<size_t>(std::count(block.successors.begin(), block.successors.end(), target));
+            for (size_t prior = 0; prior < k; ++prior) occurrence += edges[prior].target == target ? 1 : 0;
+            auto copies = copiesOnEdge(block.id, target, occurrence);
+            // What the call itself leaves behind is not known when it unwinds.
+            for (auto& copy : copies) {
+                if (copy.second >= function.values.size() || position >= block.insnCount) continue;
+                const SsaValue& value = function.values[copy.second];
+                if (value.def != SsaDef::kInsn || value.defIndex != block.firstInsn + position) continue;
+                out << "    " << (rethrowing.count(target) ? handlerCopy(copy.first) + " = op_undefined();" : assign(copy.first, "op_undefined()")) << "\n";
+                copy.first = kNoValue;
+            }
+            copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& copy) { return copy.first == kNoValue; }), copies.end());
+            emitCopies(copies, block.id, target);
         }
     };
 
@@ -1263,20 +1395,14 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     auto emitBlockStatements = [&](const SsaBlock& block, bool controlFlow) {
         const auto first = static_cast<size_t>(out.tellp());
         if (controlFlow) out << "\n" << blockLabel(block.id) << ":;\n";
-        if (options.includeComments && exceptionEdges != 0) {
-            // Both ends of the relation are marked, in the block that can unwind
-            // and in the pad that is only reachable through it. The pad keeps its
-            // own labelled block, so it is never folded into the normal flow.
-            if (block.id < exceptionPredecessors.size() && exceptionPredecessors[block.id] != 0) {
-                out << "    /* landing pad: entered only by " << exceptionPredecessors[block.id]
-                    << " exception edge(s), never by a branch; dispatch is not decoded */\n";
-            }
-            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
-                out << "    /* may unwind to " << blockLabel(edge.target) << " ["
-                    << exceptionActions(edge.actions)
-                    << "]: low-level exception edge, try/catch not reconstructed */\n";
-            }
+        // Both ends of the relation are marked, at the call that can unwind and in the
+        // pad that is only reachable through it. The pad keeps its own labelled block,
+        // so it is never folded into the normal flow.
+        if (options.includeComments && block.id < exceptionPredecessors.size() && exceptionPredecessors[block.id] != 0) {
+            out << "    /* landing pad: entered only by " << exceptionPredecessors[block.id]
+                << " exception edge(s), never by a branch; dispatch is not decoded */\n";
         }
+        if (rethrowing.count(block.id)) for (const SsaId id : handlerJoins(block.id)) out << "    " << assign(id, handlerCopy(id)) << "\n";
         size_t written = static_cast<size_t>(out.tellp());
         const SsaInsn* previous = nullptr;
         const auto close = [&] {
@@ -1290,6 +1416,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             const SsaInsn& insn = function.insns[index];
             close();
             previous = &insn;
+            const bool ending = i + 1 == block.insnCount && isTerminator(insn.op);
+            if (!block.exceptionSuccessors.empty() && (ending || insn.op == MintOp::kCall || insn.op == MintOp::kCallInd))
+                emitUnwindEdges(block, ending ? block.insnCount : i);
             if (!controlFlow && (insn.op == MintOp::kBranch || insn.op == MintOp::kCondBranch || insn.op == MintOp::kBranchInd)) continue;
             // Skipping a dead instruction is only safe when nothing reads its
             // result. The builder marks propagated copies dead after rewriting their
@@ -1307,7 +1436,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     const bool direct=insn.use[0]<function.values.size()&&function.values[insn.use[0]].def==SsaDef::kConstant;
                     if(direct&&options.prototypes)calleePrototype=options.prototypes(function.values[insn.use[0]].storage.offset);
                     TailCallContract contract;
-                    const bool typed=direct&&buildTailCallContract(function.arch,function.byteOrder,userPrototype,calleePrototype,options.typeLayouts,&contract).ok()&&validateTailCallInputs(source,source.insns[index],contract,memoryStatus.ok()?&memory:nullptr);
+                    const bool typed=direct&&buildTailCallContract(function.arch,function.byteOrder,userPrototype,calleePrototype,options.typeLayouts,&contract).ok()&&validateTailCallInputs(source,source.insns[index],contract,provenMemory);
                     if(!typed){
                         note(DecompileStatus::kPartial, "Tail transfer ABI or argument values could not be proven",
                              insn.address, "abi", DecompileAction::kReviewPrototype);
@@ -1699,6 +1828,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             }
         }
         close();
+        if (!block.exceptionSuccessors.empty() && (block.insnCount == 0 || !isTerminator(function.insns[block.firstInsn + block.insnCount - 1].op)))
+            emitUnwindEdges(block, block.insnCount);
         // A block whose last instruction is not a terminator falls through. C has no
         // fallthrough between labels once the phi copies have to run on the edge, so
         // the edge is made explicit here.

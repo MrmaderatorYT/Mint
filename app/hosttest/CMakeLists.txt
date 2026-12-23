@@ -165,6 +165,8 @@ mint_tool(mint_arm_neon_tests arm_neon_main.cpp)
 mint_tool(mint_interprocedural_session_test interprocedural_session_main.cpp)
 mint_tool(mint_interprocedural_memory_tests interprocedural_memory_main.cpp)
 mint_tool(mint_interprocedural_types_test interprocedural_types_main.cpp)
+mint_tool(mint_layout_propagation_test layout_propagation_main.cpp)
+mint_tool(mint_layout_propagation_oracle layout_propagation_oracle_main.cpp)
 mint_tool(mint_x86_switch_test x86_switch_main.cpp)
 mint_tool(mint_arm64_switch_test arm64_switch_main.cpp)
 mint_tool(mint_computed_transfer_test computed_transfer_main.cpp)
@@ -175,6 +177,12 @@ mint_tool(mint_interprocedural_type_session_test interprocedural_type_session_ma
 mint_tool(mint_prototype_edit_test prototype_edit_main.cpp)
 mint_tool(mint_type_memory_test type_memory_main.cpp)
 mint_tool(mint_memory_dependency_test memory_dependency_main.cpp)
+mint_tool(mint_memory_effects_test memory_effects_main.cpp)
+mint_tool(mint_memory_effects_oracle memory_effects_oracle_main.cpp)
+mint_tool(mint_library_contracts library_contracts_main.cpp)
+mint_tool(mint_memory_trace memory_trace_main.cpp)
+mint_tool(mint_compiled_layouts compiled_layouts_main.cpp)
+mint_tool(mint_callee_cleanup_test callee_cleanup_main.cpp)
 mint_tool(mint_loader_depth_test loader_depth_main.cpp)
 mint_tool(mint_container_facts container_facts_main.cpp)
 mint_tool(mint_optional_metadata_test optional_metadata_main.cpp)
@@ -328,6 +336,8 @@ add_test(NAME arm_neon_semantics COMMAND mint_arm_neon_tests)
 add_test(NAME interprocedural_session_memory COMMAND mint_interprocedural_session_test)
 add_test(NAME interprocedural_memory_effects COMMAND mint_interprocedural_memory_tests)
 add_test(NAME interprocedural_type_evidence COMMAND mint_interprocedural_types_test)
+add_test(NAME layout_propagation_rules COMMAND mint_layout_propagation_test)
+add_test(NAME layout_propagation_oracle COMMAND mint_layout_propagation_oracle 300)
 add_test(NAME x86_pic_switch COMMAND mint_x86_switch_test)
 add_test(NAME arm64_guarded_switch COMMAND mint_arm64_switch_test)
 add_test(NAME computed_transfers COMMAND mint_computed_transfer_test)
@@ -344,6 +354,10 @@ add_test(NAME interprocedural_type_session COMMAND mint_interprocedural_type_ses
 add_test(NAME prototype_edit COMMAND mint_prototype_edit_test)
 add_test(NAME type_memory_contract COMMAND mint_type_memory_test)
 add_test(NAME memory_dependencies COMMAND mint_memory_dependency_test)
+add_test(NAME memory_effect_rules COMMAND mint_memory_effects_test)
+add_test(NAME callee_cleanup COMMAND mint_callee_cleanup_test)
+# Random programs that follow a calling convention: every published fact against an interpreter.
+add_test(NAME memory_effect_oracle COMMAND mint_memory_effects_oracle 300)
 add_test(NAME type_memory_generated_c COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_type_memory_test>
     -DCOMPILER=${CMAKE_C_COMPILER}
@@ -387,6 +401,9 @@ if(MINT_HOST_CORPUS)
             "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/${_suite}.c")
         set_tests_properties(${_suite} PROPERTIES TIMEOUT 600 LABELS prod004)
     endforeach()
+    add_test(NAME unwind_semantics COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unwind_semantics_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unwind.cpp")
+    set_tests_properties(unwind_semantics PROPERTIES TIMEOUT 300 LABELS prod004)
     add_test(NAME compiler_idioms COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/compiler_idioms_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/compiler_idioms.c")
     set_tests_properties(compiler_idioms PROPERTIES TIMEOUT 300 LABELS prod004)
@@ -439,7 +456,16 @@ if(MINT_HOST_CORPUS)
         $<TARGET_FILE:mint_container_facts> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/container_matrix.c")
     add_test(NAME optional_metadata COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/container_matrix_test.py"
         $<TARGET_FILE:mint_optional_metadata_test> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/container_matrix.c" --damage)
-    set_tests_properties(machine_execution isa_inventory abi_matrix switch_matrix signature_inference container_matrix optional_metadata PROPERTIES TIMEOUT 300 LABELS prod004)
+    # A library contract is for one function of one library, not for a name.
+    add_test(NAME library_contracts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/library_contract_test.py"
+        $<TARGET_FILE:mint_library_contracts> "${_mint_corpus_clang}")
+    # Compiled code in the interpreter: every published memory fact has to hold in every run.
+    add_test(NAME memory_trace COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/memory_trace_test.py"
+        $<TARGET_FILE:mint_memory_trace> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/memory_trace.c")
+    # Recovered layouts against the offsets the compiler wrote into the same image.
+    add_test(NAME compiled_layouts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/compiled_layouts_test.py"
+        $<TARGET_FILE:mint_compiled_layouts> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/compiled_layouts.c")
+    set_tests_properties(machine_execution isa_inventory abi_matrix switch_matrix signature_inference container_matrix optional_metadata library_contracts memory_trace compiled_layouts PROPERTIES TIMEOUT 300 LABELS prod004)
     add_test(NAME x86_pic_switch_compiler_corpus COMMAND mint_x86_switch_test ${MINT_X86_SWITCH_BINARIES})
     add_test(NAME arm64_guarded_switch_compiler_corpus COMMAND mint_arm64_switch_test ${MINT_ARM64_SWITCH_BINARIES})
     add_test(NAME x86_pic_switch_copy_elided_corpus COMMAND mint_x86_switch_test --copy-elided ${MINT_X86_COPY_ELIDED_BINARY})

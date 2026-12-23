@@ -138,6 +138,7 @@ using PrototypeResolver = std::function<UserPrototype(Address)>;
 using TypeLayoutResolver = std::function<Status(const std::string&, DataTypeLayout*)>;
 using LocalResolver = std::function<std::vector<LocalVariableEdit>(Address)>;
 using DebugLocalResolver = std::function<std::vector<DebugLocal>(Address)>;
+using CallerResolver = std::function<std::vector<Address>(Address)>;
 
 Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const SymbolNamer& names = {},
@@ -147,7 +148,9 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const TypeLayoutResolver& typeLayouts = {},
                     const LocalResolver& locals = {},
                     const MemoryFunctionResolver& memoryFunctions = {},
-                    const DebugLocalResolver& debugLocals = {});
+                    const DebugLocalResolver& debugLocals = {},
+                    const MemoryAnalysisOptions& memoryModel = {},
+                    const CallerResolver& callers = {});
 Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const SymbolNamer& names = {},
                    const StringResolver& strings = {},
@@ -156,6 +159,8 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const TypeLayoutResolver& typeLayouts = {},
                    const LocalResolver& locals = {},
                    const MemoryFunctionResolver& memoryFunctions = {},
-                    const DebugLocalResolver& debugLocals = {});
+                   const DebugLocalResolver& debugLocals = {},
+                   const MemoryAnalysisOptions& memoryModel = {},
+                   const CallerResolver& callers = {});
 
 }  // namespace mint

@@ -167,6 +167,7 @@ Status malformed(const char* reason) {
 struct Cie {
     bool valid = false, augmented = false, signal = false;
     u8 pointerEncoding = 0, lsdaEncoding = kOmit;
+    u64 codeAlignment = 1;
     Address personality = 0;
 };
 bool frameEncoding(u8 encoding) {
@@ -195,6 +196,7 @@ bool cieRecord(Reader reader, Cie* out) {
     else if (!reader.leb(false, &returnRegister)) return false;
     if (returnRegister > 65535) return false;
     Cie result;
+    result.codeAlignment = alignment;
     if (augmentation.empty()) { result.valid = true; *out = result; return true; }
     if (augmentation[0] != 'z') return false; // Legacy "eh" has no validated interpretation here.
     result.augmented = true;
@@ -223,6 +225,51 @@ bool cieRecord(Reader reader, Cie* out) {
     }
     if (reader.cursor > end) return false;
     result.valid = true; *out = result; return true;
+}
+
+// Walks the CFI program for DW_CFA_GNU_args_size alone, the one rule that decides where a
+// landing pad finds its stack pointer. Register rules are stepped over, not evaluated.
+bool pushedArguments(Reader reader, const Cie& cie, UnwindFrame* frame) {
+    std::vector<std::pair<Address, u32>> changes;
+    Address at = frame->entry;
+    const auto skip = [&](unsigned numbers, bool block) {
+        u64 value = 0;
+        for (unsigned i = 0; i < numbers; ++i) if (!reader.leb(false, &value)) return false;
+        if (!block) return true;
+        if (!reader.leb(false, &value) || value > reader.bytes.size() - reader.cursor) return false;
+        reader.cursor += static_cast<size_t>(value);
+        return true;
+    };
+    while (reader.cursor < reader.bytes.size()) {
+        u8 op = 0;
+        if (!reader.fixed(&op)) return false;
+        u64 step = 0, bytes = 0;
+        bool good = true;
+        switch (op >> 6 ? op & 0xc0 : op) {
+            case 0x40: step = op & 0x3f; break;                           // advance_loc
+            case 0x80: good = skip(1, false); break;                      // offset
+            case 0xc0: case 0x00: case 0x0a: case 0x0b: break;            // restore, nop, remember and restore state
+            case 0x2c: case 0x2d: break;                                  // A64 return address signing
+            case 0x01: good = reader.encoded(cie.pointerEncoding, false, &at); break;
+            case 0x02: { u8 value = 0; good = reader.fixed(&value); step = value; break; }
+            case 0x03: { u16 value = 0; good = reader.fixed(&value); step = value; break; }
+            case 0x04: { u32 value = 0; good = reader.fixed(&value); step = value; break; }
+            case 0x06: case 0x07: case 0x08: case 0x0d: case 0x0e: good = skip(1, false); break;
+            case 0x05: case 0x09: case 0x0c: case 0x14: case 0x2f: good = skip(2, false); break;
+            case 0x0f: good = skip(0, true); break;
+            case 0x10: case 0x16: good = skip(1, true); break;
+            case 0x13: good = reader.leb(true, &bytes); break;
+            case 0x11: case 0x12: case 0x15: good = skip(1, false) && reader.leb(true, &bytes); break;
+            case 0x2e:
+                if (!reader.leb(false, &bytes) || bytes > 0x100000) return false;
+                if (bytes != (changes.empty() ? 0 : changes.back().second)) changes.push_back({at, static_cast<u32>(bytes)});
+                break;
+            default: return false;
+        }
+        if (!good || step > (frame->end - frame->entry) / cie.codeAlignment || !addUnsigned(at, step * cie.codeAlignment, &at)) return false;
+    }
+    frame->pushedArguments = std::move(changes);
+    return true;
 }
 
 bool executableExtent(const MemoryMap& memory, Address start, Address end) {
@@ -287,7 +334,7 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
     if ((pointerWidth != 4 && pointerWidth != 8) || section.size() > 64 * 1024 * 1024 || maxEntries > 1000000) return bad("pointer width or inventory budget");
     std::vector<UnwindFrame> frames;
     std::map<size_t, Cie> cies;
-    size_t cursor = 0, records = 0, rejected = 0;
+    size_t cursor = 0, records = 0, rejected = 0, unread = 0;
     while (cursor < section.size()) {
         if (++records > 400000) return bad("record scan budget exceeded");
         const size_t start = cursor;
@@ -326,6 +373,10 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
             reader.bytes = section.subview(0, augmentationEnd);
             if (cie.lsdaEncoding != kOmit && (!reader.encoded(cie.lsdaEncoding, false, &frame.lsda, true) ||
                 (frame.lsda && memory.viewAt(frame.lsda, 1).empty()))) { ++rejected; continue; }
+            // An unwinder that cannot read the program cannot enter the pads either.
+            reader.bytes = section.subview(0, end);
+            reader.cursor = augmentationEnd;
+            if (frame.lsda && !pushedArguments(reader, cie, &frame)) ++unread;
         }
         frame.personality = cie.personality; frame.signalFrame = cie.signal;
         if (frames.size() >= maxEntries) return bad("FDE inventory budget exceeded");
@@ -333,6 +384,7 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
     }
     std::sort(frames.begin(), frames.end(), [](const UnwindFrame& a, const UnwindFrame& b) { return a.entry != b.entry ? a.entry < b.entry : a.fde < b.fde; });
     if (notes && rejected) notes->push_back(".eh_frame: excluded " + std::to_string(rejected) + " unsupported/invalid CIE/FDE records; no CFI execution or guessed roots");
+    if (notes && unread) notes->push_back(".eh_frame: " + std::to_string(unread) + " frame programs are not readable; pushed call arguments are unknown there");
     // Four bytes are the terminator every link has. More than that without one record is damage.
     if (notes && frames.empty() && !rejected && section.size() > 8) notes->push_back(".eh_frame: the section has " + std::to_string(section.size()) + " bytes and no record before its terminator");
     *out = std::move(frames);

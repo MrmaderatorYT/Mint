@@ -226,7 +226,12 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         const auto overlap = std::lower_bound(
             cfg.blocks_.begin(), cfg.blocks_.end(), region.start,
             [](const BasicBlock& block, Address address) { return block.end <= address; });
-        std::vector<u32> sources;
+        std::vector<std::pair<u32, std::vector<ExceptionCfgEdge::Call>>> sources;
+        const auto pushed = [&](Address call) {
+            u32 bytes = 0;
+            for (const auto& [from, count] : region.pushedArguments) if (from <= call) bytes = count;
+            return bytes;
+        };
         const auto& records = code.instructions();
         for (auto block = overlap; block != cfg.blocks_.end() && block->start < region.end; ++block) {
             for (u32 i = 0; i < block->insnCount && block->firstInsn + i < records.size(); ++i) {
@@ -234,15 +239,15 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 if (insn.address >= region.end) break;
                 if (insn.next() <= region.start) continue;
                 if (insn.flow != FlowKind::kCall && insn.flow != FlowKind::kIndirectCall) continue;
-                sources.push_back(block->id);
-                break;
+                if (sources.empty() || sources.back().first != block->id) sources.push_back({block->id, {}});
+                sources.back().second.push_back({insn.address, pushed(insn.address)});
             }
         }
         if (sources.empty()) {
             if (overlap != cfg.blocks_.end() && overlap->start < region.end) {
-                sources.push_back(overlap->id);
+                sources.push_back({overlap->id, {}});
             } else if (overlap != cfg.blocks_.begin()) {
-                sources.push_back((overlap - 1)->id);
+                sources.push_back({(overlap - 1)->id, {}});
                 ++cfg.fallbackExceptionEdges_;
             }
         }
@@ -250,7 +255,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
             ++cfg.unresolvedExceptionEdges_;
             continue;
         }
-        for (const u32 from : sources) {
+        for (const auto& [from, calls] : sources) {
             if (from == to) {
                 ++cfg.unresolvedExceptionEdges_;
                 continue;
@@ -264,10 +269,13 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 edge.actions.catchType |= region.actions.catchType;
                 edge.actions.catchAll |= region.actions.catchAll;
                 edge.actions.exceptionSpecification |= region.actions.exceptionSpecification;
+                // An edge without calls stands for the whole block.
+                if (calls.empty()) edge.calls.clear();
+                else if (!edge.calls.empty()) edge.calls.insert(edge.calls.end(), calls.begin(), calls.end());
                 break;
             }
             if (!duplicate) {
-                cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions});
+                cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions, calls});
                 cfg.blocks_[to].exceptionPredecessors.push_back(from);
             }
         }

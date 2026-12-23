@@ -133,14 +133,25 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
   import; for a body the IR block ends at the call. The fact is derived after each analysis, so a patch
   to the callee changes its callers.
 - **Tail branches.** `lowerTailExits` rewrites a direct branch to a known entry as call and return on
-  AArch64 and x86-64. The stack pointer must equal its entry value on every path, and on AArch64 `x30`
-  must be the entry value or a word reloaded from this frame. The content of that word is trusted to the
-  ABI, as it is for `ret`. A conditional branch gets its own block. If both prototypes are declared and
-  the machine state is proved, `kTailCall` keeps its stronger contract.
+  AArch64, ARM, Thumb, RISC-V, x86-64 and 32-bit x86. The stack pointer must equal its entry value on every
+  path. Where a register holds the return address, it must be the entry value or a word reloaded from this
+  frame. The content of that word is trusted to the ABI, as it is for `ret`. A conditional branch gets its own
+  block. If both prototypes are declared and the machine state is proved, `kTailCall` keeps its stronger contract.
+  In a PE file a direct jump to an import thunk (`jmp [slot]`) ends the function as a jump to a PLT stub does. A
+  jump through the slot itself (`jmp *[slot]`) is indirect and stays unproven.
+- **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`.
+  `deriveRemovedArguments` reads `n` from every return; a jump to another function counts as the return of that
+  function, and returns that disagree prove nothing. `addCalleeCleanup` moves the stack pointer up behind each
+  direct call to such a function; behind a protected call that is in the next block, because a landing pad starts
+  with the frame of the call. Indirect calls and imports are not corrected: a `stdcall` import (WinAPI) still
+  needs manual care, even with a declared `stdcall32` prototype.
+- **Results that are passed on.** A function can return the result of its last call without naming the result
+  register. If its prototype declares a result, that register is followed all the same.
 - **Interior pointers.** A relocation that points strictly inside one `.eh_frame` range is a label, not
   a function, unless a symbol or a direct call also names it.
 
-Tests: `compiler_idioms`, `invalidation` (a callee stops returning, undo, reopen), `semantic_differential`.
+Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `callee_cleanup`, `memory_trace`,
+`invalidation` (a callee stops returning, undo, reopen), `semantic_differential`.
 
 ## Storage of declared types
 
@@ -177,7 +188,7 @@ and RISC-V E/Q are refused.
 - **Tail calls.** A proven tail exit becomes a call and a return when the callee leaves its result where the
   caller returns it, both use the same convention and hidden result, and the callee needs no more stack for
   arguments than the caller received. The return address is popped before the call, so stack arguments are where
-  any call has them. Indirect tail calls, and tail exits outside AArch64 and x86-64, stay unproven.
+  any call has them. Indirect tail calls stay unproven.
 
 `semantic_differential` and `semantic_differential_fp` compile these shapes for AArch64 and x86-64 at five levels
 and compare the recovered C with the source.

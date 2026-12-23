@@ -1,0 +1,175 @@
+AddressSanitizer and UndefinedBehaviorSanitizer, build/corpus (RelWithDebInfo), macOS arm64, 2026-12-23
+
+== Host tests: ctest -j3
+aapcs_aggregate_compiler_corpus Passed 0.18 sec
+aapcs_aggregate_storage Passed 0.52 sec
+abi_matrix Passed 98.16 sec
+analysis_depth Passed 0.51 sec
+annotation_merge Passed 0.89 sec
+architecture_sdk Passed 0.50 sec
+arm64_guarded_switch Passed 0.34 sec
+arm64_guarded_switch_compiler_corpus Passed 1.01 sec
+arm_neon_semantics Passed 1.56 sec
+arm_vfp_semantics Passed 0.43 sec
+assembler Passed 0.30 sec
+big_endian Passed 0.14 sec
+big_endian_compiler_corpus Passed 0.36 sec
+big_endian_cxx Passed 0.53 sec
+big_endian_dwarf_2_32 Passed 0.11 sec
+big_endian_dwarf_3_32 Passed 0.12 sec
+big_endian_dwarf_3_64 Passed 0.13 sec
+big_endian_dwarf_4_64 Passed 0.51 sec
+big_endian_dwarf_5_64 Passed 0.11 sec
+big_endian_exceptions Passed 0.22 sec
+big_endian_external_4_32 Passed 0.59 sec
+big_endian_external_4_64 Passed 0.14 sec
+big_endian_external_5_32 Passed 0.14 sec
+big_endian_external_5_64 Passed 0.14 sec
+callee_cleanup Passed 0.60 sec
+codeview_source_lines Passed 0.49 sec
+compiled_layouts Passed 6.13 sec
+compiler_idioms Passed 3.37 sec
+computed_transfers Passed 0.76 sec
+container_matrix Passed 72.85 sec
+control_flow_ast Passed 0.29 sec
+control_flow_random_c Passed 48.93 sec
+cxx_group_reconstruction Passed 0.11 sec
+cxx_layout Passed 3.47 sec
+debug_identity_contract Passed 0.43 sec
+debugger_portability Passed 0.53 sec
+debugger_protocols Passed 6.04 sec
+determinism Passed 0.27 sec
+determinism_compiler_corpus Passed 1.50 sec
+dwarf Passed 0.17 sec
+dwarf_matrix Passed 12.58 sec
+dwarf_program_integration Passed 0.15 sec
+elf32 Passed 0.40 sec
+elf64_production_semantics_aarch64 Passed 3.01 sec
+elf64_production_semantics_x86_64 Passed 12.08 sec
+elf64_reproducibility_aarch64 Passed 3.52 sec
+elf64_reproducibility_x86_64 Passed 5.05 sec
+elf64_semantics_aarch64 Passed 2.20 sec
+elf64_semantics_x86_64 Passed 2.67 sec
+exception_metadata Passed 0.10 sec
+expression_reduction_c Passed 41.95 sec
+external_debug Passed 0.13 sec
+external_debug_integration Passed 0.13 sec
+feature_demo Passed 0.34 sec
+floating_atomic_semantics Passed 0.75 sec
+function_origin Passed 0.51 sec
+function_origin_probe Passed 0.52 sec
+headless_batch Passed 42.94 sec
+headless_script Passed 1.08 sec
+headless_summary Passed 0.15 sec
+indirect_flow Passed 0.50 sec
+interprocedural_memory_effects Passed 0.62 sec
+interprocedural_prototypes Passed 0.49 sec
+interprocedural_session_memory Passed 0.74 sec
+interprocedural_type_evidence Passed 0.48 sec
+interprocedural_type_session Passed 1.59 sec
+invalidation Passed 0.44 sec
+invalidation_headless Passed 0.55 sec
+isa_inventory Passed 161.60 sec
+layout_acceptance Passed 44.76 sec
+layout_propagation_oracle Passed 21.51 sec
+layout_propagation_rules Passed 3.57 sec
+library_contracts Passed 54.79 sec
+loader_depth Passed 0.54 sec
+local_variables Passed 240.46 sec
+lua Passed 0.52 sec
+machine_execution Passed 20.48 sec
+memory_dependencies Passed 0.66 sec
+memory_effect_oracle Passed 65.66 sec
+memory_effect_rules Passed 20.09 sec
+memory_phi_semantics Passed 0.32 sec
+memory_trace Passed 41.14 sec
+microsoft_rtti Passed 0.68 sec
+microsoft_rtti_compiler_corpus Passed 0.12 sec
+native_compiler_corpus Passed 1.29 sec
+native_isa Passed 0.79 sec
+native_loaders Passed 0.50 sec
+optimization_soundness_c Passed 1.07 sec
+optional_metadata Passed 31.95 sec
+pdb_matrix Passed 0.93 sec
+pdb_omap_mapping Passed 0.46 sec
+pdb_program_integration Passed 0.62 sec
+pe32 Passed 0.31 sec
+platform_extensions Passed 0.48 sec
+plugin_sdk Passed 0.35 sec
+production_corpus_manifest Passed 0.16 sec
+production_corpus_manifest_files Passed 0.15 sec
+production_elf64_corpus Passed 83.33 sec
+production_support_matrix Passed 0.16 sec
+production_upstream_elf64_aarch64 Passed 385.97 sec
+production_upstream_elf64_x86_64 Passed 535.04 sec
+program_cache Passed 2.47 sec
+program_migration Passed 1.36 sec
+program_migration_debug Passed 0.75 sec
+program_platform Passed 0.51 sec
+program_recovery Passed 1.68 sec
+program_state Passed 1.99 sec
+project_process_death Passed 8.13 sec
+prototype_edit Passed 0.49 sec
+pseudo_map Passed 73.41 sec
+real_exception_metadata Passed 0.71 sec
+riscv_abi_compiler_corpus Passed 0.70 sec
+riscv_calling_conventions Passed 0.19 sec
+scope04_elf32_arm_corpus Passed 7.60 sec
+scope04_elf32_riscv32_corpus Passed 8.87 sec
+scope04_elf32_thumb_corpus Passed 8.28 sec
+scope04_elf32_x86_corpus Passed 9.07 sec
+scope04_elf64_aarch64_be_corpus Passed 9.06 sec
+scope04_elf64_riscv64_corpus Passed 9.37 sec
+scope04_macho32_arm_corpus Passed 3.18 sec
+scope04_macho32_x86_32_corpus Passed 7.25 sec
+scope04_macho64_aarch64_corpus Passed 6.62 sec
+scope04_macho64_x86_64_corpus Passed 2.76 sec
+scope04_pe32_x86_corpus Passed 5.12 sec
+scope04_pe32plus_a64_corpus Passed 2.58 sec
+scope04_pe32plus_x64_corpus Passed 3.87 sec
+security_open_contract Passed 0.49 sec
+semantic_differential Passed 25.11 sec
+semantic_differential_fp Passed 32.65 sec
+signature_inference Passed 5.78 sec
+signature_libraries Passed 0.51 sec
+source_navigation Passed 0.64 sec
+source_navigation_compiled Passed 7.59 sec
+ssa_depth Passed 0.73 sec
+ssa_opaque_join Passed 0.50 sec
+stack_analysis Passed 0.51 sec
+stage_boundary_generated_c Passed 0.57 sec
+support_matrix_mirror Passed 0.20 sec
+switch_matrix Passed 83.92 sec
+tail_call_generated_c Passed 0.92 sec
+tail_call_ir Passed 0.12 sec
+tail_call_state Passed 0.61 sec
+type_memory_contract Passed 0.22 sec
+type_memory_generated_c Passed 1.18 sec
+type_recovery_semantics Passed 0.65 sec
+types Passed 0.50 sec
+unwind Passed 0.50 sec
+unwind_semantics Passed 22.36 sec
+version_tracking Passed 0.47 sec
+x86_pic_switch Passed 0.50 sec
+x86_pic_switch_compiler_corpus Passed 0.84 sec
+x86_pic_switch_copy_elided_corpus Passed 0.13 sec
+x86_tail_call_compiler_corpus Passed 0.74 sec
+x86_tail_calls Passed 1.25 sec
+100% tests passed, 0 tests failed out of 154
+reports: 0
+
+== Random programs outside of the suite, for each of 8 conventions
+mint_memory_effects_oracle 2000 920000: passed
+mint_memory_effects_oracle 500 at 950000, 960000, 970000, 980000, 990000: passed
+mint_layout_propagation_oracle 2500 8500000: passed
+mint_layout_propagation_oracle 700 at 8610000, 8620000, 8630000: passed
+
+== Decompilation of every function (state of the report)
+googletest-aarch64-stripped.elf 1027 functions {'partial': 886, 'complete': 134, 'budget-exhausted': 7}
+googletest-x86_64-stripped.elf 1012 functions {'partial': 878, 'complete': 133, 'budget-exhausted': 1}
+lua-aarch64-stripped.elf 782 functions {'partial': 701, 'complete': 77, 'budget-exhausted': 4}
+lua-arm-stripped.elf 811 functions {'partial': 747, 'complete': 59, 'budget-exhausted': 5}
+lua-riscv64-stripped.elf 890 functions {'partial': 813, 'complete': 73, 'budget-exhausted': 4}
+lua-thumb-stripped.elf 811 functions {'partial': 746, 'complete': 59, 'error': 2, 'budget-exhausted': 4}
+lua-x86_32-stripped.elf 895 functions {'partial': 815, 'complete': 75, 'budget-exhausted': 5}
+lua-x86_64-stripped.elf 777 functions {'partial': 696, 'complete': 77, 'budget-exhausted': 4}

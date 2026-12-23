@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 
 #include "mint/analysis/unwind_roots.h"
@@ -41,6 +42,17 @@ int main(int argc, char** argv) {
     }
     for (const auto& forwarder : image.exportForwarders()) std::cout << "forwarder\t" << forwarder.first << "\t" << forwarder.second << "\n";
     for (const auto& stub : image.pltStubs()) std::cout << "stub\t" << stub.first << "\t" << stub.second << "\n";
+    std::set<Address> slots;
+    for (const auto& relocation : image.relocations()) slots.insert(relocation.offset);
+    for (const Address slot : slots) {
+        ImportBinding import;
+        if (image.importAt(slot, &import))
+            std::cout << "import\t" << import.slot << "\t" << import.library << "\t" << import.version << "\t" << import.name << "\n";
+    }
+    for (const auto& stub : image.pltStubs()) {
+        ImportBinding import;
+        if (image.importedCallee(stub.first, &import)) std::cout << "callee\t" << stub.first << "\t" << import.slot << "\t" << import.name << "\n";
+    }
     for (Address address : image.initializers()) std::cout << "init\t" << address << "\n";
     for (Address address : image.finalizers()) std::cout << "fini\t" << address << "\n";
     for (const auto& function : image.runtimeFunctions())

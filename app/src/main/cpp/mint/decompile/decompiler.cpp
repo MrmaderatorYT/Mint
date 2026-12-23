@@ -231,7 +231,8 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
                     const StringResolver& offsetTable, const PrototypeResolver& prototypes,
                     const TypeLayoutResolver& typeLayouts, const LocalResolver& locals,
                     const MemoryFunctionResolver& memoryFunctions,
-                    const DebugLocalResolver& debugLocals) {
+                    const DebugLocalResolver& debugLocals,
+                    const MemoryAnalysisOptions& memoryModel, const CallerResolver& callers) {
     if (!result) return Status::error(ErrorCode::kInternalError, "null decompile output");
     // The rejected input stays inspectable: the caller keeps the SSA it handed in
     // and can fall back to the IR or SSA listing instead of guessing.
@@ -250,6 +251,8 @@ Status decompileSsa(const SsaFunction& function, DecompileResult* result,
     options.locals = locals;
     options.debugLocals = debugLocals;
     options.memoryFunctions = memoryFunctions;
+    options.memoryModel = memoryModel;
+    options.callers = callers;
     result->report = {};
     result->cSource = emitC(result->ssa, result->structure, options, &result->report);
     return Status::success();
@@ -260,7 +263,8 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
                    const StringResolver& offsetTable, const PrototypeResolver& prototypes,
                    const TypeLayoutResolver& typeLayouts, const LocalResolver& locals,
                    const MemoryFunctionResolver& memoryFunctions,
-                    const DebugLocalResolver& debugLocals) {
+                   const DebugLocalResolver& debugLocals,
+                   const MemoryAnalysisOptions& memoryModel, const CallerResolver& callers) {
     if (!result) return Status::error(ErrorCode::kInternalError, "null decompile output");
     // Every boundary below is checked before the next pass consumes it, so a
     // broken stage is named where it broke instead of surfacing as a confusing
@@ -284,7 +288,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
     status = buildSsa(normalized, &result->ssa, &result->ssaStats);
     if (!status.ok()) return rejectStage(&result->report, kStageSsa, status, normalized.entry,
                                          "the raw IR listing");
-    return decompileSsa(result->ssa, result, names, strings, offsetTable, prototypes, typeLayouts, locals, memoryFunctions, debugLocals);
+    return decompileSsa(result->ssa, result, names, strings, offsetTable, prototypes, typeLayouts, locals, memoryFunctions, debugLocals, memoryModel, callers);
 }
 
 }  // namespace mint

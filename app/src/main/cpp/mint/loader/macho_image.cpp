@@ -118,6 +118,8 @@ Status ElfImage::loadMachO64(ByteView file) {
         !file.covers(headerSize, commandBytes) || commandCount > commandBytes / 8)
         return bad("invalid Mach-O load command extent");
     positionIndependent_ = (flags & 0x200000) != 0 || fileType == 6 || fileType == 8;
+    // Only a two-level namespace makes a bind ordinal the provider of the symbol.
+    const bool twoLevel = (flags & 0x80) != 0;
     type_ = elf::kEtExec;
     struct FileSegment { Address address; u64 size; u64 offset; u64 fileSize; std::string name; };
     std::vector<FileSegment> fileSegments;
@@ -334,7 +336,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         symbol.type = elf::kSttFunc; symbol.binding = elf::kStbGlobal; symbols_.push_back(std::move(symbol));
         return static_cast<u32>(symbols_.size() - 1);
     };
-    auto bindStream = [&](u32 streamOffset, u32 streamSize, bool lazy) {
+    auto bindStream = [&](u32 streamOffset, u32 streamSize, bool lazy, bool weak) {
         if (!streamSize) return;
         ByteView stream = file.subview(streamOffset, streamSize);
         u64 cursor = 0, segment = ~u64{0}, segmentOffset = 0; u8 type = 1; i64 ordinal = 0, addend = 0;
@@ -351,6 +353,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 !memory_.viewAt(mapped.address + segmentOffset, width).covers(0, width)) return false;
             ElfRelocation relocation; relocation.offset = mapped.address + segmentOffset; relocation.type = 0x80000200 | type;
             relocation.source = ElfRelocation::Source::kContainerBind; relocation.symbolName = symbol; relocation.addend = addend;
+            if (twoLevel && !weak && ordinal > 0) relocation.library = static_cast<u32>(ordinal);
             pending.push_back(std::move(relocation)); return true;
         };
         size_t operations = 0;
@@ -415,7 +418,7 @@ Status ElfImage::loadMachO64(ByteView file) {
     };
     // The first record of a slot is the one that counts. A lazy pointer has two: until the first call it
     // is rebased to the binding helper, after it holds the import. Readers want the import.
-    bindStream(bindOffset, bindSize, false); bindStream(weakOffset, weakSize, false); bindStream(lazyOffset, lazySize, true); rebaseStream();
+    bindStream(bindOffset, bindSize, false, false); bindStream(weakOffset, weakSize, false, true); bindStream(lazyOffset, lazySize, true, false); rebaseStream();
     if (exportSize) {
         ByteView trie = file.subview(exportOffset, exportSize);
         struct Node { u64 offset; std::string prefix; u32 depth; };
@@ -483,7 +486,7 @@ Status ElfImage::loadMachO64(ByteView file) {
             } else valid = false;
             strings = ByteView(inflated.data(), inflated.size());
         }
-        struct Import { std::string name; i64 addend = 0; };
+        struct Import { std::string name; i64 addend = 0; u32 library = 0; };
         std::vector<Import> importTable;
         for (u32 i = 0; valid && i < importCount; ++i) {
             const u64 at = imports + u64(i) * importStride; u64 word = 0, nameOffset = 0; i64 library = 0, addend = 0;
@@ -495,7 +498,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 library = small & 0xff; if (library > 0xf0) library -= 256; nameOffset = small >> 9;
                 if (importFormat == 2) { i32 value = 0; chains.read(at + 4, &value); addend = value; }
             }
-            Import entry; entry.addend = addend;
+            Import entry; entry.addend = addend; if (twoLevel && library > 0) entry.library = static_cast<u32>(library);
             valid = valid && library >= -3 && library <= static_cast<i64>(needed_.size()) && machString(strings, nameOffset, &entry.name) && !entry.name.empty();
             if (valid) importTable.push_back(std::move(entry));
         }
@@ -549,6 +552,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                                 (addend > 0 && importTable[ordinal].addend > std::numeric_limits<i64>::max() - addend) ||
                                 (addend < 0 && importTable[ordinal].addend < std::numeric_limits<i64>::min() - addend)) { valid = false; break; }
                             relocation.source = ElfRelocation::Source::kContainerBind; relocation.symbolName = importTable[ordinal].name;
+                            relocation.library = importTable[ordinal].library;
                             relocation.addend = importTable[ordinal].addend + addend;
                         } else {
                             Address target = 0;

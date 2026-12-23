@@ -55,6 +55,8 @@ struct ExceptionRegion {
     Address start = 0, end = 0;
     Address landingPad = kNoAddress;
     ExceptionActions actions;
+    /// UnwindFrame::pushedArguments, as far as they concern this range.
+    std::vector<std::pair<Address, u32>> pushedArguments{};
 };
 
 /// How far exception control flow for one body is proved. Shared by analysis, IR
@@ -74,8 +76,20 @@ enum class ExceptionSupport : u8 {
 
 /// A resolved exception edge, `from` being the block that owns the protected code.
 struct ExceptionCfgEdge {
+    struct Call {
+        Address address = 0;
+        u32 pushed = 0;  ///< Bytes of arguments on the stack, which the unwinder drops.
+        bool operator==(const Call& other) const { return address == other.address && pushed == other.pushed; }
+    };
     u32 target = kNoBlock;
     ExceptionActions actions;
+    /// The calls of the block that the protected range covers. Empty when the range
+    /// holds no decoded call: then only the block itself is known to unwind.
+    std::vector<Call> calls{};
+    bool names(Address call) const {
+        for (const Call& item : calls) if (item.address == call) return true;
+        return false;
+    }
 };
 
 /// Targets recovered while recursive descent was still building the function.

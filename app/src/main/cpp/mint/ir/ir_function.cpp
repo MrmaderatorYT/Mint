@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <set>
 
 #include "mint/ir/registers.h"
@@ -137,6 +138,165 @@ void separateEntryBlock(IrFunction* function, u32 entry) {
     blocks.insert(blocks.begin(), std::move(front));
 }
 
+u32 separateProtectedCalls(IrFunction* function, u32 entry) {
+    std::vector<IrBlock>& blocks = function->blocks;
+    std::vector<u8> pad(blocks.size(), 0);
+    bool protects = false;
+    for (const IrBlock& block : blocks)
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target < pad.size()) protects = pad[edge.target] = 1;
+    if (!protects) return entry;
+
+    // The unwinder hands over the exception and the selector in the integer registers a
+    // call returns its result in. A call in the pad reads the first one by contract, which
+    // is no operand here, so it is written even where nothing seems to read it.
+    std::vector<Varnode> handed;
+    const auto overlap = [](const Varnode& a, const Varnode& b) {
+        return a.isRegister() && a.offset < b.offset + b.size && b.offset < a.offset + a.size;
+    };
+    for (const Varnode& result : abiResultRegisters(function->arch)) {
+        if (result.size > 8 || handed.size() == 2) break;
+        const bool read = std::any_of(function->insns.begin(), function->insns.end(), [&](const IrInsn& insn) {
+            return overlap(insn.a, result) || overlap(insn.b, result) || overlap(insn.c, result);
+        });
+        if (handed.empty() || read) handed.push_back(result);
+    }
+
+    // A branch enters a pad with registers of its own. The usual ones do not: a pad that only
+    // jumps on to a shared pad still holds the exception, and code runs from a call into the
+    // pad behind it only because nothing says that the callee never returns.
+    const auto isCall = [](const IrInsn& insn) { return insn.op == MintOp::kCall || insn.op == MintOp::kCallInd; };
+    const auto keepsException = [&](const IrInsn& insn) {
+        return !isCall(insn) && insn.op != MintOp::kIntrinsic &&
+            std::none_of(handed.begin(), handed.end(), [&](const Varnode& result) { return overlap(insn.dest, result); });
+    };
+    std::vector<u8> own(blocks.size(), 0), entered(blocks.size(), 0);
+    std::vector<u32> pending;
+    const auto endsInCall = [&](u32 b) {
+        return blocks[b].insnCount && isCall(function->insns[blocks[b].firstInsn + blocks[b].insnCount - 1]);
+    };
+    const auto enter = [&](u32 b) {
+        if (b >= entered.size() || entered[b]) return;
+        entered[b] = 1;
+        if (!own[b] && !endsInCall(b)) { own[b] = 1; pending.push_back(b); }
+    };
+    for (u32 b = 0; b < blocks.size(); ++b) {
+        const auto first = function->insns.begin() + blocks[b].firstInsn;
+        if (endsInCall(b) || (pad[b] && std::all_of(first, first + blocks[b].insnCount, keepsException))) continue;
+        own[b] = 1;
+        pending.push_back(b);
+    }
+    enter(entry);
+    while (!pending.empty()) {
+        const u32 from = pending.back();
+        pending.pop_back();
+        for (u32 successor : blocks[from].successors) enter(successor);
+    }
+
+    // Without one of its calls among the lifted ones, an edge stands for the whole block.
+    std::set<Address> lifted;
+    for (const IrInsn& insn : function->insns) if (isCall(insn)) lifted.insert(insn.address);
+    const auto located = [&](const ExceptionCfgEdge& edge) {
+        return std::any_of(edge.calls.begin(), edge.calls.end(), [&](const auto& call) { return lifted.count(call.address) != 0; });
+    };
+
+    std::vector<IrInsn> insns;
+    insns.reserve(function->insns.size() + 16);
+    std::vector<IrBlock> pieces;
+    std::vector<u32> origin;              // Old block of a piece. Pieces of one block run into each other.
+    std::vector<u32> byUnwinder, byCode;  // First piece of an old block, for either kind of entry.
+    const auto close = [&](IrBlock piece) {
+        origin.push_back(piece.id);
+        piece.id = static_cast<u32>(pieces.size());
+        piece.insnCount = static_cast<u32>(insns.size()) - piece.firstInsn;
+        pieces.push_back(std::move(piece));
+    };
+    const auto handOver = [&](Address start) {
+        for (const Varnode& result : handed) {
+            IrInsn insn;
+            insn.op = MintOp::kUndefined;
+            insn.dest = result;
+            insn.address = start;
+            insns.push_back(insn);
+        }
+    };
+    for (size_t b = 0; b < blocks.size(); ++b) {
+        const IrBlock& block = blocks[b];
+        IrBlock piece = block;
+        piece.id = static_cast<u32>(b);
+        piece.exceptionSuccessors.clear();
+        piece.firstInsn = static_cast<u32>(insns.size());
+        byUnwinder.push_back(static_cast<u32>(pieces.size()));
+        if (pad[b]) handOver(block.start);
+        if (pad[b] && entered[b]) {
+            piece.end = block.start;
+            close(piece);
+            piece.end = block.end;
+            piece.firstInsn = static_cast<u32>(insns.size());
+        }
+        byCode.push_back(static_cast<u32>(pieces.size()));
+        for (u32 i = 0; i < block.insnCount; ++i) {
+            const IrInsn& insn = function->insns[block.firstInsn + i];
+            insns.push_back(insn);
+            if (!isCall(insn)) continue;
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+                const auto call = std::find_if(edge.calls.begin(), edge.calls.end(), [&](const auto& item) { return item.address == insn.address; });
+                if (call == edge.calls.end()) continue;
+                piece.exceptionSuccessors.push_back(edge);
+                piece.exceptionSuccessors.back().calls = {*call};
+            }
+            if (piece.exceptionSuccessors.empty() || i + 1 == block.insnCount) continue;
+            const Address next = function->insns[block.firstInsn + i + 1].address;
+            piece.end = next;
+            close(piece);
+            piece.start = next;
+            piece.end = block.end;
+            piece.firstInsn = static_cast<u32>(insns.size());
+            piece.exceptionSuccessors.clear();
+        }
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors)
+            if (!located(edge)) piece.exceptionSuccessors.push_back(edge);
+        close(std::move(piece));
+    }
+    // Edges have kept the old numbers up to here.
+    const auto renumber = [](const std::vector<u32>& first, u32 target) { return target < first.size() ? first[target] : target; };
+    for (IrBlock& block : pieces) {
+        const u32 old = origin[block.id];
+        for (u32& successor : block.successors) successor = renumber(own[old] ? byCode : byUnwinder, successor);
+        for (ExceptionCfgEdge& edge : block.exceptionSuccessors) edge.target = renumber(byUnwinder, edge.target);
+        if (block.id + 1 < origin.size() && origin[block.id + 1] == old) block.successors = {block.id + 1};
+    }
+    entry = renumber(byCode, entry);
+    if (function->arch == Arch::kX86_64 || function->arch == Arch::kX86_32) {
+        const Varnode stack = Varnode::reg(x86::kRsp, function->arch == Arch::kX86_64 ? 8 : 4);
+        std::map<std::pair<u32, u32>, u32> dropped;  // Pad and bytes to the block that enters it.
+        for (size_t p = 0; p < pieces.size(); ++p) for (size_t e = 0; e < pieces[p].exceptionSuccessors.size(); ++e) {
+            ExceptionCfgEdge& edge = pieces[p].exceptionSuccessors[e];
+            if (edge.calls.size() != 1 || !edge.calls[0].pushed || edge.target >= pieces.size()) continue;
+            const auto [found, added] = dropped.emplace(std::make_pair(edge.target, edge.calls[0].pushed), static_cast<u32>(pieces.size()));
+            const u32 target = edge.target, bytes = edge.calls[0].pushed;
+            edge.target = found->second;
+            edge.calls[0].pushed = 0;
+            if (!added) continue;
+            IrBlock front;
+            front.id = origin[target];
+            front.start = front.end = pieces[target].start;
+            front.firstInsn = static_cast<u32>(insns.size());
+            front.successors = {byCode[origin[target]]};
+            handOver(front.start);
+            IrInsn insn;
+            insn.op = MintOp::kAdd;
+            insn.dest = insn.a = stack;
+            insn.b = Varnode::constant(bytes, stack.size);
+            insn.address = front.start;
+            insns.push_back(insn);
+            close(std::move(front));
+        }
+    }
+    blocks = std::move(pieces);
+    function->insns = std::move(insns);
+    return entry;
+}
+
 const IrBlock* IrFunction::blockAt(Address address) const {
     for (const IrBlock& block : blocks) {
         if (address >= block.start && address < block.end) return &block;
@@ -166,6 +326,8 @@ std::vector<std::string> IrFunction::verify() const {
         }
     };
 
+    MintArchitectureSemanticsV2 custom{};
+    const u8 pointerWidth=architecturePluginAbi(arch,&custom) ? custom.pointer_size : (arch==Arch::kArm32 || arch==Arch::kThumb || arch==Arch::kX86_32 || arch==Arch::kRiscV32?4:8);
     for (size_t i = 0; i < insns.size(); ++i) {
         const IrInsn& insn = insns[i];
         if (insn.op == MintOp::kInvalid) {
@@ -225,8 +387,6 @@ std::vector<std::string> IrFunction::verify() const {
         const Varnode& b = insn.b;
         const Varnode& c = insn.c;
 
-        MintArchitectureSemanticsV2 custom{};
-        const u8 pointerWidth=architecturePluginAbi(arch,&custom) ? custom.pointer_size : (arch==Arch::kArm32 || arch==Arch::kThumb || arch==Arch::kX86_32 || arch==Arch::kRiscV32?4:8);
         switch (insn.op) {
             case MintOp::kCopy:
                 if (d.size != a.size) report(i, "copy changes width");

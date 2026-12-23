@@ -419,6 +419,23 @@ public:
 
 private:
     MemoryFunctionResolver decompilerMemoryFunctions();
+    /// The body of a callee or caller as the memory model reads it. It follows from the bytes
+    /// and the analysis alone, so every edit and every analysis drops the kept ones.
+    std::shared_ptr<const SsaFunction> memoryBody(Address target, Lifter* lifter);
+    std::shared_ptr<const SsaFunction> buildMemoryBody(Address target, Lifter* lifter) const;
+    struct MemoryBodies {
+        struct Body {
+            std::shared_ptr<const SsaFunction> function;  // Null for a function that is refused.
+            u64 used = 0;                                 // The last decompilation that asked.
+        };
+        std::map<Address, Body> functions;
+        size_t instructions = 0;
+        u64 run = 0;
+        void clear() { functions.clear(); instructions = 0; }
+    };
+    MemoryBodies memoryBodies_;
+    /// The calling convention model with the contracts of this image's imports.
+    MemoryAnalysisOptions decompilerMemoryModel(const MemoryFunctionResolver& functions);
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
     /// Per-record validation of one edit against a tentative overlay and type
     /// model. Stateless rules live here so a batch validates every record before

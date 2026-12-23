@@ -120,7 +120,7 @@ Production-рівень означає перевірений контракт, 
 - [x] **TYPE-01 / P1:** Стабільне відновлення локальних змінних: live ranges, split/reused stack slots, spills, overlapping accesses, pointer escapes. Promoted locals мають зберігати memory semantics та debug/user bindings.
 - [x] **TYPE-02 / P1:** Зменшити шум temporaries, flag calculations, зайвих casts і low-level ABI helpers там, де є доведена заміна. Не прибирати statements лише тому, що вони погано виглядають.
 - [x] **TYPE-03 / P0:** Пріоритет і provenance: user declaration → підтримані authoritative debug facts → analysis evidence → heuristic suggestion. Конфлікт зберігати та показувати; imported metadata теж може бути stale або непідтриманою.
-- [ ] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
+- [x] **TYPE-04 / P1:** Розширити pointer/layout propagation на returns, кілька callers, додаткові production ABI та підтримані shifted pointers. Offset від поля не стає початком об’єкта; різний layout не породжує вигаданий union.
 - [x] **TYPE-05 / P1:** Довести inference до корисного presentation: запропонований layout можна переглянути й явно прийняти як тип; після прийняття підтримані accesses використовують field names. Автоматично inferred declarations мають бути чітко відмінні від authoritative та не публікувати конфліктну точність.
 - [x] **TYPE-06 / P0:** Тип не доводить identity об’єкта, lifetime, noalias або read-only. Жодне type-only поліпшення не послаблює memory barriers.
 - [x] **TYPE-07 / P1:** Стабільні function/local names та code-to-pseudo mapping після локальних правок; cross-navigation до відповідних instructions/IR/CFG nodes. При неоднозначній mapping показувати range/невизначеність.
@@ -129,8 +129,8 @@ Production-рівень означає перевірений контракт, 
 
 - [x] **MEM-01 / P0:** Формалізувати summary contract: початковий unknown/bottom, merge/join, можливі writes, escapes, effect completeness і return behavior. Порожній проміжний набір не є read-only.
 - [x] **MEM-02 / P0:** Перевірити bounded SCC fixed-point для memory та type evidence: спільна збіжність, deterministic merge, конфлікти, offset growth, recursion budgets, transactional publication. Незбіжність залишає conservative fallback для залежних висновків.
-- [ ] **MEM-03 / P1:** Розширити точність на практичні випадки: підтримані direct tail calls, відомі бібліотечні ефекти з versioned contracts, додаткові pointer origins. External contract не застосовується лише за схожим ім’ям символу.
-- [ ] **MEM-04 / P1:** За даними corpus визначити потрібні bounded allocation/escape/object facts. Реалізовувати окремими перевірюваними моделями; повний heap recovery і загальний points-to solver не є умовою 1.0.
+- [x] **MEM-03 / P1:** Розширити точність на практичні випадки: підтримані direct tail calls, відомі бібліотечні ефекти з versioned contracts, додаткові pointer origins. External contract не застосовується лише за схожим ім’ям символу.
+- [x] **MEM-04 / P1:** За даними corpus визначити потрібні bounded allocation/escape/object facts. Реалізовувати окремими перевірюваними моделями; повний heap recovery і загальний points-to solver не є умовою 1.0.
 - [x] **MEM-05 / P0:** Summary/type/memory sidecars залежать від bytes, callee graph, prototype/ABI/type revisions та options. Повторне використання дозволене лише за збігу всіх релевантних залежностей.
 
 ### Критерії приймання DECOMP

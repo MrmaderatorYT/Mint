@@ -18,27 +18,52 @@ struct Fact {
 using Facts = std::map<u64, Fact>;
 
 struct Machine {
+    u8 word = 8;
     u64 stack = 0, link = kNoAddress;
     std::vector<u64> saved;
 };
 
-Machine machineFor(Arch arch) {
-    Machine machine;
-    if (arch == Arch::kAArch64) {
-        machine.stack = arm64::kSp;
-        machine.link = arm64::kXn(30);
-        for (unsigned n = 19; n <= 29; ++n) machine.saved.push_back(arm64::kXn(n));
-    } else {
-        machine.stack = x86::kRsp;
-        machine.saved = {x86::kRbx, x86::kRbp, x86::kGpr(12), x86::kGpr(13), x86::kGpr(14), x86::kGpr(15)};
+bool machineFor(Arch arch, Machine* machine) {
+    const auto save = [&](u64 (*name)(unsigned), unsigned first, unsigned last) {
+        for (unsigned n = first; n <= last; ++n) machine->saved.push_back(name(n));
+    };
+    switch (arch) {
+        case Arch::kAArch64:
+            machine->stack = arm64::kSp;
+            machine->link = arm64::kXn(30);
+            save([](unsigned n) { return arm64::kXn(n); }, 19, 29);
+            break;
+        case Arch::kArm32: case Arch::kThumb:
+            machine->word = 4;
+            machine->stack = arm32::kSp;
+            machine->link = arm32::kLr;
+            save([](unsigned n) { return arm32::kRn(n); }, 4, 11);
+            break;
+        case Arch::kRiscV32: case Arch::kRiscV64:
+            machine->word = arch == Arch::kRiscV32 ? 4 : 8;
+            machine->stack = riscv::kXn(2);
+            machine->link = riscv::kXn(1);
+            save([](unsigned n) { return riscv::kXn(n); }, 8, 9);
+            save([](unsigned n) { return riscv::kXn(n); }, 18, 27);
+            break;
+        case Arch::kX86_64:
+            machine->stack = x86::kRsp;
+            machine->saved = {x86::kRbx, x86::kRbp, x86::kGpr(12), x86::kGpr(13), x86::kGpr(14), x86::kGpr(15)};
+            break;
+        case Arch::kX86_32:
+            machine->word = 4;
+            machine->stack = x86::kRsp;
+            machine->saved = {x86::kRbx, x86::kRbp, x86::kRsi, x86::kRdi};
+            break;
+        default: return false;
     }
-    machine.saved.push_back(machine.stack);
-    return machine;
+    machine->saved.push_back(machine->stack);
+    return true;
 }
 
 class Frames {
 public:
-    explicit Frames(const IrFunction& function) : function_(function), machine_(machineFor(function.arch)) {}
+    Frames(const IrFunction& function, const Machine& machine) : function_(function), machine_(machine) {}
 
     bool solve() {
         in_.resize(function_.blocks.size());
@@ -74,9 +99,11 @@ public:
         return link != facts.end() && link->second.kind == Kind::kLink;
     }
 
-    const Machine& machine() const { return machine_; }
-
 private:
+    u64 wrapped(u64 value) const { return machine_.word == 8 ? value : value & 0xffffffff; }
+    /// The caller's part of the stack starts at the entry stack pointer.
+    bool below(u64 distance) const { return machine_.word == 8 ? static_cast<i64>(distance) < 0 : static_cast<i32>(distance) < 0; }
+
     bool join(u32 id, const Facts& facts) {
         if (id >= in_.size()) return false;
         if (!known_[id]) { known_[id] = 1; in_[id] = facts; return true; }
@@ -93,7 +120,7 @@ private:
     Facts run(const IrBlock& block, u32 count) const {
         Facts registers = in_[block.id], temps;
         const auto read = [&](const Varnode& node, Fact* fact) {
-            if (node.size != 8) return false;
+            if (node.size != machine_.word) return false;
             if (node.isConstant()) { *fact = {Kind::kConstant, node.offset}; return true; }
             const Facts& from = node.isTemp() ? temps : registers;
             const auto found = node.isTemp() || node.isRegister() ? from.find(node.offset) : from.end();
@@ -117,23 +144,23 @@ private:
             } else if ((insn.op == MintOp::kAdd || insn.op == MintOp::kSub) && read(insn.a, &a) && read(insn.b, &b)) {
                 if (insn.op == MintOp::kAdd && a.kind == Kind::kConstant) std::swap(a, b);
                 known = a.kind != Kind::kLink && b.kind == Kind::kConstant;
-                result = {a.kind, insn.op == MintOp::kAdd ? a.value + b.value : a.value - b.value};
-            } else if (insn.op == MintOp::kLoad && insn.dest.size == 8 && read(insn.a, &a)) {
+                result = {a.kind, wrapped(insn.op == MintOp::kAdd ? a.value + b.value : a.value - b.value)};
+            } else if (insn.op == MintOp::kLoad && insn.dest.size == machine_.word && read(insn.a, &a)) {
                 // Only the link register gives a meaning to a word reloaded from the frame.
-                known = a.kind == Kind::kStack && static_cast<i64>(a.value) < 0;
+                known = a.kind == Kind::kStack && below(a.value);
                 result = {Kind::kLink, 0};
             }
             Facts& into = insn.dest.isTemp() ? temps : registers;
             if (insn.dest.isTemp()) into.erase(insn.dest.offset);
-            else for (auto it = into.lower_bound(insn.dest.offset < 8 ? 0 : insn.dest.offset - 7);
+            else for (auto it = into.lower_bound(insn.dest.offset < machine_.word ? 0 : insn.dest.offset - machine_.word + 1);
                       it != into.end() && it->first < insn.dest.offset + insn.dest.size;) it = into.erase(it);
-            if (known && insn.dest.size == 8) into[insn.dest.offset] = result;
+            if (known && insn.dest.size == machine_.word) into[insn.dest.offset] = result;
         }
         return registers;
     }
 
     const IrFunction& function_;
-    Machine machine_;
+    const Machine& machine_;
     std::vector<Facts> in_;
     std::vector<u8> known_;
 };
@@ -141,8 +168,11 @@ private:
 }  // namespace
 
 unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>& isEntry,
-                        const std::function<bool(Address)>& keepsTailCall) {
-    if (function->arch != Arch::kAArch64 && function->arch != Arch::kX86_64) return 0;
+                        const std::function<bool(Address)>& keepsTailCall,
+                        const std::function<u32(Address)>& removedArguments) {
+    Machine machine;
+    if (!machineFor(function->arch, &machine)) return 0;
+    const u8 word = machine.word;
     const auto leaves = [&](const Varnode& target) {
         return target.isConstant() && target.offset != function->entry && isEntry(target.offset);
     };
@@ -162,7 +192,7 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
     };
     if (std::none_of(function->blocks.begin(), function->blocks.end(),
                      [&](const IrBlock& block) { return direct(block) || conditional(block); })) return 0;
-    Frames frames(*function);
+    Frames frames(*function, machine);
     if (!frames.solve()) return 0;
     unsigned changed = 0;
     std::vector<IrInsn> insns;
@@ -173,17 +203,19 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
             insn.op = op; insn.dest = dest; insn.a = a; insn.b = b; insn.address = address;
             insns.push_back(insn);
         };
-        const Varnode target = Varnode::temp(function->tempCount++, 8);
-        if (frames.machine().link != kNoAddress) {
-            add(MintOp::kCopy, target, Varnode::reg(frames.machine().link, 8));
+        const Varnode target = Varnode::temp(function->tempCount++, word);
+        if (machine.link != kNoAddress) {
+            add(MintOp::kCopy, target, Varnode::reg(machine.link, word));
             add(MintOp::kCall, {}, callee);
         } else {
             // The callee takes over this function's return address. Popped first, the call
             // stands where any call does: its stack arguments start at the stack pointer.
-            const Varnode stack = Varnode::reg(frames.machine().stack, 8);
+            const Varnode stack = Varnode::reg(machine.stack, word);
             add(MintOp::kLoad, target, stack);
-            add(MintOp::kAdd, stack, stack, Varnode::constant(8, 8));
+            add(MintOp::kAdd, stack, stack, Varnode::constant(word, word));
             add(MintOp::kCall, {}, callee);
+            const u32 removed = removedArguments ? removedArguments(callee.offset) : 0;
+            if (removed) add(MintOp::kAdd, stack, stack, Varnode::constant(removed, word));
         }
         add(MintOp::kReturn, {}, target);
         ++changed;

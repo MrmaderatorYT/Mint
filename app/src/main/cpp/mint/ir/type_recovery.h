@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <vector>
 
 #include "mint/base/status.h"
@@ -31,14 +32,17 @@ struct TypeEvidenceOrigin {
     }
 };
 struct TypeCallEvidence {
+    // A callee uses the object, a callee returns it, or a caller passes it to this function.
+    enum class Kind:u8{kArgument,kResult,kCaller};
     Address target=0, site=0;
     u32 argument=0;
     SsaId base=kNoValue;
     i64 displacement=0;
+    Kind kind=Kind::kArgument;
 };
 
 struct RecoveredField {
-    u64 offset = 0;
+    i64 offset = 0; // From the pointer. Negative when the pointer lies inside the object.
     u8 width = 0;
     SsaId base = kNoValue;
     RecoveredType type;
@@ -48,6 +52,7 @@ struct RecoveredField {
 struct RecoveredStruct {
     SsaId base = kNoValue;
     std::vector<RecoveredField> fields;
+    u64 size = 0; // Of the allocation the pointer comes from, when it is known.
 };
 
 struct RecoveredParameter {
@@ -62,6 +67,30 @@ struct TypeRecovery {
     std::vector<TypeCallEvidence> callEvidence;
     std::vector<SsaId> conflictingLayouts;
     bool interproceduralLimited=false;
+};
+
+// False for a number or an index: an offset from it does not name a field.
+bool mayHoldPointer(const SsaFunction& function, SsaId value);
+
+// Names the pointer that an address is a fixed distance away from. Copies, constant offsets and
+// loads of what one store left all lead to the same value, whichever way the code spells it.
+class PointerBases {
+public:
+    // Without `memory`, or when it belongs to another function, only the instructions count.
+    PointerBases(const SsaFunction& function, const MemoryAnalysis* memory);
+    // False for numbers, indexed and absolute addresses and for the frame of the function. Where
+    // null meets one other value, the object is the one of that value: `way` is the block it comes
+    // through, or kNoValue.
+    bool find(SsaId address, SsaId* base, i64* offset, u32* way = nullptr) const;
+    // The value that a load is known to read.
+    SsaId source(SsaId load) const { return load < sources_.size() ? sources_[load] : kNoValue; }
+
+private:
+    const SsaFunction& function_;
+    const MemoryAnalysis* memory_;
+    std::vector<SsaId> sources_;
+    struct Meeting { SsaId value = kNoValue; u32 way = kNoValue; };
+    std::map<SsaId, Meeting> nulls_;
 };
 
 /// Infers the useful, architecture-independent type facts available directly

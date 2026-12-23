@@ -285,6 +285,12 @@ std::map<Address, ExceptionEvidence> inspectExceptionEvidenceFrom(
             region.start = row.start;
             region.end = row.end;
             region.landingPad = row.landingPad;
+            for (const auto& change : frame.pushedArguments) {
+                if (change.first >= row.end) break;
+                if (change.first <= row.start) region.pushedArguments.clear();
+                region.pushedArguments.push_back(change);
+            }
+            if (region.pushedArguments.size() == 1 && !region.pushedArguments[0].second) region.pushedArguments.clear();
             for (const ExceptionAction& action : row.actions) {
                 region.actions.cleanup = region.actions.cleanup || action.filter == 0;
                 region.actions.catchType = region.actions.catchType || action.filter > 0;

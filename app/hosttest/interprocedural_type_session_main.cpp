@@ -33,9 +33,9 @@ void shape(const std::string& text,bool shifted){
 }
 void noImportedShape(const std::string& text,const char* label){require(text.find("field_8")==std::string::npos&&text.find("field_10")==std::string::npos&&text.find("field_18")==std::string::npos,label);}
 void memoryContract(const std::string& text,bool transitive){
-    // Layout hypotheses never authorize purity. The real wrapper saves LR in
-    // memory, so its ordinary write summary remains selective rather than pure.
-    require(text.find(transitive?"0 proven read-only calls":"1 proven read-only calls")!=std::string::npos&&text.find(transitive?"1 selective write calls":"0 selective write calls")!=std::string::npos,"type evidence preserves the independent memory-effect contract");
+    // Layout hypotheses never authorize purity. The real wrapper saves LR in memory: only the
+    // calling convention says that nothing of the caller lies there, and the text says so too.
+    require(text.find("1 read-only calls; 0 selective write calls")!=std::string::npos&&text.find(transitive?" and 1 calls assume":" and 0 calls assume")!=std::string::npos,"type evidence preserves the independent memory-effect contract");
 }
 void propagatedLayouts(bool transitive){
     Files files;
@@ -134,5 +134,71 @@ void propagatedLayouts(bool transitive){
     require(testing::hasAnalysisMode(repaired, "restored"), "repaired type cache is reusable");
     compareFresh(repaired, files, "restored derived cache after type cache repair");
 }
+// Fields that a function sees only because of the functions around it: behind a pointer that
+// another one returns, and behind an argument, when all callers show them.
+void resultsAndCallers() {
+    Files files;
+    const u32 program[] = {
+        // 0x1000: hands its argument to the next three functions and calls the fifth one.
+        0xa9bf7bf3, 0xaa0003f3, 0x94000008, 0xaa1303e0, 0x9400000d, 0xaa1303e0, 0x94000012, 0x94000017, 0xa8c17bf3, 0xd65f03c0,
+        // 0x1028 and 0x1044: ldr x2, [x0, #8]; ldr x3, [x0, #16]; bl 0x106c
+        0xa9bf7bff, 0xf9400402, 0xf9400803, 0x8b030041, 0x9400000d, 0xa8c17bff, 0xd65f03c0,
+        0xa9bf7bff, 0xf9400402, 0xf9400803, 0xcb030041, 0x94000006, 0xa8c17bff, 0xd65f03c0,
+        // 0x1060: nop; mov x0, #0; ret
+        0xd503201f, 0xd2800000, 0xd65f03c0,
+        // 0x106c: ldr x4, [x0]; add x0, x4, x1; ret
+        0xf9400004, 0x8b010080, 0xd65f03c0,
+        // 0x1078: bl 0x1090; ldr x1, [x0]; add x0, x1, #1
+        0xa9bf7bff, 0x94000005, 0xf9400001, 0x91000420, 0xa8c17bff, 0xd65f03c0,
+        // 0x1090: a pointer from the table; str xzr, [x0, #8]; str xzr, [x0, #16]; ret
+        0x100000c8, 0xf9400100, 0xf900041f, 0xf900081f, 0xd65f03c0, 0xd503201f, 0, 0};
+    { std::ofstream out(files.binary, std::ios::binary); for (const u32 word : program) for (unsigned n = 0; n < 4; ++n) out.put(static_cast<char>(word >> (n * 8))); require(out.good(), "write the program with two callers"); }
+    const Address first = 0x1028, second = 0x1044, third = 0x1060, shared = 0x106c, user = 0x1078, maker = 0x1090;
+    const auto fields = [](const std::string& text) {
+        std::string found;
+        for (const char* name : {"field_0 ", "field_8 ", "field_10 ", "field_18 "}) if (text.find(name) != std::string::npos) found += name;
+        return found;
+    };
+    const auto expect = [&](Session& session, const std::string& behindArgument, const std::string& behindResult, const char* step) {
+        const std::string argument = session.decompiledCFor(shared), result = session.decompiledCFor(user);
+        require(fields(argument) == behindArgument, std::string(step) + ": the argument has \"" + fields(argument) + "\"");
+        require(fields(result) == behindResult, std::string(step) + ": the result has \"" + fields(result) + "\"");
+        require((argument.find(" 2 arguments at call sites") != std::string::npos) == !behindArgument.empty() && (result.find(" 1 returned objects") != std::string::npos) == !behindResult.empty(), std::string(step) + ": the text names its evidence");
+        compareFresh(session, files, step);
+    };
+    const std::string before = "field_0 field_8 field_10 ", common = "field_0 field_10 ", after = "field_0 field_10 field_18 ";
+    Session session;
+    open(session, files);
+    expect(session, before, before, "both callers and the returned object");
+    require(session.editAnnotation(first + 4, "patch", "02 0c 40 f9").ok(), "one caller reads +24 instead of +8");
+    expect(session, common, before, "one caller changed");
+    require(session.editAnnotation(second + 4, "patch", "02 0c 40 f9").ok(), "the other caller does the same");
+    expect(session, after, before, "both callers changed");
+    require(session.editAnnotation(maker + 8, "patch", "1f 0c 00 f9").ok(), "the returned object is written at +24 instead of +8");
+    expect(session, after, after, "the callee that returns the object changed");
+    require(session.undoEdit(false).ok(), "undo the callee"); expect(session, after, before, "callee undone");
+    require(session.undoEdit(false).ok(), "undo one caller"); expect(session, common, before, "caller undone");
+    require(session.undoEdit(true).ok() && session.undoEdit(true).ok(), "redo both"); expect(session, after, after, "both redone");
+    // The body of the third function now runs into the shared one: a way in that shows nothing.
+    require(session.editAnnotation(third, "patch", "03 00 00 14").ok(), "another function jumps into the shared one");
+    expect(session, "", after, "a jump from another body");
+    {
+        Session reopened;
+        open(reopened, files);
+        require(testing::hasAnalysisMode(reopened, "restored"), "reuse the code discovery with the jump");
+        expect(reopened, "", after, "a jump from another body after reopening");
+    }
+    require(session.undoEdit(false).ok(), "undo the jump"); expect(session, after, after, "jump undone");
+    Session reopened;
+    open(reopened, files);
+    require(testing::hasAnalysisMode(reopened, "restored"), "reuse the code discovery with changed callers");
+    expect(reopened, after, after, "reopened");
+    require(reopened.editAnnotation(first, "prototype", "uint64_t(uint64_t scalar)").ok(), "one caller is declared to get a number");
+    expect(reopened, "", after, "a caller that has a number");
+    require(reopened.undoEdit(false).ok(), "undo the declaration of the caller"); expect(reopened, after, after, "caller declaration undone");
+    require(reopened.editAnnotation(maker, "prototype", "uint64_t()").ok(), "the callee is declared to return a number");
+    expect(reopened, after, "", "a callee that returns a number");
+    require(reopened.undoEdit(false).ok(), "undo the declaration of the callee"); expect(reopened, after, after, "callee declaration undone");
 }
-int main(){propagatedLayouts(false);propagatedLayouts(true);std::cout<<checks<<" interprocedural type Session checks passed\n";}
+}
+int main(){propagatedLayouts(false);propagatedLayouts(true);resultsAndCallers();std::cout<<checks<<" interprocedural type Session checks passed\n";}

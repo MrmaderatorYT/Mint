@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -177,9 +178,163 @@ void windowsUnwind() {
     bad = bytes; put<u32>(bad, 0x98 + 116 + 3 * 8, 11);
     require(candidate.load(view(bad)).ok() && candidate.runtimeFunctions().empty(), "partial exception-directory entry rejects ranges atomically");
 }
+
+// An ELF image without sections that imports three functions from two libraries through four slots.
+struct Machine { const char* name; u16 number; bool wide, big, addends; u32 jump, global, word; };
+class Linked {
+public:
+    enum : size_t { kStrings = 0x200, kSymbols = 0x300, kHash = 0x400, kVersions = 0x440, kNeeds = 0x480, kRelocations = 0x500, kDynamic = 0x600, kCode = 0x800, kSlots = 0xa00 };
+    static constexpr Address kSlot = 0x2a00, kStub = 0x1800;
+
+    explicit Linked(const Machine& machine) : machine_(machine), bytes_(0xc00) {
+        const u8 word = width();
+        const u8 magic[] = {0x7f, 'E', 'L', 'F', static_cast<u8>(machine.wide ? 2 : 1), static_cast<u8>(machine.big ? 2 : 1), 1};
+        std::copy(std::begin(magic), std::end(magic), bytes_.begin());
+        at(16, 2, 3); at(18, 2, machine.number); at(20, 4, 1);
+        const size_t header = machine.wide ? 64 : 52, record = machine.wide ? 56 : 32;
+        at(machine.wide ? 32 : 28, word, header);
+        const size_t sizes = machine.wide ? 52 : 40;
+        at(sizes, 2, header); at(sizes + 2, 2, record); at(sizes + 4, 2, 4); at(sizes + 6, 2, machine.wide ? 64 : 40);
+        const auto segment = [&](size_t index, u32 type, u32 flags, u64 offset, u64 address, u64 size) {
+            const size_t start = header + index * record;
+            at(start, 4, type);
+            if (machine.wide) { at(start + 4, 4, flags); at(start + 8, 8, offset); at(start + 16, 8, address); at(start + 32, 8, size); at(start + 40, 8, size); at(start + 48, 8, 8); }
+            else { at(start + 4, 4, offset); at(start + 8, 4, address); at(start + 16, 4, size); at(start + 20, 4, size); at(start + 24, 4, flags); at(start + 28, 4, 8); }
+        };
+        segment(0, 1, 4, 0, 0, 0x800); segment(1, 1, 5, kCode, 0x1800, 0x200); segment(2, 1, 6, kSlots, kSlot, 0x200); segment(3, 2, 6, kDynamic, kDynamic, 0x200);
+        for (const char* name : {"", "libc.so", "LIBC", "LIBC_N", "libm.so", "strlen", "memcpy", "cosf", "own"}) { strings_.push_back(static_cast<u32>(used_)); text(bytes_, kStrings + used_, name); used_ += std::strlen(name) + 1; }
+        symbol(1, "strlen", 0, 0); symbol(2, "memcpy", 0, 0); symbol(3, "cosf", 0, 0); symbol(4, "own", 1, 0x1840);
+        at(kHash, 4, 1); at(kHash + 4, 4, 5);
+        for (size_t n = 1; n < 5; ++n) version(n, n < 4 ? n + 1 : 1);
+        need(0, "libc.so", 2, 0x10, 0x30); option(0x10, 2, "LIBC", 0x10); option(0x20, 3, "LIBC_N", 0);
+        need(0x30, "libm.so", 1, 0x10, 0); option(0x40, 4, "LIBC", 0);
+        relocation(0, 0, machine.jump, 1); relocation(1, 1, machine.global, 2); relocation(2, 2, machine.word, 3); relocation(3, 3, machine.global, 4);
+        size_t entry = kDynamic;
+        const auto dynamic = [&](u64 tag, u64 value) { at(entry, word, tag); at(entry + word, word, value); entries_.push_back({tag, entry + word}); entry += 2 * word; };
+        dynamic(4, kHash); dynamic(5, kStrings); dynamic(6, kSymbols); dynamic(10, 0x100); dynamic(11, machine.wide ? 24 : 16);
+        dynamic(machine.addends ? 7 : 17, kRelocations); dynamic(machine.addends ? 8 : 18, 4 * stride()); dynamic(machine.addends ? 9 : 19, stride());
+        dynamic(0x6ffffff0, kVersions); dynamic(0x6ffffffe, kNeeds); dynamic(0x6fffffff, 2);
+        dynamic(1, name("libc.so")); dynamic(1, name("libm.so")); dynamic(0, 0);
+        const u8 arm64[] = {0x10, 0, 0, 0xb0, 0x11, 0x02, 0x45, 0xf9, 0x10, 0x02, 0x28, 0x91, 0x20, 0x02, 0x1f, 0xd6};  // adrp x16, +1 ; ldr x17, [x16, #0xa00] ; add ; br x17
+        const u8 x64[] = {0xff, 0x25, 0xfa, 0x11, 0, 0};                                                                // jmp *0x11fa(%rip)
+        if (machine.number == 183) std::copy(std::begin(arm64), std::end(arm64), bytes_.begin() + kCode);
+        if (machine.number == 62) std::copy(std::begin(x64), std::end(x64), bytes_.begin() + kCode);
+    }
+    u8 width() const { return machine_.wide ? 8 : 4; }
+    Address slot(size_t index) const { return kSlot + index * width(); }
+    size_t stride() const { return size_t{width()} * (machine_.addends ? 3 : 2); }
+    void at(size_t offset, unsigned size, u64 value) {
+        require(offset + size <= bytes_.size(), "fixture field bounds");
+        for (unsigned n = 0; n < size; ++n) bytes_[offset + (machine_.big ? size - 1 - n : n)] = static_cast<u8>(value >> (n * 8));
+    }
+    void byte(size_t offset, u8 value) { at(offset, 1, value); }
+    u32 name(const std::string& wanted) const {
+        const char* const names[] = {"", "libc.so", "LIBC", "LIBC_N", "libm.so", "strlen", "memcpy", "cosf", "own"};
+        for (size_t n = 0; n < strings_.size(); ++n) if (wanted == names[n]) return strings_[n];
+        return 0;
+    }
+    void symbol(size_t index, const std::string& label, u16 section, u64 value) {
+        const size_t start = kSymbols + index * (machine_.wide ? 24 : 16);
+        at(start, 4, name(label));
+        if (machine_.wide) { at(start + 4, 1, 0x12); at(start + 6, 2, section); at(start + 8, 8, value); }
+        else { at(start + 4, 4, value); at(start + 12, 1, 0x12); at(start + 14, 2, section); }
+    }
+    void version(size_t index, u64 value) { at(kVersions + index * 2, 2, value); }
+    void need(size_t start, const std::string& library, u16 count, u32 first, u32 next) {
+        at(kNeeds + start, 2, 1); at(kNeeds + start + 2, 2, count); at(kNeeds + start + 4, 4, name(library)); at(kNeeds + start + 8, 4, first); at(kNeeds + start + 12, 4, next);
+    }
+    void option(size_t start, u16 index, const std::string& label, u32 next) { at(kNeeds + start + 6, 2, index); at(kNeeds + start + 8, 4, name(label)); at(kNeeds + start + 12, 4, next); }
+    void relocation(size_t index, size_t target, u32 type, u32 symbol, u64 addend = 0) {
+        const size_t start = kRelocations + index * stride();
+        at(start, width(), slot(target));
+        at(start + width(), width(), machine_.wide ? u64{symbol} << 32 | type : u64{symbol} << 8 | type);
+        if (machine_.addends) at(start + 2 * width(), width(), addend); else at(kSlots + target * width(), width(), addend);
+    }
+    void dynamic(u64 tag, u64 value) { for (const auto& entry : entries_) if (entry.first == tag) { at(entry.second, width(), value); return; } require(false, "fixture dynamic tag"); }
+    ElfImage load(const char* what) const { ElfImage image; const Status status = image.load(view(bytes_)); require(status.ok(), what); return image; }
+
+private:
+    const Machine& machine_;
+    std::vector<u8> bytes_;
+    std::vector<u32> strings_;
+    std::vector<std::pair<u64, size_t>> entries_;
+    size_t used_ = 0;
+};
+std::string binding(const ElfImage& image, Address slot) {
+    ImportBinding found;
+    if (!image.importAt(slot, &found)) return "none";
+    require(found.slot == slot, "an import remembers its slot");
+    return found.name + " " + found.library + " " + found.version;
+}
+
+void importBindings() {
+    const Machine machines[] = {
+        {"AArch64", 183, true, false, true, 1026, 1025, 257}, {"AArch64 big-endian", 183, true, true, true, 1026, 1025, 257}, {"x86-64", 62, true, false, true, 7, 6, 1},
+        {"RV64", 243, true, false, true, 5, 2, 2}, {"RV32", 243, false, false, true, 5, 1, 1}, {"ARM", 40, false, false, false, 22, 21, 2}, {"i386", 3, false, false, false, 7, 6, 1},
+    };
+    for (const Machine& machine : machines) {
+        std::cerr << std::flush;
+        const auto check = [&](const std::function<void(Linked&)>& change, const std::vector<std::string>& expected, const char* what, const char* message = nullptr) {
+            Linked file(machine);
+            change(file);
+            const ElfImage image = file.load(what);
+            for (size_t n = 0; n < expected.size(); ++n) {
+                const std::string found = binding(image, file.slot(n));
+                if (found != expected[n]) std::cerr << machine.name << ": slot " << n << ": " << found << ", not " << expected[n] << "\n";
+                require(found == expected[n], what);
+            }
+            require(message == nullptr || warning(image, message), what);
+        };
+        const std::string strlen = "strlen libc.so LIBC", memcpy = "memcpy libc.so LIBC_N", cosf = "cosf libm.so LIBC";
+        const std::vector<std::string> bare{"strlen  ", "memcpy  ", "cosf  ", "none"};
+        const char* const refused = "invalid ELF version requirements";
+        check([](Linked&) {}, {strlen, memcpy, cosf, "none"}, "every import has its own library and version, a defined symbol is no import");
+        check([](Linked& f) { f.version(1, 0x8002); }, {strlen, memcpy, cosf}, "the hidden bit is no part of a version index");
+        check([](Linked& f) { f.version(1, 1); f.version(2, 0); f.version(3, 9); }, bare, "an index without a requirement names no library");
+        check([](Linked& f) { f.option(0x20, 2, "LIBC_N", 0); }, {"strlen  ", "memcpy  ", cosf}, "two requirements under one index say nothing");
+        check([](Linked& f) { f.at(Linked::kNeeds, 2, 2); }, bare, "unknown revision of the requirements", refused);
+        check([](Linked& f) { f.need(0, "libc.so", 2, 8, 0x30); }, bare, "versions inside the record of the library", refused);
+        check([](Linked& f) { f.need(0, "libc.so", 2, 0x10, 8); }, bare, "libraries that overlap", refused);
+        check([](Linked& f) { f.option(0x10, 2, "LIBC", 8); }, bare, "versions that overlap", refused);
+        check([](Linked& f) { f.need(0, "", 2, 0x10, 0x30); }, bare, "a library without a name", refused);
+        check([](Linked& f) { f.option(0x20, 3, "", 0); }, bare, "a version without a name", refused);
+        check([](Linked& f) { f.at(Linked::kNeeds + 4, 4, 0x5000); }, bare, "a name outside the string table", refused);
+        check([](Linked& f) { f.dynamic(0x6fffffff, 3); }, bare, "more libraries than records", refused);
+        check([](Linked& f) { f.dynamic(0x6fffffff, 5000); }, bare, "too many libraries", refused);
+        check([](Linked& f) { f.dynamic(0x6ffffffe, 0x7ffc); }, bare, "requirements outside the image", refused);
+        check([](Linked& f) { f.dynamic(0x6ffffff0, 0x7fc); }, bare, "version indices past the mapped bytes", "truncated ELF symbol version table");
+        check([](Linked& f) { f.dynamic(0x6fffffff, 1); }, {strlen, memcpy, "cosf  "}, "fewer libraries than records");
+        check([](Linked& f) { f.symbol(1, "strlen", 1, 0x1840); }, {"none", memcpy}, "a symbol the image defines");
+        check([](Linked& f) { f.symbol(1, "", 0, 0); }, {"none", memcpy}, "a symbol without a name");
+        check([&](Linked& f) { f.relocation(3, 0, machine.global, 2); }, {"none", memcpy, cosf}, "two symbols for one slot");
+        check([&](Linked& f) { f.relocation(3, 0, machine.global, 1); }, {strlen, memcpy, cosf}, "one symbol twice");
+        check([&](Linked& f) { f.relocation(2, 2, machine.word, 3, 8); }, {strlen, memcpy, "none"}, "an address inside another function");
+        check([&](Linked& f) { f.relocation(0, 0, machine.jump, 1, 8); }, {machine.addends ? "none" : strlen, memcpy}, "a slot with its binding helper has no addend, one with an addend is no function");
+        check([&](Linked& f) { f.relocation(0, 0, machine.jump + 40, 1); }, {"none", memcpy}, "a relocation that does not fill a pointer");
+        check([&](Linked& f) { f.relocation(0, 0, machine.jump, 200); }, {"none", memcpy}, "a symbol outside the table");
+
+        Linked file(machine);
+        ElfImage image = file.load("import fixture loads");
+        ImportBinding found;
+        require(!image.importAt(file.slot(0), nullptr) && !image.importAt(file.slot(0) + 1, &found) && !image.importAt(file.slot(9), &found), "only a slot is an import");
+        const std::vector<u8> bytes(file.width(), 0x5a);
+        require(image.applyPatch(file.slot(0), ByteView(bytes.data(), bytes.size())).ok(), "a slot can be edited");
+        require(binding(image, file.slot(0)) == "none" && binding(image, file.slot(1)) == memcpy, "an edited slot is no import, the others are");
+        image.resetPatches();
+        require(binding(image, file.slot(0)) == strlen, "an undone edit brings the import back");
+
+        if (machine.number != 183 && machine.number != 62) continue;
+        require(image.importedCallee(Linked::kStub, &found) && found.name == "strlen" && found.library == "libc.so" && found.slot == file.slot(0), "a stub calls the import of its slot");
+        require(!image.importedCallee(Linked::kStub + 4, &found) && !image.importedCallee(file.slot(0), &found) && !image.importedCallee(0x9000, &found), "other addresses call no import");
+        const u8 other[] = {0x00, 0x02, 0x1f, 0xd6}, call[] = {0xff, 0x15};
+        if (machine.number == 183) require(image.applyPatch(Linked::kStub + 12, ByteView(other, sizeof other)).ok(), "a stub can be edited");
+        else require(image.applyPatch(Linked::kStub, ByteView(call, sizeof call)).ok(), "a stub can be edited");
+        require(!image.importedCallee(Linked::kStub, &found), "an edited stub is read as it is now");
+    }
+}
 } // namespace
 
 int main() {
-    compactUnwind(); chainedPointers(); windowsUnwind();
+    compactUnwind(); chainedPointers(); windowsUnwind(); importBindings();
     std::cout << "loader depth: " << checks << " checks passed\n";
 }

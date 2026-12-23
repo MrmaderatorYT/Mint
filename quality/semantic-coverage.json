@@ -137,6 +137,46 @@
   "control_flow_random_c": {
    "kind": "recovered-c",
    "proof": "compiles the structured C of random control-flow graphs and compares its block trace with a direct walk"
+  },
+  "memory_trace": {
+   "kind": "executed-ir",
+   "proof": "runs compiled functions of eight targets at four levels in the interpreter and checks every memory fact, call effect and result against what happened"
+  },
+  "memory_effect_oracle": {
+   "kind": "executed-ir",
+   "proof": "runs random programs of eight conventions, with and without callees that follow them, and checks every published memory fact"
+  },
+  "memory_effect_rules": {
+   "kind": "model",
+   "proof": "each rule of the convention model with a case it accepts and one it refuses"
+  },
+  "layout_propagation_rules": {
+   "kind": "model",
+   "proof": "each rule for layouts that cross calls on eight conventions, with the cases that contradict it"
+  },
+  "layout_propagation_oracle": {
+   "kind": "model",
+   "proof": "compares the layouts recovered from random programs with the objects those programs were made from"
+  },
+  "compiled_layouts": {
+   "kind": "model",
+   "proof": "compares the layouts recovered from compiled functions of eight targets at four levels with the declared structures"
+  },
+  "library_contracts": {
+   "kind": "model",
+   "proof": "the same function under the name, library and version a contract needs, and under wrong ones"
+  },
+  "compiler_idioms": {
+   "kind": "model",
+   "proof": "tail transfers, removed arguments and calls without a return in code of seven targets"
+  },
+  "callee_cleanup": {
+   "kind": "model",
+   "proof": "hand-written bodies and callers of 32-bit x86 that remove their arguments"
+  },
+  "unwind_semantics": {
+   "kind": "recovered-c",
+   "proof": "throws through compiled code on the host and compares what each recovered landing pad reads"
   }
  },
  "classes": [
@@ -393,7 +433,10 @@
   ],
   "app/src/main/cpp/mint/ir/interprocedural_types.cpp": [
    "type_memory_generated_c",
-   "interprocedural_type_evidence"
+   "interprocedural_type_evidence",
+   "layout_propagation_rules",
+   "layout_propagation_oracle",
+   "compiled_layouts"
   ],
   "app/src/main/cpp/mint/ir/ir_simplify.cpp": [
    "optimization_soundness_c",
@@ -432,6 +475,16 @@
    "memory_phi_semantics",
    "interprocedural_memory_effects"
   ],
+  "app/src/main/cpp/mint/ir/memory_effects.cpp": [
+   "memory_trace",
+   "memory_effect_oracle",
+   "memory_effect_rules"
+  ],
+  "app/src/main/cpp/mint/ir/memory_model.cpp": [
+   "memory_trace",
+   "memory_effect_oracle",
+   "memory_phi_semantics"
+  ],
   "app/src/main/cpp/mint/ir/normalize.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
@@ -452,11 +505,15 @@
   ],
   "app/src/main/cpp/mint/ir/tail_exits.cpp": [
    "semantic_differential",
+   "memory_trace",
+   "compiler_idioms",
    "computed_transfers"
   ],
   "app/src/main/cpp/mint/ir/type_recovery.cpp": [
    "type_memory_generated_c",
-   "type_recovery_semantics"
+   "type_recovery_semantics",
+   "layout_propagation_rules",
+   "compiled_layouts"
   ],
   "app/src/main/cpp/mint/ssa/ssa_builder.cpp": [
    "semantic_differential",

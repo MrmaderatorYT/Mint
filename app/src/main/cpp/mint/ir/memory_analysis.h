@@ -5,7 +5,9 @@
 #include <functional>
 #include <memory>
 #include <array>
+#include <map>
 #include "mint/base/status.h"
+#include "mint/ir/memory_contract.h"
 #include "mint/ssa/ssa_function.h"
 
 namespace mint {
@@ -29,6 +31,9 @@ struct MemoryAccess {
     SsaId reachingValue = kNoValue;
     // Facts are killed by every possibly overlapping/unknown-alias write.
     u32 invalidatedDefinitions = 0;
+    // The reaching definition holds only under the assumptions of the calling
+    // convention model or of a library contract. Never set by the strict analysis.
+    bool assumed = false;
 };
 // Bounded all-path reaching-definition merge for one exact byte range. This
 // sidecar does not insert register phis, rewrite loads, or delete stores.
@@ -44,11 +49,14 @@ struct MemoryPhiEvidence {
 // never establish purity. The resolver must refer to the same image snapshot
 // throughout one analysis/decompilation request.
 using MemoryFunctionResolver=std::function<std::shared_ptr<const SsaFunction>(Address)>;
-struct MemoryWriteEffect {MemoryAddress address;u8 width=0;};
+// A width of zero is a write of unknown position inside the object.
+struct MemoryWriteEffect {MemoryAddress address;u64 width=0;};
 // Information order of one caller-visible callee summary; see the summary
 // contract below the access structure.
 enum class MemorySummaryState : u8 {
     kUnknown, // Bottom entry value: the write set is not a fact, widen.
+    kReachable, // Convention model only: any memory the callee can name may be
+                // written, but no object whose address was never given out.
     kClean,   // Validated may-write set is empty.
     kWrites   // Validated non-empty may-write set.
 };
@@ -62,6 +70,13 @@ enum class MemorySummaryReason : u8 {
     kBudget,           // A bounded resource was exhausted.
     kNotConverged      // The recursive component has no simultaneous fixed point.
 };
+// What the result register holds, when that is known.
+struct MemoryCallResult {
+    enum class Kind:u8{kUnknown,kArgument,kFresh} kind=Kind::kUnknown;
+    SsaId value=kNoValue;
+    u8 argument=0;i64 offset=0;  // kArgument: that argument plus a displacement.
+    bool sized=false;u64 size=0; // kFresh: constant byte size of the object.
+};
 struct MemoryCallEffect {
     u32 instruction=0;
     Address target=kNoAddress;
@@ -73,12 +88,28 @@ struct MemoryCallEffect {
     // ranges stay published, so a consumer keeps the byte overlap; this counter
     // only makes the disagreement visible instead of a silently joined union.
     u32 overlaps=0;
-    bool complete() const {return state!=MemorySummaryState::kUnknown;}
+    // Filled by the convention model only.
+    std::shared_ptr<const MemoryContract> contract; // Set when a library contract supplied the effect.
+    bool assumed=false;                             // Rests on an assumption, not on a body alone.
+    u32 captured=0;                                 // Argument positions whose pointer outlives the call.
+    MemoryCallResult result;
+    // The write set is a fact. A reachable effect says only what stays untouched.
+    bool complete() const {return state==MemorySummaryState::kClean||state==MemorySummaryState::kWrites;}
 };
 struct MemoryCallInputs {
     u32 instruction=0;
     Address target=kNoAddress;
     std::array<MemoryAddress,8> arguments{};
+    // Convention model only: the result register definition, and the value in each position when
+    // one is known to be there.
+    SsaId result=kNoValue;
+    std::array<SsaId,8> values{kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue};
+    // The own argument that is still in this position, for one that no instruction of the body
+    // looks at. Such an argument has no value.
+    static constexpr u8 kNotPassed=0xff;
+    std::array<u8,8> passed{kNotPassed,kNotPassed,kNotPassed,kNotPassed,kNotPassed,kNotPassed,kNotPassed,kNotPassed};
+    // Positions the callee may look at. Something is in the others as well: whatever was left there.
+    u32 reads=~0u;
 };
 struct MemoryDependencyBinding {
     std::shared_ptr<const SsaFunction> function;
@@ -104,6 +135,17 @@ struct MemoryAnalysis {
     u32 selectiveCalls = 0; // state == kWrites
     u32 unknownWrites = 0;
     u32 unresolvedAccesses = 0;
+    // Convention model only. Reachable calls keep unpublished objects; assumed
+    // dependencies are the exact ones that rest on the model's assumptions.
+    bool convention = false;
+    u32 reachableCalls = 0;
+    u32 contractCalls = 0;
+    u32 assumedDependencies = 0;
+    std::vector<MemoryCallInputs> inputs;
+    // The value that holds each argument on entry, if the body looks at it.
+    std::array<SsaId,8> parameters{kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue,kNoValue};
+    // A stack pointer the body rounded down. Addresses with this base lie in its own frame.
+    SsaId roundedStack = kNoValue;
     // Transient caller/dependency binding only; no serialized facts or reuse
     // after any bound function's memory semantics change.
     const SsaFunction* analyzedFunction = nullptr;
@@ -168,6 +210,43 @@ Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result);
 //   ranges instead of picking one.
 Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
                      const MemoryFunctionResolver& functions);
+// The convention model (full text: docs/production/memory-effect-model.md).
+//
+// The strict analysis above lets every unrooted write reach everything, which is
+// the only answer a proof may use. The model answers the reader's question instead:
+// what holds for code that follows its calling convention. It assumes that
+//  - memory below the entry stack pointer, a fresh allocation and errno are private
+//    objects: other code reaches them only through an address that was given out;
+//  - a callee without a counterexample in its body keeps the preserved registers
+//    and the stack pointer, reads its inputs from argument positions only and
+//    leaves nothing meaningful in a scratch register;
+//  - pointer arithmetic stays inside the object it started from, and an index is
+//    not the pointer;
+//  - a library contract with a proven identity describes that function.
+// Facts that need one of these are marked `assumed`. A body that contradicts the
+// convention switches the whole function back to the strict analysis.
+// The analysis of a callee body the model went through, with the function it belongs to.
+struct MemoryBody {
+    std::shared_ptr<const SsaFunction> function;
+    MemoryAnalysis memory;
+};
+struct MemoryAnalysisOptions {
+    MemoryFunctionResolver functions;
+    MemoryContractResolver contracts;
+    // Constants below 4096 count as offsets and sizes. This says which of them are
+    // addresses of writable image memory all the same.
+    std::function<bool(u64)> globalAddress;
+    bool convention=false;
+    // Separate models, each sound without the others.
+    bool frame=true;       // Own frame is private until its address is given out.
+    bool allocations=true; // So is the object an allocator returned.
+    bool captures=true;    // Which arguments a known callee can keep.
+    bool saves=true;       // No pointer reaches the slots where registers are put aside.
+    // Receives every callee body whose summary is final and keeps the convention, by entry.
+    std::map<Address,MemoryBody>* bodies=nullptr;
+};
+Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
+                     const MemoryAnalysisOptions& options);
 // Architectural pre-call bindings for AArch64 x0-x7 at reachable direct calls
 // with native-width constant targets. Every predecessor must agree; inputs
 // affected by earlier calls/intrinsics, including backedges, remain unknown.
@@ -181,5 +260,5 @@ Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
 Status bindAapcs64CallInputs(const SsaFunction& function,const MemoryAnalysis* memory,
                             std::vector<MemoryCallInputs>* output,
                             std::vector<u8>* priorEffects=nullptr);
-bool memoryMayAlias(const MemoryAddress& a,u8 aWidth,const MemoryAddress& b,u8 bWidth);
+bool memoryMayAlias(const MemoryAddress& a,u64 aWidth,const MemoryAddress& b,u64 bWidth);
 } // namespace mint

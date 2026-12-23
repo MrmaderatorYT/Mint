@@ -1,0 +1,88 @@
+Test command: /opt/homebrew/Frameworks/Python.framework/Versions/3.12/bin/python3.12 "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/container_matrix_test.py" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/fast/mint_container_facts" "/Users/dmytoparkhomenko/Library/Android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang" "/Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/app/hosttest/fixtures/container_matrix.c"
+memory effect rules passed: 56399 checks
+ 1/24 Test  #76: memory_effect_rules ..............   Passed    5.95 sec
+compiler idioms: 28 binaries, 348 functions as expected
+ 2/24 Test  #89: compiler_idioms ..................   Passed    1.70 sec
+aarch64: 748 functions, model for 748; 12889 loads, reaching stores strict 846, model 3853 (2819 assumed); 723552 load checks, 118667 call checks; without a convention 11290 strict and 13477 unmarked facts
+x86_64: 747 functions, model for 747; 14887 loads, reaching stores strict 1038, model 4853 (3558 assumed); 965897 load checks, 152535 call checks; without a convention 13071 strict and 16224 unmarked facts
+windows64: 754 functions, model for 754; 14630 loads, reaching stores strict 1018, model 4576 (3358 assumed); 890643 load checks, 140968 call checks; without a convention 14651 strict and 16316 unmarked facts
+arm32: 760 functions, model for 760; 14186 loads, reaching stores strict 872, model 4113 (2916 assumed); 1016929 load checks, 147169 call checks; without a convention 12403 strict and 19640 unmarked facts
+thumb: 763 functions, model for 763; 14009 loads, reaching stores strict 989, model 4237 (3041 assumed); 913274 load checks, 136258 call checks; without a convention 9104 strict and 11578 unmarked facts
+riscv64: 756 functions, model for 756; 14847 loads, reaching stores strict 1247, model 4993 (3485 assumed); 667281 load checks, 104526 call checks; without a convention 13006 strict and 16173 unmarked facts
+riscv32: 757 functions, model for 757; 13459 loads, reaching stores strict 989, model 4193 (3006 assumed); 877662 load checks, 138703 call checks; without a convention 19311 strict and 21943 unmarked facts
+x86_32: 741 functions, model for 723; 15918 loads, reaching stores strict 974, model 4713 (3545 assumed); 933362 load checks, 115073 call checks; without a convention 10024 strict and 11152 unmarked facts
+ 3/24 Test  #78: memory_effect_oracle .............   Passed    8.39 sec
+ 4/24 Test  #79: type_memory_generated_c ..........   Passed    1.04 sec
+ 5/24 Test  #71: tail_call_generated_c ............   Passed    0.77 sec
+184 memory dependency checks, 0 failures
+ 6/24 Test  #75: memory_dependencies ..............   Passed    0.34 sec
+184 interprocedural type Session checks passed
+ 7/24 Test  #72: interprocedural_type_session .....   Passed    0.53 sec
+353 x86 verified tail checks passed
+ 8/24 Test  #68: x86_tail_calls ...................   Passed    0.38 sec
+82 interprocedural Session checks passed
+ 9/24 Test  #62: interprocedural_session_memory ...   Passed    0.32 sec
+loader depth: 24106 checks passed
+10/24 Test #115: loader_depth .....................   Passed    0.17 sec
+387 memory phi/type alias checks passed
+11/24 Test  #53: memory_phi_semantics .............   Passed    0.17 sec
+156 tail-call state checks passed
+12/24 Test  #69: tail_call_state ..................   Passed    0.17 sec
+5222 interprocedural memory checks passed
+13/24 Test  #63: interprocedural_memory_effects ...   Passed    0.59 sec
+272 interprocedural type checks passed
+14/24 Test  #64: interprocedural_type_evidence ....   Passed    0.17 sec
+Interprocedural prototype contracts: 128 checks, 0 failures
+15/24 Test  #36: interprocedural_prototypes .......   Passed    0.17 sec
+363 x86 verified tail checks passed
+16/24 Test #110: x86_tail_call_compiler_corpus ....   Passed    0.18 sec
+callee cleanup passed: 37 checks
+17/24 Test  #77: callee_cleanup ...................   Passed    0.17 sec
+232 type/memory contract checks, 0 failures
+18/24 Test  #74: type_memory_contract .............   Passed    0.02 sec
+71 tail-call IR checks passed
+19/24 Test  #70: tail_call_ir .....................   Passed    0.01 sec
+aarch64-O0: 46 of 46 functions modelled; 686 loads, reaching stores strict 143, model 284 (133 assumed), 284 met in a run; 25104 checks
+aarch64-O1: 46 of 46 functions modelled; 300 loads, reaching stores strict 0, model 23 (22 assumed), 23 met in a run; 7768 checks
+aarch64-O2: 46 of 46 functions modelled; 329 loads, reaching stores strict 2, model 46 (25 assumed), 46 met in a run; 7612 checks
+aarch64-Os: 46 of 46 functions modelled; 305 loads, reaching stores strict 0, model 23 (22 assumed), 23 met in a run; 7672 checks
+x86_64-O0: 46 of 46 functions modelled; 667 loads, reaching stores strict 150, model 260 (104 assumed), 260 met in a run; 25564 checks
+x86_64-O1: 46 of 46 functions modelled; 319 loads, reaching stores strict 0, model 18 (17 assumed), 18 met in a run; 8576 checks
+x86_64-O2: 46 of 46 functions modelled; 345 loads, reaching stores strict 0, model 31 (19 assumed), 31 met in a run; 8264 checks
+x86_64-Os: 46 of 46 functions modelled; 340 loads, reaching stores strict 0, model 18 (17 assumed), 18 met in a run; 8954 checks
+x86_32-O0: 31 of 46 functions modelled; 859 loads, reaching stores strict 73, model 153 (79 assumed), 153 met in a run; 29146 checks
+x86_32-O1: 22 of 46 functions modelled; 405 loads, reaching stores strict 0, model 22 (22 assumed), 22 met in a run; 10532 checks
+x86_32-O2: 22 of 46 functions modelled; 437 loads, reaching stores strict 0, model 21 (21 assumed), 21 met in a run; 10058 checks
+x86_32-Os: 22 of 46 functions modelled; 416 loads, reaching stores strict 1, model 23 (22 assumed), 23 met in a run; 10974 checks
+arm-O0: 46 of 46 functions modelled; 666 loads, reaching stores strict 137, model 249 (109 assumed), 249 met in a run; 22684 checks
+arm-O1: 46 of 46 functions modelled; 394 loads, reaching stores strict 0, model 46 (45 assumed), 46 met in a run; 9156 checks
+arm-O2: 46 of 46 functions modelled; 413 loads, reaching stores strict 1, model 70 (47 assumed), 70 met in a run; 8916 checks
+arm-Os: 46 of 46 functions modelled; 393 loads, reaching stores strict 0, model 42 (41 assumed), 42 met in a run; 9516 checks
+thumb-O0: 46 of 46 functions modelled; 673 loads, reaching stores strict 134, model 256 (119 assumed), 256 met in a run; 22532 checks
+thumb-O1: 48 of 48 functions modelled; 394 loads, reaching stores strict 0, model 46 (45 assumed), 46 met in a run; 9156 checks
+thumb-O2: 48 of 48 functions modelled; 410 loads, reaching stores strict 1, model 69 (47 assumed), 69 met in a run; 8880 checks
+thumb-Os: 48 of 48 functions modelled; 393 loads, reaching stores strict 0, model 42 (41 assumed), 42 met in a run; 9516 checks
+riscv64-O0: 46 of 46 functions modelled; 611 loads, reaching stores strict 128, model 255 (124 assumed), 255 met in a run; 21594 checks
+riscv64-O1: 45 of 46 functions modelled; 289 loads, reaching stores strict 0, model 23 (22 assumed), 23 met in a run; 7336 checks
+riscv64-O2: 45 of 46 functions modelled; 310 loads, reaching stores strict 1, model 43 (25 assumed), 43 met in a run; 7084 checks
+riscv64-Os: 45 of 46 functions modelled; 286 loads, reaching stores strict 0, model 23 (22 assumed), 23 met in a run; 7276 checks
+riscv32-O0: 46 of 46 functions modelled; 647 loads, reaching stores strict 138, model 286 (145 assumed), 286 met in a run; 23090 checks
+riscv32-O1: 45 of 46 functions modelled; 267 loads, reaching stores strict 0, model 18 (17 assumed), 18 met in a run; 6940 checks
+riscv32-O2: 45 of 46 functions modelled; 287 loads, reaching stores strict 1, model 36 (19 assumed), 36 met in a run; 6676 checks
+riscv32-Os: 45 of 46 functions modelled; 258 loads, reaching stores strict 0, model 18 (17 assumed), 18 met in a run; 6820 checks
+windows64-O0: 46 of 46 functions modelled; 625 loads, reaching stores strict 146, model 249 (100 assumed), 249 met in a run; 24242 checks
+windows64-O1: 45 of 45 functions modelled; 289 loads, reaching stores strict 0, model 14 (13 assumed), 14 met in a run; 7808 checks
+windows64-O2: 45 of 45 functions modelled; 324 loads, reaching stores strict 1, model 27 (14 assumed), 26 met in a run; 7604 checks
+windows64-Os: 45 of 45 functions modelled; 312 loads, reaching stores strict 0, model 14 (13 assumed), 14 met in a run; 8330 checks
+memory trace: 32 builds, 25 cases, reaching stores strict 1057, model 2748, 395380 checks, 0 differences
+20/24 Test #106: memory_trace .....................   Passed   11.12 sec
+15 builds, 9 functions each, 459 exception edges, 0 builds differ from the source
+21/24 Test  #88: unwind_semantics .................   Passed   18.99 sec
+630 functions equal to the source, 10 reported incomplete, 0 wrong
+22/24 Test  #86: semantic_differential ............   Passed   21.19 sec
+library contracts: 199 parts, 4664 facts, 0 differences; tables compared with 5 NDK ABIs, the macOS SDK
+23/24 Test #105: library_contracts ................   Passed   21.92 sec
+196 images, 23083 facts compared, 0 differences
+24/24 Test #103: container_matrix .................   Passed   25.90 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 24

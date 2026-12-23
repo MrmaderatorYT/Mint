@@ -387,7 +387,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         for (u32& successor : block.successors) successor = renumber(successor);
         for (ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target != kNoBlock) edge.target = renumber(edge.target);
     }
-    separateEntryBlock(out, renumber(function.cfg.entry()));
+    separateEntryBlock(out, separateProtectedCalls(out, renumber(function.cfg.entry())));
     for (IrBlock& block : out->blocks) {
         for (u32 successor : block.successors) {
             if (successor < out->blocks.size()) {

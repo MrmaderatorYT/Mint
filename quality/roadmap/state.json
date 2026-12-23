@@ -64,8 +64,8 @@
       "status": "open"
     }
   },
-  "revision": 275,
-  "roadmap_sha256": "6e3c297b7713701f8aad7c7505f680541f7fa8fdee42c831100df3280b3decdf",
+  "revision": 287,
+  "roadmap_sha256": "2493a22592d1947c6e9e97db8253af5e17204909c85bfbd58f1ca81328c2ca3b",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
@@ -647,7 +647,10 @@
       "evidence": [
         "quality/roadmap/evidence/DBGDATA-05/report.md",
         "quality/roadmap/evidence/DBGDATA-05/exception-synthetic-2026-12-22.log",
-        "quality/roadmap/evidence/DBGDATA-05/exception-binaries-2026-12-22.log"
+        "quality/roadmap/evidence/DBGDATA-05/exception-binaries-2026-12-22.log",
+        "app/hosttest/unwind_semantics_test.py",
+        "app/hosttest/fixtures/unwind.cpp",
+        "app/hosttest/exception_metadata_main.cpp"
       ],
       "history": [
         {
@@ -661,10 +664,28 @@
           "note": "",
           "owner": "roadmap_b_dbgdata_05",
           "status": "in_progress"
+        },
+        {
+          "at": "2026-12-23T04:46:01+00:00",
+          "note": "Exception edges survive structuring; review fixed lost edges for multi-block protected ranges. Synthetic and four compiler-binary suites pass.",
+          "owner": "roadmap_b_dbgdata_05",
+          "status": "done"
+        },
+        {
+          "at": "2026-12-23T04:46:01+00:00",
+          "note": "A handler read values from the end of the protected block instead of the values of the call that threw. Found while MEM-03 was built.",
+          "owner": "roadmap_b_dbgdata_05",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-23T04:46:01+00:00",
+          "note": "A handler read values from the end of the protected block instead of the values of the call that threw. Found while MEM-03 was built.",
+          "owner": "landing_pad_values",
+          "status": "in_progress"
         }
       ],
-      "note": "Exception edges survive structuring; review fixed lost edges for multi-block protected ranges. Synthetic and four compiler-binary suites pass.",
-      "owner": "roadmap_b_dbgdata_05",
+      "note": "Exception edges survive structuring, and every edge now leaves from the call that throws: handlers see the values of that moment. Recovered C equals its C++ source in 15 builds with a throw at every step.",
+      "owner": "landing_pad_values",
       "status": "done"
     },
     "DBGDATA-06": {
@@ -1144,17 +1165,63 @@
     },
     "MEM-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/MEM-03/report.md",
+        "docs/production/memory-effect-model.md",
+        "quality/roadmap/evidence/MEM-03/corpus-2026-12-23.txt",
+        "quality/roadmap/evidence/MEM-03/tests-2026-12-23.log",
+        "app/hosttest/memory_effects_main.cpp",
+        "app/hosttest/memory_effects_oracle_main.cpp",
+        "app/hosttest/memory_trace_test.py",
+        "app/hosttest/library_contract_test.py",
+        "app/hosttest/callee_cleanup_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-23T00:37:43+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-23T04:50:10+00:00",
+          "note": "",
+          "owner": "memory_effects",
+          "status": "in_progress"
+        }
+      ],
+      "note": "A calling-convention memory model next to the strict analysis: tail calls on every supported mode, library contracts bound to library and symbol version, pointer origins. Known call effects 169 -> 2466 of 9496, loads with a known store 256 -> 3867 of 22052 in four stripped programs; 395380 facts checked against runs without a difference.",
+      "owner": "memory_effects",
+      "status": "done"
     },
     "MEM-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/MEM-04/report.md",
+        "quality/roadmap/evidence/MEM-04/corpus-2026-12-23.txt",
+        "quality/roadmap/evidence/MEM-04/tests-2026-12-23.log",
+        "docs/production/memory-effect-model.md",
+        "app/hosttest/memory_effects_main.cpp",
+        "app/hosttest/memory_effects_oracle_main.cpp",
+        "app/hosttest/memory_trace_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-23T04:50:10+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-23T08:44:51+00:00",
+          "note": "",
+          "owner": "memory_objects",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Corpus data chose the facts: slots of saved registers got their own rule, allocations and published addresses stay separate parts; every part has rules, random programs, compiled traces and mutation checks",
+      "owner": "memory_objects",
+      "status": "done"
     },
     "MEM-05": {
       "blocked_by": [],
@@ -2421,10 +2488,28 @@
     },
     "TYPE-04": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/TYPE-04/report.md",
+        "quality/roadmap/evidence/TYPE-04/corpus-2026-12-23.txt",
+        "quality/roadmap/evidence/TYPE-04/tests-2026-12-23.log"
+      ],
+      "history": [
+        {
+          "at": "2026-12-23T08:44:56+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-23T12:53:33+00:00",
+          "note": "",
+          "owner": "layout_propagation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Layouts cross calls: from callees behind arguments and results, and from all direct callers, for eight calling conventions and shifted pointers. The address of a field begins no object, and different views of the same bytes are counted as a contradiction, never shown as a union. Eight builds agree with their debug information: 14745 of 15139 added fields are exact members, no kind is wrong. 480000 random programs and 32 compiled builds without a difference.",
+      "owner": "layout_propagation",
+      "status": "done"
     },
     "TYPE-05": {
       "blocked_by": [],
@@ -2568,5 +2653,5 @@
       "status": "pending"
     }
   },
-  "updated": "2026-12-22T23:53:10+00:00"
+  "updated": "2026-12-23T12:53:33+00:00"
 }

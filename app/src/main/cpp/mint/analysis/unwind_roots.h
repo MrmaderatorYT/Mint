@@ -23,6 +23,9 @@ struct UnwindFrame {
     Address lsda = 0;
     Address personality = 0; // May be zero for an unresolved dynamic import.
     bool signalFrame = false;
+    // Bytes of call arguments on the stack from an address on, where that changes. The
+    // unwinder drops them on its way into a pad. Read only for a frame with an LSDA.
+    std::vector<std::pair<Address, u32>> pushedArguments;
 };
 
 /// Decodes the ELF EH-frame binary-search table in link-time address space.

@@ -16,3 +16,9 @@ Found while making the first baseline: on AArch64, 98 of 200 sampled Lua functio
 
 Limits: cost is stored for one host system. Review means that the text was read and the code was run beside its
 source by the author.
+
+## Correction after closing
+
+Peak memory depended on what else the machine did. While a compiler ran beside it, the same program needed up to twice
+as much and the check failed without a change. The allocator of macOS keeps memory for each processor and gives it back
+late. The tool now fixes three of its settings; equal runs differ by up to 13%, busy or not.

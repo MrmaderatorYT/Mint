@@ -1,0 +1,50 @@
+Test project /Users/dmytoparkhomenko/Documents/CyberCraftStudio/Mint/build/fast
+      Start  66: layout_propagation_oracle
+      Start  80: memory_effect_oracle
+      Start  78: memory_effect_rules
+      Start  81: type_memory_generated_c
+ 1/19 Test  #81: type_memory_generated_c ..........   Passed    1.53 sec
+      Start 109: compiled_layouts
+ 2/19 Test  #78: memory_effect_rules ..............   Passed    3.19 sec
+      Start 108: memory_trace
+ 3/19 Test #109: compiled_layouts .................   Passed    2.29 sec
+      Start  94: layout_acceptance
+ 4/19 Test  #66: layout_propagation_oracle ........   Passed    3.86 sec
+      Start  74: interprocedural_type_session
+ 5/19 Test  #74: interprocedural_type_session .....   Passed    0.78 sec
+      Start  77: memory_dependencies
+ 6/19 Test  #80: memory_effect_oracle .............   Passed    4.86 sec
+      Start  62: interprocedural_session_memory
+ 7/19 Test  #77: memory_dependencies ..............   Passed    0.31 sec
+      Start  63: interprocedural_memory_effects
+ 8/19 Test  #62: interprocedural_session_memory ...   Passed    0.30 sec
+      Start  75: prototype_edit
+ 9/19 Test  #63: interprocedural_memory_effects ...   Passed    0.32 sec
+      Start  64: interprocedural_type_evidence
+10/19 Test  #75: prototype_edit ...................   Passed    0.27 sec
+      Start  36: interprocedural_prototypes
+11/19 Test  #64: interprocedural_type_evidence ....   Passed    0.26 sec
+      Start  53: memory_phi_semantics
+12/19 Test  #36: interprocedural_prototypes .......   Passed    0.42 sec
+      Start  49: type_recovery_semantics
+13/19 Test  #53: memory_phi_semantics .............   Passed    0.48 sec
+      Start  65: layout_propagation_rules
+14/19 Test  #49: type_recovery_semantics ..........   Passed    0.33 sec
+      Start  95: cxx_layout
+15/19 Test  #65: layout_propagation_rules .........   Passed    0.85 sec
+      Start  76: type_memory_contract
+16/19 Test  #76: type_memory_contract .............   Passed    0.02 sec
+17/19 Test #108: memory_trace .....................   Passed    3.82 sec
+18/19 Test  #95: cxx_layout .......................   Passed    1.32 sec
+19/19 Test  #94: layout_acceptance ................   Passed    6.22 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Label Time Summary:
+prod003    =   1.94 sec*proc (5 tests)
+prod004    =  13.65 sec*proc (4 tests)
+
+Total Test time (real) =  10.05 sec
+real 10.10
+user 38.06
+sys 6.84

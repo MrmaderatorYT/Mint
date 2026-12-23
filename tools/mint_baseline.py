@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -29,6 +30,9 @@ REVIEWED = ("branch_phi", "short_circuit", "loop_exits", "switch_dense", "string
             "alias_words", "stack_after_call", "tail_framed", "wide_multiply", "unknown_call")
 HIGHER = {"functions", "complete"}  # Every other number is better when it is lower.
 TOLERANCE = {"instructions": 0.05, "peak_bytes": 0.30}
+# The allocator of macOS keeps memory for each processor and gives it back late. A busy machine then doubles the peak
+# of the same run. With these settings the peak depends on the program.
+ALLOCATOR = {"MallocMaxMagazines": "1", "MallocMediumZone": "0", "MallocLargeCache": "0"}
 
 
 def decompiled(tool, binary, entries, directory):
@@ -69,7 +73,8 @@ def cost(tool, binary, lines, directory):
     script.write_text("\n".join(lines) + "\n", encoding="utf-8")
     best = {}
     for _ in range(2):
-        text = subprocess.run(["/usr/bin/time", "-l", tool, binary, "--script", script], capture_output=True, text=True, timeout=600, check=False).stderr
+        text = subprocess.run(["/usr/bin/time", "-l", tool, binary, "--script", script], capture_output=True, text=True, timeout=600, check=False,
+                              env={**os.environ, **ALLOCATOR}).stderr
         for name, label in (("instructions", "instructions retired"), ("peak_bytes", "peak memory footprint")):
             value = int(re.search(rf"(\d+)\s+{label}", text).group(1))
             best[name] = min(best.get(name, value), value)

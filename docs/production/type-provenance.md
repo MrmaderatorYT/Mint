@@ -75,7 +75,8 @@ keeps its name visible with `=<unsupported>` instead of an invented layout. Cave
 
 ## Accepting a layout that analysis suggests
 
-Pseudo-C lists the fields that a function uses through one pointer. `layouts ADDRESS` returns the same
+Pseudo-C lists the fields that a function uses through one pointer, with those that its callees and callers show
+there ([how](type-memory-contract.md#layouts-that-cross-calls-type-04)). `layouts ADDRESS` returns the same
 layouts as declarations, and nothing in the program uses them yet. `accept-layout ADDRESS ID [NAME]` adds
 one as a type and types the pointer with it. Both changes are one edit, so one undo removes them.
 

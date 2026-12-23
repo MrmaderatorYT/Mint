@@ -329,6 +329,14 @@ EXPORT uint32_t tail_framed(uint32_t a, uint32_t b) {
     c ^= tail_target(c, a);
     return tail_target(c + b, a);
 }
+// The result of the last call is the result. On x86-64 no instruction here names its register.
+EXPORT __attribute__((noinline)) void change_word(uint32_t *p, uint32_t by) { *p ^= by * 9; }
+EXPORT int32_t passed_on(uint32_t a, uint32_t b) {
+    uint32_t words[6];
+    words[2] = a;
+    change_word(&words[2], b);
+    return (int32_t)tail_target(words[2], b);
+}
 // an argument that only some paths change, so its register still holds the parameter on the others
 EXPORT uint32_t joined_argument(uint32_t a, uint32_t b) {
     if (b & 1) a = b * 3;

@@ -9,7 +9,9 @@ measures again and fails on any difference.
 | Cost | Instructions and peak memory for the six upstream libraries, per host system |
 | Reviewed pseudo-C | Twelve functions on AArch64 and x86-64, as full text |
 
-Instructions stand for time: they stay within 5% while other programs run. Peak memory differs by up to 19% between equal runs, so 30% is allowed.
+Instructions stand for time: they stay within 5% while other programs run. Peak memory is measured with fixed
+settings of the macOS allocator, because a busy machine otherwise doubles it. Equal runs still differ by up to 13%,
+so 30% is allowed.
 
 ## Changing a baseline
 

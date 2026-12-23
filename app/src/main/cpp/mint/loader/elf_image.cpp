@@ -121,6 +121,7 @@ Status ElfImage::load(ByteView file) {
     // follows a stored pointer.
     readDynamicTable(file);
     parseSymbolTables(file);
+    readSymbolVersions();
     parseRelocations(file);
     indexRelocations();
     resolvePointerArrays();
@@ -527,13 +528,74 @@ void ElfImage::indexRelocations() {
     for (size_t i = 0; i < relocations_.size(); ++i) {
         // Multiple records can name a slot. Keep the first recorded entry so
         // every consumer applies the same precedence.
-        relocationByOffset_.emplace(relocations_[i].offset, i);
+        const auto placed = relocationByOffset_.emplace(relocations_[i].offset, i);
+        if (placed.second) continue;
+        const ElfRelocation& first = relocations_[placed.first->second];
+        if (!relocations_[i].symbolName.empty() && (first.symbolName.empty() || first.symbolName != relocations_[i].symbolName ||
+            first.library != relocations_[i].library)) contestedSlots_.insert(relocations_[i].offset);
     }
 }
 
 const ElfRelocation* ElfImage::relocationAt(Address address) const {
     const auto found = relocationByOffset_.find(address);
     return found == relocationByOffset_.end() ? nullptr : &relocations_[found->second];
+}
+
+bool ElfImage::importAt(Address slot, ImportBinding* out) const {
+    const ElfRelocation* record = relocationAt(slot);
+    if (out == nullptr || record == nullptr || record->symbolName.empty() || contestedSlots_.count(slot)) return false;
+    if (!patchStorage_.empty()) {
+        u64 original = 0, current = 0;
+        if (!originalMemory_.readUnsigned(slot, pointerSize(), &original) || !memory_.readUnsigned(slot, pointerSize(), &current) ||
+            original != current) return false;
+    }
+    ImportBinding result;
+    result.name = record->symbolName;
+    result.slot = slot;
+    if (format_ == ImageFormat::kElf64 || format_ == ImageFormat::kElf32) {
+        if (type_ == kEtRel || record->symbolIndex >= dynsymCount_) return false;
+        const ElfSymbol& symbol = symbols_[dynsymBegin_ + record->symbolIndex];
+        // An exported function called through its own slot can be this image's.
+        if (!symbol.undefined || symbol.name != record->symbolName) return false;
+        u32 jump = 0, global = 0, word = 0;
+        switch (arch_) {
+            case Arch::kAArch64: jump = kRAArch64JumpSlot; global = kRAArch64GlobDat; word = kRAArch64Abs64; break;
+            case Arch::kX86_64: jump = kRX86_64JumpSlot; global = kRX86_64GlobDat; word = kRX86_64_64; break;
+            case Arch::kX86_32: jump = 7; global = 6; word = 1; break;
+            case Arch::kArm32: case Arch::kThumb: jump = 22; global = 21; word = 2; break;
+            case Arch::kRiscV32: jump = 5; global = word = 1; break;
+            case Arch::kRiscV64: jump = 5; global = word = 2; break;
+            default: return false;
+        }
+        const bool pointer = record->type == jump || (record->type == global && global != word);
+        if (!pointer && record->type != word) return false;
+        // Without an addend field the slot of a pointer relocation holds the lazy binding helper.
+        const bool implicit = record->source == ElfRelocation::Source::kRel && pointer;
+        if (!implicit && record->addend != 0) return false;
+        const auto version = neededVersions_.find(symbol.version);
+        if (symbol.version != 0 && version != neededVersions_.end()) {
+            result.library = version->second.first;
+            result.version = version->second.second;
+        }
+    } else if (format_ == ImageFormat::kPe64 || format_ == ImageFormat::kMachO64) {
+        if (record->symbolIndex >= symbols_.size() || !symbols_[record->symbolIndex].undefined || record->addend != 0) return false;
+        if (record->library != 0 && record->library <= needed_.size()) result.library = needed_[record->library - 1];
+        if (format_ == ImageFormat::kPe64) {
+            // The loader keeps imports as "library!name".
+            if (result.library.empty() || result.name.size() <= result.library.size() + 1) return false;
+            result.name.erase(0, result.library.size() + 1);
+        }
+    } else {
+        return false;
+    }
+    *out = std::move(result);
+    return true;
+}
+
+bool ElfImage::importedCallee(Address target, ImportBinding* out) const {
+    Address slot = 0;
+    u64 length = 0;
+    return stubSlot(canonicalAddress(target), &slot, &length) && importAt(slot, out);
 }
 
 bool ElfImage::resolvePointer(Address at, Address* out) const {
@@ -726,6 +788,52 @@ u64 ElfImage::hashedSymbolCount(Address sysvHash, Address gnuHash) const {
         if (chain & 1) return index + 1;
     }
     return 0;
+}
+
+void ElfImage::readSymbolVersions() {
+    Address indices = 0, needs = 0;
+    u64 count = 0;
+    for (const Dyn& entry : dynamicEntries_) {
+        if (entry.tag == kDtVerSym) indices = entry.value;
+        if (entry.tag == kDtVerNeed) needs = entry.value;
+        if (entry.tag == kDtVerNeedNum) count = entry.value;
+    }
+    if (indices == 0 || needs == 0 || count == 0 || dynsymCount_ == 0) return;
+    const ByteView strings = memory_.viewAt(dynStrTabAddr_, dynStrTabSize_);
+    // Both ELF classes use the same 16-byte records: a file with its chain of versions.
+    std::unordered_map<u16, std::pair<std::string, std::string>> versions;
+    std::unordered_set<u16> repeated;
+    size_t records = 0;
+    bool valid = count <= 4096 && !strings.empty();
+    for (u64 file = 0; valid && file < count; ++file) {
+        u16 revision = 0, amount = 0;
+        u32 name = 0, first = 0, next = 0;
+        std::string library;
+        valid = memory_.readInt(needs, &revision) && revision == 1 && memory_.readInt(needs + 2, &amount) &&
+                memory_.readInt(needs + 4, &name) && memory_.readInt(needs + 8, &first) && memory_.readInt(needs + 12, &next) &&
+                strings.cString(name, &library, 512) && !library.empty() && first >= 16;
+        Address at = needs + first;
+        for (u16 n = 0; valid && n < amount; ++n) {
+            u16 index = 0;
+            u32 label = 0, following = 0;
+            std::string version;
+            valid = ++records <= 65536 && memory_.readInt(at + 6, &index) && memory_.readInt(at + 8, &label) &&
+                    memory_.readInt(at + 12, &following) && strings.cString(label, &version, 512) && !version.empty();
+            index &= 0x7fff;
+            // Two requirements under one index say nothing about the symbols that use it.
+            if (valid && index > 1 && !versions.emplace(index, std::make_pair(library, version)).second) repeated.insert(index);
+            if (n + 1 < amount) { valid = valid && following >= 16; at += following; }
+        }
+        if (file + 1 < count) { valid = valid && next >= 16; needs += next; }
+    }
+    if (!valid) { addWarning("invalid ELF version requirements; imports keep no provider"); return; }
+    for (const u16 index : repeated) versions.erase(index);
+    for (size_t i = 0; i < dynsymCount_; ++i) {
+        u16 index = 0;
+        if (!memory_.readInt(indices + i * 2, &index)) { addWarning("truncated ELF symbol version table; imports keep no provider"); return; }
+        if (versions.count(index & 0x7fff)) symbols_[dynsymBegin_ + i].version = index & 0x7fff;
+    }
+    neededVersions_ = std::move(versions);
 }
 
 void ElfImage::parseSymbolTables(ByteView file) {
@@ -1080,7 +1188,7 @@ bool ElfImage::stubSlot(Address at, Address* slot, u64* length) const {
         // [bti c] ; adrp x16, page ; ldr x17, [x16, #low] ; add x16, x16, #low ; [autia1716] ; br x17
         const unsigned start = word[0] == 0xd503245f ? 1 : 0;
         const u32 page = word[start], load = word[start + 1], add = word[start + 2];
-        if (format_ == ImageFormat::kMachO64) {
+        if (format_ == ImageFormat::kMachO64 || format_ == ImageFormat::kPe64) {
             i64 distance = static_cast<i64>(((page >> 5) & 0x7ffff) << 2 | ((page >> 29) & 3));
             if (distance & 0x100000) distance -= 0x200000;
             const Address base = (at & ~Address{0xfff}) + (static_cast<u64>(distance) << 12);
@@ -1088,8 +1196,8 @@ bool ElfImage::stubSlot(Address at, Address* slot, u64* length) const {
             if ((page & 0x9f00001f) == 0x90000010 && (load & 0xffc003ff) == 0xf9400210 && add == 0xd61f0200) {
                 *slot = base + ((load >> 10) & 0xfff) * 8; *length = 12; return true;
             }
-            // adrp x17, page ; add x17, x17, #low ; ldr x16, [x17] ; braa x16, x17
-            if ((page & 0x9f00001f) == 0x90000011 && (load & 0xffc003ff) == 0x91000231 && add == 0xf9400230 && word[3] == 0xd71f0a11) {
+            // arm64e: adrp x17, page ; add x17, x17, #low ; ldr x16, [x17] ; braa x16, x17
+            if (format_ == ImageFormat::kMachO64 && (page & 0x9f00001f) == 0x90000011 && (load & 0xffc003ff) == 0x91000231 && add == 0xf9400230 && word[3] == 0xd71f0a11) {
                 *slot = base + ((load >> 10) & 0xfff); *length = 16; return true;
             }
             return false;
@@ -1146,7 +1254,8 @@ void ElfImage::reconstructPlt() {
     };
     const u64 step = format_ == ImageFormat::kMachO64 && arch_ != Arch::kAArch64 ? 2 : arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32 ? 8 : 4;
     const auto search = [&](Address start, u64 size) {
-        for (u64 at = 0; at + (step == 2 ? 6 : 12) <= size;) { const u64 length = name(start + at); at += length ? length : step; }
+        // Stubs are aligned, the first byte of a segment need not be.
+        for (u64 at = (step - start % step) % step; at + (step == 2 ? 6 : 12) <= size;) { const u64 length = name(start + at); at += length ? length : step; }
     };
     if (sections_.empty()) {
         for (const MemorySegment& segment : memory_.segments()) if (segment.executable()) search(segment.start, segment.data.size());

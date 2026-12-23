@@ -4,9 +4,10 @@ Status: implemented in `analysis/exception_metadata.{h,cpp}`, `analysis/cfg.{h,c
 `analysis/code_analyzer{,_state}.{h,cpp}`, `ir/{ir_function.h,lifter.cpp}`,
 `ssa/{ssa_function.h,ssa_function.cpp,ssa_builder.cpp}` and `decompile/c_emitter.cpp`.
 Pinned by the exception host suite (`exception_metadata`) on the linked
-`aarch64`/`x86_64` `cxx_exceptions.cpp` fixtures, and by the pad fixtures in the SSA suite
+`aarch64`/`x86_64` `cxx_exceptions.cpp` fixtures, by the pad fixtures in the SSA suite
 (`checkExceptionEdgeFillsPhi`) and the stage-boundary suite (`stage_pad`), which drive a
-filled pad and an unfilled pad argument through the boundary gates.
+filled pad and an unfilled pad argument through the boundary gates, and by `unwind_semantics`,
+which runs the recovered C beside its C++ source with a throw at every step.
 
 The rule this page protects: **an exception edge never disappears because the structurer
 found a prettier shape.** Where `try`/`catch` reconstruction is unproven, the low-level
@@ -98,25 +99,20 @@ throwing call** — the callee's clobbers included, because the callee may have 
 state before it threw. Values defined after the call in the same block do not reach the
 pad; that is what the phi is for.
 
-### Known approximation: the edge is block-scoped
+### Every edge leaves from one call
 
-`ExceptionCfgEdge` carries no source instruction. The LSDA region carries a start address,
-and `cfg.cpp` resolves it to the blocks with a call inside the range, but the block-level edge does not
-retain the offset. Consequences:
+`ExceptionCfgEdge::calls` names the calls of the block that the protected range covers.
+`separateProtectedCalls` ends a block at each of them, so an edge leaves a block that ends with the one
+call that can throw, and a handler reads the values of that moment.
 
-- the argument is attributed to the block's **first** call, which is the region start when
-  the region starts at the call (the common shape) and an approximation when the region
-  starts later in the same block;
-- a protected region whose start falls outside the analysed cut keeps its edge but has no
-  call left in the block, so the argument is taken from the **block-end** state instead;
-- several call sites in one block that share one pad collapse into one edge (the CFG
-  deduplicates by `(from, to)`), so their states are not distinguished.
-
-This is **sound for dominance**: the filled value's definition dominates the pad on every
-path, which is what the verifier checks. It is **approximate for line accuracy**: when a
-caller wants to know which call could have thrown to a pad, the edge names the block, and
-`ExceptionRegion::start` remains the authority in the metadata. It is not a claim about
-which register value is live across the unwinder, only a well-formed join.
+- The unwinder writes the registers that carry the exception and its selector. Every pad starts by leaving
+  them undefined, and the text shows them as `op_exception_object()` and `op_exception_selector()`.
+- A pad that ordinary code also enters, with other values in those registers, gets that start as a block of
+  its own.
+- On x86 the unwinder drops arguments that were pushed for the call (`DW_CFA_GNU_args_size`). Such an edge
+  enters the pad through a block that moves the stack pointer up.
+- A range without a decoded call keeps its edge on the last piece of its block, with the state at the end of
+  that block.
 
 ## Explicitly unproven
 

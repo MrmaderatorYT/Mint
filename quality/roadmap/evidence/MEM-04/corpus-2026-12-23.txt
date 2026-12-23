@@ -1,0 +1,61 @@
+Up to 300 functions of each stripped program, spread over the whole file (2026-12-23).
+
+== Loads from the own frame whose store is known, with one part of the model switched off at a time
+   rule = everything on; nosave, noframe, noalloc, nocapture = without that part; nocontract = without library contracts
+googletest-aarch64-stripped.elf    rule         functions 342 loads 5181 | own frame 2726 known 1300 | of them saved registers 1366 known 1273, never stored by offset 608
+googletest-aarch64-stripped.elf    nosave       functions 342 loads 5181 | own frame 2726 known 694 | of them saved registers 1366 known 667, never stored by offset 608
+googletest-aarch64-stripped.elf    noframe      functions 343 loads 5196 | own frame 2740 known 1265 | of them saved registers 1378 known 1265, never stored by offset 610
+googletest-aarch64-stripped.elf    noalloc      functions 342 loads 5181 | own frame 2726 known 1301 | of them saved registers 1366 known 1273, never stored by offset 608
+googletest-aarch64-stripped.elf    nocapture    functions 342 loads 5181 | own frame 2726 known 1276 | of them saved registers 1366 known 1271, never stored by offset 608
+googletest-aarch64-stripped.elf    nocontract   functions 342 loads 5181 | own frame 2726 known 1254 | of them saved registers 1366 known 1253, never stored by offset 608
+googletest-x86_64-stripped.elf     rule         functions 336 loads 5162 | own frame 2507 known 1045 | of them saved registers 1064 known 958, never stored by offset 432
+googletest-x86_64-stripped.elf     nosave       functions 336 loads 5162 | own frame 2507 known 644 | of them saved registers 1064 known 557, never stored by offset 432
+googletest-x86_64-stripped.elf     noframe      functions 338 loads 5185 | own frame 2522 known 962 | of them saved registers 1073 known 931, never stored by offset 434
+googletest-x86_64-stripped.elf     noalloc      functions 336 loads 5162 | own frame 2507 known 1044 | of them saved registers 1064 known 962, never stored by offset 432
+googletest-x86_64-stripped.elf     nocapture    functions 336 loads 5162 | own frame 2507 known 1023 | of them saved registers 1064 known 945, never stored by offset 432
+googletest-x86_64-stripped.elf     nocontract   functions 336 loads 5162 | own frame 2507 known 1008 | of them saved registers 1064 known 948, never stored by offset 432
+lua-aarch64-stripped.elf           rule         functions 391 loads 5640 | own frame 2237 known 1725 | of them saved registers 1799 known 1697, never stored by offset 164
+lua-aarch64-stripped.elf           nosave       functions 391 loads 5640 | own frame 2237 known 1363 | of them saved registers 1799 known 1340, never stored by offset 164
+lua-aarch64-stripped.elf           noframe      functions 391 loads 5640 | own frame 2237 known 1691 | of them saved registers 1799 known 1680, never stored by offset 164
+lua-aarch64-stripped.elf           noalloc      functions 391 loads 5640 | own frame 2237 known 1725 | of them saved registers 1799 known 1697, never stored by offset 164
+lua-aarch64-stripped.elf           nocapture    functions 391 loads 5640 | own frame 2237 known 1721 | of them saved registers 1799 known 1695, never stored by offset 164
+lua-aarch64-stripped.elf           nocontract   functions 391 loads 5640 | own frame 2237 known 1725 | of them saved registers 1799 known 1697, never stored by offset 164
+lua-x86_64-stripped.elf            rule         functions 388 loads 6021 | own frame 2072 known 1346 | of them saved registers 1500 known 1237, never stored by offset 118
+lua-x86_64-stripped.elf            nosave       functions 388 loads 6021 | own frame 2072 known 1182 | of them saved registers 1500 known 1073, never stored by offset 118
+lua-x86_64-stripped.elf            noframe      functions 388 loads 6021 | own frame 2072 known 1201 | of them saved registers 1500 known 1173, never stored by offset 118
+lua-x86_64-stripped.elf            noalloc      functions 388 loads 6021 | own frame 2072 known 1346 | of them saved registers 1500 known 1237, never stored by offset 118
+lua-x86_64-stripped.elf            nocapture    functions 388 loads 6021 | own frame 2072 known 1316 | of them saved registers 1500 known 1223, never stored by offset 118
+lua-x86_64-stripped.elf            nocontract   functions 389 loads 6031 | own frame 2079 known 1329 | of them saved registers 1505 known 1241, never stored by offset 118
+
+== What other rules would add (before the rule for saved registers existed)
+   save = nothing reaches a saved register; frame = nothing reaches the frame at all; below = nothing reaches what lies below the lowest given address
+googletest-aarch64 none   own frame 2726 known 694 | of them saved registers 1366 known 667, never stored by offset 608
+googletest-aarch64 save   own frame 2726 known 1264 | of them saved registers 1366 known 1237, never stored by offset 608
+googletest-aarch64 frame  own frame 2726 known 1628 | of them saved registers 1366 known 1350, never stored by offset 608
+googletest-aarch64 below  own frame 2726 known 763 | of them saved registers 1366 known 716, never stored by offset 608
+googletest-x86_64 none   own frame 2507 known 644 | of them saved registers 1064 known 557, never stored by offset 432
+googletest-x86_64 save   own frame 2507 known 1052 | of them saved registers 1064 known 965, never stored by offset 432
+googletest-x86_64 frame  own frame 2508 known 1396 | of them saved registers 1064 known 1022, never stored by offset 433
+googletest-x86_64 below  own frame 2507 known 644 | of them saved registers 1064 known 557, never stored by offset 432
+lua-aarch64 none   own frame 2237 known 1363 | of them saved registers 1799 known 1340, never stored by offset 164
+lua-aarch64 save   own frame 2237 known 1713 | of them saved registers 1799 known 1690, never stored by offset 164
+lua-aarch64 frame  own frame 2239 known 1884 | of them saved registers 1800 known 1764, never stored by offset 165
+lua-aarch64 below  own frame 2237 known 1388 | of them saved registers 1799 known 1350, never stored by offset 164
+lua-x86_64 none   own frame 2072 known 1182 | of them saved registers 1500 known 1073, never stored by offset 118
+lua-x86_64 save   own frame 2007 known 1440 | of them saved registers 1447 known 1336, never stored by offset 115
+lua-x86_64 frame  own frame 2009 known 1749 | of them saved registers 1448 known 1405, never stored by offset 116
+lua-x86_64 below  own frame 2072 known 1182 | of them saved registers 1500 known 1073, never stored by offset 118
+
+== Strict analysis and model
+googletest-aarch64-stripped.elf strict: functions 343 (no model 0) calls 2561 known 8 (clean 8) reachable 0 unknown 2553 contracts 0 | loads 5196 exact 45 merged 0 agreed 45 assumed 0
+googletest-aarch64-stripped.elf model : functions 342 (no model 1) calls 2553 known 920 (clean 107) reachable 1633 unknown 0 contracts 1011 | loads 5181 exact 1300 merged 0 agreed 1300 assumed 1255
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 2 loads 0
+googletest-x86_64-stripped.elf strict: functions 338 (no model 0) calls 2448 known 4 (clean 0) reachable 0 unknown 2444 contracts 0 | loads 5185 exact 54 merged 4 agreed 54 assumed 0
+googletest-x86_64-stripped.elf model : functions 336 (no model 2) calls 2430 known 847 (clean 103) reachable 1583 unknown 0 contracts 953 | loads 5162 exact 1038 merged 8 agreed 1038 assumed 984
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 0 loads 0
+lua-aarch64-stripped.elf strict: functions 391 (no model 0) calls 2202 known 103 (clean 95) reachable 0 unknown 2099 contracts 0 | loads 5640 exact 91 merged 0 agreed 91 assumed 0
+lua-aarch64-stripped.elf model : functions 391 (no model 0) calls 2202 known 343 (clean 243) reachable 1859 unknown 0 contracts 191 | loads 5640 exact 1723 merged 3 agreed 1723 assumed 1632
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 78 loads 0
+lua-x86_64-stripped.elf strict: functions 389 (no model 0) calls 2285 known 54 (clean 0) reachable 0 unknown 2231 contracts 0 | loads 6031 exact 66 merged 0 agreed 66 assumed 0
+lua-x86_64-stripped.elf model : functions 388 (no model 1) calls 2283 known 356 (clean 260) reachable 1927 unknown 0 contracts 213 | loads 6021 exact 1339 merged 7 agreed 1339 assumed 1258
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 0 loads 15

@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <array>
 
@@ -51,6 +52,9 @@ struct ElfSymbol {
     /// expect from the function list.
     bool fromDynsym = false;
 
+    /// Position of the needed version in the version table, 0 when the symbol has none.
+    u16 version = 0;
+
     bool isFunction() const {
         return type == elf::kSttFunc || type == elf::kSttGnuIFunc;
     }
@@ -78,6 +82,9 @@ struct ElfRelocation {
     u32 symbolIndex = 0;
     i64 addend = 0;
     std::string symbolName;  ///< Empty for relative relocations.
+    /// Position in neededLibraries() plus one when the container binds the symbol to one library
+    /// (PE imports, Mach-O two-level names). 0 when it leaves the provider open.
+    u32 library = 0;
 
     /// Where the relocation was found. Packed and RELR relocations are the norm
     /// in modern Android libraries, and knowing which encoding a library uses
@@ -99,6 +106,15 @@ struct PeCodeViewRecord {
     std::array<u8, 16> guid{};
     u32 age = 0;
     std::string path; // Display only; never followed automatically.
+};
+
+/// One import as the container itself binds it. No field is a guess from the name: `library`
+/// stays empty when the format leaves the provider open, as an ELF symbol without a version does.
+struct ImportBinding {
+    std::string name;     ///< Symbol name as stored; see ElfImage::sourceName.
+    std::string library;  ///< ELF version-need file, PE DLL name or Mach-O install name.
+    std::string version;  ///< ELF symbol version. The other formats have none.
+    Address slot = 0;     ///< The pointer the loader fills.
 };
 
 struct AddressInterval {
@@ -212,6 +228,13 @@ public:
     /// Mach-O re-exports ("libother.dylib!_name"). Such an export has no address here.
     const std::unordered_map<std::string, std::string>& exportForwarders() const { return exportForwarders_; }
 
+    /// The import whose address the loader writes to `slot`. False when the slot is edited, has two
+    /// records that disagree, holds an address inside the import or names a symbol this image defines.
+    bool importAt(Address slot, ImportBinding* out) const;
+    /// The import a direct call to `target` reaches, read from the instructions of the stub there.
+    /// A name recovered only from the order of the stubs does not qualify.
+    bool importedCallee(Address target, ImportBinding* out) const;
+
     /// The source-level name of an external symbol: Mach-O puts one underscore before every C name.
     std::string sourceName(const std::string& symbol) const {
         return format_ == ImageFormat::kMachO64 && symbol.size() > 1 && symbol[0] == '_' ? symbol.substr(1) : symbol;
@@ -286,6 +309,9 @@ private:
     /// `length` receives the bytes of the stub.
     bool stubSlot(Address at, Address* slot, u64* length) const;
 
+    /// DT_VERSYM and DT_VERNEED: which library and version each dynamic symbol needs.
+    void readSymbolVersions();
+
     /// Reads a symbol table of `count` entries and appends to symbols_.
     void readSymbolTable(ByteView table, ByteView strings, bool fromDynsym);
 
@@ -349,6 +375,8 @@ private:
     /// symbol without a second parse.
     size_t dynsymBegin_ = 0;
     size_t dynsymCount_ = 0;
+    /// Version index to the library file and the version name the image asks for.
+    std::unordered_map<u16, std::pair<std::string, std::string>> neededVersions_;
 
     std::unordered_map<std::string, size_t> symbolByName_;
     std::unordered_map<Address, size_t> exactSymbolByAddress_;
@@ -361,6 +389,8 @@ private:
 
     /// Patch address to relocation, for resolvePointer().
     std::unordered_map<Address, size_t> relocationByOffset_;
+    /// Slots named by two symbol records that disagree.
+    std::unordered_set<Address> contestedSlots_;
 
     u64 pltStride_ = 0;
 

@@ -468,6 +468,48 @@ void controlFlow(Arch arch){
     auto m=analyze(f,functions);auto body=bodies[0x2000];const auto original=body->blocks[1].start;body->blocks[1].start+=4;
     require(!m.matches(f),"callee block-address mutation invalidates semantic fingerprint");body->blocks[1].start=original;
     body->blocks[1].phis.push_back(999);require(!m.matches(f),"callee block-phi interpretation is covered by semantic fingerprint");
+    // Lifted code has no branch where one block runs into the next. Code that runs off the body is not that case.
+    for(bool next:{true,false}){
+        Fixture runs(arch,0x2000,3);runs.ir.blocks[0].successors={1,2};
+        runs.block(0);runs.op(MintOp::kCondBranch,{},runs.condition(),runs.constant(runs.ir.blocks[2].start));
+        runs.block(1);runs.store(runs.constant(0x5000),runs.constant(9));if(next)runs.ir.blocks[1].successors={2};
+        runs.block(2);runs.ret();bodies[0x2000]=std::make_shared<SsaFunction>(runs.finish());
+        const auto effect=analyze(f,functions).calls[0];require(effect.complete()==next&&(next||effect.reason==MemorySummaryReason::kUnmodeledEffect),"a block without a transfer runs into its only successor or leaves the body unknown");
+    }
+}
+// A landing pad runs after a callee stopped somewhere in its body, so nothing a caller stored is a fact there.
+void exceptionPads(Arch arch){
+    Bodies bodies;const auto functions=resolver(bodies);bodies[0x3000]=pure(arch,0x3000);
+    const Varnode result=abiResultRegisters(arch).front();
+    const Varnode saved=Varnode::reg(arch==Arch::kAArch64?arm64::kXn(19):arch==Arch::kArm32||arch==Arch::kThumb?arm32::kRn(4):arch==Arch::kRiscV32||arch==Arch::kRiscV64?riscv::kXn(8):x86::kRbx,result.size);
+    // Block 0 ends with the call: it goes on in block 2 or lands in block 1.
+    const auto protect=[&](Fixture& f){f.call(0x3000);f.ir.blocks[0].successors={2};f.ir.blocks[0].exceptionSuccessors.push_back({1,{},{{f.ir.insns.back().address}}});};
+    const auto pad=[&](Fixture& f){f.block(1);f.op(MintOp::kUndefined,result);};
+    for(bool writes:{false,true}){
+        Fixture f(arch,0x1000,4);f.ir.blocks[1].successors={3};f.ir.blocks[2].successors={3};
+        f.block(0);if(f.x86())f.op(MintOp::kCopy,f.sp(),f.constant(0x800000));f.store(f.constant(0x4000),f.constant(1));const u32 first=static_cast<u32>(f.ir.insns.size())-1;protect(f);
+        pad(f);u32 second=0;if(writes){f.store(f.constant(0x4000),f.constant(2));second=static_cast<u32>(f.ir.insns.size())-1;}f.branch(3);
+        f.block(2);f.load(f.constant(0x4000));f.branch(3);f.block(3);f.load(f.constant(0x4000));f.ret();
+        const auto ssa=f.finish();const auto m=analyze(ssa,functions);const auto& joined=lastLoad(m);
+        const auto normal=std::find_if(m.accesses.begin(),m.accesses.end(),[](const auto& a){return !a.store;});
+        require(normal->reachingStore!=kNoValue,"the store survives a clean callee that returned");
+        require(joined.reachingStore==kNoValue,"a handler's path never proves the store before the call");
+        if(!writes){require(joined.reachingPhi==kNoValue,"a silent handler leaves the bytes unknown");continue;}
+        require(joined.reachingPhi!=kNoValue&&m.phis[joined.reachingPhi].stores.size()==2&&m.phis[joined.reachingPhi].agreedValue==kNoValue,"both definitions reach the join");
+        for(u32 store:m.phis[joined.reachingPhi].stores)require(ssa.insns[store].address==f.ir.insns[first].address||ssa.insns[store].address==f.ir.insns[second].address,"the join names the two stores");
+    }
+    for(Address written:{0x4000,0x5000}){
+        Fixture f(arch,0x2000,3);f.block(0);protect(f);pad(f);f.store(f.constant(written),f.constant(9));f.ret();f.block(2);f.ret();
+        bodies[0x2000]=std::make_shared<SsaFunction>(f.finish());const auto m=analyze(caller(arch,0x2000),functions);
+        require(m.calls[0].complete()&&std::any_of(m.calls[0].writes.begin(),m.calls[0].writes.end(),[&](const auto& w){return w.address.kind==MemoryBaseKind::kAbsolute&&w.address.absolute==written;}),"a write inside a handler belongs to the summary");
+        require((lastLoad(m).reachingStore!=kNoValue)==(written==0x5000),"the caller loses exactly the bytes the handler writes");
+    }
+    for(bool restores:{true,false}){
+        Fixture f(arch,0x2000,3);f.block(0);const auto before=f.temp();f.op(MintOp::kCopy,before,saved);f.op(MintOp::kCopy,saved,f.constant(0x4000));protect(f);
+        pad(f);if(restores)f.op(MintOp::kCopy,saved,before);f.ret();f.block(2);f.op(MintOp::kCopy,saved,before);f.ret();
+        bodies[0x2000]=std::make_shared<SsaFunction>(f.finish());const auto m=analyze(caller(arch,0x2000),functions);
+        require(m.calls[0].complete()==restores&&(restores||m.calls[0].reason==MemorySummaryReason::kReturnContract),"a return through a handler keeps the preserved registers or proves nothing");
+    }
 }
 void summaryLattice(Arch arch){
     Bodies bodies;const auto functions=resolver(bodies);
@@ -637,4 +679,4 @@ void bounds(){
     }
 }
 }
-int main(){for(auto arch:{Arch::kAArch64,Arch::kX86_64,Arch::kRiscV32,Arch::kRiscV64,Arch::kArm32,Arch::kThumb,Arch::kX86_32}){effects(arch);staleFactRetention(arch);transitive(arch);recursion(arch);barriersAndBindings(arch);typesAndEmitter(arch);hiddenRegisters(arch);controlFlow(arch);summaryLattice(arch);boundedFixedPoint(arch);if(arch==Arch::kX86_32||arch==Arch::kX86_64)x86Stack(arch);}bounds();std::cout<<checks<<" interprocedural memory checks passed\n";}
+int main(){for(auto arch:{Arch::kAArch64,Arch::kX86_64,Arch::kRiscV32,Arch::kRiscV64,Arch::kArm32,Arch::kThumb,Arch::kX86_32}){effects(arch);staleFactRetention(arch);transitive(arch);recursion(arch);barriersAndBindings(arch);typesAndEmitter(arch);hiddenRegisters(arch);controlFlow(arch);exceptionPads(arch);summaryLattice(arch);boundedFixedPoint(arch);if(arch==Arch::kX86_32||arch==Arch::kX86_64)x86Stack(arch);}bounds();std::cout<<checks<<" interprocedural memory checks passed\n";}

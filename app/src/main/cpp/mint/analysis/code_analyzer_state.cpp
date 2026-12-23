@@ -458,6 +458,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (owned.count(address) == 0) continue; // neighbours are followed by their own body
             if (!reached.insert(address).second) continue;
             const InsnRecord& record = *prepared.code_.find(address);
+            if ((record.flow == FlowKind::kJump || record.flow == FlowKind::kCondJump) && record.hasKnownTarget()) prepared.noteImportThunk(image, record.target);
             switch (record.flow) {
                 case FlowKind::kNormal: case FlowKind::kCondReturn: follow(record.next()); break;
                 case FlowKind::kCondJump:
@@ -529,7 +530,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     prepared.stats_.reachedInstructionLimit = state.reachedInstructionLimit ? 1 : 0;
     prepared.hasState_ = true;
     prepared.buildIndexes();
-    prepared.classifyEntries();
+    prepared.classifyEntries(image);
     status = disassembler_.open(image.arch());
     if (!status.ok()) return status;
     adoptState(std::move(prepared));
@@ -743,7 +744,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     prepared.hasState_ = true;
     prepared.discardedSwitchProposals_ = discardedSwitchProposals_;
     prepared.buildIndexes();
-    prepared.classifyEntries();
+    prepared.classifyEntries(image);
     // The inherited list is already canonical, but publishing is the contract, not
     // the copy: this keeps an incremental result ordered the same way.
     prepared.publishWarnings();

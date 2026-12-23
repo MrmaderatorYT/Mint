@@ -116,6 +116,10 @@ struct Function {
     /// Proved by deriveNoReturn(); false means "not proved". Re-derived on restore.
     bool noReturn = false;
 
+    /// Bytes of its stack arguments this function removes when it returns, on 32-bit x86.
+    /// Set by deriveRemovedArguments() and re-derived on restore.
+    u16 removedArguments = 0;
+
     /// Bytes that failed to decode inside the function's span, which usually means
     /// data inlined into code.
     u32 undecodableSites = 0;

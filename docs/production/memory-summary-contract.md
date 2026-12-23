@@ -1,4 +1,4 @@
-# Call summary contract (MEM-01)
+# Call summary contract of the strict analysis (MEM-01)
 
 Status: implemented in `app/src/main/cpp/mint/ir/memory_analysis.{h,cpp}`, pinned by
 `memory/effects host suites` (`interprocedural_memory_effects`, `memory_phi_semantics`).
@@ -7,6 +7,9 @@ The optional interprocedural memory model keeps caller-side memory facts across 
 native body. That only works if a callee summary is a real value of a real lattice with a
 documented entry value, join, escape rule and return rule. This page is the contract; the
 header carries the same text next to the type.
+
+It covers what the code proves. The model that also trusts the calling convention and library
+contracts is a separate analysis: [memory-effect-model.md](memory-effect-model.md).
 
 ## Lattice
 
@@ -17,9 +20,10 @@ A caller-visible summary of one callee is a `MemorySummaryState`, ordered by inf
 | `kUnknown` | bottom/entry value: the write set is not a fact, the consumer widens |
 | `kClean`   | a validated may-write set that is empty                        |
 | `kWrites`  | a validated, non-empty may-write set                           |
+| `kReachable` | convention model only: anything the callee can name may change, nothing else |
 
-`MemoryCallEffect.complete()` is exactly `state != kUnknown`. `writes` is meaningful only
-when the state is known.
+`MemoryCallEffect.complete()` is true for `kClean` and `kWrites`. `writes` is the whole write set
+only then.
 
 `MemorySummaryReason` records why a summary stayed `kUnknown`: `kNoBody`, `kUnrootedWrite`,
 `kUnmodeledEffect`, `kReturnContract`, `kBudget`, `kNotConverged`. A reason is `kNone`
@@ -163,7 +167,7 @@ comparison fails when invalidation is switched off.
 
 ## Limits
 
-General points-to, heap objects, ownership, private stack frames and value propagation
-through summarized writes are still out of scope. A pointer written into summarized memory
-records the destination bytes only, not the new alias. `kClean` says nothing about effects
-outside ordinary modeled memory (syscalls, MMIO, thread stacks).
+General points-to, ownership and value propagation through summarized writes are out of scope.
+Heap objects and private stack frames belong to the convention model. A pointer written into
+summarized memory records the destination bytes only, not the new alias. `kClean` says nothing
+about effects outside ordinary modeled memory (syscalls, MMIO, thread stacks).

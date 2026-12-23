@@ -8,140 +8,15 @@
 #include <set>
 #include <sstream>
 #include <tuple>
-#include "mint/ir/registers.h"
 #include "mint/ir/dominance.h"
-#include "mint/plugin/architecture_bridge.h"
+#include "mint/ir/memory_effects.h"
+#include "mint/ir/memory_model.h"
+#include "mint/ir/registers.h"
 
 namespace mint {
+using namespace memory;
 namespace {
-bool same(const MemoryAddress& a,const MemoryAddress& b) {
-    return std::tie(a.kind,a.base,a.absolute,a.offset,a.pointerWidth)==std::tie(b.kind,b.base,b.absolute,b.offset,b.pointerWidth);
-}
-u8 pointerWidth(Arch arch) {MintArchitectureSemanticsV2 abi{};if(architecturePluginAbi(arch,&abi))return abi.pointer_size;return arch==Arch::kX86_32||arch==Arch::kArm32||arch==Arch::kThumb||arch==Arch::kRiscV32 ? 4 : 8;}
-u64 stackOffset(Arch arch) {
-    MintArchitectureSemanticsV2 abi{};if(architecturePluginAbi(arch,&abi))return abi.stack_pointer_offset;
-    if(arch==Arch::kAArch64)return arm64::kSp;
-    if(arch==Arch::kArm32||arch==Arch::kThumb)return arm32::kSp;
-    if(arch==Arch::kRiscV32||arch==Arch::kRiscV64)return riscv::kSp;
-    return x86::kRsp;
-}
-i64 signedBits(u64 bits,u8 width) {
-    if(width<8) {const unsigned n=width*8;const u64 mask=(u64{1}<<n)-1;bits&=mask;if(bits&(u64{1}<<(n-1)))bits|=~mask;}
-    return bits<=u64(std::numeric_limits<i64>::max()) ? static_cast<i64>(bits) : -1-static_cast<i64>(~bits);
-}
-bool add(i64 a,i64 b,i64* out) {
-    if((b>0&&a>std::numeric_limits<i64>::max()-b)||(b<0&&a<std::numeric_limits<i64>::min()-b))return false;
-    *out=a+b;return true;
-}
-MemoryAddress unknown() {return {};}
-bool boundedGraph(const SsaFunction& function) {
-    if(function.values.size()>250000 || function.insns.size()>250000 || function.phis.size()>250000 || function.blocks.size()>25000)return false;
-    size_t links=0;
-    auto take=[&](size_t count){if(count>4000000-links)return false;links+=count;return true;};
-    for(const auto& insn:function.insns)if(insn.switchCases.size()>256||!validCallInputs(insn.op,insn.callInputs.size())||!take(insn.clobbers.size()+3+insn.switchCases.size()*2+insn.callInputs.size()))return false;
-    for(const auto& phi:function.phis)if(!take(phi.args.size()))return false;
-    for(const auto& block:function.blocks)if(!take(block.successors.size())||!take(block.predecessors.size())||!take(block.phis.size()))return false;
-    return true;
-}
-u64 fingerprint(const SsaFunction& function) {
-    u64 hash=1469598103934665603ull;
-    auto mix=[&](u64 value){for(unsigned n=0;n<8;++n){hash^=u8(value>>(n*8));hash*=1099511628211ull;}};
-    mix(function.entry);mix(static_cast<u8>(function.arch));mix(static_cast<u8>(function.byteOrder));
-    mix(function.values.size());mix(function.insns.size());mix(function.phis.size());mix(function.blocks.size());
-    for(const auto& value:function.values){mix(static_cast<u8>(value.def));mix(value.defIndex);mix(static_cast<u8>(value.storage.space));mix(value.storage.offset);mix(value.storage.size);}
-    for(const auto& insn:function.insns){mix(static_cast<u8>(insn.op));mix(insn.dest);for(auto use:insn.use)mix(use);mix(insn.dead);mix(insn.block);mix(insn.laneWidth);mix(insn.clobbers.size());for(auto clobber:insn.clobbers)mix(clobber);mix(insn.switchCases.size());for(const auto& item:insn.switchCases){mix(item.value);mix(item.target);}mix(insn.callInputs.size());for(auto input:insn.callInputs)mix(input);}
-    for(const auto& phi:function.phis){mix(phi.dest);mix(phi.block);mix(phi.dead);mix(phi.args.size());for(auto arg:phi.args)mix(arg);}
-    for(const auto& block:function.blocks){mix(block.id);mix(block.start);mix(block.firstInsn);mix(block.insnCount);mix(block.phis.size());for(auto phi:block.phis)mix(phi);mix(block.successors.size());for(auto successor:block.successors)mix(successor);mix(block.predecessors.size());for(auto predecessor:block.predecessors)mix(predecessor);}
-    return hash;
-}
-bool readMemory(MintOp op){return op==MintOp::kLoad||op==MintOp::kVectorLoad;}
-bool writeMemory(MintOp op){return op==MintOp::kStore||op==MintOp::kVectorStore;}
-bool barrier(MintOp op){return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||op==MintOp::kMemoryFence||isAtomicMemory(op);}
-struct Slot {
-    MemoryAddress address;u8 width;
-    bool operator==(const Slot& other)const {return width==other.width && same(address,other.address);}
-    bool operator<(const Slot& other)const {
-        return std::tie(address.kind,address.base,address.absolute,address.offset,address.pointerWidth,width)<std::tie(other.address.kind,other.address.base,other.address.absolute,other.address.offset,other.address.pointerWidth,other.width);
-    }
-};
-using Definitions=std::vector<u32>;
 using State=std::map<Slot,Definitions>;
-SsaId agreedValue(const SsaFunction& function,const Definitions& definitions) {
-    SsaId value=kNoValue;
-    for(auto definition:definitions) {
-        if(definition>=function.insns.size())return kNoValue;
-        const auto& store=function.insns[definition];
-        if(!writeMemory(store.op)||store.use[1]>=function.values.size())return kNoValue;
-        if(value==kNoValue)value=store.use[1];else if(value!=store.use[1])return kNoValue;
-    }
-    return value;
-}
-MemoryAddress evaluate(const SsaFunction& function,SsaId id,const std::vector<MemoryAddress>& facts,const std::vector<u8>& resolved) {
-    const auto& value=function.values[id];const u8 width=pointerWidth(function.arch);
-    if(value.def==SsaDef::kConstant && value.storage.size<=8)return {MemoryBaseKind::kAbsolute,kNoValue,value.storage.offset & (value.storage.size<8 ? ((u64{1}<<(value.storage.size*8))-1) : ~u64{0}),0,width};
-    if(value.def==SsaDef::kEntry) {
-        if(value.storage.size!=width)return unknown();
-        return {value.storage.isRegister()&&value.storage.offset==stackOffset(function.arch) ? MemoryBaseKind::kEntryStack : MemoryBaseKind::kSymbolic,id,0,0,width};
-    }
-    if(value.def==SsaDef::kPhi) {
-        if(value.defIndex>=function.phis.size() || function.phis[value.defIndex].dead)return unknown();
-        MemoryAddress fact;bool first=true;
-        for(auto arg:function.phis[value.defIndex].args) {
-            if(arg>=facts.size())return unknown();if(!resolved[arg])continue;
-            if(first){fact=facts[arg];first=false;}else if(!same(fact,facts[arg]))return unknown();
-        }
-        return first ? unknown() : fact;
-    }
-    if(value.defIndex>=function.insns.size())return unknown();
-    const auto& insn=function.insns[value.defIndex];if(insn.dead)return unknown();
-    // Results of loads/calls are distinct symbolic SSA pointer roots when used
-    // as addresses. Different roots remain possible aliases, never heap objects.
-    if(insn.op==MintOp::kLoad || insn.op==MintOp::kAtomicLoad || isAtomicRmw(insn.op) || insn.op==MintOp::kCall || insn.op==MintOp::kCallInd) {
-        if(value.storage.size!=width)return unknown();
-        return {MemoryBaseKind::kSymbolic,id,0,0,width};
-    }
-    if(insn.dest!=id || insn.use[0]>=facts.size())return unknown();
-    const auto a=facts[insn.use[0]];
-    if(insn.op==MintOp::kCopy)return value.storage.size==function.values[insn.use[0]].storage.size ? a : unknown();
-    if(insn.op==MintOp::kSelect && insn.use[1]<facts.size() && insn.use[2]<facts.size()) {
-        if(a.kind==MemoryBaseKind::kAbsolute)return facts[insn.use[a.absolute ? 1 : 2]];
-        return same(facts[insn.use[1]],facts[insn.use[2]]) ? facts[insn.use[1]] : unknown();
-    }
-    if((insn.op!=MintOp::kAdd && insn.op!=MintOp::kSub)||insn.use[1]>=facts.size() || value.storage.size!=width)return unknown();
-    const auto b=facts[insn.use[1]];auto base=a,delta=b;
-    if(insn.op==MintOp::kAdd && a.kind==MemoryBaseKind::kAbsolute && b.kind!=MemoryBaseKind::kAbsolute){base=b;delta=a;}
-    if(delta.kind!=MemoryBaseKind::kAbsolute || !base.exact())return unknown();
-    if(base.kind==MemoryBaseKind::kAbsolute) {
-        base.absolute=insn.op==MintOp::kSub ? base.absolute-delta.absolute : base.absolute+delta.absolute;
-        if(width==4)base.absolute&=0xffffffffu;return base;
-    }
-    i64 displacement=signedBits(delta.absolute,width);
-    if(insn.op==MintOp::kSub) {if(displacement==std::numeric_limits<i64>::min())return unknown();displacement=-displacement;}
-    if(!add(base.offset,displacement,&base.offset) || base.offset < -16*1024*1024 || base.offset > 16*1024*1024)return unknown();
-    return base;
-}
-Status addressFacts(const SsaFunction& function,std::vector<MemoryAddress>* facts,size_t* sharedWork=nullptr) {
-    facts->assign(function.values.size(),{});
-    std::vector<u8> resolved(function.values.size(),0),queued(function.values.size(),1);
-    std::vector<std::vector<SsaId>> users(function.values.size());std::deque<SsaId> queue;
-    for(SsaId id=0;id<function.values.size();++id) {
-        const auto& v=function.values[id];if(!v.storage.size || v.storage.size>16)return Status::error(ErrorCode::kBadFormat,"invalid general memory value width");
-        queue.push_back(id);
-        if(v.def==SsaDef::kInsn && v.defIndex<function.insns.size())for(auto use:function.insns[v.defIndex].use)if(use<users.size())users[use].push_back(id);
-        if(v.def==SsaDef::kPhi && v.defIndex<function.phis.size())for(auto use:function.phis[v.defIndex].args)if(use<users.size())users[use].push_back(id);
-    }
-    size_t work=0;
-    while(!queue.empty()) {
-        if(++work>4000000 || (sharedWork&&++*sharedWork>2000000))return Status::error(ErrorCode::kTooLarge,"general memory address convergence limit");
-        auto id=queue.front();queue.pop_front();queued[id]=0;
-        const auto next=evaluate(function,id,*facts,resolved);
-        if(resolved[id] && same(next,(*facts)[id]))continue;
-        (*facts)[id]=next;resolved[id]=1;
-        for(auto user:users[id])if(!queued[user]){queue.push_back(user);queued[user]=1;}
-    }
-    return Status::success();
-}
-
 // Summaries describe writes in ordinary modeled memory, not source-level
 // purity or operating-system effects. A pointer parameter is identified by its
 // physical live-in register, avoiding a guessed source calling convention.
@@ -194,8 +69,14 @@ static CallSummary unknownSummary(MemorySummaryReason reason) {
 }
 struct CallContext {
     const SsaFunction& function;const std::vector<MemoryAddress>& facts;Dominance dominance;std::vector<u8> priorEffects;
-    CallContext(const SsaFunction& f,const std::vector<MemoryAddress>& a):function(f),facts(a) {
-        std::vector<std::vector<u32>> edges;for(const auto& block:f.blocks)edges.push_back(block.successors);dominance=computeDominance(edges);
+    std::vector<u8> pads; // Entered by unwinding from an unknown point of a block.
+    CallContext(const SsaFunction& f,const std::vector<MemoryAddress>& a):function(f),facts(a),pads(f.blocks.size(),0) {
+        std::vector<std::vector<u32>> edges;
+        for(const auto& block:f.blocks) {
+            edges.push_back(block.successors);
+            for(const auto& edge:block.exceptionSuccessors){edges.back().push_back(edge.target);if(!unwindsAtEnd(f,block,edge))pads[edge.target]=1;}
+        }
+        dominance=computeDominance(edges);
         std::vector<u8> incoming(f.blocks.size(),0),hasEffect(f.blocks.size(),0),processed(f.blocks.size(),0),queued(f.blocks.size(),0);
         for(const auto& block:f.blocks)for(u32 i=block.firstInsn;i<block.firstInsn+block.insnCount;++i) {
             const auto& insn=f.insns[i];if(!insn.dead&&(insn.op==MintOp::kCall||insn.op==MintOp::kCallInd||insn.op==MintOp::kIntrinsic))hasEffect[block.id]=1;
@@ -203,11 +84,12 @@ struct CallContext {
         std::deque<u32> queue;if(!f.blocks.empty()){queue.push_back(0);queued[0]=1;}
         while(!queue.empty()) {
             const auto block=queue.front();queue.pop_front();queued[block]=0;processed[block]=1;
-            for(auto successor:f.blocks[block].successors) {
-                const bool next=incoming[block]||hasEffect[block];
+            const auto pass=[&](u32 successor,bool next) {
                 const bool changed=next&&!incoming[successor];incoming[successor]|=next;
                 if((changed||!processed[successor])&&!queued[successor]){queued[successor]=1;queue.push_back(successor);}
-            }
+            };
+            for(auto successor:f.blocks[block].successors)pass(successor,incoming[block]||hasEffect[block]);
+            for(const auto& edge:f.blocks[block].exceptionSuccessors)pass(edge.target,true);
         }
         priorEffects.assign(f.insns.size(),0);
         for(const auto& block:f.blocks) {
@@ -246,14 +128,6 @@ private:
     };
     std::map<Address,Cache> cache_;
     size_t values_=0,instructions_=0,work_=0;
-    static bool directTarget(const SsaFunction& function,u32 index,Address* result) {
-        const auto& insn=function.insns[index];
-        if(insn.op!=MintOp::kCall || insn.use[0]>=function.values.size())return false;
-        const auto& target=function.values[insn.use[0]];
-        if(target.def!=SsaDef::kConstant || !target.storage.isConstant() || target.storage.size>8)return false;
-        if((function.arch==Arch::kX86_32||function.arch==Arch::kX86_64)&&target.storage.size!=pointerWidth(function.arch))return false;
-        *result=target.storage.offset;return true;
-    }
     MemoryCallEffect instantiate(const CallContext& context,u32 index,Address target,const CallSummary& summary) {
         MemoryCallEffect result;result.instruction=index;result.target=target;result.reason=summary.reason;
         if(!summary.known())return result;
@@ -315,6 +189,9 @@ private:
                 // survived unchanged. An explicit later assignment is needed.
                 if(!validatingReturn&&!insn.dead&&(insn.op==MintOp::kCall||insn.op==MintOp::kCallInd||insn.op==MintOp::kIntrinsic)){*found=unknown();return true;}
             }
+            // Which instruction the unwinder left is not known, so neither is
+            // what the registers held there.
+            if(context.pads[block]){*found=unknown();return true;}
             for(auto pi:cfg.phis) {
                 if(!tick()){*found=unknown();return true;}const auto& phi=f.phis[pi];if(!matches(phi.dest))continue;
                 if(!phi.dead){*found=context.facts[phi.dest];return true;}
@@ -349,11 +226,6 @@ private:
         }
         return found?result:unknown();
     }
-    static bool displace(MemoryAddress* address,i64 offset) {
-        if(!address->exact())return false;
-        if(address->kind==MemoryBaseKind::kAbsolute){address->absolute+=static_cast<u64>(offset);if(address->pointerWidth==4)address->absolute&=0xffffffffu;return true;}
-        return add(address->offset,offset,&address->offset)&&address->offset>=-16*1024*1024&&address->offset<=16*1024*1024;
-    }
     bool record(const SsaFunction& f,const MemoryAddress& address,u8 width,std::set<SummaryRange>* writes,
                 MemorySummaryReason* reason) {
         SummaryRange write;write.width=width;
@@ -375,14 +247,6 @@ private:
         writes->insert(write);
         if(writes->size()>64){*reason=MemorySummaryReason::kBudget;return false;}
         return true;
-    }
-    bool internalBranch(const SsaFunction& f,const SsaInsn& insn) {
-        const unsigned operand=insn.op==MintOp::kCondBranch?1:0;
-        if(insn.use[operand]>=f.values.size())return false;
-        const auto& target=f.values[insn.use[operand]];
-        if(target.def!=SsaDef::kConstant)return false;
-        for(auto successor:f.blocks[insn.block].successors)if(f.blocks[successor].start==target.storage.offset)return true;
-        return false;
     }
     void discover(Address target,Arch arch,ByteOrder order,size_t depth) {
         if(cache_.count(target))return;
@@ -481,7 +345,8 @@ private:
                     }
                 }
             }
-            if(!last || (last->op!=MintOp::kReturn&&last->op!=MintOp::kBranch&&last->op!=MintOp::kCondBranch)) {
+            // Without a transfer of its own a block runs into its only successor.
+            if((!last || (last->op!=MintOp::kReturn&&last->op!=MintOp::kBranch&&last->op!=MintOp::kCondBranch))&&block.successors.size()!=1) {
                 reason=MemorySummaryReason::kUnmodeledEffect;return fail();
             }
         }
@@ -616,7 +481,7 @@ Status bindAapcs64CallInputs(const SsaFunction& function,const MemoryAnalysis* m
     if(priorEffects)*priorEffects=std::move(context.priorEffects);
     *output=std::move(prepared);return Status::success();
 }
-bool memoryMayAlias(const MemoryAddress& a,u8 aWidth,const MemoryAddress& b,u8 bWidth) {
+bool memoryMayAlias(const MemoryAddress& a,u64 aWidth,const MemoryAddress& b,u64 bWidth) {
     if(!aWidth || !bWidth || !a.exact() || !b.exact() || a.pointerWidth!=b.pointerWidth || (a.pointerWidth!=4&&a.pointerWidth!=8))return true;
     if(a.kind==MemoryBaseKind::kAbsolute && b.kind==MemoryBaseKind::kAbsolute) {
         const u64 mask=a.pointerWidth==4 ? 0xffffffffu : ~u64{0};
@@ -633,7 +498,12 @@ bool memoryMayAlias(const MemoryAddress& a,u8 aWidth,const MemoryAddress& b,u8 b
     return true;
 }
 Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result) {
-    return analyzeMemory(function,result,{});
+    return analyzeMemory(function,result,MemoryFunctionResolver{});
+}
+Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const MemoryAnalysisOptions& options) {
+    // The strict analysis is the answer whenever the model does not apply.
+    if(options.convention&&analyzeMemoryEffects(function,options,result).ok())return Status::success();
+    return analyzeMemory(function,result,options.functions);
 }
 Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const MemoryFunctionResolver& functions) {
     if(!result)return Status::error(ErrorCode::kInternalError,"null general memory output");
@@ -645,6 +515,7 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
         const auto& block=function.blocks[i];
         if(block.id!=i || block.firstInsn>function.insns.size() || block.insnCount>function.insns.size()-block.firstInsn)return Status::error(ErrorCode::kBadFormat,"invalid general memory CFG block");
         for(auto next:block.successors)if(next>=function.blocks.size())return Status::error(ErrorCode::kBadFormat,"invalid general memory CFG edge");
+        for(const auto& edge:block.exceptionSuccessors)if(edge.target>=function.blocks.size())return Status::error(ErrorCode::kBadFormat,"invalid general memory CFG edge");
     }
     MemoryAnalysis prepared;prepared.values.resize(function.values.size());prepared.accessByInstruction.assign(function.insns.size(),kNoValue);
     auto addressStatus=addressFacts(function,&prepared.values);if(!addressStatus.ok())return addressStatus;
@@ -662,8 +533,11 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
         }
         prepared.dependencies=std::move(summaries.dependencies);
     }
-    std::vector<std::vector<u32>> predecessors(function.blocks.size());
-    for(const auto& block:function.blocks)for(auto next:block.successors)predecessors[next].push_back(block.id);
+    std::vector<std::vector<u32>> predecessors(function.blocks.size()),throwers(function.blocks.size());
+    for(const auto& block:function.blocks) {
+        for(auto next:block.successors)predecessors[next].push_back(block.id);
+        for(const auto& edge:block.exceptionSuccessors)throwers[edge.target].push_back(block.id);
+    }
     for(u32 index=0;index<function.insns.size();++index) {
         const auto& insn=function.insns[index];if(insn.dead)continue;
         if(barrier(insn.op)) {
@@ -693,6 +567,8 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
     std::deque<u32> blocks{0};inQueue[0]=1;
     auto incoming=[&](u32 block) {
         State state;bool first=block!=0;
+        // A landing pad runs after an unknown part of the protected call.
+        for(auto from:throwers[block])if(processed[from])return state;
         for(auto pred:predecessors[block]) {
             if(!processed[pred])continue;
             if(first){state=outgoing[pred];first=false;continue;}
@@ -765,7 +641,9 @@ Status analyzeMemory(const SsaFunction& function,MemoryAnalysis* result,const Me
         auto next=transfer(block,incoming(block),false);const bool changed=!processed[block] || next!=outgoing[block];
         stateEntries-=outgoing[block].size();stateEntries+=next.size();if(stateEntries>1000000)return Status::error(ErrorCode::kTooLarge,"general memory state resource limit");
         outgoing[block]=std::move(next);processed[block]=1;
-        if(changed)for(auto successor:function.blocks[block].successors)if(!inQueue[successor]){blocks.push_back(successor);inQueue[successor]=1;}
+        if(!changed)continue;
+        for(auto successor:function.blocks[block].successors)if(!inQueue[successor]){blocks.push_back(successor);inQueue[successor]=1;}
+        for(const auto& edge:function.blocks[block].exceptionSuccessors)if(!inQueue[edge.target]){blocks.push_back(edge.target);inQueue[edge.target]=1;}
     }
     for(u32 block=0;block<function.blocks.size();++block)if(processed[block])transfer(block,incoming(block),true);
     prepared.analyzedFunction=&function;prepared.functionFingerprint=fingerprint(function);
@@ -776,6 +654,7 @@ const char* summaryStateName(MemorySummaryState state) {
     switch(state) {
     case MemorySummaryState::kClean:return "clean";
     case MemorySummaryState::kWrites:return "writes";
+    case MemorySummaryState::kReachable:return "reachable";
     case MemorySummaryState::kUnknown:return "unknown";
     }
     return "unknown";
@@ -795,6 +674,7 @@ const char* summaryReasonName(MemorySummaryReason reason) {
 }
 std::string MemoryAnalysis::toText(const SsaFunction& function) const {
     std::ostringstream out;out<<"Memory SSA evidence: "<<exactDependencies<<" exact store/load dependencies; "<<phis.size()<<" all-path memory merges; "<<agreedValueDependencies<<" agreed-value dependencies; "<<callBarriers<<" call/intrinsic barriers ("<<escapedCalls<<" with escaped writes; "<<returnContractRejections<<" rejected return contracts); "<<readOnlyCalls<<" proven read-only calls; "<<selectiveCalls<<" bounded write-effect calls; "<<unknownWrites<<" unknown writes; "<<unresolvedAccesses<<" unresolved accesses\n";
+    if(convention)out<<"Calling convention model: "<<reachableCalls<<" calls that can write only memory they can name; "<<contractCalls<<" library contracts; "<<assumedDependencies<<" dependencies rest on its assumptions\n";
     for(const auto& access:accesses) {
         if(out.tellp()>1024*1024){out<<"[truncated]\n";break;}
         out<<"0x"<<std::hex<<(access.instruction<function.insns.size()?function.insns[access.instruction].address:0)<<std::dec<<(access.store?" store ":" load ")<<unsigned(access.width)<<" bytes at ";
@@ -805,6 +685,7 @@ std::string MemoryAnalysis::toText(const SsaFunction& function) const {
             out<<"; reaching-store="<<(access.reachingStore==kNoValue ? "unknown" : std::to_string(access.reachingStore));
             if(access.reachingPhi<phis.size()){out<<"; memory-merge="<<phis[access.reachingPhi].version<<" stores={";bool first=true;for(auto store:phis[access.reachingPhi].stores){if(!first)out<<',';first=false;out<<store;}out<<'}';}
             if(access.reachingValue!=kNoValue)out<<"; agreed-value=v"<<access.reachingValue;
+            if(access.assumed)out<<"; assumed";
         }
         else out<<"; killed="<<access.invalidatedDefinitions;
         out<<'\n';
@@ -813,7 +694,12 @@ std::string MemoryAnalysis::toText(const SsaFunction& function) const {
         if(out.tellp()>1024*1024){out<<"[truncated]\n";break;}
         out<<"call insn "<<call.instruction<<" target=";
         if(call.target==kNoAddress)out<<"unknown";else out<<"0x"<<std::hex<<call.target<<std::dec;
-        out<<(call.state==MemorySummaryState::kUnknown?" unknown effects":" verified body effects")<<" ("<<summaryStateName(call.state)<<","<<summaryReasonName(call.reason)<<",writes="<<call.writes.size()<<",overlaps="<<call.overlaps<<')'<<'\n';
+        if(call.contract)out<<" contract "<<call.contract->set<<" r"<<call.contract->revision<<' '<<call.contract->symbol<<(call.contract->version.empty()?"":"@")<<call.contract->version;
+        out<<(call.state==MemorySummaryState::kUnknown?" unknown effects":call.state==MemorySummaryState::kReachable?" effects bounded by the convention":call.contract?" stated effects":" verified body effects")<<" ("<<summaryStateName(call.state)<<","<<summaryReasonName(call.reason)<<",writes="<<call.writes.size()<<",overlaps="<<call.overlaps<<')';
+        if(convention)out<<" captured=0x"<<std::hex<<call.captured<<std::dec;
+        if(call.result.kind==MemoryCallResult::Kind::kArgument)out<<" result=argument "<<unsigned(call.result.argument)<<(call.result.offset<0?"":"+")<<call.result.offset;
+        else if(call.result.kind==MemoryCallResult::Kind::kFresh){out<<" result=new object";if(call.result.sized)out<<" of "<<call.result.size<<" bytes";}
+        out<<'\n';
     }
     return out.str();
 }

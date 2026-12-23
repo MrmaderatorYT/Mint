@@ -227,6 +227,7 @@ Status ElfImage::loadElf32(ByteView file) {
             if (table.size() == u64{symbolCount} * stride) readSymbols(table, stride, dynStrings, true, kDynamicTable);
         } else addWarning("sectionless ELF32 dynamic symbols lack a bounded hash table/entry size");
     }
+    readSymbolVersions();
 
     std::set<std::tuple<Address, u32, u32>> seen;
     auto append = [&](Address offset, u32 info, i64 addend, ElfRelocation::Source source, size_t linkedSymbols) {

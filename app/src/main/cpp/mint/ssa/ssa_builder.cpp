@@ -1,9 +1,7 @@
 #include "mint/ssa/ssa_builder.h"
 
 #include <algorithm>
-#include <functional>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -82,24 +80,31 @@ private:
     std::vector<SsaRegisterRead>* dispatchReads_ = nullptr;
 
     Dominance dominance_;
-    std::vector<u32> variableForBlock_;
     std::vector<VarKey> variables_;
     std::unordered_map<VarKey, u32, VarKeyHash> variableIds_;
-    std::vector<std::unordered_set<u32>> defBlocks_;
+    /// In front of the map: the first variable seen at each register and temporary.
+    /// Nearly every operand has the width of that one.
+    std::vector<u32> atRegister_, atTemporary_;
+    /// Variables and the blocks that define them, in any order and with repeats.
+    std::vector<std::pair<u32, u32>> definedIn_;
     std::vector<std::vector<u32>> phiVariables_;
-    std::vector<std::vector<SsaId>> stacks_;
-    /// Variables in the order they were pushed onto `stacks_`, so leaving a subtree
-    /// undoes exactly its own definitions.
-    std::vector<u32> definitions_;
-    std::unordered_map<VarKey, SsaId, VarKeyHash> entryValues_;
+    /// The value each variable has at this point of the walk, kNoValue before its first
+    /// definition, and the values that later definitions replaced: leaving a subtree
+    /// undoes exactly its own.
+    std::vector<SsaId> current_;
+    std::vector<std::pair<u32, SsaId>> replaced_;
+    std::vector<SsaId> entryValues_;  // By variable.
     std::unordered_map<ConstantKey, SsaId, ConstantKeyHash> constants_;
     /// Variable indices a call destroys — only those the function mentions at all.
     std::vector<u32> callerSaved_;
     std::vector<u32> intrinsicClobbers_;
-    /// Per block, whether each variable is live on entry. Phis go only where a
-    /// variable is live, which is what keeps the form from filling up with phis for
-    /// values nobody reads.
-    std::vector<std::vector<u8>> liveIn_;
+    /// Per block one bit for each variable, set when it is live on entry. Phis go only
+    /// where a variable is live, which is what keeps the form from filling up with phis
+    /// for values nobody reads.
+    std::vector<u64> liveIn_;
+    size_t words_ = 0;  // Of one block in `liveIn_`.
+    static void mark(u64* bits, u32 variable) { bits[variable / 64] |= u64{1} << (variable % 64); }
+    static bool marked(const u64* bits, u32 variable) { return bits[variable / 64] >> (variable % 64) & 1; }
 
     SsaBuildStats* statsOut();
     u32 variableFor(const Varnode& node, bool create);
@@ -118,7 +123,7 @@ private:
     void renameTree(u32 root, std::vector<u8>* visited);
     void renameBlock(u32 block);
     void fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal);
-    void fillExceptionPhiArguments(u32 block);
+    void fillExceptionPhiArguments(u32 block, u32 position);
     void simplifyAliases();
     void recalculateUses();
 
@@ -145,11 +150,20 @@ Status Builder::validateInput() const {
                 "register access is not a whole storage unit; normalize before SSA");
         }
     }
+    for (const Varnode& result : input_.declaredResult)
+        if (!result.isRegister() || !accessIsWholeUnit(input_.arch, result.offset, result.size))
+            return Status::error(ErrorCode::kBadFormat, "the declared result is not a whole storage unit");
     return Status::success();
 }
 
 u32 Builder::variableFor(const Varnode& node, bool create) {
     if (!node.valid() || node.isConstant()) return Dominance::kUnreachable;
+    std::vector<u32>* first = node.isTemp() ? &atTemporary_ : node.isRegister() ? &atRegister_ : nullptr;
+    if (first != nullptr && node.offset >= first->size()) first = nullptr;
+    if (first != nullptr) {
+        const u32 id = (*first)[node.offset];
+        if (id != Dominance::kUnreachable && variables_[id].size == node.size) return id;
+    }
     const VarKey key{node.space, node.offset, node.size};
     auto found = variableIds_.find(key);
     if (found != variableIds_.end()) return found->second;
@@ -157,9 +171,9 @@ u32 Builder::variableFor(const Varnode& node, bool create) {
     const u32 id = static_cast<u32>(variables_.size());
     variables_.push_back(key);
     variableIds_.emplace(key, id);
-    defBlocks_.emplace_back();
-    phiVariables_.resize(input_.blocks.size());
-    stacks_.resize(variables_.size());
+    if (first != nullptr && (*first)[node.offset] == Dominance::kUnreachable) (*first)[node.offset] = id;
+    current_.push_back(kNoValue);
+    entryValues_.push_back(kNoValue);
     return id;
 }
 
@@ -182,18 +196,17 @@ SsaId Builder::constant(const Varnode& node) {
 }
 
 SsaId Builder::entryValue(u32 variable) {
+    if (entryValues_[variable] != kNoValue) return entryValues_[variable];
     const VarKey& key = variables_[variable];
-    const auto found = entryValues_.find(key);
-    if (found != entryValues_.end()) return found->second;
     const Varnode storage{key.space, key.size, key.offset};
     const SsaId id = newValue(storage, SsaDef::kEntry, 0);
-    entryValues_.emplace(key, id);
+    entryValues_[variable] = id;
     ++statsOut()->entryValues;
     return id;
 }
 
 SsaId Builder::currentValue(u32 variable, bool temporaryRead) {
-    if (!stacks_[variable].empty()) return stacks_[variable].back();
+    if (current_[variable] != kNoValue) return current_[variable];
     if (temporaryRead) ++statsOut()->undefinedTempReads;
     return entryValue(variable);
 }
@@ -245,9 +258,9 @@ Status Builder::collectClobbers() {
             remainingIntrinsicClobbers -= intrinsicClobbers_.size();
         }
         if (hasIntrinsic) {
-            for (u32 variable : intrinsicClobbers_) defBlocks_[variable].insert(block.id);
+            for (u32 variable : intrinsicClobbers_) definedIn_.push_back({variable, block.id});
         } else if (hasCall) {
-            for (u32 variable : callerSaved_) defBlocks_[variable].insert(block.id);
+            for (u32 variable : callerSaved_) definedIn_.push_back({variable, block.id});
         }
     }
     return Status::success();
@@ -255,13 +268,14 @@ Status Builder::collectClobbers() {
 
 void Builder::computeVariableLiveness() {
     const size_t blockCount = input_.blocks.size();
-    const size_t variableCount = variables_.size();
-    liveIn_.assign(blockCount, std::vector<u8>(variableCount, 0));
-    std::vector<std::vector<u8>> upwardExposed(blockCount, std::vector<u8>(variableCount, 0));
-    std::vector<std::vector<u8>> killed(blockCount, std::vector<u8>(variableCount, 0));
+    words_ = (variables_.size() + 63) / 64;
+    liveIn_.assign(blockCount * words_, 0);
+    std::vector<u64> exposedBits(blockCount * words_, 0), killedBits(blockCount * words_, 0);
 
     for (size_t b = 0; b < blockCount; ++b) {
         const IrBlock& block = input_.blocks[b];
+        u64* const upwardExposed = exposedBits.data() + b * words_;
+        u64* const killed = killedBits.data() + b * words_;
         for (u32 i = 0; i < block.insnCount; ++i) {
             const IrInsn& insn = input_.insns[block.firstInsn + i];
             for (unsigned slot = 0; slot < 3+insn.callInputs.size(); ++slot) {
@@ -269,8 +283,8 @@ void Builder::computeVariableLiveness() {
                 if (!source.valid() || source.isConstant()) continue;
                 const u32 variable = variableFor(source, false);
                 // Read before this block wrote it, so it must arrive from outside.
-                if (variable != Dominance::kUnreachable && !killed[b][variable]) {
-                    upwardExposed[b][variable] = 1;
+                if (variable != Dominance::kUnreachable && !marked(killed, variable)) {
+                    mark(upwardExposed, variable);
                 }
             }
             if (insn.op == MintOp::kReturn) {
@@ -281,7 +295,7 @@ void Builder::computeVariableLiveness() {
                 // returning nothing at all.
                 for(const auto& result:abiResultRegisters(input_.arch)) {
                     const u32 variable=variableFor(result,false);
-                    if(variable!=Dominance::kUnreachable && !killed[b][variable])upwardExposed[b][variable]=1;
+                    if(variable!=Dominance::kUnreachable && !marked(killed,variable))mark(upwardExposed,variable);
                 }
             }
             if (isCall(insn.op)) {
@@ -289,15 +303,15 @@ void Builder::computeVariableLiveness() {
                 // IR. In the presence of an intrinsic, keep possible call inputs
                 // live at joins so the dominator's pre-clobber value cannot leak.
                 for (u32 variable : intrinsicClobbers_) {
-                    if (!killed[b][variable]) upwardExposed[b][variable] = 1;
+                    if (!marked(killed, variable)) mark(upwardExposed, variable);
                 }
             }
             if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) {
-                for (u32 variable : clobbers(insn.op)) killed[b][variable] = 1;
+                for (u32 variable : clobbers(insn.op)) mark(killed, variable);
             }
             if (insn.dest.valid() && !insn.dest.isConstant()) {
                 const u32 variable = variableFor(insn.dest, false);
-                if (variable != Dominance::kUnreachable) killed[b][variable] = 1;
+                if (variable != Dominance::kUnreachable) mark(killed, variable);
             }
         }
     }
@@ -305,16 +319,16 @@ void Builder::computeVariableLiveness() {
     // Backward fixed point. Reverse postorder reversed is close enough to optimal
     // ordering that this settles in a couple of rounds on real control flow.
     bool changed = true;
+    std::vector<u64> out(words_);
     while (changed) {
         changed = false;
         for (auto it = dominance_.rpo.rbegin(); it != dominance_.rpo.rend(); ++it) {
             const u32 b = *it;
-            std::vector<u8> out(variableCount, 0);
+            std::fill(out.begin(), out.end(), 0);
             const auto markLiveIn = [&](u32 successor) {
-                if (successor >= blockCount || successor >= liveIn_.size()) return;
-                for (size_t v = 0; v < variableCount; ++v) {
-                    if (liveIn_[successor][v]) out[v] = 1;
-                }
+                if (successor >= blockCount) return;
+                const u64* const live = liveIn_.data() + successor * words_;
+                for (size_t w = 0; w < words_; ++w) out[w] |= live[w];
             };
             for (u32 successor : input_.blocks[b].successors) markLiveIn(successor);
             // A landing pad is entered from its protected call, so it is live-out
@@ -322,50 +336,52 @@ void Builder::computeVariableLiveness() {
             // the values the handler reads, and the pad then shows the value from
             // before the call as if the callee had not run.
             for (const ExceptionCfgEdge& edge : input_.blocks[b].exceptionSuccessors) markLiveIn(edge.target);
-            for (size_t v = 0; v < variableCount; ++v) {
-                const u8 live = upwardExposed[b][v] || (out[v] && !killed[b][v]);
-                if (live && !liveIn_[b][v]) {
-                    liveIn_[b][v] = 1;
-                    changed = true;
-                }
+            for (size_t w = 0; w < words_; ++w) {
+                const size_t at = b * words_ + w;
+                const u64 live = liveIn_[at] | exposedBits[at] | (out[w] & ~killedBits[at]);
+                changed |= live != liveIn_[at];
+                liveIn_[at] = live;
             }
         }
     }
 }
 
 void Builder::placePhis() {
-    phiVariables_.assign(input_.blocks.size(), {});
-    for (u32 variable = 0; variable < variables_.size(); ++variable) {
-        std::vector<u32> worklist(defBlocks_[variable].begin(), defBlocks_[variable].end());
-        std::sort(worklist.begin(), worklist.end());
-        std::unordered_set<u32> inWorklist(worklist.begin(), worklist.end());
-        std::unordered_set<u32> hasPhi;
+    const size_t blockCount = input_.blocks.size();
+    phiVariables_.assign(blockCount, {});
+    // Pruned SSA: without this test the textbook placement puts a phi at every frontier
+    // of every definition, including for temporaries that never outlive the machine
+    // instruction that made them. On a real library that was 422k phis, nearly all of
+    // them joining values no instruction ever reads. Most variables are live on entry
+    // nowhere and need no placement at all.
+    std::vector<u64> somewhere(words_, 0);
+    for (size_t at = 0; at < liveIn_.size(); ++at) somewhere[at % words_] |= liveIn_[at];
+    definedIn_.erase(std::remove_if(definedIn_.begin(), definedIn_.end(),
+        [&](const auto& item) { return !marked(somewhere.data(), item.first); }), definedIn_.end());
+    std::sort(definedIn_.begin(), definedIn_.end());
 
+    // The last variable a block was queued for, and got a phi for.
+    std::vector<u32> queued(blockCount, Dominance::kUnreachable), joined(blockCount, Dominance::kUnreachable);
+    std::vector<u32> worklist;
+    for (size_t at = 0; at < definedIn_.size();) {
+        const u32 variable = definedIn_[at].first;
+        const auto queue = [&](u32 block) {
+            if (queued[block] == variable) return;
+            queued[block] = variable;
+            worklist.push_back(block);
+        };
+        for (; at < definedIn_.size() && definedIn_[at].first == variable; ++at) queue(definedIn_[at].second);
         while (!worklist.empty()) {
             const u32 block = worklist.back();
             worklist.pop_back();
             for (u32 frontier : dominance_.frontier[block]) {
-                // Pruned SSA: without this test the textbook placement puts a phi at
-                // every frontier of every definition, including for temporaries that
-                // never outlive the machine instruction that made them. On a real
-                // library that was 422k phis, nearly all of them joining values no
-                // instruction ever reads.
-                if (frontier < liveIn_.size() && variable < liveIn_[frontier].size() &&
-                    liveIn_[frontier][variable] == 0) {
-                    continue;
-                }
-                if (!hasPhi.insert(frontier).second) continue;
+                if (joined[frontier] == variable || !marked(liveIn_.data() + frontier * words_, variable)) continue;
+                joined[frontier] = variable;
                 phiVariables_[frontier].push_back(variable);
                 ++statsOut()->phisInserted;
-                if (defBlocks_[variable].find(frontier) == defBlocks_[variable].end() &&
-                    inWorklist.insert(frontier).second) {
-                    worklist.push_back(frontier);
-                }
+                queue(frontier);
             }
         }
-    }
-    for (std::vector<u32>& variables : phiVariables_) {
-        std::sort(variables.begin(), variables.end());
     }
 }
 
@@ -399,19 +415,11 @@ void Builder::fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal) {
     }
     if (slot >= predecessors.size()) return;
 
-    for (u32 phiIndex : output_->blocks[successor].phis) {
-        SsaPhi& phi = output_->phis[phiIndex];
-        if (slot >= phi.args.size() || phi.dest >= output_->values.size()) continue;
-        const VarKey key{phi.dest == kNoValue ? Space::kInvalid
-                                               : output_->values[phi.dest].storage.space,
-                         phi.dest == kNoValue ? 0 : output_->values[phi.dest].storage.offset,
-                         static_cast<u8>(phi.dest == kNoValue
-                                             ? 0
-                                             : output_->values[phi.dest].storage.size)};
-        const auto variable = variableIds_.find(key);
-        if (variable == variableIds_.end()) continue;
-        phi.args[slot] = currentValue(variable->second, key.space == Space::kTemp);
-    }
+    // `materializePhis` made one phi for each of these variables, in this order.
+    const std::vector<u32>& joined = phiVariables_[successor];
+    for (size_t i = 0; i < joined.size(); ++i)
+        output_->phis[output_->blocks[successor].phis[i]].args[slot] =
+            currentValue(joined[i], variables_[joined[i]].space == Space::kTemp);
 }
 
 /// Landing pads are real predecessors, not a decoration: an LSDA call-site edge is
@@ -421,12 +429,12 @@ void Builder::fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal) {
 ///
 /// The values filled are the ones current at the throwing call, callee clobbers
 /// included, because the callee may have advanced machine state before it threw.
-/// Only the first call in the block is used: edge metadata is block-scoped, and a
-/// region starts where the LSDA says it starts, so the earliest throw point is the
-/// closest attribution available without instruction-level edge metadata.
-void Builder::fillExceptionPhiArguments(u32 block) {
-    const std::vector<ExceptionCfgEdge>& edges = input_.blocks[block].exceptionSuccessors;
+/// `position` is where in the block that call stands, see unwindPosition().
+void Builder::fillExceptionPhiArguments(u32 block, u32 position) {
+    const IrBlock& source = input_.blocks[block];
+    const std::vector<ExceptionCfgEdge>& edges = source.exceptionSuccessors;
     for (size_t edge = 0; edge < edges.size(); ++edge) {
+        if (unwindPosition(input_.insns.data() + source.firstInsn, source.insnCount, edges[edge]) != position) continue;
         const u32 target = edges[edge].target;
         if (target >= input_.blocks.size()) continue;
         // `fillPhiArgument` counts occurrences of this block among the target's
@@ -443,8 +451,8 @@ void Builder::fillExceptionPhiArguments(u32 block) {
 }
 
 void Builder::define(u32 variable, SsaId value) {
-    stacks_[variable].push_back(value);
-    definitions_.push_back(variable);
+    replaced_.push_back({variable, current_[variable]});
+    current_[variable] = value;
 }
 
 /// Preorder walk of the dominator tree. Iterative for the same reason `postorder` in
@@ -454,13 +462,13 @@ void Builder::renameTree(u32 root, std::vector<u8>* visited) {
     struct Frame {
         u32 block;
         size_t nextChild;
-        size_t definitions;  // Size of definitions_ before the block was renamed.
+        size_t definitions;  // Size of replaced_ before the block was renamed.
     };
     std::vector<Frame> pending;
     const auto enter = [&](u32 block) {
         if (block >= input_.blocks.size() || (*visited)[block] != 0) return;
         (*visited)[block] = 1;
-        pending.push_back({block, 0, definitions_.size()});
+        pending.push_back({block, 0, replaced_.size()});
         renameBlock(block);
     };
     enter(root);
@@ -472,38 +480,26 @@ void Builder::renameTree(u32 root, std::vector<u8>* visited) {
             continue;
         }
         // The subtree is done: its definitions stop reaching anything else.
-        while (definitions_.size() > frame.definitions) {
-            stacks_[definitions_.back()].pop_back();
-            definitions_.pop_back();
+        while (replaced_.size() > frame.definitions) {
+            current_[replaced_.back().first] = replaced_.back().second;
+            replaced_.pop_back();
         }
         pending.pop_back();
     }
 }
 
 void Builder::renameBlock(u32 block) {
-    for (u32 variable : phiVariables_[block]) {
-        // Phis are materialized for every block before renaming starts. This is
-        // important for a DFS order: a predecessor can fill the incoming edge of
-        // a successor before the successor itself is visited.
-        const VarKey& key = variables_[variable];
-        for (u32 phiIndex : output_->blocks[block].phis) {
-            const SsaPhi& phi = output_->phis[phiIndex];
-            if (phi.dest == kNoValue || phi.dest >= output_->values.size()) continue;
-            const Varnode& storage = output_->values[phi.dest].storage;
-            if (storage.space == key.space && storage.offset == key.offset &&
-                storage.size == key.size) {
-                define(variable, phi.dest);
-                break;
-            }
-        }
-    }
+    // Phis are materialized for every block before renaming starts. This is important
+    // for a DFS order: a predecessor can fill the incoming edge of a successor before
+    // the successor itself is visited.
+    for (size_t i = 0; i < phiVariables_[block].size(); ++i)
+        define(phiVariables_[block][i], output_->phis[output_->blocks[block].phis[i]].dest);
 
     const IrBlock& inputBlock = input_.blocks[block];
     SsaBlock& outputBlock = output_->blocks[block];
     outputBlock.firstInsn = static_cast<u32>(output_->insns.size());
     const bool dispatches = dispatchReads_ != nullptr && inputBlock.insnCount != 0 &&
         input_.insns[inputBlock.firstInsn + inputBlock.insnCount - 1].op == MintOp::kBranchInd;
-    bool exceptionFilled = inputBlock.exceptionSuccessors.empty();
     for (u32 i = 0; i < inputBlock.insnCount; ++i) {
         const IrInsn& inputInsn = input_.insns[inputBlock.firstInsn + i];
         SsaInsn insn;
@@ -562,17 +558,14 @@ void Builder::renameBlock(u32 block) {
         }
         // The exception edge leaves the call: its argument is the state at this
         // instruction, so it is filled here rather than at the end of the block.
-        if (!exceptionFilled && isCall(inputInsn.op)) {
-            fillExceptionPhiArguments(block);
-            exceptionFilled = true;
-        }
+        if (isCall(inputInsn.op)) fillExceptionPhiArguments(block, i);
         output_->insns.push_back(std::move(insn));
     }
     outputBlock.insnCount = static_cast<u32>(output_->insns.size()) - outputBlock.firstInsn;
 
-    // A region whose start fell outside the cut keeps its edge but not its call,
-    // so the block-end state is the closest remaining answer.
-    if (!exceptionFilled) fillExceptionPhiArguments(block);
+    // A region without a decoded call keeps its edge, so the block-end state is the
+    // closest remaining answer.
+    fillExceptionPhiArguments(block, inputBlock.insnCount);
 
     for (size_t edge = 0; edge < inputBlock.successors.size(); ++edge) {
         const u32 successor = inputBlock.successors[edge];
@@ -728,13 +721,14 @@ Status Builder::run() {
         output_->blocks[i].predecessors = dominance_.predecessors[i];
     }
 
+    // No architecture that is built in has a larger register file; a plugin's uses the map.
+    atRegister_.assign(1024, Dominance::kUnreachable);
+    atTemporary_.assign(std::min<size_t>(input_.tempCount, 4 * input_.insns.size() + 64), Dominance::kUnreachable);
+    definedIn_.reserve(input_.insns.size());
     for (const IrBlock& block : input_.blocks) {
         for (u32 i = 0; i < block.insnCount; ++i) {
             const IrInsn& insn = input_.insns[block.firstInsn + i];
-            if (insn.dest.valid() && !insn.dest.isConstant()) {
-                const u32 variable = variableFor(insn.dest, true);
-                defBlocks_[variable].insert(block.id);
-            }
+            if (insn.dest.valid() && !insn.dest.isConstant()) definedIn_.push_back({variableFor(insn.dest, true), block.id});
             for (unsigned slot = 0; slot < 3+insn.callInputs.size(); ++slot) {
                 if (insn.source(slot).valid() && !insn.source(slot).isConstant()) {
                     variableFor(insn.source(slot), true);
@@ -742,6 +736,9 @@ Status Builder::run() {
             }
         }
     }
+    // What a call leaves in the result register can be the result of this function.
+    if (std::any_of(input_.insns.begin(), input_.insns.end(), [](const auto& insn) { return isCall(insn.op); }))
+        for (const Varnode& result : input_.declaredResult) variableFor(result, true);
     const Status clobberStatus = collectClobbers();
     if (!clobberStatus.ok()) return clobberStatus;
     computeVariableLiveness();
@@ -749,6 +746,7 @@ Status Builder::run() {
     placePhis();
     materializePhis();
 
+    output_->insns.reserve(input_.insns.size());
     std::vector<u8> visited(input_.blocks.size(), 0);
     if (!dominance_.rpo.empty()) renameTree(dominance_.rpo.front(), &visited);
     for (u32 block = 0; block < input_.blocks.size(); ++block) {

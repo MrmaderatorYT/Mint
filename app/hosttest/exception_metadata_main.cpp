@@ -10,6 +10,9 @@
 #include "mint/analysis/code_analyzer.h"
 #include "mint/decompile/decompiler.h"
 #include "mint/ir/lifter.h"
+#include "mint/ir/memory_analysis.h"
+#include "mint/ir/registers.h"
+#include "mint/ssa/ssa_builder.h"
 #include "mint/base/mapped_file.h"
 #include "mint/session.h"
 #include "program_fresh_oracle.h"
@@ -21,7 +24,7 @@ void require(bool good,const char* message) { ++checks;if(!good){std::fprintf(st
 void success(const Status& status,const char* message){if(!status.ok())std::fprintf(stderr,"%s\n",status.toString().c_str());require(status.ok(),message);}
 void integer(std::vector<u8>* bytes,u64 value,size_t width){for(size_t i=0;i<width;++i)bytes->push_back(static_cast<u8>(value>>(i*8)));}
 void set(std::vector<u8>* bytes,size_t at,u64 value,size_t width){require(at+width<=bytes->size(),"fixture integer bounds");for(size_t i=0;i<width;++i)(*bytes)[at+i]=static_cast<u8>(value>>(i*8));}
-std::vector<u8> frames(size_t width,bool extended=false,unsigned version=1){
+std::vector<u8> frames(size_t width,bool extended=false,unsigned version=1,const std::vector<u8>& program={}){
     std::vector<u8> bytes;
     auto begin=[&](){const size_t at=bytes.size();if(extended){integer(&bytes,0xffffffffu,4);integer(&bytes,0,8);}else integer(&bytes,0,4);return at;};
     auto end=[&](size_t at){const size_t header=extended?12:4;set(&bytes,at+(extended?4:0),bytes.size()-at-header,extended?8:4);};
@@ -30,7 +33,7 @@ std::vector<u8> frames(size_t width,bool extended=false,unsigned version=1){
     bytes.insert(bytes.end(),{1,0x78,16,2,0,0x1b});end(cie);
     const size_t fde=begin(),link=bytes.size();integer(&bytes,link-cie,4);
     const Address pcField=0x3000+bytes.size();integer(&bytes,0x1000-pcField,4);integer(&bytes,0x20,4);
-    bytes.push_back(static_cast<u8>(width));integer(&bytes,0x5000,width);end(fde);integer(&bytes,0,4);return bytes;
+    bytes.push_back(static_cast<u8>(width));integer(&bytes,0x5000,width);bytes.insert(bytes.end(),program.begin(),program.end());end(fde);integer(&bytes,0,4);return bytes;
 }
 std::vector<u8> lsda(size_t width,u8 typeEncoding=0,Address type=0){
     std::vector<u8> bytes{0xff,typeEncoding,0,1,12,
@@ -176,7 +179,7 @@ void multiBlockRegion(){
     const u32 pad=cfg.blockAt(0x1024);
     const auto unwinds=[&](Address address){
         const auto& edges=cfg.blocks()[cfg.blockAt(address)].exceptionSuccessors;
-        return edges.size()==1&&edges[0].target==pad&&edges[0].actions.cleanup;};
+        return edges.size()==1&&edges[0].target==pad&&edges[0].actions.cleanup&&edges[0].calls==std::vector<ExceptionCfgEdge::Call>{{address,0}};};
     require(cfg.blocks()[pad].landingPad,"multi-block region keeps its landing pad");
     require(unwinds(0x1004),"first protected call unwinds to the pad");
     require(unwinds(0x1010),"a protected call in a later block unwinds to the pad too");
@@ -186,6 +189,135 @@ void multiBlockRegion(){
         "blocks without a protected call gain no exception edge");
     require(cfg.exceptionEdgeCount()==2&&cfg.blocks()[pad].exceptionPredecessors.size()==2&&
         cfg.unresolvedExceptionEdges()==0,"both ends of every exception edge agree");
+}
+// Hand-built AArch64 IR: x19 is a variable of the source, x0 and x1 carry the exception.
+struct Pads {
+    IrFunction ir;
+    explicit Pads(u32 count){ir.arch=Arch::kAArch64;ir.entry=0x1000;ir.name="pads";ir.blocks.resize(count);
+        for(u32 id=0;id<count;++id){auto& block=ir.blocks[id];block.id=id;block.start=0x1000+id*0x100;block.end=block.start+0x100;}}
+    static Varnode x(unsigned n){return Varnode::reg(arm64::kXn(n),8);}
+    Address op(u32 id,MintOp code,Varnode dest,Varnode a){auto& block=ir.blocks[id];IrInsn insn;insn.op=code;insn.dest=dest;insn.a=a;insn.address=block.start+4*block.insnCount;
+        if(!block.insnCount)block.firstInsn=static_cast<u32>(ir.insns.size());++block.insnCount;ir.insns.push_back(insn);return insn.address;}
+    void set(u32 id,unsigned reg,u64 value){op(id,MintOp::kCopy,x(reg),Varnode::constant(value,8));}
+    Address call(u32 id){return op(id,MintOp::kCall,{},Varnode::constant(0x9000,8));}
+    void go(u32 id,u32 to){op(id,MintOp::kBranch,{},Varnode::constant(ir.blocks[to].start,8));ir.blocks[id].successors={to};}
+    void leave(u32 id,unsigned reg=0){op(id,MintOp::kReturn,{},x(reg));}
+    void unwind(u32 id,u32 pad,std::vector<ExceptionCfgEdge::Call> calls={}){ir.blocks[id].exceptionSuccessors.push_back({pad,{},std::move(calls)});}
+    u32 separate(u32 entry=0){entry=separateProtectedCalls(&ir,entry);
+        for(auto& block:ir.blocks)for(u32 to:block.successors)ir.blocks[to].predecessors.push_back(block.id);
+        for(const auto& problem:ir.verify())std::fprintf(stderr,"%s\n",problem.c_str());
+        require(ir.verify().empty(),"separated blocks satisfy the IR contract");return entry;}
+    const IrInsn& at(const IrBlock& block,u32 n)const{return ir.insns[block.firstInsn+n];}
+    // The pad's own start: the unwinder's registers have no value the program computed.
+    bool handsOver(u32 id,u32 count=1)const{const auto& block=ir.blocks[id];if(block.insnCount<count)return false;
+        for(u32 n=0;n<count;++n)if(at(block,n).op!=MintOp::kUndefined||!(at(block,n).dest==x(n))||at(block,n).address!=block.start)return false;
+        return block.insnCount==count||at(block,count).op!=MintOp::kUndefined;}
+};
+// An exception leaves from one call, so a handler sees the variables as that call left them.
+void protectedCalls(){
+    {
+        Pads f(4);f.set(0,19,1);f.call(0);f.set(0,19,2);const auto first=f.call(0);f.set(0,19,3);const auto second=f.call(0);f.set(0,19,4);f.go(0,2);
+        f.leave(1,19);f.leave(2,19);f.leave(3,1);f.unwind(0,1,{{first},{second}});f.unwind(0,3,{{second}});
+        const auto old=f.ir.blocks[0];require(f.separate()==0&&f.ir.blocks.size()==6,"a block ends behind each of its protected calls");
+        const auto& b=f.ir.blocks;
+        require(b[0].start==0x1000&&b[0].end==first+4&&b[1].start==first+4&&b[1].end==second+4&&b[2].start==second+4&&b[2].end==old.end&&
+            b[0].insnCount==4&&b[1].insnCount==2&&b[2].insnCount==2,"the pieces share the address range of their block");
+        require(b[0].successors==std::vector<u32>{1}&&b[1].successors==std::vector<u32>{2}&&b[2].successors==std::vector<u32>{4},"the pieces run into each other");
+        require(b[0].exceptionSuccessors.size()==1&&b[0].exceptionSuccessors[0].target==3&&b[0].exceptionSuccessors[0].names(first)&&b[0].exceptionSuccessors[0].calls.size()==1&&
+            b[1].exceptionSuccessors.size()==2&&b[1].exceptionSuccessors[1].target==5&&b[1].exceptionSuccessors[1].names(second)&&b[1].exceptionSuccessors[1].calls.size()==1&&
+            b[2].exceptionSuccessors.empty(),"an edge leaves from its own call only");
+        require(f.handsOver(3,2)&&f.handsOver(5,2)&&!f.handsOver(4),"a pad starts with the registers of the unwinder");
+        SsaFunction ssa;require(buildSsa(f.ir,&ssa).ok()&&ssa.verify().empty(),"the separated function builds");
+        std::vector<u64> seen;
+        for(u32 n:ssa.blocks[3].phis){const auto& phi=ssa.phis[n];if(!(ssa.values[phi.dest].storage==Pads::x(19)))continue;
+            for(SsaId value:phi.args)seen.push_back(ssa.values[value].def==SsaDef::kConstant?ssa.values[value].storage.offset:~u64{0});}
+        require(seen==std::vector<u64>{2,3},"the handler joins the values at the two calls, not the last one");
+    }
+    // The selector register is written only where something reads it.
+    {
+        Pads f(2);const auto call=f.call(0);f.leave(0);f.leave(1);f.unwind(0,1,{{call}});f.separate();
+        require(f.ir.blocks.size()==3&&f.handsOver(2),"a protected call cuts off the code behind it");
+    }
+    // Nothing protected, nothing changed.
+    {
+        Pads f(2);f.call(0);f.go(0,1);f.leave(1);const auto insns=f.ir.insns.size();
+        require(f.separate(1)==1&&f.ir.blocks.size()==2&&f.ir.insns.size()==insns,"a function without exception edges stays as it is");
+    }
+    // An edge that names no lifted call stands for the block, whose end is its state.
+    {
+        Pads f(3);const auto call=f.call(0);f.set(0,19,1);f.go(0,2);f.leave(1);f.leave(2);f.unwind(0,1);f.unwind(0,1,{{call+0x40}});f.separate();
+        require(f.ir.blocks.size()==3&&f.ir.blocks[0].exceptionSuccessors.size()==2&&f.ir.blocks[0].insnCount==3,"an edge without a known call stays at the end");
+    }
+    // A pad that only jumps on still holds the exception; so does code that runs from a call into the pad behind it.
+    for(int own=0;own<3;++own){
+        Pads f(5);const auto first=f.call(0);f.ir.blocks[0].successors={1};const auto second=f.call(1);f.ir.blocks[1].successors={2};
+        f.go(2,3);f.leave(3);f.unwind(0,2,{{first}});f.unwind(1,3,{{second}});
+        if(own)f.go(4,own==2?2:3);else f.leave(4);
+        const u32 entry=f.separate(4);const auto& b=f.ir.blocks;
+        if(own==0){
+            require(b.size()==5&&entry==4&&f.handsOver(2)&&f.handsOver(3)&&b[2].insnCount==2&&b[2].successors==std::vector<u32>{3}&&b[1].successors==std::vector<u32>{2},"pads that only the exception reaches stay whole");
+        }else if(own==1){
+            require(b.size()==6&&entry==5&&b[3].start==b[3].end&&f.handsOver(3)&&b[3].successors==std::vector<u32>{4}&&b[4].start==b[3].start&&b[4].insnCount==1,"a branch with its own registers gets an entry behind the pad's start");
+            require(b[5].successors==std::vector<u32>{4}&&b[2].successors==std::vector<u32>{3}&&b[1].exceptionSuccessors[0].target==3,"every other edge enters at the start");
+        }else{
+            require(b.size()==7&&entry==6&&b[2].start==b[2].end&&b[4].start==b[4].end&&b[6].successors==std::vector<u32>{3}&&b[3].successors==std::vector<u32>{5}&&
+                b[0].exceptionSuccessors[0].target==2&&b[1].successors==std::vector<u32>{2}&&b[1].exceptionSuccessors[0].target==4,"values of the program pass through a pad that keeps them");
+        }
+    }
+}
+// x86 code may push arguments for a call, and the unwinder drops them before it enters a pad.
+void pushedCallArguments(){
+    using Changes=std::vector<std::pair<Address,u32>>;
+    Fixture f(8);std::vector<std::string> notes;
+    const auto decode=[&](const std::vector<u8>& program){
+        const auto eh=frames(8,false,1,program);std::vector<UnwindFrame> result;notes.clear();
+        success(parseEhFrameSection({eh.data(),eh.size()},0x3000,f.memory,8,10,&result,&notes),"decode a frame program");
+        require(result.size()==1&&result[0].lsda==0x5000,"a frame program never costs the frame its record");return result[0];};
+    require(decode({}).pushedArguments.empty()&&decode({0x0e,16,0x44,0x86,2}).pushedArguments.empty()&&notes.empty(),"register rules alone push nothing");
+    // The last expression holds the byte of the operation as data.
+    const auto frame=decode({0x0e,16,0x41,0x2e,0x20,0x0a,0x0b,0x86,2,0xc6,0x02,4,0x2e,0x20,0x2e,0x00,0x10,6,2,0x11,0x2e,0x03,2,0,0x2e,0x88,0x01});
+    require(frame.pushedArguments==Changes{{0x1001,32},{0x1005,0},{0x1007,136}},"argument bytes change where the program says");
+    for(const std::vector<u8>& program:{std::vector<u8>{0x2e},{0x2e,0x20,0x3e},{0x2e,0x20,0x02,0x21},{0x2e,0x20,0x10,6,9,1},{0x2e,0xff,0xff,0xff,0x7f}})
+        require(decode(program).pushedArguments.empty()&&notes.size()==1,"an unreadable frame program is noted and gives no bytes");
+    auto evidence=inspectExceptionEvidenceFrom({f.exceptions.data(),f.exceptions.size()},0x5000,f.memory,8,{frame},10,&notes);
+    const auto& regions=evidence[0x1000].regions;
+    require(regions.size()==2&&regions[0].pushedArguments==Changes{{0x1001,32}}&&regions[1].pushedArguments==frame.pushedArguments,"a protected range keeps what is on the stack at its start and later");
+
+    CodeMap code;std::vector<Address> addresses;
+    for(Address address:{0x1000,0x1002,0x1004,0x1010}){InsnRecord insn;insn.address=address;insn.size=2;insn.flow=address<0x1004?FlowKind::kCall:FlowKind::kReturn;insn.target=address<0x1004?0x9000:kNoAddress;code.insert(insn);addresses.push_back(address);}
+    code.finalize();const auto cfg=ControlFlowGraph::build(code,addresses,0x1000,{},{regions[0]});
+    const auto& edges=cfg.blocks()[cfg.blockAt(0x1000)].exceptionSuccessors;
+    require(edges.size()==1&&edges[0].calls==std::vector<ExceptionCfgEdge::Call>{{0x1000,0},{0x1002,32}},"each call knows its own argument bytes");
+
+    // Two protected calls share a pad; only the first one has arguments on the stack.
+    Pads pads(3);pads.ir.arch=Arch::kX86_64;const Varnode sp=Varnode::reg(x86::kRsp,8),rax=Varnode::reg(x86::kRax,8);
+    const auto move=[&](u32 id,MintOp op,u64 bytes){pads.op(id,op,sp,sp);pads.ir.insns.back().b=Varnode::constant(bytes,8);};
+    move(0,MintOp::kSub,32);const auto first=pads.call(0);pads.ir.blocks[0].successors={1};
+    move(1,MintOp::kAdd,32);const auto second=pads.call(1);pads.op(1,MintOp::kReturn,{},Varnode::constant(0,8));
+    pads.op(2,MintOp::kLoad,rax,sp);pads.op(2,MintOp::kReturn,{},rax);
+    pads.unwind(0,2,{{first,32}});pads.unwind(1,2,{{second}});pads.separate();
+    const auto& b=pads.ir.blocks;require(b.size()==5&&b[0].exceptionSuccessors[0].target==4&&b[1].exceptionSuccessors[0].target==3,"only an edge that drops bytes gets a block of its own");
+    require(b[4].start==b[3].start&&b[4].end==b[4].start&&b[4].insnCount==2&&b[4].successors==std::vector<u32>{3}&&pads.at(b[4],0).op==MintOp::kUndefined&&pads.at(b[4],0).dest==rax&&
+        pads.at(b[4],1).op==MintOp::kAdd&&pads.at(b[4],1).dest==sp&&pads.at(b[4],1).b==Varnode::constant(32,8)&&!b[0].exceptionSuccessors[0].calls[0].pushed,"the block restores the stack pointer and hands over the exception");
+    SsaFunction ssa;require(buildSsa(pads.ir,&ssa).ok()&&ssa.verify().empty(),"the function with a corrected stack pointer builds");
+    MemoryAnalysis memory;success(analyzeMemory(ssa,&memory),"analyze the function with a corrected stack pointer");
+    require(memory.accesses.size()==1&&memory.accesses[0].address.kind==MemoryBaseKind::kEntryStack&&memory.accesses[0].address.offset==0,"both ways into the handler agree on the stack pointer");
+}
+// A handler whose own call throws back into it: the variable of the next round must not
+// replace the one that this round still reads when the call returns after all.
+void handlerThrowsAgain(){
+    Pads f(3);
+    const auto step=[&](u32 id,unsigned to,unsigned from,u64 value){f.op(id,MintOp::kAdd,Pads::x(to),Pads::x(from));f.ir.insns.back().b=Varnode::constant(value,8);};
+    f.op(0,MintOp::kCopy,Pads::x(19),Pads::x(0));const auto first=f.call(0);f.ir.blocks[0].successors={2};
+    f.op(1,MintOp::kCopy,Pads::x(20),Pads::x(19));step(1,19,19,3);const auto second=f.call(1);f.op(1,MintOp::kCopy,Pads::x(0),Pads::x(20));f.leave(1);
+    f.op(2,MintOp::kCopy,Pads::x(0),Pads::x(19));f.leave(2);
+    f.unwind(0,1,{{first}});f.unwind(1,1,{{second}});f.separate();
+    DecompileResult result;success(decompileIr(f.ir,&result),"decompile a handler that throws again");
+    const auto& text=result.cSource;size_t at=0;
+    for(const char* line:{"unwind_j100_x19 = a_x0;","block_1:;","    j100_x19 = unwind_j100_x19;","    v100_x0 = op_exception_object();","unwind_j100_x19 = j100_x19 + 0x3;","(0x9000, v100_x0);","return j100_x19;"}){
+        at=text.find(line,at);if(at==std::string::npos)std::fprintf(stderr,"%s\n",text.c_str());
+        require(at!=std::string::npos,line);
+    }
 }
 // A jump table that only a landing pad reaches is part of the function, and the saved analysis restores it.
 void switchInHandler(const char* path){
@@ -323,7 +455,9 @@ void real(const char* path){
             diagnostic.reason.find("landing-pad edge")!=std::string::npos;
     require(exceptionDiagnostic,"report carries the exception-edge diagnostic");
     // The pad block body is emitted and is not merged with the protecting body.
-    require(decompiled.cSource.find("block_"+std::to_string(padBlock->id)+":;")!=std::string::npos,
+    // Blocks of the text are numbered after the calls that can unwind have ended theirs.
+    const auto pad=std::find_if(ir.blocks.begin(),ir.blocks.end(),[&](const IrBlock& block){return block.start==padBlock->start;});
+    require(pad!=ir.blocks.end()&&decompiled.cSource.find("block_"+std::to_string(pad->id)+":;")!=std::string::npos,
         "landing pad keeps its own labelled block in the output");
 
     // A body without an LSDA says so in the text instead of looking complete.
@@ -400,5 +534,5 @@ void real(const char* path){
                 path,frames.size(),report.functions.size(),landing,cleanup,edges);
 }
 } // namespace
-int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();for(int i=1;i<argc;++i){real(argv[i]);switchInHandler(argv[i]);}
+int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();protectedCalls();pushedCallArguments();handlerThrowsAgain();for(int i=1;i<argc;++i){real(argv[i]);switchInHandler(argv[i]);}
     if(argc>1)require(filesWithPlainCalls>0,"at least one fixture has a plain call in a no-LSDA body");std::printf("exception metadata: %zu checks passed\n",checks);return 0;}

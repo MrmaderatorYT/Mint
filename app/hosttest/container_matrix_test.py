@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the loaders record about ELF, PE and Mach-O images against the LLVM readers (FMT-02, FMT-03, FMT-04).
+"""What the loaders record about ELF, PE and Mach-O images against the LLVM readers (FMT-02, FMT-03, FMT-04, MEM-03).
 
 usage: container_matrix_test.py facts_tool clang fixture [filter]
        container_matrix_test.py damage_tool clang fixture --damage
@@ -91,7 +91,9 @@ def check_elf(check, facts, image, arch, bin_dir, original):
     """`original` still has its section table when `image` lost it; both hold the same bytes."""
     wide = arch not in ("arm", "x86_32")
     mask = (1 << (64 if wide else 32)) - 1
-    known = json.loads(run(bin_dir / "llvm-readobj", "--elf-output-style=JSON", "-r", "--dyn-syms", "--needed-libs", "--symbols", original))[0]
+    known = json.loads(run(bin_dir / "llvm-readobj", "--elf-output-style=JSON", "-r", "--dyn-syms", "--needed-libs", "--symbols", "--version-info", original))[0]
+    for table in known.get("DynamicSymbols", []) + known.get("Symbols", []):
+        table["Symbol"]["Name"]["Name"] = table["Symbol"]["Name"]["Name"].split("@")[0]
     check.same("needed library", [row[0] for row in facts.all("needed")], known.get("NeededLibraries", []))
     symbols = [entry["Symbol"] for entry in known.get("DynamicSymbols", [])]
     named = [s for s in symbols if s["Name"]["Name"]]
@@ -104,7 +106,7 @@ def check_elf(check, facts, image, arch, bin_dir, original):
         for entry in section["Relocs"]:
             item = entry["Relocation"]
             offset, kind = item["Offset"], item["Type"]["Value"]
-            name = "" if item["Symbol"]["Name"] == "-" else item["Symbol"]["Name"]
+            name = "" if item["Symbol"]["Name"] == "-" else item["Symbol"]["Name"].split("@")[0]
             # REL and RELR keep the addend in the slot. The reader prints 0 for it when the table is packed.
             stored = not wide or "Addend" not in item
             addend = elf_word(original, offset, wide) if stored else item["Addend"] & mask
@@ -120,6 +122,27 @@ def check_elf(check, facts, image, arch, bin_dir, original):
     check.same("relocation", [(int(r[0], 16), int(r[1], 16), r[4]) for r in rows], expected)
     check.same("pointer in a relocated slot", [(int(r[0], 16), "none" if r[5] == "-" else int(r[5], 16)) for r in rows],
                [(at, "none" if value is None else value) for at, value in ((o, pointers[o]) for o, _, _ in expected)])
+    providers = {}
+    for need in known.get("VersionRequirements", []):
+        for entry in need["Dependency"]["Entries"]:
+            providers[entry["Entry"]["Index"]] = (need["Dependency"]["FileName"], entry["Entry"]["Name"])
+    bound = {}
+    for entry in known.get("VersionSymbols", []):
+        name, index = entry["Symbol"]["Name"].split("@")[0], entry["Symbol"]["Version"] & 0x7FFF
+        bound[name] = providers.get(index, ("", ""))
+    undefined = {s["Name"]["Name"] for s in named if s["Section"]["Value"] == 0}
+    lazy = {"aarch64": {1025, 1026}, "x86_64": {6, 7}, "arm": {21, 22}, "x86_32": {6, 7}, "riscv64": {5}}[arch]
+    imports = []
+    for section in known.get("Relocations", []):
+        for entry in section["Relocs"]:
+            item = entry["Relocation"]
+            name, kind = item["Symbol"]["Name"].split("@")[0], item["Type"]["Value"]
+            inside = 0 if not wide and kind in lazy else item["Addend"] if wide and "Addend" in item else elf_word(original, item["Offset"], wide)
+            if name in undefined and kind in SYMBOLIC[arch] and not inside:
+                imports.append((item["Offset"], *bound.get(name, ("", "")), name))
+    check.that("no versioned import in the reference", {item[1:3] for item in imports} >= {("libimported.so", "MATRIX_1.0"), ("libimported.so", "MATRIX_2.0")})
+    check.same("import provider and version", [(int(r[0], 16), *r[1:]) for r in facts.all("import")], imports)
+    check.same("import behind a stub", [(r[0], r[2]) for r in facts.all("callee")], [(r[0], r[1]) for r in facts.all("stub") if r[1] in undefined])
     listing = run(bin_dir / "llvm-objdump", "-d", original)
     stubs = [(int(r[0], 16), r[1]) for r in facts.all("stub")]
     if arch in ("arm", "riscv64"):
@@ -155,7 +178,9 @@ def elf_images(clang, fixture, directory):
             link = ["-Wl,-soname,libmatrix.so"] if "-shared" in options else []
             helper = directory / f"libimported-{arch}.so"
             if not helper.exists():
-                run(clang, f"--target={target}", "-shared", "-nostdlib", "-fPIC", "-fuse-ld=lld", "-Wl,-soname,libimported.so", "-x", "c", "-o", helper,
+                versions = directory / "imported.map"
+                versions.write_text("MATRIX_1.0 { global: imported_first; };\nMATRIX_2.0 { global: imported_second; } MATRIX_1.0;\n")
+                run(clang, f"--target={target}", "-shared", "-nostdlib", "-fPIC", "-fuse-ld=lld", "-Wl,-soname,libimported.so", f"-Wl,--version-script={versions}", "-x", "c", "-o", helper,
                     fixture.with_name("container_matrix_imports.c"))
             run(clang, f"--target={target}", "-O1", "-g", "-fasynchronous-unwind-tables", *options, "-nostdlib", "-fuse-ld=lld", "-Wl,--unresolved-symbols=ignore-all", *link, fixture, helper, "-o", image)
             stripped = image.with_suffix(".stripped")
@@ -229,6 +254,7 @@ def check_pe(check, facts, image, arch, width, bin_dir):
     rows = facts.all("relocation")
     check.same("import slot", [(int(r[0], 16), r[1], r[4]) for r in rows if r[4]], slots)
     check.same("import slot with a made-up target", [r[4] for r in rows if r[4] and r[5] != "-"], [])
+    check.same("import provider", [(int(r[0], 16), f"{r[1]}!{r[3]}") for r in facts.all("import")], [(at, name) for at, _, name in slots])
     check.same("import symbol", [row[4] for row in facts.all("symbol") if row[1] == "undefined" and "!" in row[4]], [name for _, _, name in slots])
     kinds = {"DIR64": 0x8000010A, "HIGHLOW": 0x80000103}
     fixups = [(base + int(at, 16), kinds[kind]) for kind, at in re.findall(r"Type: (DIR64|HIGHLOW)\s+Address: 0x(\w+)", text)]
@@ -359,6 +385,18 @@ def check_macho(check, facts, image, chained, bin_dir):
         for at, name in re.findall(r"(?m)^\S+\s+\S+\s+0x(\w+)\s+\S+\s+(\S+)$", dump("--lazy-bind")):
             expected.append((int(at, 16), "bind", name, 0))
     check.that("no fixups in the reference", len(expected) > 20)
+    providers = {}
+    if chained:
+        bindings = [(at, name, library) for at, addend, library, name in re.findall(r"(?m)^\S+\s+\S+\s+0x(\w+)\s+0x\w+ bind\s+0x(\w+)\s+(\S+)\s+(\S+)", dump("--dyld-info")) if int(addend, 16) == 0]
+    else:
+        bindings = [(at, name, library) for at, addend, library, name in re.findall(r"(?m)^\S+\s+\S+\s+0x(\w+)\s+pointer\s+(-?\d+)\s+(\S+)\s+(_?\w\S*)", dump("--bind")) if addend == "0"]
+        bindings += [(at, name, "") for at, addend, name in re.findall(r"(?m)^\S+\s+\S+\s+0x(\w+)\s+pointer\s+(-?\d+)\s+(\S+)$", dump("--weak-bind")) if addend == "0"]
+        bindings += [(at, name, library) for at, library, name in re.findall(r"(?m)^\S+\s+\S+\s+0x(\w+)\s+(\S+)\s+(\S+)$", dump("--lazy-bind"))]
+    for at, name, library in bindings:
+        providers.setdefault(int(at, 16), set()).add((library if library.startswith("lib") else "", name))
+    check.same("import provider", [(int(r[0], 16), Path(r[1]).stem if r[1] else "", r[3]) for r in facts.all("import")],
+               [(at, *next(iter(known))) for at, known in providers.items() if len(known) == 1])
+    check.that("no bound library in the reference", any(library for known in providers.values() for library, _ in known))
     rows = facts.all("relocation")
     check.same("fixup", [(int(r[0], 16), r[2], r[4], int(r[3], 16)) for r in rows], expected)
     defined = {r[4]: int(r[0], 16) for r in facts.all("symbol") if r[1] == "defined"}

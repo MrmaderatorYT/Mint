@@ -42,66 +42,50 @@ void hiddenRegisterPaths(){
     text=session.decompiledCFor(0x1000);
     require(text.find("1 exact store/load dependencies")!=std::string::npos&&text.find("1 selective write calls")!=std::string::npos,"matching hidden register paths establish disjoint callee write effects");
 }
+bool has(const std::string& text,const std::string& part){return text.find(part)!=std::string::npos;}
+// An ordinary recursive function saves its link register, so the depth of the stack is
+// unbounded. Its frames are its own all the same: that is what the convention says, and
+// the note has to say so. A stored fact must not outlive the bytes it was derived from.
 void recursiveFreshness(bool mutual){
     Files files;
-    // These deliberately same-SP cycles test may-write summaries, not machine
-    // termination or return-stack correctness. Each member also has a base RET.
-    // A conventional LR-saving recursive frame is tested separately below.
-    std::vector<u32> code(mutual?37:21,0xd503201f);
+    std::vector<u32> code(mutual?40:24,0xd503201f);
     const u32 caller[]={0xa9bf7bf3,0xd2840013,0xf9000260,0x9400000d,
         0xf9400260,0xa8c17bf3,0xd65f03c0};
     for(unsigned n=0;n<7;++n)code[n]=caller[n];
-    code[16]=0xb4000081; // cbz x1, base
-    code[18]=mutual?0x9400000e:0x97fffffe; // bl partner / self
-    code[19]=code[20]=0xd65f03c0;
-    if(mutual){
-        code[32]=0xb4000081;
-        code[34]=0x97ffffee; // bl first member
-        code[35]=code[36]=0xd65f03c0;
-    }
+    // stp x29, x30, [sp, #-16]!; cbz x1, out; nop; nop; sub x1, x1, #1; bl next; out: ldp x29, x30, [sp], #16; ret
+    const auto member=[&](unsigned at,unsigned next){
+        const u32 body[]={0xa9bf7bfd,0xb40000a1,0xd503201f,0xd503201f,0xd1000421,0x94000000|((next-at-5)&0x3ffffff),0xa8c17bfd,0xd65f03c0};
+        for(unsigned n=0;n<8;++n)code[at+n]=body[n];
+    };
+    member(16,mutual?32:16);
+    if(mutual)member(32,16);
     {std::ofstream out(files.binary,std::ios::binary);for(auto word:code)for(unsigned n=0;n<4;++n)out.put(static_cast<char>(word>>(n*8)));require(out.good(),"write recursive fixture");}
+    // Both words of the frame of the caller are private; the third fact is the global around the call.
+    const char* reads="3 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 1 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 3 dependencies and 1 calls assume the calling convention.";
+    const char* writes="2 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 1 selective write calls; 0 calls that write only what they can reach. 2 dependencies and 1 calls assume the calling convention.";
+    const char* unknown="2 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 2 dependencies and 1 calls assume the calling convention.";
     Session session;
     open(session, files);
-    auto text=session.decompiledCFor(0x1000);
-    require(text.find("1 proven read-only calls")!=std::string::npos&&text.find("1 exact store/load dependencies")!=std::string::npos,mutual?"ordinary decompiler consumes a read-only mutual cycle":"ordinary decompiler consumes a read-only self cycle");
+    require(has(session.decompiledCFor(0x1000),reads),mutual?"ordinary decompiler consumes a read-only mutual cycle":"ordinary decompiler consumes a read-only self cycle");
     compareFresh(session, files, "initial read-only recursive component");
-    const Address patch=mutual?0x1084:0x1044;
-    require(session.editAnnotation(patch,"patch","60 02 00 f9").ok(),"patch recursive member into overlapping pointer writer");
-    text=session.decompiledCFor(0x1000);
-    if(mutual){
-        // The first member has no explicit x19 SSA input yet. Passing that
-        // absent physical binding to a nested writer cannot establish effects.
-        require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("0 selective write calls")!=std::string::npos&&text.find("1 alias barriers")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"absent transitive pointer input stays unknown in a mutual cycle");
-        compareFresh(session, files, "recursive writer with missing transitive binding");
-        require(session.undoEdit(false).ok(),"undo writer before supplying explicit recursive input");
-        text=session.decompiledCFor(0x1000);
-        require(text.find("1 proven read-only calls")!=std::string::npos&&text.find("1 exact store/load dependencies")!=std::string::npos,"missing write input does not prevent a read-only cycle proof");
-        require(session.editAnnotation(0x1044,"patch","69 02 40 f9").ok(),"make first recursive member explicitly read its pointer input");
-        text=session.decompiledCFor(0x1000);
-        require(text.find("1 proven read-only calls")!=std::string::npos&&text.find("1 exact store/load dependencies")!=std::string::npos,"explicit pointer read retains read-only recursive effects");
-        compareFresh(session, files, "recursive reader with explicit transitive binding");
-        require(session.editAnnotation(patch,"patch","60 02 00 f9").ok(),"patch recursive writer with transitive physical input available");
-        text=session.decompiledCFor(0x1000);
-    }
-    require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("1 selective write calls")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"recursive writes reach ordinary decompiler without stale purity");
+    const Address patch=mutual?0x1088:0x1048;
+    // movz x9, #0x2000; str x0, [x9]
+    require(session.editAnnotation(patch,"patch","09 00 84 d2 20 01 00 f9").ok(),"patch recursive member into a writer of the global");
+    require(has(session.decompiledCFor(0x1000),writes),"recursive writes reach ordinary decompiler without stale purity");
     compareFresh(session, files, "recursive writer patch");
     require(session.undoEdit(false).ok(),"undo recursive member write");
-    text=session.decompiledCFor(0x1000);
-    require(text.find("1 proven read-only calls")!=std::string::npos&&text.find("1 exact store/load dependencies")!=std::string::npos,"undo rebuilds recursive dependencies from effective bytes");
+    require(has(session.decompiledCFor(0x1000),reads),"undo rebuilds recursive dependencies from effective bytes");
     compareFresh(session, files, "recursive writer undo");
     require(session.undoEdit(true).ok(),"redo recursive member write");
-    text=session.decompiledCFor(0x1000);
-    require(text.find("1 selective write calls")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"redo reapplies recursive write effects");
+    require(has(session.decompiledCFor(0x1000),writes),"redo reapplies recursive write effects");
     compareFresh(session, files, "recursive writer redo");
     Session reopened;
     open(reopened, files);
     require(testing::hasAnalysisMode(reopened, "restored"), "reopen recursive writer from the derived cache");
-    text=reopened.decompiledCFor(0x1000);
-    require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("1 selective write calls")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"persistent recursive project rebuilds patched effect summaries");
+    require(has(reopened.decompiledCFor(0x1000),writes),"persistent recursive project rebuilds patched effect summaries");
     compareFresh(reopened, files, "reopened recursive write effects");
-    require(reopened.editAnnotation(patch,"patch","40 00 3f d6").ok(),"replace recursive member write with opaque indirect call");
-    text=reopened.decompiledCFor(0x1000);
-    require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("0 selective write calls")!=std::string::npos&&text.find("1 alias barriers")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"unknown effects anywhere in recursive component remain a barrier");
+    require(reopened.editAnnotation(patch,"patch","40 00 3f d6 1f 20 03 d5").ok(),"replace recursive member write with opaque indirect call");
+    require(has(reopened.decompiledCFor(0x1000),unknown),"an unknown effect anywhere in a recursive component can reach the global and not the frame");
     compareFresh(reopened, files, "opaque recursive call patch");
     require(reopened.editAnnotation(0x1000, "comment", "recursive fixture note").ok(),
             "persist unrelated user state alongside the opaque call");
@@ -109,48 +93,51 @@ void recursiveFreshness(bool mutual){
     Session rebuilt;
     open(rebuilt, files);
     require(testing::hasAnalysisMode(rebuilt, "full"), "corrupt recursive cache falls back to full discovery");
-    require(rebuilt.annotation(patch, "patch") == "40 00 3f d6" &&
+    require(rebuilt.annotation(patch, "patch") == "40 00 3f d6 1f 20 03 d5" &&
             rebuilt.annotation(0x1000, "comment") == "recursive fixture note",
             "recursive cache repair keeps the confirmed patch and unrelated user note");
-    text = rebuilt.decompiledCFor(0x1000);
-    require(text.find("1 alias barriers") != std::string::npos &&
-            text.find("0 exact store/load dependencies") != std::string::npos,
-            "recursive cache repair preserves the conservative barrier");
+    require(has(rebuilt.decompiledCFor(0x1000),unknown),"recursive cache repair preserves the unknown effect");
     compareFresh(rebuilt, files, "corrupt recursive cache recovery");
+    // A register no convention hands over: the member is not such a function, and only
+    // what the bytes prove is left.
+    require(rebuilt.editAnnotation(patch,"patch","60 02 00 f9 1f 20 03 d5").ok(),"make the member write through a register of its caller");
+    const auto text=rebuilt.decompiledCFor(0x1000);
+    require(has(text,"General memory: 0 exact store/load dependencies; 1 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */"),"a member that breaks the convention ends every assumption: "+text);
+    compareFresh(rebuilt, files, "member outside the convention");
 }
-void recursiveFramesRemainUnknown(){
-    Files files;
-    std::vector<u32> code(22,0xd503201f);
-    const u32 caller[]={0xa9bf7bf3,0xd2840013,0xf9000260,0x9400000d,
-        0xf9400260,0xa8c17bf3,0xd65f03c0};
-    for(unsigned n=0;n<7;++n)code[n]=caller[n];
-    code[16]=0xa9bf7bfd; // stp x29, x30, [sp, #-16]!
-    code[17]=0xb4000061; // cbz x1, restore
-    code[18]=0x97fffffe; // bl self
-    code[20]=0xa8c17bfd; // ldp x29, x30, [sp], #16
-    code[21]=0xd65f03c0;
-    {std::ofstream out(files.binary,std::ios::binary);for(auto word:code)for(unsigned n=0;n<4;++n)out.put(static_cast<char>(word>>(n*8)));require(out.good(),"write recursive stack fixture");}
-    Session session;require(session.openRawPath(files.binary,Arch::kAArch64,0x1000,0x1000).ok()&&session.analyze().ok(),"discover ordinary recursive stack frames");
-    const auto text=session.decompiledCFor(0x1000);
-    require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("0 selective write calls")!=std::string::npos&&text.find("1 alias barriers")!=std::string::npos&&text.find("0 exact store/load dependencies")!=std::string::npos,"unbounded recursive stack displacement cannot imply private frames or purity");
+// Save/restore the real AAPCS link and callee-saved pointer. The leaf starts
+// read-only; a same-size patch then gives it an observable pointer write.
+void writeLeaf(const Files& files){
+    const u32 code[]={0xa9bf7bf3,0xf9000260,0x94000006,0xf9400260,0xa8c17bf3,0xd65f03c0,0xd503201f,0xd503201f,0xd503201f,0xd65f03c0};
+    std::ofstream out(files.binary,std::ios::binary);for(auto word:code)for(unsigned n=0;n<4;++n)out.put(static_cast<char>(word>>(n*8)));require(out.good(),"write raw fixture");
+}
+// Bodies of callees outlive one decompilation, but not the program they came from.
+void anotherProject(){
+    Files files,patched;writeLeaf(files);
+    {
+        Session session;require(session.openRawPath(files.binary,Arch::kAArch64,0x1000,0x1000).ok()&&session.attachProject(patched.project).ok()&&session.analyze().ok()&&
+            session.editAnnotation(0x1020,"patch","60 02 00 f9").ok(),"a second project with a leaf that writes");
+    }
+    Session session;open(session,files);
+    require(has(session.decompiledCFor(0x1000),"1 read-only calls"),"the leaf of the first project reads");
+    require(session.attachProject(patched.project).ok(),"change to the second project");
+    require(has(session.decompiledCFor(0x1000),"1 selective write calls"),"its leaf writes");
+    require(session.attachProject(files.project).ok(),"change back");
+    require(has(session.decompiledCFor(0x1000),"1 read-only calls"),"the leaf reads again");
 }
 }
 int main(){
-    Files files;
-    // Save/restore the real AAPCS link and callee-saved pointer. The leaf starts
-    // read-only; a same-size patch then gives it an observable pointer write.
-    const u32 code[]={0xa9bf7bf3,0xf9000260,0x94000006,0xf9400260,0xa8c17bf3,0xd65f03c0,0xd503201f,0xd503201f,0xd503201f,0xd65f03c0};
-    {std::ofstream out(files.binary,std::ios::binary);for(auto word:code)for(unsigned n=0;n<4;++n)out.put(static_cast<char>(word>>(n*8)));require(out.good(),"write raw fixture");}
+    Files files;writeLeaf(files);
     Session session;require(session.openRawPath(files.binary,Arch::kAArch64,0x1000,0x1000).ok()&&session.attachProject(files.project).ok()&&session.analyze().ok(),"discover caller and leaf");
-    auto text=session.decompiledCFor(0x1000);require(text.find("1 proven read-only calls")!=std::string::npos,"ordinary Session decompiler consumes verified callee summaries");
+    auto text=session.decompiledCFor(0x1000);require(text.find("1 read-only calls")!=std::string::npos,"ordinary Session decompiler consumes verified callee summaries");
     require(session.editAnnotation(0x1020,"patch","60 02 00 f9").ok(),"patch leaf into pointer writer");
     text=session.decompiledCFor(0x1000);require(text.find("0 proven read-only calls")!=std::string::npos&&text.find("1 selective write calls")!=std::string::npos,"new request never reuses pre-patch purity evidence");
-    require(session.undoEdit(false).ok(),"undo write patch");text=session.decompiledCFor(0x1000);require(text.find("1 proven read-only calls")!=std::string::npos,"undo recomputes effects from current bytes");
+    require(session.undoEdit(false).ok(),"undo write patch");text=session.decompiledCFor(0x1000);require(text.find("1 read-only calls")!=std::string::npos,"undo recomputes effects from current bytes");
     Session reopened;require(reopened.openRawPath(files.binary,Arch::kAArch64,0x1000,0x1000).ok()&&reopened.attachProject(files.project).ok()&&reopened.analyze().ok(),"persistent reopen");
-    require(reopened.decompiledCFor(0x1000).find("1 proven read-only calls")!=std::string::npos,"effect summaries rebuild after reopen rather than serializing trusted purity");
+    require(reopened.decompiledCFor(0x1000).find("1 read-only calls")!=std::string::npos,"effect summaries rebuild after reopen rather than serializing trusted purity");
+    anotherProject();
     hiddenRegisterPaths();
     recursiveFreshness(false);
     recursiveFreshness(true);
-    recursiveFramesRemainUnknown();
     std::cout<<checks<<" interprocedural Session checks passed\n";
 }

@@ -12,7 +12,8 @@
  *
  * These names have no definition on purpose, because Mint does not know the value or
  * the target: op_undefined, op_trap, op_tail_transfer, op_unmapped_abi_call,
- * op_abi_hidden_result_pointer, op_abi_stack_argument.
+ * op_abi_hidden_result_pointer, op_abi_stack_argument. In a landing pad,
+ * op_exception_object and op_exception_selector are what the unwinder passes in.
  */
 #ifndef MINT_PSEUDO_C_H
 #define MINT_PSEUDO_C_H

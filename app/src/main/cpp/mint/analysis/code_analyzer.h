@@ -120,6 +120,10 @@ public:
     /// Callers of each function, derived from every function's callee list.
     const std::vector<Address>& callersOf(Address entry) const;
 
+    /// The same callers, but none for code that another body runs into without a call:
+    /// what all callers have in common says nothing about that way in.
+    const std::vector<Address>& everyCallerOf(Address entry) const;
+
     const std::vector<std::string>& warnings() const { return warnings_; }
     /// Derived SSA evidence. Cache restore re-proves it from current bytes;
     /// only complete sites contribute actual CFG edges or discovered callees.
@@ -197,7 +201,7 @@ private:
 
     /// Derives Function::entryEvidence for every function from origin, callers,
     /// exits and sharing. Requires built indexes and detached bodies.
-    void classifyEntries();
+    void classifyEntries(const ElfImage& image);
 
     void buildIndexes();
     void addWarning(std::string message);
@@ -210,6 +214,9 @@ private:
     bool decodeRecord(const ElfImage& image, Address address, InsnRecord* record,
                       Address functionEntry = kNoAddress, Arch functionArch = Arch::kUnknown);
     /// Records an indirect jump that ends a path of the function and returns its known targets.
+    /// PE has no list of its import thunks. A jump to one is a tail call, as a jump to a PLT
+    /// stub is, so the target becomes a boundary when such a jump is met.
+    void noteImportThunk(const ElfImage& image, Address target);
     std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);

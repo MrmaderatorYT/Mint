@@ -1,7 +1,7 @@
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -16,7 +16,7 @@ uint32_t branch_phi(uint32_t a, uint32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -30,7 +30,7 @@ uint32_t short_circuit(uint32_t a, uint32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 1, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -70,7 +70,7 @@ block_5:;
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -133,7 +133,7 @@ block_18:;
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 1, switch-like blocks: 0 */
 /* stack slots: 9; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 1 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -182,7 +182,7 @@ uint32_t string_length(uint32_t a, uint32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 8; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 1 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -232,7 +232,7 @@ uint32_t local_array(uint32_t a, uint32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -250,7 +250,7 @@ int32_t signed_divide(int32_t a, int32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 1; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -266,12 +266,12 @@ uint32_t alias_words(uint32_t* p, uint32_t* q) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 16; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 1 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 9 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 1 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 1 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 11; exact store/load dependencies: 0; alias/call barriers: 1; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
 uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j) {
-    uintptr_t in_sp;
+    uint64_t in_sp;
     uint64_t in_x29;
     uint64_t in_x30;
     uint64_t in_x25;
@@ -317,7 +317,7 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 5 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 3 proven read-only calls; 0 selective write calls. */
+/* General memory: 5 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 3 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 5; exact store/load dependencies: 0; alias/call barriers: 3; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -358,7 +358,7 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
 /* Decompilation status: complete */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 0; exact store/load dependencies: 0; alias/call barriers: 0; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */
@@ -373,11 +373,11 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
 }
 
 /* Decompilation status: partial */
-/* partial: Indirect call signature is unknown (0x10000005544) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
-/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005544) [analysis=discovery profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
+/* partial: Indirect call signature is unknown (0x10000005598) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005598) [analysis=discovery profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
-/* General memory: 0 exact store/load dependencies; 1 alias barriers; 0 unresolved accesses; 0 proven read-only calls; 0 selective write calls. */
+/* General memory: 3 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 3 dependencies and 1 calls assume the calling convention. */
 /* loops: 0, switch-like blocks: 0 */
 /* stack slots: 3; exact store/load dependencies: 0; alias/call barriers: 2; unresolved stack accesses: 0 */
 /* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */

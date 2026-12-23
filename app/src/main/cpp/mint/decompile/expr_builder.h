@@ -34,6 +34,9 @@ public:
     void setName(SsaId id, const std::string& name) { names_[id] = name; }
     void setNumericPointer(SsaId id) { numericPointers_.insert(id); }
     void materialize(SsaId id) { materialized_.insert(id); }
+    /// `id` is a kUndefined value that the unwinder hands to a landing pad: `text` names
+    /// it, in a statement at the start of the pad.
+    void setUnwinderValue(SsaId id, const std::string& text) { unwinderValues_[id] = text; materialized_.insert(id); }
     /// The value is declared with a user type whose C conversions differ from the
     /// machine's: reads go through the unsigned type of its storage width.
     void setReinterpreted(SsaId id) { reinterpreted_.insert(id); }
@@ -121,6 +124,7 @@ private:
     std::unordered_set<SsaId> materialized_;
     std::unordered_set<SsaId> reinterpreted_;
     std::vector<Address> renderedUndefinedValues_;
+    std::unordered_map<SsaId, std::string> unwinderValues_;
     std::unordered_map<SsaId, Text> declared_;
     std::set<SsaId> uncounted_;
     std::set<Address> rendered_;

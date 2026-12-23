@@ -296,6 +296,8 @@ ExprBuilder::Text ExprBuilder::comparison(MintOp op, SsaId a, SsaId b) {
 ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
     rendered_.insert(insn.address);
     if (insn.op == MintOp::kUndefined) {
+        const auto handed = unwinderValues_.find(insn.dest);
+        if (handed != unwinderValues_.end()) return {handed->second};
         renderedUndefinedValues_.push_back(insn.address);
         return {"op_undefined()"};
     }

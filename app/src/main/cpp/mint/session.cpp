@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "mint/analysis/jump_table_recovery.h"
+#include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 #include "mint/ir/tail_exits.h"
 #include "mint/base/log.h"
@@ -43,7 +44,7 @@ void Session::beginOpen() {
     artifactEpoch_.fill(1);artifactStale_.fill(false);artifactStaleAt_.fill(0);
     artifactBuiltAt_.fill(0);for(auto& cause:artifactCause_)cause.clear();
     artifactBuilds_.fill(0);
-    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();
+    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();memoryBodies_.clear();
     analysisOverrides_.clear();
     allowCacheRestore_=true;detectorFindings_.clear();debugInfo_={};referenceGroupsUpdated_=0;
     analysisPhase_.store(AnalysisPhase::kIdle, std::memory_order_relaxed);
@@ -245,6 +246,7 @@ Status Session::analyze() {
         return Status::error(ErrorCode::kInternalError, "session has no open file");
     }
     if (analyzed_) return Status::success();
+    memoryBodies_.clear();
     if (cancel_.load(std::memory_order_relaxed)) {
         return Status::error(ErrorCode::kCancelled, "analysis cancelled");
     }
@@ -489,6 +491,7 @@ DecompileReport Session::renderReport(Address address) {
     DecompileResult result;
     const DeobfuscationResult obfuscation = deobfuscate(&ir);
     ir.name = nameAt(ir.entry);
+    const auto memoryFunctions = decompilerMemoryFunctions();
     status = decompileIr(
         ir, &result,
         [this](Address target) { return nameAt(target); },
@@ -497,8 +500,10 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address target) { return prototypeAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
         [this](Address entry) {return program_.locals(entry);},
-        decompilerMemoryFunctions(),
-        [this](Address entry) {return debugLocals(entry);});
+        memoryFunctions,
+        [this](Address entry) {return debugLocals(entry);},
+        decompilerMemoryModel(memoryFunctions),
+        [this](Address entry) {return analyzer_.everyCallerOf(entry);});
     if (!status.ok()) {
         if (result.report.diagnostics.empty()) return failure(status, "decompiler failed");
         result.report.stampScope(completenessScope("decompile"));
@@ -564,6 +569,11 @@ void Session::lowerExits(IrFunction* ir) const {
         const Function* callee = analyzer_.functionAt(target);
         return callee != nullptr && callee->noReturn;
     });
+    const auto removed = [this](Address target) -> u32 {
+        const Function* callee = analyzer_.functionAt(target);
+        return callee != nullptr ? callee->removedArguments : 0;
+    };
+    addCalleeCleanup(ir, removed);
     // A tail transfer whose two prototypes have a typed contract keeps its stronger form.
     // Everything else is a call and a return, with the arguments a call takes.
     const UserPrototype caller = prototypeAt(ir->entry);
@@ -578,7 +588,7 @@ void Session::lowerExits(IrFunction* ir) const {
                        TailCallContract contract;
                        return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
                                                                       layouts, &contract).ok();
-                   });
+                   }, removed);
 }
 
 std::string Session::cfgTextFor(Address address) {

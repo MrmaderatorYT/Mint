@@ -45,10 +45,16 @@ struct CEmitterOptions {
     std::function<std::vector<LocalVariableEdit>(Address)> locals;
     std::function<std::vector<DebugLocal>(Address)> debugLocals;
     MemoryFunctionResolver memoryFunctions;
+    // With `convention` set the notes and type hints rest on the calling convention and on
+    // library contracts. No statement does: what a tail call has to prove stays strict.
+    MemoryAnalysisOptions memoryModel;
+    // Entries of the functions that call this one directly. Only layout hints use them.
+    std::function<std::vector<Address>(Address)> callers;
 };
 
 /// Makes the argument registers of every call to a declared function explicit uses, before
-/// normalization and SSA, so that a value chosen by a branch gets its phi.
+/// normalization and SSA, so that a value chosen by a branch gets its phi. Names the
+/// registers of the declared result of the function itself.
 void bindCallInputs(IrFunction* function, const std::function<UserPrototype(Address)>& prototypes,
                     const std::function<Status(const std::string&, DataTypeLayout*)>& typeLayouts);
 

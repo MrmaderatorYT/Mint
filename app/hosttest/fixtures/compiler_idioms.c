@@ -43,12 +43,48 @@ flip:  a ^= 77; goto *labels[*code++ & 3];
 stop:  return a;
 }
 
+#if defined(__i386__)
+// A callee that takes its arguments off the stack itself, and one that ends with a jump to it.
+#define REMOVES __attribute__((stdcall, noinline, visibility("default")))
+REMOVES uint32_t removes_two(uint32_t a, uint32_t b) { return a * 5 ^ b; }
+REMOVES uint32_t removes_by_jump(uint32_t a, uint32_t b) __asm__("removes_by_jump");
+EXPORT uint32_t around_removed(uint32_t a, uint32_t b) {
+    volatile uint32_t kept = a + b;
+    uint32_t first = removes_two(a, 3);
+    kept += removes_by_jump(first, b);
+    return kept - first;
+}
+#endif
+
 #if defined(__aarch64__)
 #define FUNCTION(name, body) __asm__(".text\n.p2align 2\n.globl " name "\n.type " name ", %function\n" name ":\n" body ".size " name ", .-" name "\n")
 FUNCTION("tail_condition", "cmp w0, w1\nb.lo callee_near\nmov w0, w1\nret\n");
 FUNCTION("frame_still_open", "sub sp, sp, #16\nstr x0, [sp]\nb callee_near\n");
 FUNCTION("link_replaced", "adr x30, 1f\nb callee_near\n1: add w0, w0, #1\nret\n");
 FUNCTION("callee_near", "add w0, w0, w1\nret\n");
+#elif defined(__arm__)
+#if defined(__thumb__)
+#define FUNCTION(name, body) __asm__(".text\n.p2align 1\n.globl " name "\n.type " name ", %function\n.thumb_func\n" name ":\n" body ".size " name ", .-" name "\n")
+#else
+#define FUNCTION(name, body) __asm__(".text\n.p2align 2\n.globl " name "\n.type " name ", %function\n" name ":\n" body ".size " name ", .-" name "\n")
+#endif
+FUNCTION("tail_condition", "cmp r0, r1\nblo callee_near\nmov r0, r1\nbx lr\n");
+FUNCTION("frame_still_open", "sub sp, sp, #8\nstr r0, [sp]\nb callee_near\n");
+FUNCTION("link_replaced", "mov lr, r1\nb callee_near\n");
+FUNCTION("callee_near", "add r0, r0, r1\nbx lr\n");
+#elif defined(__riscv)
+#define FUNCTION(name, body) __asm__(".text\n.p2align 1\n.globl " name "\n.type " name ", @function\n" name ":\n" body ".size " name ", .-" name "\n")
+FUNCTION("tail_condition", "bltu a0, a1, callee_near\nmv a0, a1\nret\n");
+FUNCTION("frame_still_open", "addi sp, sp, -16\nsw a0, 0(sp)\nj callee_near\n");
+FUNCTION("link_replaced", "mv ra, a1\nj callee_near\n");
+FUNCTION("callee_near", "add a0, a0, a1\nret\n");
+#elif defined(__i386__)
+#define FUNCTION(name, body) __asm__(".text\n.globl " name "\n.type " name ", @function\n" name ":\n" body ".size " name ", .-" name "\n")
+FUNCTION("tail_condition", "movl 4(%esp), %eax\ncmpl 8(%esp), %eax\njb callee_near\nmovl 8(%esp), %eax\nret\n");
+FUNCTION("removes_by_jump", "addl $1, 4(%esp)\njmp removes_two\n");
+FUNCTION("frame_still_open", "pushl %ebx\njmp callee_near\n");
+FUNCTION("link_replaced", "subl $4, %esp\njmp callee_near\n");
+FUNCTION("callee_near", "movl 4(%esp), %eax\naddl 8(%esp), %eax\nret\n");
 #else
 #define FUNCTION(name, body) __asm__(".text\n.globl " name "\n.type " name ", @function\n" name ":\n" body ".size " name ", .-" name "\n")
 FUNCTION("tail_condition", "movl %edi, %eax\ncmpl %esi, %edi\njb callee_near\nmovl %esi, %eax\nret\n");

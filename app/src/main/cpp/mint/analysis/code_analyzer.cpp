@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 #include "mint/analysis/guarded_switch.h"
 
@@ -460,11 +461,13 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
 
             case FlowKind::kCondJump:
                 follow(record.next());
+                if (record.hasKnownTarget()) noteImportThunk(image, record.target);
                 if (record.hasKnownTarget()) follow(record.target);
                 else function.incomplete = true;
                 break;
 
             case FlowKind::kJump:
+                if (record.hasKnownTarget()) noteImportThunk(image, record.target);
                 // An unconditional branch out of this function is a tail call, and
                 // follow() already treats a branch to another function's entry that
                 // way. A chain of tail-calling functions would otherwise collapse
@@ -537,6 +540,11 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
     std::sort(function.callees.begin(), function.callees.end());
 
     functions_.push_back(std::move(function));
+}
+
+void CodeAnalyzer::noteImportThunk(const ElfImage& image, Address target) {
+    ImportBinding import;
+    if (image.format() == ImageFormat::kPe64 && image.importedCallee(target, &import)) functionBoundaries_.insert(image.canonicalAddress(target));
 }
 
 std::vector<Address> CodeAnalyzer::leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record) {
@@ -1013,8 +1021,9 @@ void CodeAnalyzer::detachAbsorbedEntries(const ElfImage& image) {
     }
 }
 
-void CodeAnalyzer::classifyEntries() {
+void CodeAnalyzer::classifyEntries(const ElfImage& image) {
     deriveNoReturn(code_, &functions_);
+    deriveRemovedArguments(code_, image.memory(), &functions_);
     // Real call edges only: callees also carries fall-off exits, which are weaker
     // evidence and must not be reported as calls.
     std::unordered_set<Address> called;
@@ -1246,7 +1255,7 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
     }
 
     buildIndexes();
-    classifyEntries();
+    classifyEntries(image);
     if (stats_.candidateEntries != 0 || stats_.dataEntries != 0) {
         addWarning(std::to_string(stats_.candidateEntries) +
                    " function root(s) are unproven candidates and " +
@@ -1622,6 +1631,12 @@ const Function* CodeAnalyzer::functionContaining(Address addr) const {
 const std::vector<Address>& CodeAnalyzer::callersOf(Address entry) const {
     auto it = callers_.find(entry);
     return it == callers_.end() ? kNoCallers : it->second;
+}
+
+const std::vector<Address>& CodeAnalyzer::everyCallerOf(Address entry) const {
+    const Function* function = functionAt(entry);
+    if (function == nullptr || function->entryEvidence == EntryEvidence::kShared) return kNoCallers;
+    return callersOf(entry);
 }
 
 }  // namespace mint

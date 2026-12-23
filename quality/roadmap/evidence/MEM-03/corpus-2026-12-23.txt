@@ -1,0 +1,12 @@
+googletest-aarch64-stripped.elf strict: functions 343 (no model 0) calls 2561 known 8 (clean 8) reachable 0 unknown 2553 contracts 0 | loads 5196 exact 45 merged 0 agreed 45 assumed 0
+googletest-aarch64-stripped.elf model : functions 342 (no model 1) calls 2553 known 920 (clean 107) reachable 1633 unknown 0 contracts 1011 | loads 5181 exact 694 merged 0 agreed 694 assumed 649
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 2 loads 0
+googletest-x86_64-stripped.elf strict: functions 338 (no model 0) calls 2448 known 4 (clean 0) reachable 0 unknown 2444 contracts 0 | loads 5185 exact 54 merged 4 agreed 54 assumed 0
+googletest-x86_64-stripped.elf model : functions 336 (no model 2) calls 2430 known 847 (clean 103) reachable 1583 unknown 0 contracts 953 | loads 5162 exact 637 merged 8 agreed 637 assumed 583
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 0 loads 0
+lua-aarch64-stripped.elf strict: functions 391 (no model 0) calls 2202 known 103 (clean 95) reachable 0 unknown 2099 contracts 0 | loads 5640 exact 91 merged 0 agreed 91 assumed 0
+lua-aarch64-stripped.elf model : functions 391 (no model 0) calls 2202 known 343 (clean 243) reachable 1859 unknown 0 contracts 191 | loads 5640 exact 1361 merged 3 agreed 1361 assumed 1270
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 78 loads 0
+lua-x86_64-stripped.elf strict: functions 389 (no model 0) calls 2285 known 54 (clean 0) reachable 0 unknown 2231 contracts 0 | loads 6031 exact 66 merged 0 agreed 66 assumed 0
+lua-x86_64-stripped.elf model : functions 388 (no model 1) calls 2283 known 356 (clean 260) reachable 1927 unknown 0 contracts 213 | loads 6021 exact 1175 merged 7 agreed 1175 assumed 1094
+   strict facts the model has not: calls 0 loads 0; facts not marked as assumed that the strict analysis has not: calls 0 loads 15

@@ -44,6 +44,8 @@ FUNCTIONS = {
     "calls_many": ("uint64_t(uint64_t a, uint64_t b)", "wide"),
     "spill_across": ("uint64_t(uint64_t a, uint64_t b)", "wide"),
     "bump": ("void(uint64_t* p, uint64_t by)", "bump"),
+    "change_word": ("void(uint32_t* p, uint32_t by)", "array"),
+    "passed_on": ("int32_t(uint32_t a, uint32_t b)", "word"),
     "alias_words": ("uint32_t(uint32_t* p, uint32_t* q)", "memory"),
     "alias_bytes": ("uint32_t(uint32_t* p, uint8_t* q)", "memory"),
     "array_shift": ("void(uint32_t* p, uint32_t n)", "array"),

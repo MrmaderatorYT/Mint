@@ -1,0 +1,88 @@
+Up to 300 functions of each stripped library, spread over the whole file (2026-12-23).
+
+== Layouts before this task (commit c72cd5f)
+lua-aarch64-stripped.elf           functions 391: layouts 546 (own 530, new 18, extended 11, gone 2) fields 1614 (own 1538, with a kind 316), pointers 9668, contradictions 2, limited 199, inside 0, far 0, sized 0 | on parameters 215, loads 231, calls 30, joins 70, other 0 | evidence: arguments 59, results 0, call sites 0
+lua-x86_64-stripped.elf            functions 389: layouts 554 (own 554, new 0, extended 0, gone 0) fields 1583 (own 1583, with a kind 295), pointers 10840, contradictions 0, limited 0, inside 0, far 0, sized 0 | on parameters 197, loads 244, calls 27, joins 86, other 0 | evidence: arguments 0, results 0, call sites 0
+googletest-aarch64-stripped.elf    functions 343: layouts 458 (own 454, new 5, extended 0, gone 1) fields 1551 (own 1543, with a kind 136), pointers 9272, contradictions 1, limited 130, inside 0, far 0, sized 0 | on parameters 169, loads 137, calls 84, joins 56, other 12 | evidence: arguments 9, results 0, call sites 0
+googletest-x86_64-stripped.elf     functions 338: layouts 435 (own 435, new 0, extended 0, gone 0) fields 1365 (own 1365, with a kind 81), pointers 9765, contradictions 0, limited 0, inside 0, far 0, sized 0 | on parameters 156, loads 112, calls 110, joins 57, other 0 | evidence: arguments 0, results 0, call sites 0
+llvm-openmp-aarch64-packaged.elf   functions 330: layouts 333 (own 329, new 4, extended 2, gone 0) fields 1625 (own 1597, with a kind 172), pointers 12892, contradictions 0, limited 112, inside 0, far 3, sized 0 | on parameters 53, loads 136, calls 15, joins 88, other 41 | evidence: arguments 8, results 0, call sites 0
+llvm-openmp-x86_64-packaged.elf    functions 305: layouts 212 (own 212, new 0, extended 0, gone 0) fields 766 (own 766, with a kind 82), pointers 10041, contradictions 0, limited 0, inside 0, far 5, sized 0 | on parameters 55, loads 91, calls 10, joins 51, other 5 | evidence: arguments 0, results 0, call sites 0
+llvm-libcxx-aarch64-packaged.elf   functions 320: layouts 241 (own 239, new 3, extended 0, gone 1) fields 825 (own 819, with a kind 136), pointers 5762, contradictions 1, limited 41, inside 0, far 0, sized 0 | on parameters 126, loads 30, calls 30, joins 53, other 2 | evidence: arguments 10, results 0, call sites 0
+llvm-libcxx-x86_64-packaged.elf    functions 318: layouts 290 (own 290, new 0, extended 0, gone 0) fields 927 (own 927, with a kind 134), pointers 6761, contradictions 0, limited 0, inside 0, far 0, sized 0 | on parameters 154, loads 55, calls 25, joins 55, other 1 | evidence: arguments 0, results 0, call sites 0
+
+== Layouts now
+lua-aarch64-stripped.elf           functions 391: layouts 963 (own 543, new 420, extended 179, gone 0) fields 6981 (own 1569, with a kind 1892), pointers 10232, contradictions 39, limited 0, inside 27, far 0, sized 0 | on parameters 388, loads 429, calls 55, joins 88, other 3 | evidence: arguments 2088, results 70, call sites 143
+lua-x86_64-stripped.elf            functions 389: layouts 1018 (own 561, new 457, extended 172, gone 0) fields 7143 (own 1598, with a kind 2023), pointers 11048, contradictions 40, limited 0, inside 26, far 0, sized 0 | on parameters 369, loads 478, calls 60, joins 110, other 1 | evidence: arguments 2180, results 40, call sites 131
+googletest-aarch64-stripped.elf    functions 343: layouts 538 (own 449, new 89, extended 49, gone 0) fields 2316 (own 1538, with a kind 206), pointers 9753, contradictions 27, limited 0, inside 5, far 0, sized 52 | on parameters 189, loads 182, calls 100, joins 55, other 12 | evidence: arguments 555, results 134, call sites 28
+googletest-x86_64-stripped.elf     functions 338: layouts 518 (own 430, new 88, extended 51, gone 0) fields 2000 (own 1359, with a kind 186), pointers 10079, contradictions 19, limited 0, inside 8, far 0, sized 55 | on parameters 188, loads 147, calls 126, joins 57, other 0 | evidence: arguments 470, results 156, call sites 34
+llvm-openmp-aarch64-packaged.elf   functions 330: layouts 435 (own 327, new 108, extended 31, gone 0) fields 2233 (own 1588, with a kind 192), pointers 12922, contradictions 3, limited 2, inside 7, far 3, sized 2 | on parameters 75, loads 202, calls 24, joins 92, other 42 | evidence: arguments 272, results 10, call sites 56
+llvm-openmp-x86_64-packaged.elf    functions 305: layouts 264 (own 206, new 58, extended 11, gone 0) fields 1084 (own 740, with a kind 96), pointers 9967, contradictions 1, limited 0, inside 6, far 5, sized 0 | on parameters 65, loads 116, calls 15, joins 62, other 6 | evidence: arguments 120, results 9, call sites 13
+llvm-libcxx-aarch64-packaged.elf   functions 320: layouts 274 (own 236, new 38, extended 12, gone 0) fields 1041 (own 807, with a kind 160), pointers 5852, contradictions 6, limited 0, inside 5, far 0, sized 11 | on parameters 147, loads 38, calls 35, joins 52, other 2 | evidence: arguments 130, results 3, call sites 28
+llvm-libcxx-x86_64-packaged.elf    functions 318: layouts 298 (own 267, new 31, extended 19, gone 0) fields 1104 (own 857, with a kind 201), pointers 6683, contradictions 6, limited 0, inside 4, far 0, sized 19 | on parameters 167, loads 55, calls 26, joins 49, other 1 | evidence: arguments 99, results 3, call sites 44
+
+own = a function shows it by itself; new = only other functions show it; extended = other functions add fields
+limited = evidence of other functions was dropped by a bound; inside, far = the pointer leads into an object of another
+layout, or further than a layout reaches; sized = the size of the object is known
+
+== Compared with the debug information of the same build
+googletest-aarch64-stripped.elf    layouts 537, with a declared type 215 (complete 211), contradictions 27 (with a declared type 4)
+    own fields  : pointers 172 (all fields right 166), exact 572, part of a member 0, several members 1, outside 13, no member 0 | kinds right 48, wrong 0
+    added fields: pointers 59 (all fields right 48), exact 167, part of a member 1, several members 0, outside 72, no member 0 | kinds right 19, wrong 0
+googletest-x86_64-stripped.elf     layouts 517, with a declared type 194 (complete 186), contradictions 19 (with a declared type 6)
+    own fields  : pointers 143 (all fields right 126), exact 447, part of a member 1, several members 19, outside 13, no member 0 | kinds right 37, wrong 0
+    added fields: pointers 68 (all fields right 52), exact 212, part of a member 2, several members 0, outside 77, no member 1 | kinds right 27, wrong 0
+lua-aarch64-stripped.elf           layouts 963, with a declared type 777 (complete 758), contradictions 39 (with a declared type 31)
+    own fields  : pointers 400 (all fields right 372), exact 1138, part of a member 5, several members 2, outside 46, no member 8 | kinds right 342, wrong 0
+    added fields: pointers 532 (all fields right 508), exact 5025, part of a member 2, several members 14, outside 67, no member 1 | kinds right 1443, wrong 0
+lua-x86_64-stripped.elf            layouts 1017, with a declared type 758 (complete 735), contradictions 40 (with a declared type 32)
+    own fields  : pointers 377 (all fields right 339), exact 1044, part of a member 7, several members 10, outside 61, no member 7 | kinds right 335, wrong 0
+    added fields: pointers 514 (all fields right 493), exact 4892, part of a member 2, several members 14, outside 36, no member 2 | kinds right 1423, wrong 0
+lua-arm-stripped.elf               layouts 519, with a declared type 259 (complete 255), contradictions 42 (with a declared type 11)
+    own fields  : pointers 193 (all fields right 142), exact 608, part of a member 32, several members 3, outside 57, no member 11 | kinds right 147, wrong 0
+    added fields: pointers 107 (all fields right 84), exact 767, part of a member 14, several members 8, outside 15, no member 1 | kinds right 198, wrong 0
+lua-thumb-stripped.elf             layouts 503, with a declared type 251 (complete 247), contradictions 41 (with a declared type 11)
+    own fields  : pointers 193 (all fields right 144), exact 599, part of a member 30, several members 1, outside 57, no member 11 | kinds right 148, wrong 0
+    added fields: pointers 102 (all fields right 85), exact 726, part of a member 8, several members 8, outside 15, no member 1 | kinds right 180, wrong 0
+lua-x86_32-stripped.elf            layouts 85, with a declared type 50 (complete 46), contradictions 1 (with a declared type 0)
+    own fields  : pointers 45 (all fields right 41), exact 114, part of a member 4, several members 0, outside 2, no member 0 | kinds right 24, wrong 0
+    added fields: pointers 1 (all fields right 1), exact 3, part of a member 0, several members 0, outside 0, no member 0 | kinds right 0, wrong 0
+lua-riscv64-stripped.elf           layouts 805, with a declared type 563 (complete 553), contradictions 53 (with a declared type 36)
+    own fields  : pointers 340 (all fields right 317), exact 948, part of a member 2, several members 1, outside 44, no member 5 | kinds right 296, wrong 0
+    added fields: pointers 349 (all fields right 331), exact 2953, part of a member 2, several members 7, outside 22, no member 2 | kinds right 788, wrong 0
+
+exact = one member at this offset with this width; part = a part of a member; several = more than one member;
+outside = beyond the declared type; no member = in its padding
+kinds = pointer, fraction or number against the declared type of the member
+
+== Declared types of the objects that contradict themselves, all eight builds
+  49 expdesc
+  26 StackValue
+  24 TValue
+  13 GCObject
+   3 GCObject*
+   3 LHS_assign
+   3 TestPartResult
+   2 UpVal
+   1 CapturedStream
+   1 FailureTest
+   1 FilePath
+   1 InternalRunDeathTestFlag
+   1 SingleFailureChecker
+   1 SocketWriter
+   1 TraceInfo
+   1 lua_State
+
+== Random programs with known fields, 12 runs of 5000 programs for each of 8 conventions (seeds 6100000 to 7200000)
+480000 programs, 1920452 functions, 2254408 layouts, 6253669 fields, 1702451 of them shown by other functions
+516501 fields had to arrive; evidence from arguments 1657733, results 129823, callers 146360
+270175 contradictions, 19183 of them certain; no difference
+
+== Variants of the engine with one deliberate mistake each
+layouts and pointers (interprocedural_types.cpp, type_recovery.cpp): 215 variants, 213 caught, 2 change nothing
+memory model (memory_effects.cpp): 207 variants, 202 caught, 5 change nothing
+
+== Rules that were tried and not kept (first rules: contradictions, added fields that match a member exactly)
+A pointer with several values gives its fields back to each of them:
+  lua-aarch64 contradictions 41 -> 289, exact 4945 -> 2289; lua-x86_64 48 -> 190; googletest 27 -> 52 and 19 -> 43;
+  one wrong kind
+The rule for shared fields also for layouts that no call adds to: more contradictions, fewer exact fields

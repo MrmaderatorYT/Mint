@@ -1,7 +1,8 @@
 #include "mint/ir/type_recovery.h"
 
+#include "mint/ir/dominance.h"
 #include "mint/ir/registers.h"
-#include "mint/ir/memory_analysis.h"
+#include "mint/ir/memory_model.h"
 #include "mint/plugin/architecture_bridge.h"
 
 #include <algorithm>
@@ -11,6 +12,7 @@ namespace mint {
 namespace {
 
 constexpr u32 kNotAnArgument = ~0u;
+constexpr i64 kMaxFieldOffset = 1024 * 1024;
 
 /// Where a register sits in the calling convention's argument sequence, or
 /// kNotAnArgument.
@@ -101,17 +103,69 @@ void markKind(RecoveredType* type, RecoveredTypeKind kind) {
     }
 }
 
-bool fieldBase(const SsaFunction& function,const std::vector<SsaId>& loadSources,const MemoryAnalysis* memory,SsaId address,SsaId* base,u64* offset) {
+}  // namespace
+
+PointerBases::PointerBases(const SsaFunction& function,const MemoryAnalysis* memory):function_(function),memory_(memory&&memory->values.size()==function.values.size()?memory:nullptr) {
+    // Memory evidence may identify a reloaded pointer with the exact SSA value
+    // stored on every incoming path. A call/alias/partial write or disagreeing
+    // store sources leaves this relation absent.
+    sources_.assign(function.values.size(),kNoValue);
+    if(!memory_||memory_->accessByInstruction.size()!=function.insns.size())return;
+    for(const auto& access:memory_->accesses) {
+        if(access.store || access.instruction>=function.insns.size() || !valid(function,access.reachingValue))continue;
+        const auto& insn=function.insns[access.instruction];
+        if(insn.op==MintOp::kLoad && valid(function,insn.dest) && function.values[insn.dest].storage.size==function.values[access.reachingValue].storage.size)
+            sources_[insn.dest]=access.reachingValue;
+    }
+    if(!memory_->convention)return;
+    // The only value besides null.
+    const auto meeting=[&](const SsaId* begin,const SsaId* end) {
+        SsaId only=kNoValue;
+        for(const auto* id=begin;id!=end;++id) {
+            if(!valid(function,*id))return SsaId{kNoValue};
+            const auto& fact=memory_->values[*id];
+            if(fact.kind==MemoryBaseKind::kAbsolute&&!fact.absolute)continue;
+            if(only!=kNoValue&&only!=*id)return SsaId{kNoValue};
+            only=*id;
+        }
+        return only;
+    };
+    for(const auto& insn:function.insns)if(insn.op==MintOp::kSelect&&!insn.dead&&valid(function,insn.dest))
+        if(const SsaId only=meeting(insn.use+1,insn.use+3);only!=kNoValue)nulls_[insn.dest]={only,kNoValue};
+    std::vector<u32> order; // Where a loop starts, the value can be one of the round before.
+    for(const auto& phi:function.phis) {
+        if(phi.dead||phi.args.empty()||!valid(function,phi.dest)||phi.block>=function.blocks.size())continue;
+        const SsaId only=meeting(phi.args.data(),phi.args.data()+phi.args.size());const auto& from=function.blocks[phi.block].predecessors;
+        if(only==kNoValue||from.size()!=phi.args.size())continue;
+        if(order.empty()) {
+            std::vector<std::vector<u32>> edges;
+            for(const auto& block:function.blocks){edges.push_back(block.successors);for(const auto& edge:block.exceptionSuccessors)edges.back().push_back(edge.target);}
+            order=computeDominance(edges).rpoIndex;
+        }
+        if(std::any_of(from.begin(),from.end(),[&](u32 block){return order[block]>=order[phi.block];}))continue;
+        const bool once=std::count(phi.args.begin(),phi.args.end(),only)==1;
+        nulls_[phi.dest]={only,once?from[std::find(phi.args.begin(),phi.args.end(),only)-phi.args.begin()]:kNoValue};
+    }
+}
+
+bool PointerBases::find(SsaId address,SsaId* base,i64* offset,u32* way) const {
     // Resolve register copies and constant arithmetic to one object identity.
-    // This is a local layout hypothesis; indexed accesses, casts, absolute
-    // addresses and negative frame offsets do not establish object fields.
+    // This is a local layout hypothesis; indexed accesses, casts and absolute
+    // addresses do not establish object fields, and neither does the own frame.
+    const SsaFunction& function=function_;const MemoryAnalysis* memory=memory_;
     __int128 displacement=0;
+    const auto found=[&] {
+        if(displacement>kMaxFieldOffset||displacement<-kMaxFieldOffset||!mayHoldPointer(function,address))return false;
+        if(memory&&(memory->values[address].kind==MemoryBaseKind::kEntryStack||address==memory->roundedStack))return false;
+        // What lies in front of the pointer belongs to the object only when the pointer keeps its
+        // place: one that runs through an array has the element before it there, and no address.
+        if(displacement<0&&(!memory||memory->values[address].kind!=MemoryBaseKind::kSymbolic))return false;
+        *base=address;*offset=static_cast<i64>(displacement);return true;
+    };
     for(unsigned depth=0;depth<512 && valid(function,address);++depth) {
         const auto& value=function.values[address];
-        if(address<loadSources.size() && valid(function,loadSources[address]) && function.values[loadSources[address]].storage.size==value.storage.size) {
-            address=loadSources[address];continue;
-        }
-        if(memory && address<memory->values.size()) {
+        if(valid(function,sources_[address])) {address=sources_[address];continue;}
+        if(memory) {
             const auto& fact=memory->values[address];
             if(fact.kind==MemoryBaseKind::kAbsolute)return false;
             if((fact.kind==MemoryBaseKind::kSymbolic||fact.kind==MemoryBaseKind::kEntryStack) && fact.base!=address && valid(function,fact.base)) {
@@ -119,10 +173,11 @@ bool fieldBase(const SsaFunction& function,const std::vector<SsaId>& loadSources
             }
         }
         if(value.storage.space==Space::kConstant)return false;
-        if(value.def!=SsaDef::kInsn || value.defIndex>=function.insns.size()) {
-            if(displacement<0 || displacement>1024*1024)return false;
-            *base=address;*offset=static_cast<u64>(displacement);return true;
+        if(const auto met=nulls_.find(address);met!=nulls_.end()) {
+            if(way&&*way==kNoValue)*way=met->second.way;
+            address=met->second.value;continue;
         }
+        if(value.def!=SsaDef::kInsn || value.defIndex>=function.insns.size())return found();
         const auto& insn=function.insns[value.defIndex];
         if(insn.op==MintOp::kCopy && valid(function,insn.use[0]) &&
             function.values[insn.use[0]].storage.size==value.storage.size) {address=insn.use[0];continue;}
@@ -137,14 +192,28 @@ bool fieldBase(const SsaFunction& function,const std::vector<SsaId>& loadSources
             displacement+=insn.op==MintOp::kAdd?amount:-amount;
             address=candidate;continue;
         }
-        if(insn.op==MintOp::kZeroExt || insn.op==MintOp::kSignExt || insn.op==MintOp::kTrunc)return false;
-        if(displacement<0 || displacement>1024*1024)return false;
-        *base=address;*offset=static_cast<u64>(displacement);return true;
+        return found();
     }
     return false;
 }
 
-}  // namespace
+bool mayHoldPointer(const SsaFunction& function,SsaId id) {
+    if(!valid(function,id))return false;
+    const auto& value=function.values[id];
+    if(value.storage.size!=memory::pointerWidth(function.arch))return false;
+    if(value.def!=SsaDef::kInsn||value.defIndex>=function.insns.size())return value.def!=SsaDef::kConstant;
+    const auto& insn=function.insns[value.defIndex];
+    switch(insn.op) {
+        case MintOp::kZeroExt:case MintOp::kSignExt:case MintOp::kTrunc:case MintOp::kNeg:case MintOp::kShl:case MintOp::kMul:
+        case MintOp::kDivU:case MintOp::kDivS:case MintOp::kRemU:case MintOp::kRemS:case MintOp::kPopCount:case MintOp::kClz:case MintOp::kCtz:
+        case MintOp::kFloatToInt:case MintOp::kFloatToIntU:return false;
+        case MintOp::kAnd: { // A small mask leaves a small number, a large one an aligned pointer.
+            const auto small=[&](SsaId mask){return valid(function,mask)&&function.values[mask].storage.space==Space::kConstant&&function.values[mask].storage.offset<0x100000;};
+            return !small(insn.use[0])&&!small(insn.use[1]);
+        }
+        default:return true;
+    }
+}
 
 Status recoverTypes(const SsaFunction& function, TypeRecovery* out) {
     return recoverTypes(function,out,nullptr);
@@ -164,22 +233,14 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
         out->values[i].width = function.values[i].storage.size;
     }
 
-    // Memory evidence may identify a reloaded pointer with the exact SSA value
-    // stored on every incoming path. A call/alias/partial write or disagreeing
-    // store sources leaves this relation absent. Failure of the bounded memory
-    // sidecar costs precision, never the ordinary local type reconstruction.
-    std::vector<SsaId> loadSources(function.values.size(),kNoValue);
+    // Failure of the bounded memory sidecar costs precision, never the ordinary
+    // local type reconstruction.
     MemoryAnalysis preparedMemory;
     const MemoryAnalysis* memory=suppliedMemory&&suppliedMemory->matches(function)?suppliedMemory:nullptr;
     if(!memory && analyzeMemory(function,&preparedMemory).ok())memory=&preparedMemory;
-    if(memory && memory->values.size()==function.values.size() && memory->accessByInstruction.size()==function.insns.size())for(const auto& access:memory->accesses) {
-        if(access.store || access.instruction>=function.insns.size() || !valid(function,access.reachingValue))continue;
-        const auto& insn=function.insns[access.instruction];
-        if(insn.op==MintOp::kLoad && valid(function,insn.dest) && function.values[insn.dest].storage.size==function.values[access.reachingValue].storage.size)
-            loadSources[insn.dest]=access.reachingValue;
-    }
+    const PointerBases bases(function,memory);
 
-    std::map<SsaId, std::vector<std::pair<u64, SsaId>>> structAccesses;
+    std::map<SsaId, std::vector<std::pair<i64, SsaId>>> structAccesses;
     for (u32 index = 0; index < function.insns.size(); ++index) {
         const SsaInsn& insn = function.insns[index];
         if (insn.dead) continue;
@@ -269,9 +330,13 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
             default: break;
         }
 
-        if (isComparison(insn.op)) {
+        // Many instructions compute flags on the way. A sign nobody looks at says nothing.
+        if (isComparison(insn.op) && function.values[insn.dest].uses) {
             for (unsigned slot = 0; slot < 2; ++slot) {
-                if (valid(function, insn.use[slot]) && insn.op == MintOp::kLessS) {
+                // Every use of a number shares one value: a comparison with 0 says nothing about
+                // the places where 0 is stored.
+                if (valid(function, insn.use[slot]) && insn.op == MintOp::kLessS &&
+                    function.values[insn.use[slot]].def != SsaDef::kConstant) {
                     markKind(&out->values[insn.use[slot]],
                              RecoveredTypeKind::kSignedInteger);
                 }
@@ -289,8 +354,8 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
             if (valid(function, insn.use[0]) && valid(function, accessed)) {
                 const SsaId address = insn.use[0];
                 SsaId base = kNoValue;
-                u64 offset = 0;
-                const bool usable=fieldBase(function,loadSources,memory,address,&base,&offset);
+                i64 offset = 0;
+                const bool usable=bases.find(address,&base,&offset);
                 markKind(&out->values[address], RecoveredTypeKind::kPointer);
                 if (usable) {
                     // A bare dereference is the field at offset zero. Leaving it out
@@ -314,7 +379,7 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
         for(auto id:function.insns[n].use)if(valid(function,id))users[id].push_back(n);
     for(u32 n=0;n<instructionCount;++n) {
         const auto& insn=function.insns[n];
-        if(!insn.dead && valid(function,insn.dest) && valid(function,loadSources[insn.dest]))users[loadSources[insn.dest]].push_back(n);
+        if(!insn.dead && valid(function,insn.dest) && valid(function,bases.source(insn.dest)))users[bases.source(insn.dest)].push_back(n);
     }
     for(u32 n=0;n<function.phis.size();++n)if(!function.phis[n].dead)
         for(auto id:function.phis[n].args)if(valid(function,id))users[id].push_back(instructionCount+n);
@@ -344,8 +409,8 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
         }
         const auto& insn=function.insns[node];
         if(insn.dead || !valid(function,insn.dest))continue;
-        if(insn.op==MintOp::kLoad && valid(function,loadSources[insn.dest])) {
-            const auto source=loadSources[insn.dest];
+        if(insn.op==MintOp::kLoad && valid(function,bases.source(insn.dest))) {
+            const auto source=bases.source(insn.dest);
             adopt(insn.dest,out->values[source].kind);
             if(out->values[insn.dest].kind==RecoveredTypeKind::kPointer)adopt(source,RecoveredTypeKind::kPointer);
         } else if(insn.op==MintOp::kCopy && valid(function,insn.use[0]) && out->values[insn.dest].width==out->values[insn.use[0]].width) {
@@ -369,7 +434,7 @@ Status recoverTypes(const SsaFunction& function,TypeRecovery* out,const MemoryAn
         // came out with the same offset repeated a dozen times. Where accesses at
         // one offset disagree about width the widest wins: a four-byte read of a
         // member is consistent with an eight-byte member, not the other way round.
-        std::vector<std::pair<u64, SsaId>> merged;
+        std::vector<std::pair<i64, SsaId>> merged;
         for (const auto& entry : access.second) {
             if (!valid(function, entry.second)) continue;
             if (!merged.empty() && merged.back().first == entry.first) {

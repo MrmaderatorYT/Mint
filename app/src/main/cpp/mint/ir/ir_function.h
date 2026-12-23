@@ -77,6 +77,7 @@ struct IrInsn {
 /// A machine block is one IR block unless it holds a predicated ARM instruction that
 /// may not run speculatively: a memory access, a call or an exit. Each of those adds
 /// a block for its body and one for what follows. Other predication becomes kSelect.
+/// A call that can unwind into this function also ends its block.
 struct IrBlock {
     u32 id = 0;
     Address start = 0;
@@ -105,6 +106,9 @@ struct IrFunction {
     Arch arch = Arch::kUnknown;
     ByteOrder byteOrder = ByteOrder::kLittle; // Data accesses; instruction decoding is separate.
     bool windowsAbi = false; // Windows x64 registers for undeclared calls.
+    /// Registers of the declared result. A function can pass on the result of its last call
+    /// without an instruction that names them. Set by bindCallInputs().
+    std::vector<Varnode> declaredResult;
 
     std::vector<IrInsn> insns;
     std::vector<IrBlock> blocks;
@@ -149,6 +153,35 @@ struct IrFunction {
 /// a join, and when the body reaches below its entry address. `buildSsa` rejects IR
 /// whose block 0 has a predecessor.
 void separateEntryBlock(IrFunction* function, u32 entry = 0);
+
+/// Makes every exception edge leave a block that ends with the call it belongs to.
+/// Call it once successors are set and before predecessors are. Returns the new number
+/// of block `entry`.
+///
+/// The unwinder enters a pad with the registers of the one call that threw. An edge out
+/// of a block with two calls, or with code behind its call, has no single state, and a
+/// handler would read what a variable became after the whole block. The registers that
+/// carry the exception are written by the unwinder, so each pad starts by leaving them
+/// undefined instead of naming the result of a call that never returned. A pad that code
+/// branches to with other values in them gets that start as a block of its own, and so does
+/// one that the unwinder enters after dropping arguments that x86 code pushed for a call.
+///
+/// An edge whose protected range holds no lifted call stays on the last piece of its block.
+u32 separateProtectedCalls(IrFunction* function, u32 entry = 0);
+
+/// Position in a block of the instruction that exception edge `edge` leaves from: the call
+/// the edge names, the first call when it names none here, or `count` without a call.
+/// `Insn` is IrInsn or SsaInsn.
+template <class Insn>
+u32 unwindPosition(const Insn* insns, u32 count, const ExceptionCfgEdge& edge) {
+    u32 first = count;
+    for (u32 i = 0; i < count; ++i) {
+        if (insns[i].op != MintOp::kCall && insns[i].op != MintOp::kCallInd) continue;
+        if (edge.names(insns[i].address)) return i;
+        if (first == count) first = i;
+    }
+    return first;
+}
 
 /// Accumulates IR ops for one function.
 ///

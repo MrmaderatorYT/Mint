@@ -39,7 +39,7 @@ SsaFunction forwarding(Address target,i64 displacement=0,unsigned argument=2){Fi
 std::shared_ptr<SsaFunction> recursive(Address target,Address next,const std::vector<std::pair<i64,u8>>& fields,i64 displacement=0){Fixture body(target,3);body.ir.blocks[0].successors={1,2};body.block(0);for(const auto& field:fields)body.field(0,field.first,field.second);body.conditional(1);body.block(1);body.ret();body.block(2);if(displacement)body.bind(0,displacement);body.call(next);body.ret();return std::make_shared<SsaFunction>(body.finish());}
 TypeRecovery recover(const SsaFunction& function,Bodies& bodies,const InterproceduralTypeOptions& options={},const MemoryAnalysis* memory=nullptr){TypeRecovery types;const auto status=recoverInterproceduralTypes(function,&types,memory,resolver(bodies),options);require(status.ok(),status.toString());return types;}
 const RecoveredStruct* shape(const TypeRecovery& types,SsaId root){const auto found=std::find_if(types.structs.begin(),types.structs.end(),[&](const auto& item){return item.base==root;});return found==types.structs.end()?nullptr:&*found;}
-bool fieldsEqual(const TypeRecovery& types,SsaId root,const std::vector<std::pair<u64,u8>>& expected){const auto* found=shape(types,root);if(!found||found->fields.size()!=expected.size())return false;for(size_t n=0;n<expected.size();++n)if(found->fields[n].offset!=expected[n].first||found->fields[n].width!=expected[n].second)return false;return true;}
+bool fieldsEqual(const TypeRecovery& types,SsaId root,const std::vector<std::pair<i64,u8>>& expected){const auto* found=shape(types,root);if(!found||found->fields.size()!=expected.size())return false;for(size_t n=0;n<expected.size();++n)if(found->fields[n].offset!=expected[n].first||found->fields[n].width!=expected[n].second)return false;return true;}
 bool conflict(const TypeRecovery& types,SsaId root){return std::find(types.conflictingLayouts.begin(),types.conflictingLayouts.end(),root)!=types.conflictingLayouts.end();}
 void bindingAndOffsets(){
     Bodies bodies;bodies[0x2000]=layout(0x2000,{{0,4},{8,8}});const auto caller=forwarding(0x2000,16);const auto root=entry(caller,2);
@@ -91,6 +91,13 @@ void unknownBindings(){
     require(types.structs.empty()&&types.callEvidence.empty(),"constant-looking indirect call is not silently treated as a direct binding");
     Fixture unknown(0x1000);unknown.block(0);unknown.op(MintOp::kCopy,unknown.arg(0),unknown.load(unknown.constant(0x6000)));unknown.call(0x2000);unknown.ret();types=recover(unknown.finish(),bodies);
     require(types.structs.empty()&&types.callEvidence.empty(),"unproven load-derived call pointer does not establish an object identity");
+    Fixture returned(0x1000);returned.block(0);returned.call(0x6000);returned.call(0x2000);returned.ret();types=recover(returned.finish(),bodies);
+    require(types.structs.empty()&&types.callEvidence.empty(),"what an unknown call left in a register is no argument of this function");
+    const auto held=Varnode::reg(arm64::kXn(8),8);
+    Fixture loaded(0x1000);loaded.block(0);loaded.op(MintOp::kLoad,held,loaded.arg(1));loaded.op(MintOp::kCopy,loaded.arg(0),held);loaded.call(0x2000);loaded.ret();types=recover(loaded.finish(),bodies);
+    require(types.structs.empty()&&types.callEvidence.empty(),"a register that the function loads itself is no argument either");
+    Fixture framed(0x1000);framed.block(0);framed.op(MintOp::kCopy,framed.arg(0),framed.address(Varnode::reg(arm64::kXn(29),8),16));framed.call(0x2000);framed.ret();types=recover(framed.finish(),bodies);
+    require(types.structs.empty()&&types.callEvidence.empty(),"the frame of the caller is no object");
 
     Fixture joined(0x1000,4);joined.ir.blocks[0].successors={1,2};joined.ir.blocks[1].successors={3};joined.ir.blocks[2].successors={3};joined.block(0);joined.conditional(1);joined.block(1);joined.bind(2);joined.branch(3);joined.block(2);joined.bind(3);joined.branch(3);joined.block(3);joined.call(0x2000);joined.ret();const auto phi=joined.finish();types=recover(phi,bodies);
     require(!shape(types,entry(phi,2))&&!shape(types,entry(phi,3))&&types.callEvidence.empty(),"disagreeing call-input phi cannot merge unrelated caller objects");
@@ -119,6 +126,24 @@ void recursiveEvidence(){
     require(std::any_of(object->fields[0].origins.begin(),object->fields[0].origins.end(),[](const auto& origin){return origin.function==0x2000;})&&std::any_of(object->fields[1].origins.begin(),object->fields[1].origins.end(),[](const auto& origin){return origin.function==0x3000;}),"recursive fields retain provenance from both SCC members");
     bodies[0x2000]=recursive(0x2000,0x2000,{{0,8},{8,8}},16);types=recover(caller,bodies);
     require(types.interproceduralLimited&&!shape(types,root),"unbounded recursive field growth exports no partial fixed point");
+}
+void handlersShowNothing(){
+    // This analysis does not follow an exception, so it cannot say what a handler knows about a register.
+    Fixture body(0x2000,3);const auto saved=Varnode::reg(arm64::kXn(19),8);body.ir.blocks[0].successors={1};
+    body.block(0);body.field(0,0);body.field(0,8);body.op(MintOp::kCopy,saved,body.arg(0));body.call(0x5555);
+    const Address protectedCall=body.ir.insns.back().address;body.ir.blocks[0].exceptionSuccessors.push_back({2,{},{{protectedCall}}});
+    body.block(1);body.ret();
+    body.block(2);body.op(MintOp::kUndefined,body.arg(0));body.load(body.address(saved,16));body.ret();
+    SsaFunction ssa;require(body.ir.verify().empty(),"handler fixture IR verifies");normalizeRegisterAccesses(&body.ir);require(buildSsa(body.ir,&ssa).ok()&&ssa.verify().empty(),"handler fixture SSA verifies");
+    Bodies bodies;bodies[0x2000]=std::make_shared<SsaFunction>(ssa);const auto caller=forwarding(0x2000);const auto types=recover(caller,bodies);
+    require(fieldsEqual(types,entry(caller,2),{{0,8},{8,8}}),"fields that only a handler looks at are not exported");
+}
+void ownFieldsStay(){
+    // Behind a call the strict analysis does not vouch for a register. What this function itself does there stays listed.
+    Bodies bodies;bodies[0x2000]=layout(0x2000,{{0,8},{8,8}});const auto saved=Varnode::reg(arm64::kXn(19),8);
+    Fixture caller(0x1000);caller.block(0);caller.field(2,16);caller.op(MintOp::kCopy,saved,caller.arg(2));caller.bind(2);caller.call(0x2000);caller.load(caller.address(saved,24));caller.ret();
+    const auto ssa=caller.finish();const auto types=recover(ssa,bodies);
+    require(fieldsEqual(types,entry(ssa,2),{{0,8},{8,8},{16,8},{24,8}}),"a field behind the call is not lost");
 }
 void limitsRetainLocalFacts(){
     Bodies bodies;bodies[0x2000]=layout(0x2000,{{0,8},{8,8}});
@@ -152,11 +177,11 @@ void sccFixedPoint(){
         const Address wide=swapped?0x3000:0x2000,narrow=swapped?0x2000:0x3000;
         bodies.clear();
         bodies[wide]=recursive(wide,narrow,{{0,8}});
-        bodies[narrow]=recursive(narrow,wide,{{0,4}});
+        bodies[narrow]=recursive(narrow,wide,{{4,8}});
         const auto caller=forwarding(wide);const auto root=entry(caller,2);
         const auto types=recover(caller,bodies);
         require(!types.interproceduralLimited,"a recorded conflict is a converged result, not an exhausted budget");
-        require(conflict(types,root)&&!shape(types,root),"a width disagreement between two members stays a recorded conflict");
+        require(conflict(types,root)&&!shape(types,root),"fields of two members that overlap stay a recorded conflict");
         require(types.conflictingLayouts.size()==1&&types.callEvidence.size()==1,"the conflict is published once per caller input with its provenance");
         verdicts.push_back(std::to_string(types.structs.size())+","+std::to_string(types.conflictingLayouts.size()));
     }
@@ -231,4 +256,4 @@ void authoritativeAndAliasContracts(){
     require(memory.matches(aliasSsa)&&memory.toText(aliasSsa)==before,"layout hypotheses neither modify SSA nor strengthen memory/alias proofs");
 }
 }
-int main(){bindingAndOffsets();conflictingObservations();unknownBindings();recursiveEvidence();limitsRetainLocalFacts();sccFixedPoint();authoritativeAndAliasContracts();std::cout<<checks<<" interprocedural type checks passed\n";}
+int main(){bindingAndOffsets();conflictingObservations();unknownBindings();recursiveEvidence();handlersShowNothing();ownFieldsStay();limitsRetainLocalFacts();sccFixedPoint();authoritativeAndAliasContracts();std::cout<<checks<<" interprocedural type checks passed\n";}

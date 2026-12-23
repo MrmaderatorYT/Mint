@@ -106,7 +106,8 @@ void everyDependency() {
         Files files; Session session; open(session, files);
         okay(session.editAnnotation(kMiddle, "name", "wrapped"), "name the callee a library can describe");
         const auto before = root(session);
-        require(has(before, "1 selective write calls") && has(before, "field_8"), "fixture imports memory and type facts", before);
+        // The callee writes nothing but its own frame.
+        require(has(before, "1 read-only calls") && has(before, "field_8"), "fixture imports memory and type facts", before);
         okay(edit.apply(session), edit.name);
         const auto after = root(session);
         require(!edit.changesRoot || after != before, std::string(edit.name) + ": the caller is rendered again", after);
@@ -139,7 +140,7 @@ void options() {
     okay(session.setAnalysisOption("linear-sweep", false), "disable linear sweep");
     require(!session.analyzer().functionAt(kLeaf), "the option removes the callee bodies");
     const auto without = root(session);
-    require(has(without, "0 selective write calls") && has(without, "1 alias barriers"),
+    require(has(without, "0 read-only calls") && has(without, "1 calls that write only what they can reach"),
             "a body the options no longer discover supplies no summary", without);
     okay(session.setAnalysisOption("follow-calls", true), "enable call following");
     okay(session.setAnalysisOption("linear-sweep", true), "enable linear sweep");

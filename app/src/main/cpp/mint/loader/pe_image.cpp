@@ -230,6 +230,7 @@ Status ElfImage::loadPe64(ByteView file) {
                 ElfRelocation reference;
                 reference.offset = imageBase_ + iatRva + slot * pointerWidth;
                 reference.type = 0x80000001;  // Container import, never an ELF RELATIVE relocation.
+                reference.library = static_cast<u32>(needed_.size());
                 reference.symbolName = symbols_.back().name;
                 reference.symbolIndex = static_cast<u32>(symbols_.size() - 1);
                 relocations_.push_back(std::move(reference));
@@ -264,6 +265,7 @@ Status ElfImage::loadPe64(ByteView file) {
                 !toRva(fields[4], &lookupRva) || !nameRva || !iatRva || !lookupRva ||
                 !stringAtRva(nameRva, &library)) { addWarning("invalid PE delay-import descriptor"); continue; }
             if (needed_.size() < kMaxPeImports && std::find(needed_.begin(), needed_.end(), library) == needed_.end()) needed_.push_back(library);
+            const auto provider = std::find(needed_.begin(), needed_.end(), library);
             bool thunkTerminated = false;
             for (u64 slot = 0; slot < 65536 && symbols_.size() < kMaxPeSymbols; ++slot) {
                 Address thunk = 0;
@@ -285,6 +287,7 @@ Status ElfImage::loadPe64(ByteView file) {
                 symbols_.push_back(std::move(symbol));
                 ElfRelocation reference; reference.offset = imageBase_ + iatRva + slot * pointerWidth;
                 reference.type = 0x80000002; reference.source = ElfRelocation::Source::kContainerBind;
+                reference.library = provider == needed_.end() ? 0 : static_cast<u32>(provider - needed_.begin()) + 1;
                 reference.symbolName = symbols_.back().name; reference.symbolIndex = static_cast<u32>(symbols_.size() - 1);
                 relocations_.push_back(std::move(reference));
             }
