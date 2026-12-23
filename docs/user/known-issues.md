@@ -8,7 +8,7 @@ qualification.
 Status of this page: `restated from the register on 2026-12-23`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10 and BLK-13 to BLK-19. The
+Open findings on this revision: BLK-07, BLK-09, BLK-10 and BLK-13 to BLK-25. The
 0.6-era findings BLK-01 to BLK-04 and BLK-06 are fixed in the development tree.
 BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no
 pipeline guard was verified. BLK-08 was not confirmed.
@@ -37,6 +37,12 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-17 | A name given to a local variable in 0.9 is missing from Pseudo-C. It is kept and marked as stale in the list of local variables. | Name the variable again. |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library shows wrong instructions. | Open IR or Pseudo-C of the function; both are right. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result is `op_undefined()`. | Declare the called function with a 64-bit result. |
+| BLK-20 | Pseudo-C says `void` for a function that returns its own argument, for example a constructor or `operator<<`. On x86-64 also for one that only passes on the result of its last call. The status can still be `complete`. | Do not trust `void` without a declaration. Declare the prototype, then the result is shown. |
+| BLK-21 | Pseudo-C stops at `__builtin_trap()`, or fails with `does not dominate`, where the program jumps into the middle of an instruction. | Continue in the listing at the address in the message. |
+| BLK-22 | A Windows program is refused with `PE section has invalid virtual/file range`. | There is no way around it inside Mint. |
+| BLK-23 | Calls of Windows functions have no name. Pseudo-C shows a load from a fixed address and a call of that value. | Mint has no list of these addresses yet. `llvm-readobj --coff-imports` prints the import table. |
+| BLK-24 | x86-64: one unusual instruction, for example with a 32-bit address, stops the Pseudo-C of the whole function. | Use the listing or the IR. |
+| BLK-25 | A callback or handler is missing from the list of functions, mostly in 32-bit Windows programs. | Add the edit `function` with the value `code` at its address. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
