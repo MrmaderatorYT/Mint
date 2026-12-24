@@ -89,6 +89,12 @@ private:
         const SsaInsn* term = terminator(id);
         return term && term->op == MintOp::kCondBranch;
     }
+    /// A computed jump with a choice of blocks to go to.
+    bool dispatches(u32 id) const {
+        const SsaInsn* term = terminator(id);
+        return term && term->op == MintOp::kBranchInd && !f_.blocks[id].successors.empty() &&
+            onlySuccessor(f_, f_.blocks[id], *term) == kNoBlock;
+    }
     /// One present edge that is both the taken and the fall-through side.
     bool degenerate(u32 id) const {
         if (graph_[id].size() != 1) return false;
@@ -395,7 +401,7 @@ void Builder::branch(const Item& item, u32 sequence, unsigned depth, std::vector
     const auto& next = graph_[at];
     const SsaInsn* term = terminator(at);
     const bool test = term && term->op == MintOp::kCondBranch && !degenerate(at);
-    const bool dispatch = term && term->op == MintOp::kBranchInd && !next.empty();
+    const bool dispatch = dispatches(at);
     std::map<u32, u32> arms;  // Successor to its sequence.
     const auto transfer = [&](u32 parent, u32 target) {
         const u32 id = edge(parent, origin(at, target), target);
@@ -593,7 +599,7 @@ void Builder::fallback(const std::string& reason) {
                 transfer(body, index, conditionalSuccessor(f_, f_.blocks[index], *term, taken));
                 out_.nodes[id].children.push_back(body);
             }
-        } else if (term && term->op == MintOp::kBranchInd && !next.empty()) {
+        } else if (dispatches(index)) {
             const u32 id = append(out_.root, Kind::kSwitch);
             out_.nodes[id].block = index;
             out_.nodes[id].condition = {index, term->use[0]};
@@ -899,6 +905,14 @@ u32 conditionalSuccessor(const SsaFunction& function, const SsaBlock& block,
         }
     }
     return !taken && start == block.end ? target : kNoBlock;
+}
+
+u32 onlySuccessor(const SsaFunction& function, const SsaBlock& block, const SsaInsn& term) {
+    if (term.op != MintOp::kBranchInd || !term.switchCases.empty() || block.successors.size() != 1) return kNoBlock;
+    const u32 next = block.successors.front();
+    if (next >= function.blocks.size() || term.use[0] >= function.values.size()) return kNoBlock;
+    const auto& target = function.values[term.use[0]];
+    return term.targetsProven || (target.def == SsaDef::kConstant && target.storage.offset == function.blocks[next].start) ? next : kNoBlock;
 }
 
 Status buildControlFlowAst(const SsaFunction& function, ControlFlowAst* out, const ControlFlowAstFacts& facts) {

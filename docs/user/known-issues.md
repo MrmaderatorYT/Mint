@@ -8,9 +8,9 @@ qualification.
 Status of this page: `restated from the register on 2026-12-24`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-19 and BLK-26 to
-BLK-31. BLK-11, BLK-12 and BLK-20 to BLK-25 are fixed in the development tree, and so
-are the 0.6-era findings BLK-01 to BLK-04 and BLK-06.
+Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-19, BLK-26 to
+BLK-29 and BLK-31 to BLK-33. BLK-11, BLK-12, BLK-20 to BLK-25 and BLK-30 are fixed in the
+development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06.
 BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no
 pipeline guard was verified. BLK-08 was not confirmed.
 
@@ -42,8 +42,9 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-27 | An interpreter loop or another function with a computed `goto` ends at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels is missing. | Continue in the listing. |
 | BLK-28 | 32-bit ARM libraries: a function that ends by calling an import shows a call of `__ThumbV7PILongThunk_…` without arguments, or of an unnamed function. | Open that function: the comment `transfer target` gives the address of the import. |
 | BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling one with a variable number of arguments, such as a wrapper of `printf`, shows up to four parameters, and calls of it pass as many. | Leave out the arguments that the caller does not set, or declare the prototype. |
-| BLK-30 | Obfuscated programs: Pseudo-C ends at `Unresolved indirect transfer` in many functions, also in simple ones, and callbacks are missing from the list of functions. One function with eight or more computed jumps in a row is enough. | The comment `transfer target` names the address where the code goes on. Continue in the listing there. |
 | BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
+| BLK-32 | Obfuscated programs: `if (0x1)` or `if (!0x1)` in Pseudo-C, with `__builtin_trap()` in one of the two ways, and the function stays incomplete. | Read only the way that the constant takes. The other one is made of bytes that never run. |
+| BLK-33 | AArch64 programs built with GCC: a `switch` over a parameter ends at `__builtin_trap()` after `Unresolved indirect transfer`. The cases are missing. | Continue in the listing. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -63,6 +64,7 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-23 | Calls of Windows functions had no name, and neither had calls in ELF files built with `-fno-plt`. | They have the name, the declaration and the library contract of the import. |
 | BLK-24 | x86-64: one unusual instruction stopped the Pseudo-C of the whole function. Reads through `fs:` and `gs:` were shown without the base of the segment, so the stack guard looked like a read from address `0x28`. | The address is complete, for example `in_fs_base + 0x28`. |
 | BLK-25 | Callbacks and handlers were missing from the list of functions, mostly in 32-bit Windows programs. | They are listed as candidates, and the details name the instruction or the table that leads to them. |
+| BLK-30 | Obfuscated programs: Pseudo-C ended at `Unresolved indirect transfer` in many functions, also in simple ones, and callbacks were missing from the list of functions. One function with eight or more computed jumps in a row was enough. | Such jumps are followed and read as straight code. If the targets of a function do not settle, only that function stays open, and the Log [names it](unknown-and-fallback.md#a-computed-jump). |
 
 ## Gaps, not defects
 

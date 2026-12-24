@@ -89,6 +89,9 @@ struct ControlFlowAstCallbacks {
 
 // In an incomplete CFG the only present edge need not be the taken edge.
 u32 conditionalSuccessor(const SsaFunction&, const SsaBlock&, const SsaInsn&, bool taken);
+/// The one block that a computed jump can go to, because its proof names no other or because its operand is
+/// that address. It is written like a direct jump. kNoBlock for a choice and for a jump that is not proved.
+u32 onlySuccessor(const SsaFunction&, const SsaBlock&, const SsaInsn&);
 // Proven table mappings dispatch on the captured index and retain every case,
 // including repeated targets. Other indirect flow dispatches on computed target
 // addresses. Unmatched values stay unresolved. A label is written only for a block

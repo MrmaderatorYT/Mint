@@ -54,6 +54,22 @@ at its entry value on every path. Otherwise it stays `Branch leaves the recovere
 function`. After a call that cannot return, the listing ends with
 `__builtin_unreachable(); /* the callee does not return */`.
 
+### A computed jump
+
+Obfuscated code often computes the address where it goes on, as in `adr x16, 1f; br x16`. When every way
+to such a jump gives the same place, Pseudo-C goes straight on there. Several known places become a
+`switch`. When some way to the jump is unknown, the `switch` has the places that Mint knows and stops at
+`__builtin_trap()` for all others, and the function stays incomplete.
+
+A function in which each step depends on many earlier ones can need more work than one analysis may spend.
+It then stays open alone, and the Log names it. This line comes from a small test program:
+
+```text
+the targets of 1 computed jump(s) or call(s) did not settle and stay unresolved in walk
+```
+
+Such an analysis is not reused, so the project takes longer to open.
+
 ## A call without a declaration
 
 A machine call does not say which arguments it has. When you have not declared the called function, Mint finds

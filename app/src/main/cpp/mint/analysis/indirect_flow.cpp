@@ -244,8 +244,9 @@ Status Recovery::run(IndirectFlowReport* output){
         if(instruction.op==MintOp::kCondBranch){const auto& target=value(instruction.use[1]);if(target.unknown || target.values.empty())unclosed=true;}
     }
     for(const auto& site:report.sites)if(!site.call && !site.complete && site.importSlot==kNoAddress)unclosed=true;
+    report.opaque=opaque;
     if(opaque || unclosed)for(auto& site:report.sites)if(site.complete){
-        site.complete=false;site.confidence=IndirectFlowConfidence::kPartial;
+        site.complete=false;site.candidate=!site.call;site.confidence=IndirectFlowConfidence::kPartial;
         site.reason=opaque?"unmodeled side effects may invalidate reaching SSA registers":"unresolved control flow may introduce unknown reaching predecessors";
     }
     *output=std::move(report);return Status::success();

@@ -359,10 +359,12 @@
     },
     "native_cfg": {
       "status": "experimental",
-      "limits": "No speculative edge for unknown/partial indirect targets. Bounded finite sets, instruction/recovery rounds and discovery resources. Default finite-set bounds are 32 values, 128 merged byte dependencies, 256 dataflow iterations and four million work steps per function. Native discovery attempts at most eight recovery/discovery rounds. A function that only its address leads to is a candidate. Tables of pointers are searched only where relocations name their words.",
+      "limits": "No speculative edge for unknown/partial indirect targets. Bounded finite sets, instruction/recovery rounds and discovery resources. Default finite-set bounds are 32 values, 128 merged byte dependencies, 256 dataflow iterations and four million work steps per function. Native discovery and recovery repeat until they agree: eight passes when they are needed, up to 64 within four million instructions. A function that has not settled then stays open alone. A function that only its address leads to is a candidate. Tables of pointers are searched only where relocations name their words.",
       "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
       "suites": [
         "indirect_flow",
+        "computed_chains",
+        "computed_chains_generated_c",
         "control_flow_ast",
         "native_compiler_corpus",
         "address_entries",

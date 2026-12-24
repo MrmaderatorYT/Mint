@@ -149,28 +149,28 @@
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 31521006158,
-   "peak_bytes": 26198912
+   "instructions": 30070757936,
+   "peak_bytes": 29590464
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 45137595507,
-   "peak_bytes": 29688768
+   "instructions": 43295526660,
+   "peak_bytes": 32244672
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 66300410905,
-   "peak_bytes": 49988544
+   "instructions": 56186575609,
+   "peak_bytes": 56296384
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 81981935791,
-   "peak_bytes": 61457344
+   "instructions": 72341609051,
+   "peak_bytes": 59950080
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 35070760456,
+   "instructions": 29403534484,
    "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 48058734468,
-   "peak_bytes": 118441024
+   "instructions": 43343471953,
+   "peak_bytes": 118457472
   }
  },
  "changes": [
@@ -227,6 +227,13 @@
     "cost Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf instructions: 45326450827 -> 48058734468"
    ],
    "other": 20
+  },
+  {
+   "date": "2026-12-24",
+   "reason": "BLK-30: the walk through a function answers computed jumps and calls from the instructions right before them, so these libraries need one pass over the program less. Their text is the same.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [],
+   "other": 4
   }
  ]
 }

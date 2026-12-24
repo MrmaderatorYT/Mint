@@ -171,6 +171,7 @@ mint_tool(mint_layout_propagation_oracle layout_propagation_oracle_main.cpp)
 mint_tool(mint_x86_switch_test x86_switch_main.cpp)
 mint_tool(mint_arm64_switch_test arm64_switch_main.cpp)
 mint_tool(mint_computed_transfer_test computed_transfer_main.cpp)
+mint_tool(mint_computed_chain_test computed_chain_main.cpp)
 mint_tool(mint_x86_tail_call_test x86_tail_call_main.cpp)
 mint_tool(mint_tail_call_state_test tail_call_state_main.cpp)
 mint_tool(mint_tail_call_ir_test tail_call_ir_main.cpp)
@@ -343,6 +344,12 @@ add_test(NAME layout_propagation_oracle COMMAND mint_layout_propagation_oracle 3
 add_test(NAME x86_pic_switch COMMAND mint_x86_switch_test)
 add_test(NAME arm64_guarded_switch COMMAND mint_arm64_switch_test)
 add_test(NAME computed_transfers COMMAND mint_computed_transfer_test)
+add_test(NAME computed_chains COMMAND mint_computed_chain_test)
+add_test(NAME computed_chains_generated_c COMMAND ${CMAKE_COMMAND}
+    -DTOOL=$<TARGET_FILE:mint_computed_chain_test>
+    -DCOMPILER=${CMAKE_C_COMPILER}
+    -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+    -P ${CMAKE_CURRENT_LIST_DIR}/computed_chain_c_test.cmake)
 add_test(NAME x86_tail_calls COMMAND mint_x86_tail_call_test)
 add_test(NAME tail_call_state COMMAND mint_tail_call_state_test)
 add_test(NAME tail_call_ir COMMAND mint_tail_call_ir_test)
@@ -371,7 +378,7 @@ set_tests_properties(
     program_state
     interprocedural_session_memory interprocedural_memory_effects
     interprocedural_type_evidence interprocedural_type_session prototype_edit
-    indirect_flow x86_pic_switch x86_tail_calls tail_call_state
+    indirect_flow computed_chains x86_pic_switch x86_tail_calls tail_call_state
     PROPERTIES LABELS prod003)
 add_custom_target(mint_state_tests DEPENDS
     mint_headless mint_program_platform_test mint_program_cache_test mint_program_recovery_test
@@ -379,7 +386,8 @@ add_custom_target(mint_state_tests DEPENDS
     mint_program_migration_test mint_program_state_test
     mint_interprocedural_session_test mint_interprocedural_memory_tests
     mint_interprocedural_types_test mint_interprocedural_type_session_test mint_prototype_edit_test
-    mint_indirect_flow_test mint_x86_switch_test mint_arm64_switch_test mint_x86_tail_call_test mint_tail_call_state_test)
+    mint_indirect_flow_test mint_computed_chain_test mint_x86_switch_test mint_arm64_switch_test mint_x86_tail_call_test
+    mint_tail_call_state_test)
 if(MINT_HOST_CORPUS)
     add_dependencies(mint_state_tests mint_debug_loader_corpus_files)
     foreach(_arch IN ITEMS aarch64 x86_64)

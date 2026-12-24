@@ -7,6 +7,7 @@
 #include <vector>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "mint/analysis/cfg.h"
@@ -238,11 +239,32 @@ private:
     /// True for a call of an import that never returns: discovery stops there, because what
     /// follows may be padding, a PLT or another function.
     bool callEndsPath(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
-    std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record);
+    /// `run` ends with the jump. See extendRun().
+    std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const std::vector<InsnRecord>& run);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
     const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;
-    Status proveIndirectFlow(const ElfImage& image, const Function& function, IndirectFlowReport* report) const;
+    /// True for a function with a transfer that proveIndirectFlow() has an answer for.
+    bool hasComputedFlow(const ElfImage& image, const Function& function) const;
+    /// Without `overPaths` only the instructions right before each transfer are looked at.
+    Status proveIndirectFlow(const ElfImage& image, const Function& function, IndirectFlowReport* report, bool overPaths = true) const;
+    /// The proof over all paths of the function. Null, or what makes it impossible. `weakened` is set
+    /// when a jump that the graph has targets for is no longer proved.
+    const char* proveOverPaths(const ElfImage& image, const Function& function, IndirectFlowReport* report, bool* weakened) const;
+
+    /// Adds an instruction to the ones that ran straight into it, or starts again with it.
+    static void extendRun(std::vector<InsnRecord>* run, const InsnRecord& record);
+    /// The same for an instruction of a finished body: what its block runs right before it.
+    std::vector<InsnRecord> runBefore(const Function& function, const InsnRecord& record) const;
+    /// Answers a computed transfer from the instructions right before it alone. When they give every
+    /// target, nothing else in the function can change the answer, whatever is open or unknown there.
+    bool proveFromRun(const ElfImage& image, Arch arch, const std::vector<InsnRecord>& run, IndirectFlowSite* site) const;
+    /// Does that for the sites that the proof over all paths leaves open.
+    void proveFromRuns(const ElfImage& image, const Function& function, IndirectFlowReport* report) const;
+    /// Does that during the walk, for a transfer that no proof has seen yet. One walk then goes
+    /// through a whole chain of computed jumps, or of functions that only computed calls lead to.
+    /// The proof of the finished body checks the answer.
+    void answerFromRun(const ElfImage& image, const Function& function, const std::vector<InsnRecord>& run);
     /// The part of a function reachable when one indirect jump leads nowhere.
     Function withoutIndirectEdges(const Function& function, Address branch) const;
     /// True when every indirect jump of the function has its proved targets in the
@@ -251,11 +273,35 @@ private:
     Status analyzeDiscovery(const ElfImage& image, const Options& options,
                            const std::map<Address, IndirectFlowReport>& proven,
                            const std::map<Address, AddressEvidence>& named);
+    /// What the passes of one analysis have learned about computed transfers. A site is named by the
+    /// entry of its function and its address.
+    struct ComputedFlow {
+        using Site = std::pair<Address, Address>;
+        std::map<Address, IndirectFlowReport> proofs;
+        /// Guarded tables that vanished once other tables' case bodies were known. Proposing one
+        /// again would only repeat the same discovery.
+        std::set<Site> refuted;
+        /// Sites whose answer does not settle. They stay open, and nothing else does because of them.
+        std::set<Site> open;
+        std::map<Site, unsigned> lost;       ///< How often an answer was taken back.
+        std::map<Address, unsigned> growing; ///< Passes in a row that changed a function.
+        std::set<Address> spent;             ///< Functions that settleAlone() could not finish within its bound.
+        size_t work = 0;       ///< Instructions of all passes, decoded and proved.
+        size_t aloneWork = 0;  ///< Instructions of settleAlone().
+    };
     /// Repeats discovery until the proofs of indirect flow and the code found agree.
     Status settleIndirectFlow(const ElfImage& image, const Options& options,
                               const std::map<Address, AddressEvidence>& named,
-                              std::map<Address, IndirectFlowReport>* proofs,
-                              std::set<std::pair<Address, Address>>* refuted, bool* settled);
+                              ComputedFlow* flow, bool* settled);
+    /// Repeats the walk and the proof of one function until they agree, so that a chain of computed
+    /// jumps does not cost a pass over the program for each of them. This analyzer has no other
+    /// function. The next pass over the program checks the result.
+    void settleAlone(const ElfImage& image, const Options& options, const Function& function,
+                     ComputedFlow* flow, IndirectFlowReport* report);
+    /// Takes back the answers that `flow` does not allow. `function` is null when it is gone.
+    void withholdAnswers(const ComputedFlow& flow, Address entry, const Function* function, IndirectFlowReport* report) const;
+    /// Names the functions with sites that `flow` leaves open. False when there are none.
+    bool warnAboutOpenJumps(const ComputedFlow& flow);
 
     /// Finds the functions that never come back. It depends on the proofs of indirect flow.
     void deriveEnds(const ElfImage& image);
@@ -269,6 +315,10 @@ private:
     /// `labels` gets the places inside a function that a relocation of an ELF file names.
     Status collectAddressEvidence(const ElfImage& image, const Options& options,
                                   std::map<Address, AddressEvidence>* evidence, std::set<Address>* labels) const;
+    /// One thing that discovery does because of a proof: the transfer it belongs to, what it is, and two
+    /// values that describe it.
+    using ProvenFlow = std::tuple<Address, unsigned, u64, u64>;
+    std::vector<ProvenFlow> provenFlow(const ElfImage& image, const IndirectFlowReport& report) const;  ///< In order.
     bool sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const;
     void adoptState(CodeAnalyzer&& state);
 
@@ -324,6 +374,7 @@ private:
     size_t functionLimit_ = 200000;
     bool hasState_ = false;
     bool discardedSwitchProposals_ = false;
+    bool answersFromRuns_ = true;  ///< See answerFromRun().
     Stats stats_;
 };
 

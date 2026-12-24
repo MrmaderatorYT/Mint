@@ -18,8 +18,9 @@ struct IndirectFlowSite {
     Address address = 0;
     bool call = false;
     bool complete = false;
-    // The targets come from a locally proved table but the function around it is
-    // not closed yet. They are followed as candidates; the CFG stays incomplete.
+    // The targets are proved here, by a table or on every path that is known, but the
+    // function around them is not closed yet. They are followed as candidates; the CFG
+    // stays incomplete.
     bool candidate = false;
     // The slot of an import, when every path takes the target from it. Only the loader fills
     // such a slot, so the target itself stays unknown.
@@ -40,6 +41,8 @@ struct IndirectFlowReport {
     std::vector<IndirectFlowDependency> tailDependencies;
     size_t iterations = 0;
     bool converged = false;
+    // An instruction without a model may change any register, so no path is fully known.
+    bool opaque = false;
 };
 struct IndirectFlowOptions {
     size_t maxValues = 200000;
@@ -55,8 +58,9 @@ struct IndirectFlowOptions {
 bool foldIntegerBinary(MintOp op, u64 a, u64 b, u8 width, u8 outputWidth, u64* result);
 
 /// Register-SSA finite-set dataflow, never an execution trace guess. Unknown
-/// paths retain partial evidence but prohibit CFG completion. Reads are proved
-/// only from uniquely mapped immutable bytes, with exact patch dependencies.
+/// paths retain partial evidence but prohibit CFG completion. A jump that every known
+/// path answers is a candidate while something else in the function is open. Reads are
+/// proved only from uniquely mapped immutable bytes, with exact patch dependencies.
 Status recoverIndirectFlow(const ElfImage& image, const SsaFunction& function,
                            IndirectFlowReport* output,
                            const IndirectFlowOptions& options = {});

@@ -1655,6 +1655,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         continue;
                     }
                     // The labelled form keeps the same known targets as the AST.
+                    if (const u32 only = onlySuccessor(function, block, insn); only != kNoBlock) {
+                        emitEdgeCopies(block, only);
+                        out << "    goto " << blockLabel(only) << ";\n";
+                        continue;
+                    }
                     const bool indexed = !insn.switchCases.empty();
                     out << "    switch ((" << (indexed ? "uint64_t" : "uintptr_t") << ")("
                         << expr.value(insn.use[indexed ? 1 : 0]) << ")) {\n";

@@ -562,6 +562,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (dirtyRanges.empty() || dirtyRanges.size() > 100000) return fallback("no bounded instruction patch range");
     CodeAnalyzer prepared;
     prepared.labels_ = labels_;
+    prepared.answersFromRuns_ = answersFromRuns_;
     std::vector<Root> roots;
     Status status = prepared.prepareState(image, options, &roots);
     if (!status.ok()) return status;

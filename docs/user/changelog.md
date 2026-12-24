@@ -52,6 +52,8 @@ Towards 1.0, in progress — nothing here is released:
 - x86: reads through `fs:` and `gs:` include the base of the segment. Before, the stack guard looked like a read
   from address `0x28`. One unusual operand no longer stops the Pseudo-C of a whole function.
 - Functions that jump into the middle of an instruction keep all their paths.
+- Obfuscated programs: long chains of computed jumps and calls are followed and read as straight code. Before,
+  one function with eight such jumps in a row left the computed jumps of the whole program unresolved.
 - A project that is opened again shows every function entry with the same state as right after the analysis.
 - The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
 - Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.

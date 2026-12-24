@@ -90,6 +90,14 @@
    "kind": "model",
    "proof": "resolves transfers whose targets are known by construction"
   },
+  "computed_chains": {
+   "kind": "model",
+   "proof": "follows chains of up to 1000 computed jumps and calls with known targets, next to functions that must keep theirs"
+  },
+  "computed_chains_generated_c": {
+   "kind": "recovered-c",
+   "proof": "runs the recovered C of chains in which every step adds one, on five instruction sets"
+  },
   "x86_pic_switch": {
    "kind": "model",
    "proof": "checks tables with known cases and refuses broken guards"
@@ -233,7 +241,8 @@
     "x86_pic_switch",
     "arm64_guarded_switch",
     "switch_matrix",
-    "computed_transfers"
+    "computed_transfers",
+    "computed_chains_generated_c"
    ],
    "functions": [
     "switch_dense",
@@ -399,6 +408,11 @@
    "overlapping_code",
    "address_entries"
   ],
+  "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp": [
+   "switch_matrix",
+   "computed_chains",
+   "computed_chains_generated_c"
+  ],
   "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp": [
    "address_entries"
   ],
@@ -416,6 +430,7 @@
    "semantic_differential",
    "indirect_flow",
    "computed_transfers",
+   "computed_chains_generated_c",
    "import_slots"
   ],
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp": [
@@ -620,6 +635,7 @@
   "app/src/main/cpp/mint/analysis/call_signatures.cpp",
   "app/src/main/cpp/mint/analysis/cfg.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+  "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp",
   "app/src/main/cpp/mint/analysis/function_result.cpp",
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp",
