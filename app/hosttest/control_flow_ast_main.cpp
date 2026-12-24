@@ -600,7 +600,12 @@ void identity(Arch arch) {
     require(decompileIr(ir, &declared, {}, {}, {}, [&](Address) { return prototype; }).ok(), "declared identity decompilation");
     require(declared.ssa.verify().empty(), "identity canonical return SSA verifies");
     require(declared.cSource.find("return (uint64_t)(input);") != std::string::npos, "authoritative identity returns the entry parameter, not zero");
-    require(decompileIr(ir, &heuristic).ok() && heuristic.cSource.find("void identity_") != std::string::npos, "unknown entry return does not invent a nonvoid heuristic prototype");
+    require(decompileIr(ir, &heuristic).ok() && heuristic.cSource.find("uint64_t identity_") != std::string::npos &&
+            heuristic.cSource.find(arch == Arch::kAArch64 ? "return a_x0;" : "return a_rdi;") != std::string::npos, "what a function copies into the result register is its result");
+    auto untouched = singleBlock(arch, "untouched");
+    instruction(untouched, MintOp::kStore, {}, Varnode::constant(0x7000, 8), Varnode::constant(1, 8));
+    instruction(untouched, MintOp::kReturn, Varnode::invalid(), arch == Arch::kAArch64 ? Varnode::reg(arm64::kXn(30), 8) : Varnode::constant(0x4000, 8));
+    require(decompileIr(untouched, &heuristic).ok() && heuristic.cSource.find("void untouched(void)") != std::string::npos, "a result register nobody wrote does not invent a result");
     cFixtures << declared.cSource << '\n';
 }
 void narrowReturn(Arch arch) {

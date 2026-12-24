@@ -12,6 +12,7 @@ namespace {
 
 using Contract = MemoryContract;
 using Result = Contract::Result;
+using Returns = Contract::Returns;
 using Extent = Contract::Extent;
 constexpr u8 kNone = Contract::kNoArgument;
 
@@ -26,10 +27,12 @@ Contract reads(u8 arguments, Result result = Result::kScalar) {
     Contract c;
     c.arguments = arguments;
     c.result = result;
+    c.returns = Returns::kWord;
     return c;
 }
+Contract nothing(Contract c) { c.returns = Returns::kNothing; return c; }
 Contract inside(Contract c, u8 argument) { c.result = Result::kInsideArgument; c.resultArgument = argument; return c; }
-Contract returns(Contract c, u8 argument) { c.result = Result::kArgument; c.resultArgument = argument; return c; }
+Contract returns(Contract c, u8 argument) { c.result = Result::kArgument; c.resultArgument = argument; c.returns = Returns::kWord; return c; }
 Contract writes(Contract c, u8 argument, Extent extent = Extent::kObject, u8 length = kNone) {
     c.writes.push_back({argument, extent, 0, length});
     return c;
@@ -47,12 +50,13 @@ Contract fresh(u8 arguments, u8 size, u8 count = kNone) {
     c.countArgument = count;
     return c;
 }
-Contract stops(Contract c) { c.noReturn = true; return c; }
+Contract stops(Contract c) { c.noReturn = true; return nothing(c); }
 // Floating-point functions look at no memory of the caller.
 Contract mathematics(u8 arguments, u8 bytes) {
     Contract c = mayFail(reads(0));
     c.floating = arguments;
     c.floatingBytes = bytes;
+    c.returns = bytes == 4 ? Returns::kFloat : Returns::kDouble;
     return c;
 }
 // memcpy and the like: `length` bytes from the object of `from` to `to`, which is also the result.
@@ -61,7 +65,7 @@ Contract copy(u8 arguments, u8 to, u8 from, u8 length) {
 }
 // strcpy and the like: upward from `to`, as far as the text goes.
 Contract copyText(u8 arguments, u8 to, u8 from) { return returns(copies(writes(reads(arguments), to, Extent::kUpward), from, to), to); }
-Contract fill(u8 arguments, u8 to, u8 length) { return writes(reads(arguments, Result::kUnknown), to, Extent::kArgument, length); }
+Contract fill(u8 arguments, u8 to, u8 length) { return nothing(writes(reads(arguments, Result::kUnknown), to, Extent::kArgument, length)); }
 
 // ---- Tables ----
 
@@ -103,15 +107,16 @@ std::vector<Row> buildRows(u8 pointer) {
         names.push_back(withSize(pattern));
 
     // strtol and the like put a pointer into argument 0 where argument 1 points.
-    const auto parses = [&](u8 arguments) {
+    const auto parses = [&](u8 arguments, Returns result) {
         Contract c = mayFail(writesBytes(reads(arguments), 1, pointer));
         c.stores = 1;
+        c.returns = result;
         return c;
     };
     // posix_memalign puts the address of the new object there.
     Contract allocatesInto = mayFail(writesBytes(reads(3), 0, pointer));
     allocatesInto.storesNew = true;
-    const Contract releases = mayFail(writes(reads(1, Result::kUnknown), 0));
+    const auto releases = [](u8 arguments) { return nothing(mayFail(writes(reads(arguments, Result::kUnknown), 0))); };
 
     return {
         // Text and bytes, read only.
@@ -176,9 +181,11 @@ std::vector<Row> buildRows(u8 pointer) {
         {kBionic, "__aeabi_memset __aeabi_memset4 __aeabi_memset8", fill(3, 0, 1)},
         {kBionic, "__aeabi_memclr __aeabi_memclr4 __aeabi_memclr8", fill(2, 0, 1)},
         // Numbers.
-        {kEveryC, "strtol strtoul strtoll strtoull", parses(3)},
-        {kEveryC, "strtod strtof strtold", parses(2)},
-        {kGlibc, "__isoc23_strtol __isoc23_strtoul __isoc23_strtoll __isoc23_strtoull", parses(3)},
+        {kEveryC, "strtol strtoul strtoll strtoull", parses(3, Returns::kWord)},
+        {kEveryC, "strtod", parses(2, Returns::kDouble)},
+        {kEveryC, "strtof", parses(2, Returns::kFloat)},
+        {kEveryC, "strtold", parses(2, Returns::kUnknown)},  // Every target has another long double.
+        {kGlibc, "__isoc23_strtol __isoc23_strtoul __isoc23_strtoll __isoc23_strtoull", parses(3, Returns::kWord)},
         // Allocation. Text holds no pointers, so a copy of it is as empty as any other new object.
         {kEveryC, "malloc", fresh(1, 0)},
         {kEveryC, "calloc", fresh(2, 0, 1)},
@@ -191,8 +198,8 @@ std::vector<Row> buildRows(u8 pointer) {
         {kUcrt, "_strdup", fresh(1, kNone)},
         {kEveryC, "realloc", captures(mayFail(writes(reads(2, Result::kUnknown), 0)), 1)},
         {kBionic | kGlibc, "reallocarray", captures(mayFail(writes(reads(3, Result::kUnknown), 0)), 1)},
-        {kEveryC, "free", releases},
-        {kUcrt, "_aligned_free", releases},
+        {kEveryC, "free", releases(1)},
+        {kUcrt, "_aligned_free", releases(1)},
         // The error number and process state.
         {kBionic, "__errno", reads(0, Result::kErrno)},
         {kGlibc, "__errno_location", reads(0, Result::kErrno)},
@@ -213,8 +220,9 @@ std::vector<Row> buildRows(u8 pointer) {
         {kUnix, "read", library(writes(reads(3), 1, Extent::kArgument, 2))},
         {kUnix, "write", library(reads(3))},
         // Streams.
-        {kEveryC, "puts putchar perror", library(reads(1))},
-        {kEveryC, "fflush fclose ferror feof clearerr fgetc getc ftell rewind", library(reads(1))},
+        {kEveryC, "puts putchar", library(reads(1))},
+        {kEveryC, "fflush fclose ferror feof fgetc getc ftell", library(reads(1))},
+        {kEveryC, "perror clearerr rewind", nothing(library(reads(1)))},
         {kUnix, "fileno", library(reads(1))},
         {kEveryC, "fputs fputc putc ungetc", library(reads(2))},
         {kEveryC, "fseek", library(reads(3))},
@@ -254,23 +262,24 @@ std::vector<Row> buildRows(u8 pointer) {
         {kCxx, names[0].c_str(), fresh(1, 0)},
         {kCxx, names[1].c_str(), fresh(2, 0)},
         {kCxx, names[2].c_str(), fresh(3, 0)},
-        {kCxx, "_ZdlPv _ZdaPv", releases},
-        {kCxx, names[3].c_str(), mayFail(writes(reads(2, Result::kUnknown), 0))},
-        {kCxx, names[4].c_str(), mayFail(writes(reads(3, Result::kUnknown), 0))},
+        {kCxx, "_ZdlPv _ZdaPv", releases(1)},
+        {kCxx, names[3].c_str(), releases(2)},
+        {kCxx, names[4].c_str(), releases(3)},
         {kUnix, "__cxa_atexit", captures(mayFail(reads(3)), 7)},
         {kBionic | kGlibc, "__cxa_thread_atexit_impl", captures(mayFail(reads(3)), 7)},
         {kGnuCxx | kLlvmCxx, "__cxa_thread_atexit", captures(mayFail(reads(3)), 7)},
-        {kDarwin, "_tlv_atexit", captures(mayFail(reads(2)), 3)},
+        {kDarwin, "_tlv_atexit", nothing(captures(mayFail(reads(2)), 3))},
         {kCxx, "__cxa_allocate_exception", fresh(1, 0)},
-        {kCxx, "__cxa_free_exception", releases},
+        {kCxx, "__cxa_free_exception", releases(1)},
         {kCxx, "__cxa_throw", stops(captures(mayFail(reads(3)), 7))},
         {kCxx, "__cxa_rethrow __cxa_pure_virtual __cxa_deleted_virtual __cxa_bad_cast __cxa_bad_typeid __cxa_throw_bad_array_new_length _ZSt9terminatev", stops(mayFail(reads(0)))},
         {kCxx, "__cxa_begin_catch", captures(mayFail(reads(1, Result::kUnknown)), 1)},
         {kCxx, "__cxa_get_exception_ptr", reads(1, Result::kUnknown)},
         // Destroys the exception, which can run code of the program.
-        {kCxx, "__cxa_end_catch", library(reads(0))},
+        {kCxx, "__cxa_end_catch", nothing(library(reads(0)))},
         // Waits for the thread that initializes the object, and sees what it wrote.
-        {kCxx, "__cxa_guard_acquire __cxa_guard_release __cxa_guard_abort", library(writes(reads(1), 0))},
+        {kCxx, "__cxa_guard_acquire", library(writes(reads(1), 0))},
+        {kCxx, "__cxa_guard_release __cxa_guard_abort", nothing(library(writes(reads(1), 0)))},
         {kCxx, "__dynamic_cast", inside(reads(4), 0)},
     };
 }
@@ -454,7 +463,7 @@ MemoryContractResolver libraryContracts(const ElfImage& image) {
         const auto [entry, added] = known->emplace(std::make_pair(address, slot), nullptr);
         if (!added) return entry->second;
         ImportBinding binding;
-        if (slot ? image.importAt(address, &binding) : image.importedCallee(address, &binding)) {
+        if (slot ? image.importBehind(address, &binding) : image.importedCallee(address, &binding)) {
             entry->second = libraryContract(image, binding);
         } else if (!slot) {
             // Without a proven identity only a statement that widens is allowed.
@@ -475,7 +484,7 @@ std::vector<LibraryContractRow> libraryContractRows() {
         for (const auto& [symbol, entries] : table(8))
             for (const Row* row : entries)
                 if ((row->providers & library.provider) != 0)
-                    rows.push_back({library.set, library.name, library.provider == kBionic ? bionicVersion(symbol) : library.version, symbol});
+                    rows.push_back({library.set, library.name, library.provider == kBionic ? bionicVersion(symbol) : library.version, symbol, row->contract.returns});
     std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
         return std::tie(a.set, a.library, a.version, a.symbol) < std::tie(b.set, b.library, b.version, b.symbol);
     });

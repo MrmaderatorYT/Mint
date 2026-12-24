@@ -3,11 +3,13 @@
 #include <filesystem>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "mint/analysis/exception_metadata.h"
 #include "mint/analysis/cxx_metadata.h"
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/no_return.h"
 #include "mint/decompile/decompiler.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/memory_analysis.h"
@@ -189,6 +191,65 @@ void multiBlockRegion(){
         "blocks without a protected call gain no exception edge");
     require(cfg.exceptionEdgeCount()==2&&cfg.blocks()[pad].exceptionPredecessors.size()==2&&
         cfg.unresolvedExceptionEdges()==0,"both ends of every exception edge agree");
+}
+// Another path decoded the bytes of an instruction from its middle, so the list of the program has
+// more instructions between two of a block than the block itself.
+void overlappingDecodings(){
+    CodeMap code;
+    const auto add=[&](Address address,u8 size,FlowKind flow,Address target=kNoAddress){
+        InsnRecord insn;insn.address=address;insn.size=size;insn.flow=flow;insn.target=target;code.insert(insn);};
+    add(0x1000,2,FlowKind::kCondJump,0x1003);         // `je 1f; lock; 1: cmpxchg`, or the like
+    add(0x1002,5,FlowKind::kNormal);
+    add(0x1003,4,FlowKind::kNormal);
+    add(0x1007,5,FlowKind::kNormal);                  // block 3 begins where both ways meet
+    add(0x1008,2,FlowKind::kNormal);                  // decoded by another function
+    add(0x100a,2,FlowKind::kReturn);
+    add(0x100c,5,FlowKind::kCall,0x9000);             // protected
+    add(0x100e,3,FlowKind::kCall,0x9100);             // of the other function as well
+    add(0x1011,2,FlowKind::kCondJump,0x1015);
+    add(0x1013,2,FlowKind::kJump,0x1000);
+    add(0x1015,1,FlowKind::kReturn);
+    add(0x1020,1,FlowKind::kReturn);                  // landing pad
+    code.finalize();
+    std::vector<Address> walked;
+    code.follow(0x1007,3,[&](const InsnRecord& insn){walked.push_back(insn.address);return true;});
+    require(walked==std::vector<Address>{0x1007,0x100c,0x1011},"a walk steps over the instructions of another path");
+    walked.clear();code.follow(0x1007,9,[&](const InsnRecord& insn){walked.push_back(insn.address);return insn.flow!=FlowKind::kCall;});
+    require(walked==std::vector<Address>{0x1007,0x100c},"it stops when it is told to");
+    walked.clear();code.follow(0x1015,9,[&](const InsnRecord& insn){walked.push_back(insn.address);return true;});
+    code.follow(0x1016,9,[&](const InsnRecord& insn){walked.push_back(insn.address);return true;});
+    require(walked==std::vector<Address>{0x1015},"and where the next address was never decoded");
+
+    ExceptionRegion region;region.start=0x100c;region.end=0x1011;region.landingPad=0x1020;region.actions.cleanup=true;
+    const auto cfg=ControlFlowGraph::build(code,{0x1000,0x1002,0x1003,0x1007,0x100c,0x1011,0x1013,0x1015,0x1020},0x1000,{},{region});
+    const auto leaves=[&](Address from,std::vector<Address> to){
+        const u32 id=cfg.blockAt(from);if(id==kNoBlock)return false;
+        std::vector<Address> found;for(const auto& edge:cfg.blocks()[id].successors)found.push_back(cfg.blocks()[edge.target].start);
+        return found==to;};
+    require(leaves(0x1000,{0x1003,0x1002})&&leaves(0x1002,{0x1007})&&leaves(0x1003,{0x1007}),"both ways into an instruction go on behind it");
+    require(leaves(0x1007,{0x1015,0x1013})&&leaves(0x1013,{0x1000})&&leaves(0x1015,{}),"a block leaves by its own last instruction");
+    const auto& edges=cfg.blocks()[cfg.blockAt(0x1007)].exceptionSuccessors;
+    require(edges.size()==1&&edges[0].calls==std::vector<ExceptionCfgEdge::Call>{{0x100c,0}},"only its own calls unwind");
+
+    // A whole block can be inside the bytes of another one: 0x1030 calls, and 0x1031 is `ret` in its operand.
+    CodeMap nested;
+    for(const auto& [address,size,flow]:{std::tuple<Address,u8,FlowKind>{0x102c,2,FlowKind::kCondJump},{0x102e,2,FlowKind::kNormal},{0x1030,5,FlowKind::kCall},{0x1031,1,FlowKind::kReturn},{0x1035,1,FlowKind::kReturn},{0x1040,1,FlowKind::kReturn}}) {
+        InsnRecord insn;insn.address=address;insn.size=size;insn.flow=flow;insn.target=flow==FlowKind::kCondJump?0x1031:flow==FlowKind::kCall?0x9000:kNoAddress;nested.insert(insn);}
+    nested.finalize();
+    region.start=0x1032;region.end=0x1035;region.landingPad=0x1040;
+    const auto inside=ControlFlowGraph::build(nested,{0x102c,0x102e,0x1030,0x1031,0x1035,0x1040},0x102c,{},{region});
+    const auto& unwinds=inside.blocks()[inside.blockAt(0x102e)].exceptionSuccessors;
+    require(unwinds.size()==1&&unwinds[0].calls==std::vector<ExceptionCfgEdge::Call>{{0x1030,0}}&&inside.fallbackExceptionEdges()==0,"a protected call is found behind a block that ends earlier");
+
+    // The call that never returns is behind them too.
+    std::vector<Function> functions(2);
+    functions[0].entry=0x1007;functions[0].cfg=ControlFlowGraph::build(code,{0x1007,0x100c,0x1011,0x1013,0x1015},0x1007,{},{});
+    functions[1].entry=0x9000;
+    CodeMap ends;for(const auto& insn:code.instructions())ends.insert(insn);
+    InsnRecord trap;trap.address=0x9000;trap.size=2;trap.flow=FlowKind::kTrap;ends.insert(trap);ends.finalize();
+    functions[1].cfg=ControlFlowGraph::build(ends,{0x9000},0x9000,{},{});
+    deriveNoReturn(ends,&functions);
+    require(functions[0].noReturn&&functions[1].noReturn,"a body ends at its own call that never returns");
 }
 // Hand-built AArch64 IR: x19 is a variable of the source, x0 and x1 carry the exception.
 struct Pads {
@@ -429,7 +490,7 @@ void real(const char* path){
         if(function.exceptionSupport!=ExceptionSupport::kAbsent)continue;
         for(const auto& block:function.cfg.blocks()){
             if(block.insnCount==0)continue;
-            const InsnRecord& tail=analyzer.code().instructions()[block.firstInsn+block.insnCount-1];
+            InsnRecord tail;analyzer.code().follow(block.start,block.insnCount,[&](const InsnRecord& insn){tail=insn;return true;});
             if(tail.flow!=FlowKind::kCall&&tail.flow!=FlowKind::kIndirectCall)continue;
             ++plainCalls;
             require(block.exceptionSuccessors.empty(),"an unprotected call gains no exception edge");
@@ -534,5 +595,5 @@ void real(const char* path){
                 path,frames.size(),report.functions.size(),landing,cleanup,edges);
 }
 } // namespace
-int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();protectedCalls();pushedCallArguments();handlerThrowsAgain();for(int i=1;i<argc;++i){real(argv[i]);switchInHandler(argv[i]);}
+int main(int argc,char** argv){for(size_t width:{size_t(4),size_t(8)})for(bool extended:{false,true})for(unsigned version:{1u,3u,4u})synthetic(width,extended,version);types();supportBoundary();multiBlockRegion();overlappingDecodings();protectedCalls();pushedCallArguments();handlerThrowsAgain();for(int i=1;i<argc;++i){real(argv[i]);switchInHandler(argv[i]);}
     if(argc>1)require(filesWithPlainCalls>0,"at least one fixture has a plain call in a no-LSDA body");std::printf("exception metadata: %zu checks passed\n",checks);return 0;}

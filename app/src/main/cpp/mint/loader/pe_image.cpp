@@ -77,6 +77,7 @@ Status ElfImage::loadPe64(ByteView file) {
     entry_ = entryRva == 0 ? 0 : imageBase_ + entryRva;
     if (entryRva >= imageSize) return bad("PE entry RVA outside image");
     memory_.addSegment(imageBase_, headersSize, file.subview(0, headersSize), kMemRead, "headers");
+    bool shared = false;
     for (u64 i = 0; i < sectionCount; ++i) {
         const u64 at = table + i * 40;
         u32 virtualSize = 0, rva = 0, rawSize = 0, rawOffset = 0, flags = 0;
@@ -87,9 +88,12 @@ Status ElfImage::loadPe64(ByteView file) {
         file.read(at + 36, &flags);
         const u64 mappedSize = std::max(virtualSize, rawSize);
         if (mappedSize == 0) continue;
+        // SizeOfHeaders may be larger than the tables. Windows then maps the first bytes of a
+        // section twice, so only the addresses have to be apart.
         if (rva < headersSize || rva >= imageSize || mappedSize > imageSize - rva ||
-            (rawSize != 0 && (rawOffset < headersSize || !file.covers(rawOffset, rawSize))))
+            (rawSize != 0 && (rawOffset < table + tableSize || !file.covers(rawOffset, rawSize))))
             return bad("PE section has invalid virtual/file range");
+        shared |= rawSize != 0 && rawOffset < headersSize;
         const Address address = imageBase_ + rva;
         for (const MemorySegment& segment : memory_.segments()) {
             if (address < segment.end() && segment.start < address + mappedSize)
@@ -114,6 +118,7 @@ Status ElfImage::loadPe64(ByteView file) {
     }
     memory_.finalize();
     if (sections_.empty()) return bad("PE has no mapped sections");
+    if (shared) addWarning("PE SizeOfHeaders reaches into the raw data of a section; these bytes are mapped with the headers as well");
     if (entry_ != 0 && !memory_.isExecutable(entry_)) return bad("PE entry is not executable");
     auto rvaView = [this, imageSize](u64 rva, u64 length) -> ByteView {
         if (rva >= imageSize) return {};

@@ -70,6 +70,22 @@ floating-point arguments may be in another order in the source. `A call can have
 means that something else can be an argument too, but nothing proves it. Declare the called function to replace all
 of this with your own prototype.
 
+## A function without a declaration
+
+Machine code does not say whether a function returns something. Mint looks at what the function leaves in its
+result register before each return. A copied or computed value, or the result of the last call, is shown as the
+result. `void` means that the code leaves nothing there for the caller on at least one way back.
+
+When the code allows both, the result is shown, because a missing one would be worse. So the header of a function
+without a result can still name a word: the register can hold an address or a number that the function only needed
+itself. A function that returns its first argument without touching it can look like `void` on ARM, AArch64 and
+RISC-V. `prototypes` gives the same answer as the header. Declare the prototype to replace it.
+
+A callback, a handler or an entry of a table has no caller in the file. Mint lists it as a candidate when some code
+stores or passes its address, or when the loader corrects a word that holds it. The details of such a function begin
+with `Origin: address` or `Origin: relocation` and name that place. Nothing proves that it is a function, so look at
+its first instructions before you rely on it.
+
 ## Budget exhaustion and cancellation
 
 Long or pathological functions stop at explicit bounds (nested IR/SSA work,
@@ -136,6 +152,7 @@ mint_headless: bad-format: patch must be uniquely mapped and file-backed
 | Conflicting inferred layout | The layout is dropped, the decompiler keeps comments and `uintptr_t`, and no field expressions are invented. |
 | Stale or invalid analysis snapshot | Reopen falls back to full discovery with a `restored`/`fallback` diagnostic in the Log instead of trusting the cache. |
 | Indirect target not proven | The call or branch stays unknown and the owning CFG is incomplete. |
+| Call through the import table | The call has the name of the import. The report lists these imports under `Imports the loader binds`, because the loader decides what the call reaches. |
 | Skip or unsupported record in DWARF/PDB | The record defers; the report states what was skipped and identity mismatches are fatal. |
 
 ## What to do with a fallback

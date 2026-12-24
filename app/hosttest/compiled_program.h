@@ -61,7 +61,7 @@ private:
             JumpTableRecovery recovery;
             recoverJumpTables(image, body.ir, &recovery);
             augmentIrCfg(&body.ir, recovery);
-            endBlocksAtNoReturnCalls(&body.ir, [&](Address at) { const auto* callee = known(at); return callee && callee->noReturn; });
+            endBlocksAtNoReturnCalls(&body.ir, [&](Address at, Address) { const auto* callee = known(at); return callee && callee->noReturn; });
             const auto removed = [&](Address at) -> u32 { const auto* callee = known(at); return callee ? callee->removedArguments : 0; };
             addCalleeCleanup(&body.ir, removed);
             lowerTailExits(&body.ir, [&](Address at) { return known(at) != nullptr; }, [](Address) { return false; }, removed);

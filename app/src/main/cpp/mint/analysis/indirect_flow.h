@@ -21,6 +21,11 @@ struct IndirectFlowSite {
     // The targets come from a locally proved table but the function around it is
     // not closed yet. They are followed as candidates; the CFG stays incomplete.
     bool candidate = false;
+    // The slot of an import, when every path takes the target from it. Only the loader fills
+    // such a slot, so the target itself stays unknown.
+    Address importSlot = kNoAddress;
+    // That import is TerminateProcess, and the process it gets is the running one.
+    bool endsProcess = false;
     ResolvedIndirectJump switchTable;
     IndirectFlowConfidence confidence = IndirectFlowConfidence::kUnknown;
     std::vector<IndirectFlowTarget> targets;

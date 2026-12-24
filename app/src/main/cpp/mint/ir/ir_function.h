@@ -61,6 +61,11 @@ struct IrInsn {
     // stack arguments). They are ordinary uses, so SSA merges them where paths join.
     // Empty alone never establishes a zero-argument source signature.
     std::vector<Varnode> callInputs{};
+    // kCall only: registers the convention lets the callee destroy and its code leaves alone,
+    // one bit for each register of abiCallerSavedRegisters(). See bindKeptRegisters().
+    u64 kept = 0;
+    // kCall only: the callee just comes back or ends the program, as a stack check does.
+    bool checks = false;
 
     const Varnode& source(unsigned index) const {
         if(index>=3)return callInputs.at(index-3);
@@ -106,9 +111,13 @@ struct IrFunction {
     Arch arch = Arch::kUnknown;
     ByteOrder byteOrder = ByteOrder::kLittle; // Data accesses; instruction decoding is separate.
     bool windowsAbi = false; // Windows x64 registers for undeclared calls.
-    /// Registers of the declared result. A function can pass on the result of its last call
-    /// without an instruction that names them. Set by bindCallInputs().
+    /// Registers of the result. A function can pass on the result of its last call without an
+    /// instruction that names them. Set by bindCallInputs() from the declaration, and by
+    /// expectResult() for a function without one.
     std::vector<Varnode> declaredResult;
+    /// What held the address behind a call or a jump that names the slot of an import instead,
+    /// by site. See bindImports().
+    std::map<Address, Varnode> importTargets;
 
     std::vector<IrInsn> insns;
     std::vector<IrBlock> blocks;

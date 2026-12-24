@@ -307,6 +307,7 @@ void ElfImage::parseProgramHeaders(ByteView file) {
         Phdr segment{};
         if (!readElfRecord(file, offset, &segment)) break;
         if (segment.type == kPtGnuEhFrame) { ehFrameHeader_ = segment.vaddr; ehFrameHeaderSize_ = segment.filesz; }
+        if (segment.type == kPtGnuRelro && segment.memsz <= ~segment.vaddr) loaderData_.push_back({segment.vaddr, segment.vaddr + segment.memsz});
         if (segment.type != kPtLoad) continue;
         if (segment.memsz == 0) continue;
 
@@ -568,6 +569,7 @@ bool ElfImage::importAt(Address slot, ImportBinding* out) const {
             default: return false;
         }
         const bool pointer = record->type == jump || (record->type == global && global != word);
+        result.variable = !pointer && !loaderFills(slot);
         if (!pointer && record->type != word) return false;
         // Without an addend field the slot of a pointer relocation holds the lazy binding helper.
         const bool implicit = record->source == ElfRelocation::Source::kRel && pointer;
@@ -580,6 +582,8 @@ bool ElfImage::importAt(Address slot, ImportBinding* out) const {
     } else if (format_ == ImageFormat::kPe64 || format_ == ImageFormat::kMachO64) {
         if (record->symbolIndex >= symbols_.size() || !symbols_[record->symbolIndex].undefined || record->addend != 0) return false;
         if (record->library != 0 && record->library <= needed_.size()) result.library = needed_[record->library - 1];
+        // A PE slot is in the import table.
+        result.variable = format_ == ImageFormat::kMachO64 && !loaderFills(slot);
         if (format_ == ImageFormat::kPe64) {
             // The loader keeps imports as "library!name".
             if (result.library.empty() || result.name.size() <= result.library.size() + 1) return false;
@@ -592,10 +596,36 @@ bool ElfImage::importAt(Address slot, ImportBinding* out) const {
     return true;
 }
 
+bool ElfImage::importBehind(Address slot, ImportBinding* out) const {
+    ImportBinding found;
+    if (out == nullptr || !importAt(slot, &found) || found.variable) return false;
+    *out = std::move(found);
+    return true;
+}
+
+bool ElfImage::loaderFills(Address slot) const {
+    const u64 last = slot + (pointerSize() - 1);
+    for (const auto& [start, end] : loaderData_) if (slot >= start && last >= slot && last < end) return true;
+    if (const MemorySegment* segment = memory_.segmentAt(slot); segment != nullptr && !segment->writable()) return true;
+    // RISC-V has one relocation type for the global offset table and for a variable.
+    const ElfSection* table = format_ == ImageFormat::kElf64 || format_ == ImageFormat::kElf32 ? findSection(".got") : nullptr;
+    return table != nullptr && slot >= table->addr && slot - table->addr < table->size;
+}
+
 bool ElfImage::importedCallee(Address target, ImportBinding* out) const {
     Address slot = 0;
     u64 length = 0;
-    return stubSlot(canonicalAddress(target), &slot, &length) && importAt(slot, out);
+    return stubSlot(canonicalAddress(target), &slot, &length) && importBehind(slot, out);
+}
+
+std::string ElfImage::importName(Address address) const {
+    if (const auto stub = pltStubs_.find(address); stub != pltStubs_.end()) return sourceName(stub->second);
+    ImportBinding import;
+    // PE has no list of its thunks.
+    if (!importBehind(address, &import) && !(format_ == ImageFormat::kPe64 && importedCallee(address, &import))) return {};
+    // An ordinal means nothing without its library.
+    if (format_ == ImageFormat::kPe64 && import.name.rfind("ordinal_", 0) == 0) return import.library + "!" + import.name;
+    return sourceName(import.name);
 }
 
 bool ElfImage::resolvePointer(Address at, Address* out) const {
@@ -1419,6 +1449,8 @@ std::string ElfImage::describeAddress(Address addr) const {
 
     const auto exact = exactSymbolByAddress_.find(addr);
     if (exact != exactSymbolByAddress_.end()) return symbols_[exact->second].name;
+    ImportBinding import;
+    if (importBehind(addr, &import)) return relocationAt(addr)->symbolName;
 
     // The prefix maximum lets the backwards walk stop as soon as no earlier
     // interval can reach the queried address. In the normal ELF case symbols are

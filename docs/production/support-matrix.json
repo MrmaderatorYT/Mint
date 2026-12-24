@@ -359,12 +359,14 @@
     },
     "native_cfg": {
       "status": "experimental",
-      "limits": "No speculative edge for unknown/partial indirect targets. Bounded finite sets, instruction/recovery rounds and discovery resources. Default finite-set bounds are 32 values, 128 merged byte dependencies, 256 dataflow iterations and four million work steps per function. Native discovery attempts at most eight recovery/discovery rounds.",
+      "limits": "No speculative edge for unknown/partial indirect targets. Bounded finite sets, instruction/recovery rounds and discovery resources. Default finite-set bounds are 32 values, 128 merged byte dependencies, 256 dataflow iterations and four million work steps per function. Native discovery attempts at most eight recovery/discovery rounds. A function that only its address leads to is a candidate. Tables of pointers are searched only where relocations name their words.",
       "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
       "suites": [
         "indirect_flow",
         "control_flow_ast",
-        "native_compiler_corpus"
+        "native_compiler_corpus",
+        "address_entries",
+        "overlapping_code"
       ],
       "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
@@ -731,7 +733,7 @@
     },
     "cfg_x64": {
       "status": "production",
-      "limits": "Jump tables with proven guards and indices (at most 256 entries), groups of labels, and supported direct tail transfers. Unknown bounds, unresolved targets or undecodable sites leave incomplete edges. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "limits": "Jump tables with proven guards and indices (at most 256 entries), groups of labels, and supported direct tail transfers. Unknown bounds, unresolved targets or undecodable sites leave incomplete edges. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/guarded_switch.cpp",
       "suites": [
         "x86_pic_switch",
@@ -739,7 +741,9 @@
         "switch_matrix",
         "x86_tail_call_compiler_corpus",
         "elf64_reproducibility_x86_64",
-        "production_elf64_corpus"
+        "production_elf64_corpus",
+        "address_entries",
+        "overlapping_code"
       ],
       "release_observation": "2026-12-14: `production_elf64_corpus` checked block bounds, dangling targets and the source-shaped minimum block count over the x86-64 share of 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned, with one raw mapping."
     },
@@ -839,14 +843,15 @@
     },
     "elf64_a64_cfg": {
       "status": "production",
-      "limits": "Bounded traversal, AArch64 linear sweep fallback, supported PIC tables, and proven finite indirect targets. Unknown edges and exhausted analysis bounds leave an explicit incomplete result. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage.",
+      "limits": "Bounded traversal, AArch64 linear sweep fallback, supported PIC tables, and proven finite indirect targets. Unknown edges and exhausted analysis bounds leave an explicit incomplete result. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
       "suites": [
         "indirect_flow",
         "control_flow_ast",
         "platform_extensions",
         "production_elf64_corpus",
-        "elf64_reproducibility_aarch64"
+        "elf64_reproducibility_aarch64",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `production_elf64_corpus` checked block bounds, dangling targets and the source-shaped minimum block count over the AArch64 share of 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned, with one raw mapping."
     },
@@ -867,7 +872,7 @@
     },
     "elf64_scalar_decompile": {
       "status": "production",
-      "limits": "Recover supported scalar functions and known flow through verified IR and SSA. Preserve modeled return values, memory writes and transfer effects. Incomplete, unsupported, out-of-budget and failed results have explicit outcomes. Unknown calls and memory effects limit simplification; an unmodeled instruction is never folded away or folded across, because its effect row is unknown rather than empty (docs/production/ir-effects.md). General alias, heap, variadic, aggregate, FP, exception and source reconstruction are outside the required subset. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage. Interprocedural call summaries are a may-write lattice that starts unknown, joins conservatively and widens on an escaped or unrootable write range; an empty intermediate footprint is not read-only (docs/production/memory-summary-contract.md).",
+      "limits": "Recover supported scalar functions and known flow through verified IR and SSA. Preserve modeled return values, memory writes and transfer effects. Incomplete, unsupported, out-of-budget and failed results have explicit outcomes. Unknown calls and memory effects limit simplification; an unmodeled instruction is never folded away or folded across, because its effect row is unknown rather than empty (docs/production/ir-effects.md). General alias, heap, variadic, aggregate, FP, exception and source reconstruction are outside the required subset. The Linux half of the corpus is an LLVM aarch64/x86_64-linux-gnu freestanding build: no glibc headers and no dynamic glibc linkage. Interprocedural call summaries are a may-write lattice that starts unknown, joins conservatively and widens on an escaped or unrootable write range; an empty intermediate footprint is not read-only (docs/production/memory-summary-contract.md). Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/decompiler.cpp",
       "suites": [
         "production_elf64_corpus",
@@ -879,7 +884,9 @@
         "elf64_production_semantics_aarch64",
         "elf64_production_semantics_x86_64",
         "elf64_reproducibility_aarch64",
-        "elf64_reproducibility_x86_64"
+        "elf64_reproducibility_x86_64",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: every checked function carried a complete/partial status line, a Pseudo-C body, and a named reason when partial, across 16 ELF64 inputs (AArch64/AAPCS64 and x86-64/SysV64; Android NDK 28.2.13676358 and LLVM linux-gnu; stripped and DWARF; executable and shared library) plus two explicit raw mappings, repository-owned and digest-pinned."
     },
@@ -1042,13 +1049,14 @@
     },
     "arm32_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_elf32_arm_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1066,13 +1074,15 @@
     },
     "arm32_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf32_arm_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_arm_corpus` checked every qualified ELF32/arm sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1114,13 +1124,14 @@
     },
     "thumb32_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_elf32_thumb_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1138,13 +1149,15 @@
     },
     "thumb32_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf32_thumb_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_thumb_corpus` checked every qualified ELF32/thumb sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1186,13 +1199,14 @@
     },
     "x86_32_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_elf32_x86_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1210,13 +1224,15 @@
     },
     "x86_32_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf32_x86_corpus",
         "elf32",
         "native_compiler_corpus",
-        "native_isa"
+        "native_isa",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_x86_corpus` checked every qualified ELF32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1258,13 +1274,14 @@
     },
     "rv32_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_elf32_riscv32_corpus",
         "elf32",
         "riscv_calling_conventions",
-        "native_compiler_corpus"
+        "native_compiler_corpus",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1282,13 +1299,14 @@
     },
     "rv32_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf32_riscv32_corpus",
         "elf32",
         "riscv_calling_conventions",
-        "native_compiler_corpus"
+        "native_compiler_corpus",
+        "function_results"
       ],
       "release_observation": "2026-12-14: `scope04_elf32_riscv32_corpus` checked every qualified ELF32/riscv32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1328,12 +1346,13 @@
     },
     "rv64_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_elf64_riscv64_corpus",
         "riscv_calling_conventions",
-        "native_compiler_corpus"
+        "native_compiler_corpus",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1350,12 +1369,14 @@
     },
     "rv64_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf64_riscv64_corpus",
         "riscv_calling_conventions",
-        "native_compiler_corpus"
+        "native_compiler_corpus",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_elf64_riscv64_corpus` checked every qualified ELF64/riscv64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1402,11 +1423,12 @@
     },
     "a64_be_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_elf64_aarch64_be_corpus",
-        "big_endian_compiler_corpus"
+        "big_endian_compiler_corpus",
+        "function_results"
       ],
       "release_observation": "2026-12-14: `scope04_elf64_aarch64_be_corpus` checked every qualified ELF64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1433,12 +1455,13 @@
     },
     "pe32_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_pe32_x86_corpus",
         "pe32",
-        "native_loaders"
+        "native_loaders",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1455,12 +1478,14 @@
     },
     "pe32_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_pe32_x86_corpus",
         "pe32",
-        "native_loaders"
+        "native_loaders",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_pe32_x86_corpus` checked every qualified PE32/x86-32 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1497,11 +1522,12 @@
     },
     "pe64_x64_cfg": {
       "status": "production",
-      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge.",
+      "limits": "Bounded discovery and block edges inside the discovered function body. An unfollowed path stays visible instead of becoming a guessed edge. A function that only its address leads to is a candidate.",
       "source": "app/src/main/cpp/mint/analysis/cfg.cpp",
       "suites": [
         "scope04_pe32plus_x64_corpus",
-        "native_loaders"
+        "native_loaders",
+        "address_entries"
       ],
       "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it checked block bounds and dangling targets, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1517,11 +1543,13 @@
     },
     "pe64_x64_decompile": {
       "status": "production",
-      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial.",
+      "limits": "Status-led pseudo-C. A function the analyzer cannot finish is `partial` with a named reason; callers of an unverified signature stay partial. Without a declaration a possible result is shown; `void` means that the code leaves none.",
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_pe32plus_x64_corpus",
-        "native_loaders"
+        "native_loaders",
+        "function_results",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_pe32plus_x64_corpus` checked every qualified PE32+/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1581,7 +1609,8 @@
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_macho64_aarch64_corpus",
-        "native_loaders"
+        "native_loaders",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_macho64_aarch64_corpus` checked every qualified Mach-O64/arm64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },
@@ -1641,7 +1670,8 @@
       "source": "app/src/main/cpp/mint/decompile/c_emitter.cpp",
       "suites": [
         "scope04_macho64_x86_64_corpus",
-        "native_loaders"
+        "native_loaders",
+        "import_slots"
       ],
       "release_observation": "2026-12-14: `scope04_macho64_x86_64_corpus` checked every qualified Mach-O64/x86-64 sample (one repository-owned freestanding program per family, digest-pinned and rebuilt in a separate directory on every run); it required a status line, a body and a named reason when partial, and corrupted container magic, a patch outside the image, an unknown mnemonic and a foreign calling convention are rejected explicitly."
     },

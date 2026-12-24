@@ -61,6 +61,8 @@ enum class Variant {
     kJumpedEntry,          // prologue entry reached by a direct branch
     kCalledEntry,          // prologue entry reached by a direct call
     kCalledEntryHopped,    // same layout, direct branch instead of a call
+    kEndingCall,           // prologue entry behind a call that does not return
+    kReturningCall,        // same layout, the called function returns
     kGapCandidate,         // prologue in a gap after `ret`, reached by nothing
     kGapData               // data after `ret`, reached by nothing
 };
@@ -156,6 +158,17 @@ std::vector<u8> fixture(Variant variant) {
             put(kMovX0Two);
             put(kRet);
             break;
+        case Variant::kEndingCall:
+        case Variant::kReturningCall:
+            put(kFramePush);
+            put(kCall(0x1004, 0x1018));
+            put(kFramePush); // 0x1008
+            put(kMovX0Two);
+            put(kRet);
+            put(kNop);
+            put(kFramePush); // 0x1018
+            put(variant == Variant::kEndingCall ? kBranch(0x101c, 0x101c) : kRet);
+            break;
         case Variant::kGapCandidate:
         case Variant::kGapData:
             put(kFramePush);
@@ -218,6 +231,18 @@ bool owns(const Function& function, Address address) {
                               address);
 }
 
+/// The exits and the grade of an entry are not saved, so a restored analysis has to find the same ones.
+void sameWhenRestored(const ElfImage& image, const CodeAnalyzer& analyzer, const std::string& label) {
+    CodeAnalyzer restored;
+    okay(restored.restore(image, options(), analyzer.snapshot()), "restore " + label);
+    require(restored.functions().size() == analyzer.functions().size(), label + ": the restored analysis has the same functions");
+    for (const Function& function : analyzer.functions()) {
+        const Function* other = owned(restored, function.entry);
+        require(other != nullptr && other->exitedTo == function.exitedTo, label + ": a restored function has the same exits");
+        require(other->entryEvidence == function.entryEvidence, label + ": a restored entry has the same grade");
+    }
+}
+
 std::string headlessFunctions(const std::string& binary, const std::string& path) {
     const std::string command = "\"" + binary + "\" \"" + path + "\" functions 2>/dev/null";
     FILE* pipe = ::popen(command.c_str(), "r");
@@ -265,6 +290,7 @@ int main(int argc, char** argv) {
                 "the second entry is graded a tail exit, not a free-standing function");
         require(first->entryEvidence == EntryEvidence::kProven,
                 "the exit stays a property of the target, the exiting entry remains proven");
+        sameWhenRestored(image, analyzer, "fall-through split");
     }
     // Negative: an authoritative symbol that already claims the range wins over
     // the heuristic, so the interior prologue stays a block of that function.
@@ -309,6 +335,7 @@ int main(int argc, char** argv) {
                 "the block before the island does not keep its bytes");
         require(island->entryEvidence == EntryEvidence::kTailExit,
                 "the island is graded from the fall-through, not from the jump table");
+        sameWhenRestored(image, analyzer, "jump-table island");
     }
     // Negative: without the prologue the island stays in the preceding block.
     {
@@ -364,6 +391,27 @@ int main(int argc, char** argv) {
         require(owner != nullptr && owns(*owner, 0x1010),
                 "shared code still belongs to the branching body");
         require(owner->exitedTo.empty(), "a shared neighbour is not also an exit");
+        sameWhenRestored(image, analyzer, "shared entry");
+    }
+
+    // --- code behind a call runs only when the call comes back.
+    for (const Variant variant : {Variant::kEndingCall, Variant::kReturningCall}) {
+        const bool returns = variant == Variant::kReturningCall;
+        const auto bytes = fixture(variant);
+        ElfImage image;
+        okay(image.load({bytes.data(), bytes.size()}), "load last-call fixture");
+        CodeAnalyzer analyzer;
+        okay(analyzer.analyze(image, options()), "analyze last call");
+        const Function* caller = owned(analyzer, 0x1000);
+        const Function* behind = owned(analyzer, 0x1008);
+        const Function* callee = owned(analyzer, 0x1018);
+        require(caller != nullptr && behind != nullptr && callee != nullptr, "all three functions are found");
+        require(callee->noReturn != returns, "only the endless loop does not return");
+        require(caller->exitedTo == (returns ? std::vector<Address>{0x1008} : std::vector<Address>{}),
+                "a call that does not return is no exit into the next function");
+        require(behind->entryEvidence == (returns ? EntryEvidence::kTailExit : EntryEvidence::kCandidate),
+                "the entry behind the call is graded by whether the call returns");
+        sameWhenRestored(image, analyzer, "last call");
     }
 
     // --- an unproved root never prints as a plain function.

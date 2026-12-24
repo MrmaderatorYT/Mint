@@ -88,6 +88,7 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
     }
     else if(op=="cfg")std::cout<<session.cfgTextFor(address(arg));
     else if(op=="refs")std::cout<<session.referencesText(address(arg));
+    else if(op=="xrefs")std::cout<<session.xrefsText(address(arg));
     else if(op=="provenance")std::cout<<session.provenanceText(address(arg));
     else if(op=="recovery")std::cout<<session.recoveryText();
     else if(op=="search") {auto rest=remainder(input);std::cout<<session.searchText(arg+(rest.empty()?"":" "+rest));}
@@ -183,7 +184,7 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
 }
 int main(int argc,char** argv) {
     if(argc<2){std::cerr<<"mint_headless INPUT [--project PROGRAM] [--raw ARCH BASE ENTRY [--raw-endian little|big] | --macho ARCH] [--script FILE] [--lua FILE] [--allow-edits] [--accept-candidates] [--plugin PATH --trust-native] [COMMAND...]\n"
-        "Read: summary functions listing decompile pseudo-map completeness contract-profiles ir derived-status cfg refs provenance recovery search types types-c prototypes abi locals layouts signatures cxx dwarf source source-map source-text source-lines source-roots json diff\n"
+        "Read: summary functions listing decompile pseudo-map completeness contract-profiles ir derived-status cfg refs xrefs provenance recovery search types types-c prototypes abi locals layouts signatures cxx dwarf source source-map source-text source-lines source-roots json diff\n"
         "Program: type accept-layout erase-type import-library import-debug source-root local local-clear edit edit-batch undo redo reanalyze discard-cache analysis-option asm-preview asm export-patched\n"
         "Tracking: compare-open compare-project compare-confirm compare-save compare-load compare-diff compare-preview compare-apply\n"
         "Extensions: plugins plugin-recovery plugin-diagnostics plugin-unload plugin-run debug-connect debug\n"

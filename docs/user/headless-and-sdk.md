@@ -56,10 +56,10 @@ distinguish the two reads the status header.
 ## Commands
 
 Read commands: `summary`, `functions`, `listing ADDRESS`, `decompile ADDRESS`,
-`ir ADDRESS`, `cfg ADDRESS`, `refs ADDRESS`, `provenance ADDRESS`,
-`search QUERY`, `types`, `types-c`, `prototypes`, `abi ADDRESS`,
-`locals ADDRESS`, `layouts ADDRESS`, `signatures`, `cxx`, `dwarf`,
-`source ADDRESS`, `source-map ADDRESS`, `source-text ADDRESS [CONTEXT]`,
+`ir ADDRESS`, `cfg ADDRESS`, `refs ADDRESS`, `xrefs ADDRESS` (callers and
+callees of a function), `provenance ADDRESS`, `search QUERY`, `types`,
+`types-c`, `prototypes`, `abi ADDRESS`, `locals ADDRESS`, `layouts ADDRESS`,
+`signatures`, `cxx`, `dwarf`, `source ADDRESS`, `source-map ADDRESS`, `source-text ADDRESS [CONTEXT]`,
 `source-lines FILE:LINE`, `source-roots`, `json`, `diff PATH`.
 
 Program commands: `type DECLARATION`, `erase-type NAME`, `import-library PATH`,

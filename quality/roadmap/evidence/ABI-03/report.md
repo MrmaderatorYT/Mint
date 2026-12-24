@@ -31,3 +31,7 @@ Reviewed only by the author.
 Since 2026-12-23 the calls in pseudo-C are shown with inferred signatures too (BLK-11). The rules and the comparison
 with debug data are in the same document, "Calls to a function without a declaration"; the tests are
 `call_signatures` and `call_arguments`. Function headers do not follow these signatures yet (BLK-16).
+
+Since 2026-12-24 the result in a function header follows the code as well (BLK-20): nothing, a word, or a
+floating-point value. The rules are in the same document, "Result of a function without a declaration"; the test is
+`function_results`. The parameters in a header still come from the older analysis.

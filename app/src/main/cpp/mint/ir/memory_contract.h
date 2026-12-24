@@ -29,6 +29,8 @@ struct MemoryContract {
         kFixed,     ///< `bytes` bytes from the pointer.
         kArgument,  ///< As many bytes as argument `length` says.
     };
+    /// What the declaration of the function returns.
+    enum class Returns : u8 { kUnknown, kNothing, kWord, kFloat, kDouble };
     struct Write {
         u8 argument = 0;
         Extent extent = Extent::kObject;
@@ -58,6 +60,7 @@ struct MemoryContract {
     /// behind such a call, so this statement needs no proof of who provides the function.
     bool returnsTwice = false;
     Result result = Result::kUnknown;
+    Returns returns = Returns::kUnknown;
     u8 resultArgument = 0;
     /// kFresh: the object has `size argument * count argument` bytes.
     u8 sizeArgument = kNoArgument, countArgument = kNoArgument;

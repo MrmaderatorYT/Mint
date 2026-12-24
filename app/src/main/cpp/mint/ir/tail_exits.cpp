@@ -252,4 +252,42 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
     return changed;
 }
 
+bool leavesFrame(const IrFunction& function, Address site) {
+    Machine machine;
+    if (!machineFor(function.arch, &machine)) return false;
+    Frames frames(function, machine);
+    return frames.solve() && std::any_of(function.blocks.begin(), function.blocks.end(), [&](const IrBlock& block) {
+        if (block.insnCount == 0) return false;
+        const IrInsn& last = function.insns[block.firstInsn + block.insnCount - 1];
+        return last.op == MintOp::kBranchInd && last.address == site && frames.leavesFrame(block);
+    });
+}
+
+void bindImports(IrFunction* function, const std::function<Address(Address)>& importSlot) {
+    Machine machine;
+    if (!machineFor(function->arch, &machine)) return;
+    for (const IrBlock& block : function->blocks) for (u32 i = 0; i < block.insnCount; ++i) {
+        IrInsn& insn = function->insns[block.firstInsn + i];
+        const bool jump = insn.op == MintOp::kBranchInd && block.successors.empty() && insn.switchCases.empty();
+        if (insn.op != MintOp::kCallInd && !jump) continue;
+        const Address slot = importSlot(insn.address);
+        if (slot == kNoAddress) continue;
+        function->importTargets.emplace(insn.address, insn.a);
+        insn.op = jump ? MintOp::kBranch : MintOp::kCall;
+        insn.a = Varnode::constant(static_cast<i64>(slot), machine.word);
+    }
+}
+
+void unbindJumps(IrFunction* function) {
+    std::map<Address, Varnode>& targets = function->importTargets;
+    if (targets.empty()) return;
+    for (IrInsn& insn : function->insns) {
+        const auto computed = insn.op == MintOp::kBranch ? targets.find(insn.address) : targets.end();
+        if (computed == targets.end()) continue;
+        insn.op = MintOp::kBranchInd;
+        insn.a = computed->second;
+        targets.erase(computed);
+    }
+}
+
 }  // namespace mint

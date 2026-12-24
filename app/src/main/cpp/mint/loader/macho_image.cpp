@@ -174,6 +174,8 @@ Status ElfImage::loadMachO64(ByteView file) {
                 }
                 memory_.addSegment(address, virtualSize, file.subview(fileOffset, fileSize), permissions, name);
             }
+            // __DATA_CONST and its kind are read-only behind the fixups.
+            if (segmentFlags & 0x10) loaderData_.push_back({address, address + virtualSize});
             // dyld opcodes index every segment command, including __PAGEZERO.
             fileSegments.push_back({address, virtualSize, fileOffset, fileSize, name});
             for (u64 sectionIndex = 0; sectionIndex < sectionCount; ++sectionIndex) {
@@ -192,6 +194,8 @@ Status ElfImage::loadMachO64(ByteView file) {
                     return bad("Mach-O section lies outside its segment");
                 const u32 kind = sectionFlags & 0xff;
                 const bool zeroFill = kind == 1 || kind == 0xc || kind == 0x12;
+                // Lazy and non-lazy symbol pointers.
+                if (kind == 6 || kind == 7) loaderData_.push_back({section.addr, section.addr + section.size});
                 section.type = zeroFill ? elf::kShtNoBits : elf::kShtProgBits;
                 section.flags = permissions == 0 ? 0 : elf::kShfAlloc;
                 if ((permissions & kMemWrite) != 0) section.flags |= elf::kShfWrite;

@@ -47,6 +47,18 @@ public:
     /// Requires finalize().
     size_t lowerBound(Address addr) const;
 
+    /// Calls `visit` for up to `count` instructions that run one after another from `start`, until
+    /// it returns false. They need not be neighbours in the list: another path can have decoded
+    /// the same bytes from an address between them. Requires finalize().
+    template <class Visit> void follow(Address start, size_t count, Visit visit) const {
+        for (size_t n = lowerBound(start); count != 0 && n < records_.size() && records_[n].address <= start; ++n) {
+            if (records_[n].address != start) continue;
+            if (!visit(records_[n])) return;
+            start = records_[n].next();
+            --count;
+        }
+    }
+
 private:
     std::vector<InsnRecord> records_;
     std::unordered_set<Address> seen_;

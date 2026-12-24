@@ -20,4 +20,18 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
                         const std::function<bool(Address)>& keepsTailCall,
                         const std::function<u32(Address)>& removedArguments = {});
 
+/// True when the frame is gone in front of the indirect jump at `site`, so that the jump can be a tail
+/// call. Otherwise it stays inside the function.
+bool leavesFrame(const IrFunction& function, Address site);
+
+/// Turns calls and jumps that load their target from the slot of an import into direct ones with
+/// the address of the slot in the place of the target. Only the loader fills such a slot, so the
+/// address stands for the import. `importSlot` gives the slot of a site, or kNoAddress. What the
+/// code computed goes to `importTargets`.
+void bindImports(IrFunction* function, const std::function<Address(Address)>& importSlot);
+
+/// Gives a jump through a slot that no pass has turned into a call and a return its computed
+/// target back: such a jump does not leave the frame the way a tail call does.
+void unbindJumps(IrFunction* function);
+
 }  // namespace mint

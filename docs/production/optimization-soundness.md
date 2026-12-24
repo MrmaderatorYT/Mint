@@ -17,7 +17,8 @@ missing effect description, an unknown callee, an unknown address or an exhauste
 | `normalizeRegisterAccesses` | Rewrite a narrow register access into a whole-unit extract/insert with explicit `trunc`/`zero_ext`/`shl`/`and`/`or` | Assume a narrow write clears the rest of the unit, or drop an access it cannot normalize without counting it in `NormalizeStats::unnormalized` |
 | `simplifyIr` constant folding | Fold an op whose operands are all constants **and** whose result fits a 64-bit varnode at the destination width | Fold a 128-bit destination, fold across an unknown operand, or lose a trap shape |
 | `simplifyIr` dead-write removal | Remove a definition no later op can observe | Remove a store, a call, an intrinsic, a fence, an atomic op, a physical register write that a later call/intrinsic/ABI may read, or the native result register |
-| `buildSsa` | Rename whole-unit register storage, place phis at joins | Treat two narrow fields of a unit as one value, or let a clobber disappear from the def-use chain |
+| `bindKeptRegisters` (`analysis/kept_registers.h`) | Note in a direct call the scratch registers that the code of the callee, and of everything it calls, never writes | Assume that for an import, an indirect call, a call through the linkage table or with a landing pad, an incomplete body, or more than 64 functions |
+| `buildSsa` | Rename whole-unit register storage, place phis at joins | Treat two narrow fields of a unit as one value, or let a clobber disappear from the def-use chain unless `bindKeptRegisters` noted that register |
 | `decompileSsa`/`simplifySsa` | Propagate copies, drop unused pure definitions and trivial phis | Drop a definition still read implicitly by an opaque op or returned from the function |
 | `reduceForDisplay` (`ssa_reduce.h`) | On a copy of the finished SSA that is used only for text: rewrite a pure instruction as a shorter one with the same bits, or as its value when all operands are constants | Change the number, width or bits of a value, touch an effect, a pinned (user-named or user-typed) value, or feed any analysis |
 | `analyzeMemory` (`memory_analysis.h`) | Publish reaching-definition, call-effect and alias *evidence* | Insert phis, rewrite a load, delete a store, or claim read-only without a validated callee body |
@@ -47,6 +48,8 @@ represented but not proven.
 | `memory_fence` | not folded | side effect | barrier | named fence |
 | Unknown-address store | n/a | kept | `kill`s every fact whose bytes it may overlap | explicit `*(…)` store |
 | Unknown / indirect call | n/a | kept | `kill`s every memory fact; `callBarriers` counts it | `call(address)` |
+| Scratch register behind a call | n/a | a write in front of the call stays when the register is noted as kept | none | the value from before the call where it is kept, `op_undefined()` + `partial` otherwise |
+| Address behind `fs` or `gs` | the base is a register, so the sum is never a constant | kept | the place is unknown and may alias anything | `in_fs_base + offset` |
 | Known-target call with a validated body | n/a | kept | `keep`s facts only for bytes the published may-write set does not cover | inlined `call(…)` |
 | `intrinsic` (unmodelled opcode) | not folded | side effect, always kept | barrier | `op_undefined()` + `partial` |
 

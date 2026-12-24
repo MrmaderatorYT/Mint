@@ -7,6 +7,7 @@
 
 #include "mint/ir/lifter_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <capstone/x86.h>
@@ -47,27 +48,36 @@ Varnode registerView(unsigned capstoneRegister, u8 operandSize,IrBuilder& builde
     return value;
 }
 
+/// The address of a memory operand. It wraps at the address size of the instruction, which the
+/// prefix 67h makes smaller than a pointer, and the base of FS or GS is added after that. The
+/// other segments start at 0 in 64-bit code and in every 32-bit system Mint reads.
 Varnode effectiveAddress(const cs_insn& insn, const cs_x86_op& operand,
-                         IrBuilder& builder) {
+                         IrBuilder& builder, bool segmentBase = true) {
     const x86_op_mem& mem = operand.mem;
-    Varnode address;
-    if (mem.base == X86_REG_RIP) {
-        address = Varnode::constant(static_cast<u64>(insn.address + insn.size + mem.disp), wordSize(builder));
-    } else if (mem.base != X86_REG_INVALID) {
-        address = registerFromCapstone(builder.function()->arch, mem.base);
-    } else {
-        // The displacement is the whole address, not an additional displacement.
-        address = Varnode::constant(truncateToWidth(static_cast<u64>(mem.disp),wordSize(builder)), wordSize(builder));
-    }
-    if (mem.index != X86_REG_INVALID) {
+    const u8 word = wordSize(builder), size = insn.detail->x86.addr_size;
+    const u8 width = size == 2 || size == 4 ? std::min(size, word) : word;
+    const auto constant = [&](u64 value) { return Varnode::constant(truncateToWidth(value, width), width); };
+    const bool relative = mem.base == X86_REG_RIP || mem.base == X86_REG_EIP;
+    // Without a base the displacement is the whole address, not an additional one.
+    Varnode address = relative ? constant(static_cast<u64>(insn.address + insn.size + mem.disp))
+        : mem.base == X86_REG_INVALID ? constant(static_cast<u64>(mem.disp))
+        : registerFromCapstone(builder.function()->arch, mem.base);
+    // RIZ and EIZ are the names of an index byte that adds no register.
+    if (mem.index != X86_REG_INVALID && mem.index != X86_REG_RIZ && mem.index != X86_REG_EIZ) {
         Varnode index = registerFromCapstone(builder.function()->arch, mem.index);
         if (mem.scale != 1) index = builder.binary(MintOp::kMul, index,
                                                      Varnode::constant(mem.scale, index.size));
         address = builder.binary(MintOp::kAdd, address, index);
     }
-    if (mem.base != X86_REG_INVALID && mem.base != X86_REG_RIP && mem.disp != 0) {
-        address = builder.binary(MintOp::kAdd, address,
-                                 Varnode::constant(truncateToWidth(static_cast<u64>(mem.disp),address.size), address.size));
+    if (mem.base != X86_REG_INVALID && !relative && mem.disp != 0) {
+        address = builder.binary(MintOp::kAdd, address, constant(static_cast<u64>(mem.disp)));
+    }
+    if (address.size < word) {
+        address = address.isConstant() ? Varnode::constant(address.offset, word) : builder.resize(address, word, false);
+    }
+    if (segmentBase && (mem.segment == X86_REG_FS || mem.segment == X86_REG_GS)) {
+        const Varnode base = Varnode::reg(mem.segment == X86_REG_FS ? x86::kFsBase : x86::kGsBase, word);
+        address = address.isConstant() && address.offset == 0 ? base : builder.binary(MintOp::kAdd, base, address);
     }
     return address;
 }
@@ -873,6 +883,10 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
     if (liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
     if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
+    // No value of the IR is as wide as the state `fldenv` reads or as a 32-byte vector.
+    for (u8 n = 0; n < count; ++n) {
+        if (ops[n].size > 16) { builder.emitIntrinsic(static_cast<u16>(insn.id)); return; }
+    }
     // Legacy prefixes may follow one another in any order (`66 f0 83 ...` is as
     // valid as `f0 66 83 ...`), so scan all four slots instead of trusting the
     // first one. Missing a LOCK here silently degrades the RMW below.
@@ -1214,7 +1228,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             if (ops[1].type == X86_OP_MEM) {
                 Operand destination = writeTarget(insn, ops[0], builder);
                 writeOperand(ops[0], destination,
-                             effectiveAddress(insn, ops[1], builder), builder);
+                             effectiveAddress(insn, ops[1], builder, false), builder);
             }
             return;
         }
@@ -1259,6 +1273,22 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             writeOperand(ops[1], src, oldDestination, builder);
             if(ops[0].type==X86_OP_REG && ops[1].type==X86_OP_REG && ops[0].reg==ops[1].reg)
                 writeOperand(ops[0],dst,result,builder);
+            return;
+        }
+        if (insn.id == X86_INS_CMPXCHG && dst.value.valid() && src.value.size == dst.value.size) {
+            // Without the prefix it is a load, a comparison and a store. The C library jumps
+            // behind the prefix while the program has one thread.
+            const u8 width = dst.value.size;
+            const Varnode previous = builder.newTemp(width), expected = builder.newTemp(width), stored = builder.newTemp(width);
+            builder.assign(previous, dst.value);
+            builder.assign(expected, Varnode::reg(x86::kRax, width));
+            builder.emit(MintOp::kSelect, stored, builder.binary(MintOp::kEqual, expected, previous), src.value, previous);
+            setArithmeticFlags(builder, MintOp::kSub, expected, previous, builder.binary(MintOp::kSub, expected, previous));
+            writeOperand(ops[0], dst, stored, builder);
+            auto accumulator = ops[1];
+            accumulator.reg = width == 8 ? X86_REG_RAX : width == 4 ? X86_REG_EAX : width == 2 ? X86_REG_AX : X86_REG_AL;
+            // Compared with itself it is always equal, and then only the destination changes.
+            if (ops[0].type != X86_OP_REG || ops[0].reg != accumulator.reg) writeOperand(accumulator, {}, previous, builder);
             return;
         }
         if ((insn.id == X86_INS_ADC || insn.id == X86_INS_SBB) &&

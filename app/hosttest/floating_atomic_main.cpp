@@ -413,6 +413,25 @@ void atomics(){
     expect(same(xstate.memory().read(0x3000,8),16)&&same(xstate.registerValue(x86::kRax,8),9),"LOCK XADD returns old memory and writes atomic sum");
     const auto cmp=lift(Arch::kX86_64,{0xf0,0x48,0x0f,0xb1,0x0f,0xc3},"LOCK CMPXCHG [rdi],rcx");
     for(bool success:{false,true}){InterpState x(Arch::kX86_64);x.setRegister(x86::kRdi,0x3000,8);x.setRegister(x86::kRax,success?9:8,8);x.setRegister(x86::kRcx,21,8);x.memory().write(0x3000,InterpValue::concrete(9,8),8);execute(cmp,x);expect(same(x.memory().read(0x3000,8),success?21:9)&&same(x.registerValue(x86::kRax,8),9)&&same(x.registerValue(x86::kFlagZf,1),success),"LOCK CMPXCHG success/failure updates accumulator and ZF");}
+    // Without the prefix the same comparison is a plain load and store of the operand's width.
+    const std::pair<unsigned,std::vector<u8>> plain[]={{8,{0x48,0x0f,0xb1,0x0f,0xc3}},{4,{0x0f,0xb1,0x0f,0xc3}},{2,{0x66,0x0f,0xb1,0x0f,0xc3}},{1,{0x0f,0xb0,0x0f,0xc3}}};
+    for(const auto& [size,bytes]:plain)for(bool success:{false,true}) {
+        const auto ir=lift(Arch::kX86_64,bytes,"CMPXCHG [rdi],rcx");
+        const u64 mask=size==8?~u64{0}:(u64{1}<<(size*8))-1,before=0x1122334455667788,holder=success?before:before^1,source=0x99aabbccddeeff01;
+        InterpState x(Arch::kX86_64);x.setRegister(x86::kRdi,0x3000,8);x.setRegister(x86::kRax,holder,8);x.setRegister(x86::kRcx,source,8);
+        x.memory().write(0x3000,InterpValue::concrete(before,8),8);execute(ir,x);
+        expect(same(x.memory().read(0x3000,8),success?(before&~mask)|(source&mask):before),"CMPXCHG writes the operand's bytes only when equal");
+        expect(same(x.registerValue(x86::kRax,8),size==4?before&mask:(holder&~mask)|(before&mask))&&same(x.registerValue(x86::kFlagZf,1),success)&&
+               same(x.registerValue(x86::kRcx,8),source),"CMPXCHG success/failure updates accumulator and ZF");
+    }
+    for(bool success:{false,true}) {
+        InterpState x(Arch::kX86_64);x.setRegister(x86::kRbx,9,8);x.setRegister(x86::kRax,success?9:8,8);x.setRegister(x86::kRcx,21,8);
+        execute(lift(Arch::kX86_64,{0x48,0x0f,0xb1,0xcb,0xc3},"CMPXCHG rbx,rcx"),x);
+        expect(same(x.registerValue(x86::kRbx,8),success?21:9)&&same(x.registerValue(x86::kRax,8),9),"CMPXCHG of a register");
+    }
+    InterpState itself(Arch::kX86_64);itself.setRegister(x86::kRax,9,8);itself.setRegister(x86::kRcx,21,8);
+    execute(lift(Arch::kX86_64,{0x48,0x0f,0xb1,0xc8,0xc3},"CMPXCHG rax,rcx"),itself);
+    expect(same(itself.registerValue(x86::kRax,8),21)&&same(itself.registerValue(x86::kFlagZf,1),1),"CMPXCHG of the accumulator always replaces it");
     lift(Arch::kX86_64,{0xf0,0x48,0x83,0x17,0x01,0xc3},"unsupported LOCK ADC is not nonatomic fake semantics",1);
     const auto fence=lift(Arch::kX86_64,{0x0f,0xae,0xf0,0xc3},"SSE MFENCE");
     DecompileResult output;expect(decompileIr(fence,&output).ok()&&output.cSource.find("__atomic_thread_fence")!=std::string::npos,"x86 MFENCE not silently dropped");

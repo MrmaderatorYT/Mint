@@ -185,6 +185,22 @@
   "call_signatures": {
    "kind": "model",
    "proof": "checks each rule for a proven argument on constructed calls and callees"
+  },
+  "function_results": {
+   "kind": "recovered-c",
+   "proof": "compares the results shown for undeclared functions with the source on twelve targets and runs the recovered functions on three"
+  },
+  "overlapping_code": {
+   "kind": "recovered-c",
+   "proof": "runs recovered functions that are entered in the middle of an instruction beside the assembly they come from"
+  },
+  "import_slots": {
+   "kind": "recovered-c",
+   "proof": "compares calls through slots that the loader fills with the source in ELF, PE and Mach-O and runs the recovered callers on two targets"
+  },
+  "address_entries": {
+   "kind": "recovered-c",
+   "proof": "counts functions that only their address leads to against the symbols of ten kinds of files and runs their recovered code on three"
   }
  },
  "classes": [
@@ -193,7 +209,8 @@
    "title": "branch, join and loop edge effects",
    "tests": [
     "semantic_differential",
-    "control_flow_ast"
+    "control_flow_ast",
+    "overlapping_code"
    ],
    "functions": [
     "branch_phi",
@@ -253,7 +270,9 @@
     "semantic_differential_fp",
     "riscv_calling_conventions",
     "aapcs_aggregate_storage",
-    "call_arguments"
+    "call_arguments",
+    "function_results",
+    "import_slots"
    ],
    "functions": [
     "many_arguments",
@@ -361,17 +380,31 @@
    "aapcs_aggregate_storage",
    "call_arguments"
   ],
+  "app/src/main/cpp/mint/analysis/address_entries.cpp": [
+   "address_entries"
+  ],
   "app/src/main/cpp/mint/analysis/call_signatures.cpp": [
    "call_arguments",
-   "call_signatures"
+   "call_signatures",
+   "function_results"
   ],
   "app/src/main/cpp/mint/analysis/cfg.cpp": [
    "semantic_differential",
-   "semantic_differential_fp"
+   "semantic_differential_fp",
+   "overlapping_code"
   ],
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp": [
    "semantic_differential",
-   "semantic_differential_fp"
+   "semantic_differential_fp",
+   "overlapping_code",
+   "address_entries"
+  ],
+  "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp": [
+   "address_entries"
+  ],
+  "app/src/main/cpp/mint/analysis/function_result.cpp": [
+   "function_results",
+   "call_signatures"
   ],
   "app/src/main/cpp/mint/analysis/guarded_switch.cpp": [
    "semantic_differential",
@@ -382,17 +415,23 @@
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp": [
    "semantic_differential",
    "indirect_flow",
-   "computed_transfers"
+   "computed_transfers",
+   "import_slots"
   ],
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
    "interprocedural_prototypes",
-   "call_arguments"
+   "call_arguments",
+   "function_results"
   ],
   "app/src/main/cpp/mint/analysis/jump_table_recovery.cpp": [
    "semantic_differential",
    "computed_transfers"
+  ],
+  "app/src/main/cpp/mint/analysis/kept_registers.cpp": [
+   "function_results",
+   "call_signatures"
   ],
   "app/src/main/cpp/mint/analysis/local_variables.cpp": [
    "semantic_differential",
@@ -402,7 +441,9 @@
    "semantic_differential",
    "semantic_differential_fp",
    "stage_boundary_generated_c",
-   "call_arguments"
+   "call_arguments",
+   "function_results",
+   "import_slots"
   ],
   "app/src/main/cpp/mint/decompile/cfg_structurer.cpp": [
    "semantic_differential",
@@ -487,7 +528,8 @@
    "semantic_differential",
    "semantic_differential_fp",
    "floating_atomic_semantics",
-   "elf64_production_semantics_x86_64"
+   "elf64_production_semantics_x86_64",
+   "native_isa"
   ],
   "app/src/main/cpp/mint/ir/memory_analysis.cpp": [
    "semantic_differential",
@@ -527,7 +569,8 @@
    "semantic_differential",
    "memory_trace",
    "compiler_idioms",
-   "computed_transfers"
+   "computed_transfers",
+   "import_slots"
   ],
   "app/src/main/cpp/mint/ir/type_recovery.cpp": [
    "type_memory_generated_c",
@@ -543,7 +586,8 @@
    "semantic_differential",
    "semantic_differential_fp",
    "optimization_soundness_c",
-   "ssa_opaque_join"
+   "ssa_opaque_join",
+   "function_results"
   ],
   "app/src/main/cpp/mint/ssa/ssa_function.cpp": [
    "semantic_differential",
@@ -572,11 +616,15 @@
   "app/src/main/cpp/mint/analysis/*switch*.cpp",
   "app/src/main/cpp/mint/analysis/*table*.cpp",
   "app/src/main/cpp/mint/analysis/abi_model.cpp",
+  "app/src/main/cpp/mint/analysis/address_entries.cpp",
   "app/src/main/cpp/mint/analysis/call_signatures.cpp",
   "app/src/main/cpp/mint/analysis/cfg.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
+  "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp",
+  "app/src/main/cpp/mint/analysis/function_result.cpp",
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp",
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp",
+  "app/src/main/cpp/mint/analysis/kept_registers.cpp",
   "app/src/main/cpp/mint/analysis/local_variables.cpp"
  ]
 }

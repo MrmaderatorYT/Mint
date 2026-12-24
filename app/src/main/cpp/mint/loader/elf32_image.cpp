@@ -70,6 +70,7 @@ Status ElfImage::loadElf32(ByteView file) {
                 if (!file.readPod(u64{header.phoff} + i * header.phentsize, &segment)) break;
                 segments.push_back(segment);
                 if (segment.type == elf::kPtGnuEhFrame) { ehFrameHeader_ = segment.vaddr; ehFrameHeaderSize_ = segment.filesz; }
+                if (segment.type == elf::kPtGnuRelro) loaderData_.push_back({segment.vaddr, u64{segment.vaddr} + segment.memsz});
                 if (segment.type != elf::kPtLoad || segment.memsz == 0) continue;
                 if (segment.filesz > segment.memsz || u64{segment.vaddr} + segment.memsz > kAddressEnd32 ||
                     segment.offset > file.size() || segment.filesz > file.size() - segment.offset ||

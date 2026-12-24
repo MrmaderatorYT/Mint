@@ -1,7 +1,9 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
+#include "mint/analysis/function_result.h"
 #include "mint/analysis/indirect_flow.h"
 #include "mint/analysis/user_prototype.h"
 
@@ -41,6 +43,7 @@ struct FunctionPrototypeEvidence {
     PrototypeScalarEvidence result;
     /// Filled only from callers that read the register after the call.
     PrototypeScalarEvidence secondResult, floatingResult;
+    ResultKind returned = ResultKind::kUnknown; ///< What `InterproceduralPrototypeOptions::returned` said.
     bool indirectResult = false; ///< AArch64: the entry `x8` is used as an address.
     /// The body saves its unnamed argument registers. Only named positions with a use
     /// of their own are reported then, and no stack position is.
@@ -87,6 +90,9 @@ struct InterproceduralPrototypeReport {
 struct InterproceduralPrototypeOptions {
     /// Convention the container declares; empty selects the default of each architecture.
     std::string convention;
+    /// What a function without a declaration leaves for its caller. Empty, and for an unknown
+    /// result, every value that reaches the return is reported.
+    std::function<ResultKind(Address)> returned;
     size_t maxFunctions = 20000;
     size_t maxValues = 1000000;
     size_t maxInstructions = 1000000;

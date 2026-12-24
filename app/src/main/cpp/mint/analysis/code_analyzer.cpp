@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/address_entries.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 #include "mint/analysis/guarded_switch.h"
@@ -31,11 +32,8 @@ bool isJniExport(const std::string& name) {
     return name.compare(0, 5, "Java_") == 0;
 }
 
-/// A RIP-relative branch through an immutable pointer slot is independent of
-/// register state and predecessor paths. Mutable GOT/function-pointer slots
-/// cannot prove a target because runtime writes may replace their value.
-bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
-                                Address* target) {
+/// The pointer that an x86 instruction takes its target from, when it holds the address.
+bool x86PointerSlot(const ElfImage& image, const InsnRecord& record, Address* found) {
     if ((image.arch() != Arch::kX86_64 && image.arch() != Arch::kX86_32) ||
         (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump)) return false;
     const ByteView bytes = image.memory().viewAt(record.address, record.size);
@@ -62,6 +60,17 @@ bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
         if (slot < magnitude) return false;
         slot -= magnitude;
     }
+    *found = slot;
+    return true;
+}
+
+/// A RIP-relative branch through an immutable pointer slot is independent of
+/// register state and predecessor paths. Mutable GOT/function-pointer slots
+/// cannot prove a target because runtime writes may replace their value.
+bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
+                                Address* target) {
+    Address slot = kNoAddress;
+    if (!x86PointerSlot(image, record, &slot)) return false;
     const MemorySegment* segment = image.memory().segmentAt(slot);
     if (segment == nullptr || segment->writable() ||
         image.memory().viewAt(slot, image.pointerSize()).size() != image.pointerSize() ||
@@ -84,6 +93,7 @@ const char* functionOriginName(FunctionOrigin origin) {
         case FunctionOrigin::kRelocation: return "relocation";
         case FunctionOrigin::kLinearSweep: return "linear-sweep";
         case FunctionOrigin::kDwarf: return "dwarf";
+        case FunctionOrigin::kAddress: return "address";
     }
     return "?";
 }
@@ -219,9 +229,14 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
     // A pointer strictly inside one function's unwind range is a label of that
     // function (a computed goto table), not an entry: seeding it would cut the
     // body apart at every case. A direct call or a symbol still makes it one.
-    std::vector<AddressRange> unwindRanges;
+    std::vector<AddressRange>& unwindRanges = unwindExtents_;
+    unwindRanges.clear();
     for (const UnwindFrame& frame : unwindFrames)
         if (frame.end > frame.entry) unwindRanges.push_back({image.canonicalAddress(frame.entry), frame.end});
+    // Compact unwind information of Mach-O joins neighbours that unwind alike, so its ranges say nothing here.
+    if (image.format() == ImageFormat::kPe64)
+        for (const RuntimeFunction& runtime : image.runtimeFunctions())
+            if (runtime.end > runtime.start) unwindRanges.push_back({runtime.start, runtime.end});
     std::sort(unwindRanges.begin(), unwindRanges.end(),
               [](const AddressRange& a, const AddressRange& b) { return a.start < b.start; });
     const auto insideUnwindRange = [&unwindRanges](Address address) {
@@ -242,25 +257,14 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         Address target = 0;
         const bool definedFunction = symbol != nullptr && !symbol->undefined &&
                                      symbol->isFunction() && relocation.addend == 0;
-        const bool pointerRelocation = image.arch() == Arch::kAArch64
-            ? (relocation.type == elf::kRAArch64Abs64 || relocation.type == elf::kRAArch64GlobDat ||
-               relocation.type == elf::kRAArch64JumpSlot || relocation.type == elf::kRAArch64Relative ||
-               relocation.type == elf::kRAArch64IRelative)
-            : ((image.arch() == Arch::kX86_64 || image.arch() == Arch::kX86_32) &&
-               (relocation.type == elf::kRX86_64_64 || relocation.type == elf::kRX86_64GlobDat ||
-                relocation.type == elf::kRX86_64JumpSlot || relocation.type == elf::kRX86_64Relative ||
-                relocation.type == elf::kRX86_64IRelative || (image.arch() == Arch::kX86_32 && relocation.type == 42))) ||
-              ((image.arch() == Arch::kArm32 || image.arch() == Arch::kThumb) &&
-               (relocation.type == 2 || relocation.type == 21 || relocation.type == 22 || relocation.type == 23 || relocation.type == 160)) ||
-              ((image.arch() == Arch::kRiscV32 || image.arch() == Arch::kRiscV64) &&
-               (relocation.type == 1 || relocation.type == 2 || relocation.type == 3 || relocation.type == 5 || relocation.type == 58));
+        const bool pointerRelocation = (image.format() == ImageFormat::kElf64 || image.format() == ImageFormat::kElf32) && holdsPointer(image, relocation);
         if (definedFunction) target = symbol->value;
         else if (!pointerRelocation || !image.resolvePointer(relocation.offset, &target)) continue;
         const Address canonical = image.canonicalAddress(target);
         ArchitectureDescription description;
         if (!image.memory().isExecutable(canonical) || excluded(canonical) ||
             !architectureDescription(image.architectureAt(target), &description) || canonical % description.instructionAlignment != 0) continue;
-        if (!definedFunction && functionBoundaries_.count(canonical) == 0 && insideUnwindRange(canonical)) continue;
+        if (!definedFunction && functionBoundaries_.count(canonical) == 0 && (insideUnwindRange(canonical) || labels_.count(canonical) != 0)) continue;
         functionBoundaries_.insert(canonical);
         if (knownEntries_.count(canonical) == 0) {
             seedRoot(target, FunctionOrigin::kRelocation, image.describeAddress(target), roots);
@@ -494,7 +498,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
                 // address is another function's entry, in which case the callee
                 // never returns and this function is over. An import with that
                 // contract ends the path too: what follows may be padding or a PLT.
-                if (!callEndsPath(image, record)) follow(record.next());
+                if (!callEndsPath(image, function.entry, record)) follow(record.next());
                 break;
 
             case FlowKind::kIndirectCall:
@@ -514,7 +518,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
                         if (options.followCalls) pending->push_back(Root{target.address, FunctionOrigin::kCallTarget, {}, target.decodeArch});
                     }
                 }
-                follow(record.next());
+                if (!callEndsPath(image, function.entry, record)) follow(record.next());
                 break;
 
             case FlowKind::kIndirectJump:
@@ -547,13 +551,23 @@ void CodeAnalyzer::noteImportThunk(const ElfImage& image, Address target) {
     if (image.format() == ImageFormat::kPe64 && image.importedCallee(target, &import)) functionBoundaries_.insert(image.canonicalAddress(target));
 }
 
+std::string CodeAnalyzer::generatedName(const ElfImage& image, Address entry) {
+    // PE thunks have no names of their own.
+    const std::string import = image.format() == ImageFormat::kPe64 ? image.importName(entry) : std::string{};
+    if (!import.empty()) return import;
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "sub_%llx", static_cast<unsigned long long>(entry));
+    return buffer;
+}
+
 std::vector<Address> CodeAnalyzer::leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record) {
     ++function->indirectJumps;
     ++stats_.indirectJumps;
     ResolvedIndirectJump jump;
     std::vector<Address> targets;
     if (!recoverBranchTargets(image, function->entry, record, &targets)) {
-        function->incomplete = true;
+        // A jump through the slot of an import leaves for it, as every PLT stub does.
+        if (importSlot(image, function->entry, record) == kNoAddress) function->incomplete = true;
         return {};
     }
     jump.branch = record.address;
@@ -679,7 +693,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
                     case FlowKind::kCondReturn:
                     case FlowKind::kCall:
                     case FlowKind::kIndirectCall:
-                        if (!callEndsPath(image, record)) work.push_back(record.next());
+                        if (!callEndsPath(image, function.entry, record)) work.push_back(record.next());
                         break;
                     case FlowKind::kCondJump:
                         work.push_back(record.next());
@@ -760,8 +774,9 @@ void CodeAnalyzer::linearSweep(const ElfImage& image, const Options& options,
             // prologue that saves the frame pointer and link register is the
             // overwhelmingly common opening on AArch64; anything else is more
             // likely the middle of a function whose entry we already missed, and
-            // seeding it would produce a bogus function.
-            if (!plausiblePrologue(image, addr)) continue;
+            // seeding it would produce a bogus function. Behind one of them the
+            // next is the rest of the same prologue, such as `sub sp; stp`.
+            if (!plausiblePrologue(image, addr) || (addr != section.addr && plausiblePrologue(image, addr - 4))) continue;
 
             InsnRecord record;
             if (!disassembler_.decode(addr, bytes, &record)) continue;
@@ -898,28 +913,11 @@ void CodeAnalyzer::detachAbsorbedEntries(const ElfImage& image) {
             return std::binary_search(function.instructions.begin(),
                                       function.instructions.end(), address);
         };
-        // A fall-through into an address that is already a proven boundary is the
-        // same exit as a fall-through into a cut, and depth-first descent cannot
-        // record it (it only appends a callee), so derive both here. The boundary
-        // loop is re-run after the cut, where membership is final; only the very
-        // short body branch below can rely on the pre-cut membership.
+        // Descent appends a callee for a fall-through into a proven boundary. The
+        // cuts below need the same. Function::exitedTo is derived later, from the
+        // finished bodies.
         std::vector<Address> exits;
-
-        if (function.instructions.size() < 2) {
-            for (Address address : function.instructions) {
-                const InsnRecord* record = code_.find(address);
-                if (record == nullptr || !fallsThrough(record->flow) || callEndsPath(image, *record)) continue;
-                const Address next = record->next();
-                if (next != function.entry && functionBoundaries_.count(next) != 0 &&
-                    !owned(next)) {
-                    exits.push_back(next);
-                }
-            }
-            std::sort(exits.begin(), exits.end());
-            exits.erase(std::unique(exits.begin(), exits.end()), exits.end());
-            function.exitedTo = std::move(exits);
-            continue;
-        }
+        if (function.instructions.size() < 2) continue;
 
         // An entry that some instruction here jumps to is shared code: the jump
         // proves the body deliberately reaches it, so it keeps owning the bytes.
@@ -965,7 +963,7 @@ void CodeAnalyzer::detachAbsorbedEntries(const ElfImage& image) {
         // no longer owns is a real exit; a shared entry it still owns is not.
         for (Address address : function.instructions) {
             const InsnRecord* record = code_.find(address);
-            if (record == nullptr || !fallsThrough(record->flow) || callEndsPath(image, *record)) continue;
+            if (record == nullptr || !fallsThrough(record->flow) || callEndsPath(image, function.entry, *record)) continue;
             const Address next = record->next();
             if (next != function.entry && functionBoundaries_.count(next) != 0 &&
                 !owned(next)) {
@@ -1014,15 +1012,18 @@ void CodeAnalyzer::detachAbsorbedEntries(const ElfImage& image) {
                     exit);
             }
         }
-        function.exitedTo = std::move(exits);
-        std::sort(function.exitedTo.begin(), function.exitedTo.end());
-        function.exitedTo.erase(std::unique(function.exitedTo.begin(), function.exitedTo.end()),
-                                function.exitedTo.end());
     }
 }
 
+void CodeAnalyzer::deriveEnds(const ElfImage& image) {
+    deriveNoReturn(code_, &functions_, [&](const Function& function, const InsnRecord& insn) {
+        const Address slot = importSlot(image, function.entry, insn);
+        return slot != kNoAddress && (importNeverReturns(image, slot) || endsProcess(function.entry, insn.address));
+    });
+}
+
 void CodeAnalyzer::classifyEntries(const ElfImage& image) {
-    deriveNoReturn(code_, &functions_);
+    deriveEnds(image);
     deriveRemovedArguments(code_, image.memory(), &functions_);
     // Real call edges only: callees also carries fall-off exits, which are weaker
     // evidence and must not be reported as calls.
@@ -1056,6 +1057,7 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
             case FunctionOrigin::kCallTarget:
             case FunctionOrigin::kRelocation:
             case FunctionOrigin::kLinearSweep:
+            case FunctionOrigin::kAddress:
                 return false;
         }
         return false;
@@ -1157,7 +1159,8 @@ void CodeAnalyzer::buildIndexes() {
 Status CodeAnalyzer::analyze(const ElfImage& image) { return analyze(image, Options()); }
 
 Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& options,
-                                     const std::map<Address, IndirectFlowReport>& proven) {
+                                     const std::map<Address, IndirectFlowReport>& proven,
+                                     const std::map<Address, AddressEvidence>& named) {
     std::vector<Root> pending;
     Status status = prepareState(image, options, &pending);
     if (!status.ok()) return status;
@@ -1172,8 +1175,16 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
     // One pass over the worklist, then the sweep, then whatever the sweep added.
     // Descent may append to `pending` while it runs, which is why this is an
     // index walk and not a range-for.
+    //
+    // Entries that only an address speaks for come after everything the first walk
+    // finds, one at a time, so that a call or a boundary always names a function first.
     size_t cursor = 0;
-    while (cursor < pending.size()) {
+    auto address = named.begin();
+    while (cursor < pending.size() || address != named.end()) {
+        if (cursor == pending.size()) {
+            pending.push_back(Root{address->first, address->second.origin, {}, image.architectureAt(address->second.pointer)});
+            ++address;
+        }
         if (effective.cancel != nullptr && effective.cancel->load(std::memory_order_relaxed)) {
             return Status::error(ErrorCode::kCancelled, "analysis cancelled");
         }
@@ -1229,6 +1240,17 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
     // a single coalesced block cannot hide the fusion.
     detachAbsorbedEntries(image);
 
+    // An entry that another function calls does not depend on its address any more.
+    if (!named.empty()) {
+        std::unordered_set<Address> called;
+        for (const Function& function : functions_)
+            for (Address at : function.instructions)
+                if (const InsnRecord* record = code_.find(at); record != nullptr && record->flow == FlowKind::kCall && record->target != function.entry)
+                    called.insert(record->target);
+        for (Function& function : functions_)
+            if (knownByAddressOnly(function) && called.count(function.entry) != 0) function.origin = FunctionOrigin::kCallTarget;
+    }
+
     // CFGs are built after the code map is finalised, because building one needs
     // random access to instructions by address.
     // Count materialized sweep functions, not candidates left on the worklist
@@ -1246,12 +1268,7 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
         if (function.incomplete) ++stats_.incompleteFunctions;
         if (function.origin == FunctionOrigin::kLinearSweep) ++stats_.functionsFromSweep;
 
-        if (function.name.empty()) {
-            char buffer[32];
-            snprintf(buffer, sizeof(buffer), "sub_%llx",
-                     static_cast<unsigned long long>(function.entry));
-            function.name = buffer;
-        }
+        if (function.name.empty()) function.name = generatedName(image, function.entry);
     }
 
     buildIndexes();
@@ -1291,7 +1308,31 @@ const IndirectFlowSite* CodeAnalyzer::provenIndirectSite(Address entry, Address 
     return nullptr;
 }
 
-bool CodeAnalyzer::sameProvenFlow(const IndirectFlowReport& a, const IndirectFlowReport& b) {
+Address CodeAnalyzer::importSlot(const ElfImage& image, Address entry, const InsnRecord& record) const {
+    if (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump) return kNoAddress;
+    ImportBinding import;
+    Address slot = kNoAddress;
+    if (x86PointerSlot(image, record, &slot)) return image.importBehind(slot, &import) ? slot : kNoAddress;
+    const auto report = indirectFlowReports_.find(entry);
+    if (report != indirectFlowReports_.end())
+        for (const auto& site : report->second.sites) if (site.address == record.address) return site.importSlot;
+    return kNoAddress;
+}
+
+bool CodeAnalyzer::endsProcess(Address entry, Address site) const {
+    const auto report = indirectFlowReports_.find(entry);
+    return report != indirectFlowReports_.end() && std::any_of(report->second.sites.begin(), report->second.sites.end(),
+                                                               [&](const auto& item) { return item.address == site && item.endsProcess; });
+}
+
+bool CodeAnalyzer::callEndsPath(const ElfImage& image, Address entry, const InsnRecord& record) const {
+    if (record.flow == FlowKind::kCall) return record.hasKnownTarget() && importNeverReturns(image, record.target);
+    if (record.flow != FlowKind::kIndirectCall) return false;
+    const Address slot = importSlot(image, entry, record);
+    return slot != kNoAddress && importNeverReturns(image, slot);
+}
+
+bool CodeAnalyzer::sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const {
     using Key = std::tuple<Address, bool, Address, Arch, bool>;
     auto keys = [](const IndirectFlowReport& report) {
         std::vector<Key> result;
@@ -1314,7 +1355,19 @@ bool CodeAnalyzer::sameProvenFlow(const IndirectFlowReport& a, const IndirectFlo
         for(const auto& tail:report.tailCalls)result.emplace_back(tail.branch,tail.target);
         std::sort(result.begin(),result.end());return result;
     };
-    return keys(a) == keys(b)&&cases(a)==cases(b)&&tails(a)==tails(b);
+    // Discovery ends a path at these. Where the instruction names the slot, it did so without a proof.
+    const auto exits = [&](const IndirectFlowReport& report) {
+        std::vector<std::pair<Address, Address>> result;
+        for (const auto& site : report.sites) {
+            if (site.importSlot == kNoAddress || (site.call && !importNeverReturns(image, site.importSlot))) continue;
+            Address slot = kNoAddress;
+            const InsnRecord* record = code_.find(site.address);
+            if (record == nullptr || !x86PointerSlot(image, *record, &slot)) result.emplace_back(site.address, site.importSlot);
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    return keys(a) == keys(b)&&cases(a)==cases(b)&&tails(a)==tails(b)&&exits(a)==exits(b);
 }
 
 Status CodeAnalyzer::proveIndirectFlow(const ElfImage& image, const Function& function, IndirectFlowReport* report) const {
@@ -1546,9 +1599,88 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
     // blocks. Expose phase progress instead of prematurely reporting 100%.
     effective.progress = nullptr;
     if (options.progress) options.progress->store(10, std::memory_order_relaxed);
+
+    // A function that is known by its address can name others, and it can show that an earlier
+    // one was a label. Both change what is found, so the search ends when every entry taken
+    // for its address still has that evidence and no other address has it.
+    constexpr unsigned kMaxSteps = 24, kMaxGrowingSteps = 16;
+    std::map<Address, AddressEvidence> named;
+    std::map<Address, unsigned> dropped, droppedLabels;
+    labels_.clear();
+    bool settled = false, complete = false;
+    for (unsigned step = 0; step < kMaxSteps; ++step) {
+        Status status = settleIndirectFlow(image, effective, named, &proofs, &refuted, &settled);
+        if (!status.ok()) return status;
+        if (!settled) break;
+        std::map<Address, AddressEvidence> evidence;
+        std::set<Address> labels;
+        status = collectAddressEvidence(image, effective, &evidence, &labels);
+        if (!status.ok()) return status;
+        bool changed = false;
+        for (auto label = labels_.begin(); label != labels_.end();) {
+            if (labels.count(*label) != 0) { ++label; continue; }
+            ++droppedLabels[*label];
+            label = labels_.erase(label);
+            changed = true;
+        }
+        for (auto item = named.begin(); item != named.end();) {
+            const Function* function = functionAt(item->first);
+            if (evidence.count(item->first) != 0 ||
+                (item->second.origin != FunctionOrigin::kCallTarget && function != nullptr && !knownByAddressOnly(*function))) { ++item; continue; }
+            ++dropped[item->first];
+            item = named.erase(item);
+            changed = true;
+        }
+        if (step < kMaxGrowingSteps) {
+            for (const auto& item : evidence) {
+                const Function* function = functionAt(item.first);
+                if ((function == nullptr || function->origin == FunctionOrigin::kLinearSweep) && dropped[item.first] < 2 && named.insert(item).second) changed = true;
+            }
+            for (Address label : labels) if (droppedLabels[label] < 2 && labels_.insert(label).second) changed = true;
+        }
+        addressEvidence_ = std::move(evidence);
+        if (options.progress) options.progress->store(std::min(99, 83 + static_cast<int>(step)), std::memory_order_relaxed);
+        if (!changed) { complete = true; break; }
+    }
+    if (settled && !complete) {
+        // Without agreement no entry rests on an address alone.
+        named.clear();
+        labels_.clear();
+        const Status status = settleIndirectFlow(image, effective, named, &proofs, &refuted, &settled);
+        if (!status.ok()) return status;
+        addWarning("the search for functions that only an address names did not settle; none of them is listed");
+    }
+    if (!settled) {
+        // Never retain stale proof edges when widening discovered an unknown path
+        // or the fixedpoint exceeded its bound. The ordinary static/table pass is
+        // the safe fallback; all failed general evidence remains display-only.
+        labels_.clear();
+        const Status status = analyzeDiscovery(image, effective, {}, {});
+        if (!status.ok()) return status;
+        addWarning("general indirect-flow fixedpoint limit reached; general CFG targets were left unresolved");
+    } else if (!refuted.empty()) {
+        discardedSwitchProposals_ = true;
+    }
+    if (!complete) {
+        std::set<Address> labels;
+        const Status status = collectAddressEvidence(image, effective, &addressEvidence_, &labels);
+        if (!status.ok()) return status;
+    }
+    publishWarnings();
+    if (options.progress) options.progress->store(100, std::memory_order_relaxed);
+    return Status::success();
+}
+
+Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& options,
+                                        const std::map<Address, AddressEvidence>& named,
+                                        std::map<Address, IndirectFlowReport>* proofs,
+                                        std::set<std::pair<Address, Address>>* refuted, bool* settled) {
+    *settled = false;
+    // Functions of the step before that the new entries do not lead to, or not before a table is followed.
+    std::set<Address> absent;
     for (unsigned round = 0; round < 8; ++round) {
         if (options.cancel && options.cancel->load(std::memory_order_relaxed)) return Status::error(ErrorCode::kCancelled, "analysis cancelled");
-        Status status = analyzeDiscovery(image, effective, proofs);
+        Status status = analyzeDiscovery(image, options, *proofs, named);
         if (!status.ok()) return status;
         std::map<Address, IndirectFlowReport> current;
         size_t liftedInstructions = 0;
@@ -1573,49 +1705,52 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
         const auto guardedTable = [](const IndirectFlowSite& site) {
             return (site.complete || site.candidate) && !site.switchTable.switchCases.empty();
         };
-        for (const auto& pair : proofs) for (const auto& site : pair.second.sites) {
-            if (!guardedTable(site)) continue;
+        // A table is refuted when it vanishes while the entries stay the same. The first round has other entries than
+        // the step before: a function that is gone keeps what is proven for one round, because it is often back then.
+        const IndirectFlowReport empty;
+        for (const auto& pair : *proofs) {
+            const Function* function = functionAt(pair.first);
+            if (function == nullptr && round == 0) {
+                if (!sameProvenFlow(image, pair.second, empty)) { absent.insert(pair.first); current.insert(pair); }
+                continue;
+            }
+            if (function == nullptr && round == 1 && absent.count(pair.first) != 0) continue;
             const auto found = current.find(pair.first);
-            if (found == current.end() || std::none_of(found->second.sites.begin(), found->second.sites.end(),
-                    [&](const auto& now) { return now.address == site.address && guardedTable(now); }))
-                refuted.emplace(pair.first, site.address);
+            for (const auto& site : pair.second.sites) {
+                if (!guardedTable(site)) continue;
+                if (round == 0 && !std::binary_search(function->instructions.begin(), function->instructions.end(), site.address)) continue;
+                if (found == current.end() || std::none_of(found->second.sites.begin(), found->second.sites.end(),
+                        [&](const auto& now) { return now.address == site.address && guardedTable(now); }))
+                    refuted->emplace(pair.first, site.address);
+            }
         }
-        if (!refuted.empty()) for (auto& pair : current) for (auto& site : pair.second.sites)
-            if (guardedTable(site) && refuted.count({pair.first, site.address})) {
+        if (!refuted->empty()) for (auto& pair : current) for (auto& site : pair.second.sites)
+            if (guardedTable(site) && refuted->count({pair.first, site.address})) {
                 site.complete = site.candidate = false;
                 site.confidence = IndirectFlowConfidence::kUnknown;
                 site.reason = "the table proof does not hold once its case bodies are in the CFG";
             }
-        bool changed = false;
-        const IndirectFlowReport empty;
-        for (const auto& pair : proofs) {
+        bool changed = round == 0 && !absent.empty();
+        for (const auto& pair : *proofs) {
             const auto found = current.find(pair.first);
-            if (!sameProvenFlow(pair.second, found == current.end() ? empty : found->second)) { changed = true; break; }
+            if (!sameProvenFlow(image, pair.second, found == current.end() ? empty : found->second)) { changed = true; break; }
         }
         if (!changed) for (const auto& pair : current) {
-            const auto found = proofs.find(pair.first);
-            if (!sameProvenFlow(pair.second, found == proofs.end() ? empty : found->second)) { changed = true; break; }
+            const auto found = proofs->find(pair.first);
+            if (!sameProvenFlow(image, pair.second, found == proofs->end() ? empty : found->second)) { changed = true; break; }
         }
         indirectFlowReports_ = current;
         if (!changed) {
-            if (!refuted.empty()) discardedSwitchProposals_ = true;
-            publishWarnings();
-            if (options.progress) options.progress->store(100, std::memory_order_relaxed);
+            // Discovery itself does not ask whether a process ends, so that is no change.
+            if (std::any_of(current.begin(), current.end(), [](const auto& pair) {
+                    return std::any_of(pair.second.sites.begin(), pair.second.sites.end(), [](const auto& site) { return site.endsProcess; }); }))
+                deriveEnds(image);
+            *settled = true;
             return Status::success();
         }
-        proofs = std::move(current);
-        if (options.progress) options.progress->store(20 + static_cast<int>((round + 1) * 9), std::memory_order_relaxed);
+        *proofs = std::move(current);
     }
-    // Never retain stale proof edges when widening discovered an unknown path
-    // or the fixedpoint exceeded its bound. The ordinary static/table pass is
-    // the safe fallback; all failed general evidence remains display-only.
-    Status status = analyzeDiscovery(image, effective, {});
-    if (status.ok()) {
-        addWarning("general indirect-flow fixedpoint limit reached; general CFG targets were left unresolved");
-        if (options.progress) options.progress->store(100, std::memory_order_relaxed);
-    }
-    if (status.ok()) publishWarnings();
-    return status;
+    return Status::success();
 }
 
 const Function* CodeAnalyzer::functionAt(Address entry) const {

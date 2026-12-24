@@ -5,11 +5,12 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-23`. Nothing
+Status of this page: `restated from the register on 2026-12-24`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10 and BLK-13 to BLK-25. The
-0.6-era findings BLK-01 to BLK-04 and BLK-06 are fixed in the development tree.
+Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-19 and BLK-26 to
+BLK-31. BLK-11, BLK-12 and BLK-20 to BLK-25 are fixed in the development tree, and so
+are the 0.6-era findings BLK-01 to BLK-04 and BLK-06.
 BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no
 pipeline guard was verified. BLK-08 was not confirmed.
 
@@ -31,18 +32,18 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
 | BLK-10 | 32-bit Windows: behind a call of a WinAPI function, stack variables in Pseudo-C are off by the size of its arguments. | Check stack offsets in the listing after such a call. |
 | BLK-13 | 32-bit x86: Pseudo-C folds less and suggests fewer structure layouts than for other architectures. | Nothing is wrong in the output; it is only longer. |
-| BLK-14 | ARM and Thumb: some functions stay incomplete, for example behind a call that never returns. | The incomplete places are marked; continue in the listing. |
+| BLK-14 | ARM and Thumb: some functions stay incomplete, for example behind a call that never returns. Calls of such a function can show fewer arguments than they have. | The incomplete places are marked; continue in the listing. What follows a call that never returns are often constants, not code. |
 | BLK-15 | ARM and Thumb: a string argument appears as a number plus a loaded word. | Add the two values and open that address. |
 | BLK-16 | The header of a function can name other parameters than its calls. On 32-bit x86 it says `(void)`. | Trust the calls, and declare the prototype. |
 | BLK-17 | A name given to a local variable in 0.9 is missing from Pseudo-C. It is kept and marked as stale in the list of local variables. | Name the variable again. |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library shows wrong instructions. | Open IR or Pseudo-C of the function; both are right. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result is `op_undefined()`. | Declare the called function with a 64-bit result. |
-| BLK-20 | Pseudo-C says `void` for a function that returns its own argument, for example a constructor or `operator<<`. On x86-64 also for one that only passes on the result of its last call. The status can still be `complete`. | Do not trust `void` without a declaration. Declare the prototype, then the result is shown. |
-| BLK-21 | Pseudo-C stops at `__builtin_trap()`, or fails with `does not dominate`, where the program jumps into the middle of an instruction. | Continue in the listing at the address in the message. |
-| BLK-22 | A Windows program is refused with `PE section has invalid virtual/file range`. | There is no way around it inside Mint. |
-| BLK-23 | Calls of Windows functions have no name. Pseudo-C shows a load from a fixed address and a call of that value. | Mint has no list of these addresses yet. `llvm-readobj --coff-imports` prints the import table. |
-| BLK-24 | x86-64: one unusual instruction, for example with a 32-bit address, stops the Pseudo-C of the whole function. | Use the listing or the IR. |
-| BLK-25 | A callback or handler is missing from the list of functions, mostly in 32-bit Windows programs. | Add the edit `function` with the value `code` at its address. |
+| BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
+| BLK-27 | An interpreter loop or another function with a computed `goto` ends at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels is missing. | Continue in the listing. |
+| BLK-28 | 32-bit ARM libraries: a function that ends by calling an import shows a call of `__ThumbV7PILongThunk_…` without arguments, or of an unnamed function. | Open that function: the comment `transfer target` gives the address of the import. |
+| BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling one with a variable number of arguments, such as a wrapper of `printf`, shows up to four parameters, and calls of it pass as many. | Leave out the arguments that the caller does not set, or declare the prototype. |
+| BLK-30 | Obfuscated programs: Pseudo-C ends at `Unresolved indirect transfer` in many functions, also in simple ones, and callbacks are missing from the list of functions. One function with eight or more computed jumps in a row is enough. | The comment `transfer target` names the address where the code goes on. Continue in the listing there. |
+| BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -56,6 +57,12 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-06 | PE32+ ARM64 was documented as if Windows64 prototype storage worked for it. | PE32+ AArch64 loads; the Windows ARM64 ABI is explicitly unsupported (see the [matrix page](support-matrix.md#what-is-experimental)). |
 | BLK-11 | Pseudo-C left out arguments of a call when the called function had no declaration. | Mint finds them and says how; see [a call without a declaration](unknown-and-fallback.md#a-call-without-a-declaration). |
 | BLK-12 | On AArch64 a string could be shown as another string plus a distance. | The string itself is shown. |
+| BLK-20 | Pseudo-C said `void` for a function that returns its own argument, for example a constructor or `operator<<`, and on x86-64 for one that passes on the result of its last call. The status could still be `complete`, so do not trust `void` in older builds. | The result is shown; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
+| BLK-21 | Pseudo-C stopped or failed with `does not dominate` where a program jumps into the middle of an instruction. | All paths are followed. |
+| BLK-22 | Some Windows programs were refused with `PE section has invalid virtual/file range`. | They open with a warning. |
+| BLK-23 | Calls of Windows functions had no name, and neither had calls in ELF files built with `-fno-plt`. | They have the name, the declaration and the library contract of the import. |
+| BLK-24 | x86-64: one unusual instruction stopped the Pseudo-C of the whole function. Reads through `fs:` and `gs:` were shown without the base of the segment, so the stack guard looked like a read from address `0x28`. | The address is complete, for example `in_fs_base + 0x28`. |
+| BLK-25 | Callbacks and handlers were missing from the list of functions, mostly in 32-bit Windows programs. | They are listed as candidates, and the details name the instruction or the table that leads to them. |
 
 ## Gaps, not defects
 

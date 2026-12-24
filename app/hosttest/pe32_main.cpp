@@ -75,6 +75,28 @@ void malformed(){
     bad=bytes;put(&bad,0x98+96+4,20,4);success(image.load({bad.data(),bad.size()}),"short declared export directory excluded safely");require(!image.findSymbol("main32") && warning(image,"export directory"),"exports need a complete declared 40-byte directory");
     bad=bytes;const size_t sections=0x98+224;put(&bad,sections+52,0x1000,4);require(!image.load({bad.data(),bad.size()}).ok(),"overlapping sections rejected");
 }
-void real(const char* path){MappedFile file;success(file.open(path),"open real clang PE32 fixture");ElfImage image;success(image.load(file.view()),"load actual linked PE32");require(image.arch()==Arch::kX86_32 && image.pointerSize()==4 && image.memory().isExecutable(image.entryPoint()),"actual i386 linked image architecture and executable entry");CodeAnalyzer analyzer;CodeAnalyzer::Options options;options.linearSweepFallback=false;success(analyzer.analyze(image,options),"analyze actual PE32");require(!analyzer.functions().empty() && !analyzer.code().empty(),"actual PE32 produces code/functions");}
+std::vector<std::pair<Address,std::string>> functions(const ElfImage& image){
+    CodeAnalyzer analyzer;CodeAnalyzer::Options options;options.linearSweepFallback=false;success(analyzer.analyze(image,options),"analyze PE");
+    std::vector<std::pair<Address,std::string>> found;for(const auto& function:analyzer.functions())found.push_back({function.entry,function.name});return found;}
+// SizeOfHeaders larger than the file offset of the first section: Windows opens such a file.
+void largeHeaders(std::vector<u8> bytes,bool wide){
+    const size_t field=size_t(bytes[0x3c]|bytes[0x3d]<<8)+24+60;
+    u32 usual=0;std::memcpy(&usual,bytes.data()+field,4);ElfImage image;success(image.load({bytes.data(),bytes.size()}),"load a usual PE");
+    const auto expected=functions(image);require(!warning(image,"SizeOfHeaders"),"nothing to say about the usual value");
+    const u32 large=static_cast<u32>(std::min<size_t>(bytes.size(),0x1000));require(large>usual,"the fixture has bytes behind its headers");
+    put(&bytes,field,large,4);success(image.load({bytes.data(),bytes.size()}),"headers that reach into the raw data of a section");
+    require(warning(image,"SizeOfHeaders reaches into")&&image.arch()==(wide?Arch::kX86_64:Arch::kX86_32),"which is reported");
+    require(!expected.empty()&&functions(image)==expected,"the functions are the same");
+    u64 offset=0;require(image.fileOffsetAt(expected[0].first,1,&offset)&&offset>=usual,"code still has one place in the file");
+    for(const auto& region:image.metadataRegions())require(region.name!="PE headers"||region.end-region.start==usual,"only the real headers are metadata");
+    put(&bytes,field,0x1001,4);bytes.resize(std::max<size_t>(bytes.size(),0x1200));
+    require(!image.load({bytes.data(),bytes.size()}).ok(),"headers and a section at the same address are rejected");
+}
+void largeHeaders(){
+    for(bool wide:{false,true})largeHeaders(fixture(wide),wide);
+    auto bad=fixture();const size_t sections=0x98+224;ElfImage image;
+    put(&bad,sections+20,sections,4);require(!image.load({bad.data(),bad.size()}).ok(),"section data inside the section table is rejected");
+}
+void real(const char* path){MappedFile file;success(file.open(path),"open real clang PE32 fixture");ElfImage image;success(image.load(file.view()),"load actual linked PE32");require(image.arch()==Arch::kX86_32 && image.pointerSize()==4 && image.memory().isExecutable(image.entryPoint()),"actual i386 linked image architecture and executable entry");largeHeaders({file.view().data(),file.view().data()+file.view().size()},false);CodeAnalyzer analyzer;CodeAnalyzer::Options options;options.linearSweepFallback=false;success(analyzer.analyze(image,options),"analyze actual PE32");require(!analyzer.functions().empty() && !analyzer.code().empty(),"actual PE32 produces code/functions");}
 } // namespace
-int main(int argc,char** argv){valid(false,0x400000);valid(false,0xffffd000u);valid(true,0x140000000);malformed();for(int i=1;i<argc;++i)real(argv[i]);std::printf("PE32: %zu checks passed\n",checks);return 0;}
+int main(int argc,char** argv){valid(false,0x400000);valid(false,0xffffd000u);valid(true,0x140000000);malformed();largeHeaders();for(int i=1;i<argc;++i)real(argv[i]);std::printf("PE32: %zu checks passed\n",checks);return 0;}

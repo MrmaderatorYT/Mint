@@ -115,6 +115,7 @@ struct ImportBinding {
     std::string library;  ///< ELF version-need file, PE DLL name or Mach-O install name.
     std::string version;  ///< ELF symbol version. The other formats have none.
     Address slot = 0;     ///< The pointer the loader fills.
+    bool variable = false; ///< The program can write the slot too, so a call through it can go elsewhere.
 };
 
 struct AddressInterval {
@@ -231,9 +232,14 @@ public:
     /// The import whose address the loader writes to `slot`. False when the slot is edited, has two
     /// records that disagree, holds an address inside the import or names a symbol this image defines.
     bool importAt(Address slot, ImportBinding* out) const;
+    /// The import a call through `slot` reaches: importAt() without the variables, which the
+    /// program can point somewhere else.
+    bool importBehind(Address slot, ImportBinding* out) const;
     /// The import a direct call to `target` reaches, read from the instructions of the stub there.
     /// A name recovered only from the order of the stubs does not qualify.
     bool importedCallee(Address target, ImportBinding* out) const;
+    /// The source-level name of the import behind a stub, a thunk or a slot. Empty for anything else.
+    std::string importName(Address address) const;
 
     /// The source-level name of an external symbol: Mach-O puts one underscore before every C name.
     std::string sourceName(const std::string& symbol) const {
@@ -304,6 +310,9 @@ private:
 
     /// Entries of the dynamic symbol table according to the hash tables, 0 when neither says.
     u64 hashedSymbolCount(Address sysvHash, Address gnuHash) const;
+
+    /// True when nobody but the loader writes the pointer at `slot`.
+    bool loaderFills(Address slot) const;
 
     /// The import slot a PLT stub at `at` jumps through, read from its instructions.
     /// `length` receives the bytes of the stub.
@@ -391,6 +400,8 @@ private:
     std::unordered_map<Address, size_t> relocationByOffset_;
     /// Slots named by two symbol records that disagree.
     std::unordered_set<Address> contestedSlots_;
+    /// Data that only the loader writes: read-only once it is done, or a pointer table the linker made for it.
+    std::vector<std::pair<Address, Address>> loaderData_;
 
     u64 pltStride_ = 0;
 

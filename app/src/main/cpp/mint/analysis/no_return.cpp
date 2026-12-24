@@ -4,12 +4,17 @@
 #include <string>
 #include <unordered_map>
 
+#include "mint/ir/registers.h"
+#include "mint/ir/stack_analysis.h"
+#include "mint/ssa/ssa_reduce.h"
+
 namespace mint {
 namespace {
 
 class Proof {
 public:
-    Proof(const CodeMap& code, const std::vector<Function>& functions) : code_(code) {
+    using Ends = std::function<bool(const Function&, const InsnRecord&)>;
+    Proof(const CodeMap& code, const std::vector<Function>& functions, const Ends& endsPath) : code_(code), endsPath_(endsPath) {
         for (size_t i = 0; i < functions.size(); ++i) index_.emplace(functions[i].entry, i);
         candidate_.assign(functions.size(), 1);
         std::unordered_map<size_t, std::vector<size_t>> users;
@@ -29,10 +34,54 @@ public:
     }
     bool holds(size_t index) const { return candidate_[index] != 0; }
 
+    /// The other functions that the code of `function` runs on into, in order.
+    std::vector<Address> exits(const Function& function) const {
+        std::vector<Address> result;
+        walk(function, [&](const BasicBlock&, const InsnRecord* last) {
+            if (last != nullptr && fallsThrough(last->flow) && last->next() != function.entry && index_.count(last->next()) != 0 &&
+                !std::binary_search(function.instructions.begin(), function.instructions.end(), last->next()))
+                result.push_back(last->next());
+            return true;
+        });
+        std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
+        return result;
+    }
+
 private:
     bool ends(Address target) const {
         const auto found = index_.find(target);
         return found != index_.end() && candidate_[found->second] != 0;
+    }
+
+    /// Calls `reached` with every block whose end can run and the last instruction of it, until that is false.
+    template <typename Reached>
+    void walk(const Function& function, const Reached& reached) const {
+        const auto& blocks = function.cfg.blocks();
+        if (function.cfg.entry() >= blocks.size()) return;
+        std::vector<u8> seen(blocks.size(), 0);
+        std::vector<u32> stack{function.cfg.entry()};
+        seen[stack.back()] = 1;
+        const auto visit = [&](u32 block) {
+            if (block < seen.size() && !seen[block]) { seen[block] = 1; stack.push_back(block); }
+        };
+        while (!stack.empty()) {
+            const BasicBlock& block = blocks[stack.back()];
+            stack.pop_back();
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) visit(edge.target);
+            bool stopped = false;
+            const InsnRecord* last = nullptr;
+            code_.follow(block.start, block.insnCount, [&](const InsnRecord& insn) {
+                last = &insn;
+                // A linker writes a call of the instruction itself for a symbol that nobody defines.
+                const bool known = insn.flow == FlowKind::kCall && insn.hasKnownTarget() && insn.target != insn.address;
+                stopped = (known && ends(insn.target)) || (endsPath_ && endsPath_(function, insn));
+                return !stopped;
+            });
+            if (stopped) continue;
+            if (!reached(block, last)) return;
+            for (const CfgEdge& edge : block.successors) visit(edge.target);
+        }
     }
 
     bool returns(const Function& function) const {
@@ -46,23 +95,7 @@ private:
         if (function.incomplete || function.undecodableSites != 0 || blocks.empty() || function.cfg.entry() >= blocks.size() ||
             function.exceptionSupport == ExceptionSupport::kUnreadable || function.cfg.unresolvedExceptionEdges() != 0)
             return true;
-        std::vector<u8> seen(blocks.size(), 0);
-        std::vector<u32> stack{function.cfg.entry()};
-        seen[stack.back()] = 1;
-        const auto visit = [&](u32 block) {
-            if (block < seen.size() && !seen[block]) { seen[block] = 1; stack.push_back(block); }
-        };
-        while (!stack.empty()) {
-            const BasicBlock& block = blocks[stack.back()];
-            stack.pop_back();
-            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) visit(edge.target);
-            bool stopped = false;
-            const InsnRecord* last = nullptr;
-            for (u32 i = 0; i < block.insnCount && !stopped; ++i) {
-                last = &code_.instructions()[block.firstInsn + i];
-                stopped = last->flow == FlowKind::kCall && last->hasKnownTarget() && ends(last->target);
-            }
-            if (stopped) continue;
+        const auto leaves = [&](const BasicBlock& block, const InsnRecord* last) {
             if (last == nullptr) return true;
             const auto has = [&](Address target) {
                 return std::any_of(block.successors.begin(), block.successors.end(), [&](const CfgEdge& edge) {
@@ -70,23 +103,24 @@ private:
                 });
             };
             switch (last->flow) {
-                case FlowKind::kTrap: continue;
-                case FlowKind::kJump:
-                    if (!last->hasKnownTarget() || (!has(last->target) && !ends(last->target))) return true;
-                    break;
-                case FlowKind::kCondJump:
-                    if (!last->hasKnownTarget() || (!has(last->target) && !ends(last->target)) || !has(last->next())) return true;
-                    break;
+                case FlowKind::kTrap: return false;
+                case FlowKind::kJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target));
+                case FlowKind::kCondJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target)) || !has(last->next());
                 case FlowKind::kReturn: case FlowKind::kCondReturn: case FlowKind::kInvalid: return true;
-                case FlowKind::kIndirectJump: if (block.successors.empty()) return true; break;
-                default: if (!has(last->next())) return true;
+                case FlowKind::kIndirectJump: return block.successors.empty();
+                default: return !has(last->next());
             }
-            for (const CfgEdge& edge : block.successors) visit(edge.target);
-        }
-        return false;
+        };
+        bool result = false;
+        walk(function, [&](const BasicBlock& block, const InsnRecord* last) {
+            result = leaves(block, last);
+            return !result;
+        });
+        return result;
     }
 
     const CodeMap& code_;
+    const Ends& endsPath_;
     std::unordered_map<Address, size_t> index_;
     std::vector<u8> candidate_;
 };
@@ -109,7 +143,7 @@ std::vector<u8> reachableBlocks(const IrFunction& function) {
 
 }  // namespace
 
-const char* noReturnImportPrototype(const std::string& name) {
+const char* noReturnImportPrototype(const std::string& name, bool windows) {
     static const std::unordered_map<std::string, const char*> kImports = {
         {"abort", "void()"}, {"exit", "void(int32_t status)"}, {"_exit", "void(int32_t status)"},
         {"_Exit", "void(int32_t status)"}, {"quick_exit", "void(int32_t status)"}, {"pthread_exit", "void(void* value)"},
@@ -121,22 +155,77 @@ const char* noReturnImportPrototype(const std::string& name) {
         {"__cxa_throw", "void(void* object, void* type, void* destructor)"}, {"__cxa_rethrow", "void()"},
         {"__cxa_bad_cast", "void()"}, {"__cxa_bad_typeid", "void()"}, {"__cxa_throw_bad_array_new_length", "void()"},
         {"__cxa_pure_virtual", "void()"}, {"_Unwind_Resume", "void(void* exception)"}, {"_ZSt9terminatev", "void()"}};
-    const auto found = kImports.find(name);
-    return found == kImports.end() ? nullptr : found->second;
+    static const std::unordered_map<std::string, const char*> kWindows = {
+        {"ExitProcess", "void(uint32_t code)"}, {"ExitThread", "void(uint32_t code)"},
+        {"FreeLibraryAndExitThread", "void(void* library, uint32_t code)"},
+        {"_CxxThrowException", "void(void* object, void* type)"}, {"terminate", "void()"},
+        {"_invalid_parameter_noinfo_noreturn", "void()"}};
+    if (const auto found = kImports.find(name); found != kImports.end()) return found->second;
+    const auto found = windows ? kWindows.find(name) : kWindows.end();
+    return found == kWindows.end() ? nullptr : found->second;
 }
 
-bool callEndsPath(const ElfImage& image, const InsnRecord& call) {
-    if (call.flow != FlowKind::kCall || !call.hasKnownTarget()) return false;
-    const auto stub = image.pltStubs().find(call.target);
-    return stub != image.pltStubs().end() && noReturnImportPrototype(image.sourceName(stub->second)) != nullptr;
+bool importNeverReturns(const ElfImage& image, Address address) {
+    const std::string name = image.importName(address);
+    return !name.empty() && noReturnImportPrototype(name, image.format() == ImageFormat::kPe64) != nullptr;
 }
 
-void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions) {
-    const Proof proof(code, *functions);
-    for (size_t i = 0; i < functions->size(); ++i) (*functions)[i].noReturn = proof.holds(i);
+bool endsOwnProcess(const ElfImage& image, const SsaFunction& function, u32 transfer, const std::function<Address(u32)>& slotOf) {
+    if (transfer >= function.insns.size() || function.insns[transfer].block >= function.blocks.size()) return false;
+    const u32 first = function.blocks[function.insns[transfer].block].firstInsn;
+    const auto names = [&](u32 index, const char* name) {
+        const Address slot = slotOf(index);
+        return slot != kNoAddress && image.importName(slot) == name;
+    };
+    if (image.format() != ImageFormat::kPe64 || !names(transfer, "TerminateProcess")) return false;
+    // SSA drops the name of a copy, not the register the instruction wrote.
+    const auto written = [&](const SsaInsn& insn) { return insn.dead && insn.op == MintOp::kCopy ? insn.use[0] : insn.dest; };
+    const auto holds = [&](SsaId id, u64 offset) {
+        return id < function.values.size() && function.values[id].storage.isRegister() && function.values[id].storage.offset == offset;
+    };
+    // The process is the first argument.
+    SsaId process = kNoValue;
+    if (function.arch == Arch::kX86_64) {
+        for (u32 n = transfer; n > first && process == kNoValue; --n) {
+            const SsaInsn& insn = function.insns[n - 1];
+            if (std::any_of(insn.clobbers.begin(), insn.clobbers.end(), [&](SsaId id) { return holds(id, x86::kRcx); })) return false;
+            if (holds(insn.dest, x86::kRcx)) process = written(insn);
+        }
+    } else if (function.arch == Arch::kX86_32) {
+        StackAnalysis stack;
+        if (!analyzeStackMemory(function, &stack).ok()) return false;
+        const auto place = [&](SsaId id) { return id < stack.values.size() && stack.values[id].exact() ? &stack.values[id] : nullptr; };
+        SsaId pointer = kNoValue;
+        for (u32 n = transfer; n > first && pointer == kNoValue; --n)
+            if (holds(function.insns[n - 1].dest, x86::kRsp)) pointer = written(function.insns[n - 1]);
+        const auto* top = place(pointer);
+        for (u32 n = transfer; top != nullptr && n > first && process == kNoValue; --n) {
+            const SsaInsn& insn = function.insns[n - 1];
+            if (insn.dead || (insn.op != MintOp::kStore && !hasSideEffect(insn.op))) continue;
+            const auto* at = insn.op == MintOp::kStore ? place(insn.use[0]) : nullptr;
+            if (at == nullptr || insn.use[1] >= function.values.size()) return false;
+            if (at->offset == top->offset && function.values[insn.use[1]].storage.size == 4) process = insn.use[1];
+            else if (at->offset < top->offset + 4 && at->offset + function.values[insn.use[1]].storage.size > top->offset) return false;
+        }
+    }
+    static const std::vector<bool> none;
+    process = process == kNoValue ? process : copySource(function, process, none);
+    if (process >= function.values.size()) return false;
+    const SsaValue& value = function.values[process];
+    if (value.def == SsaDef::kConstant) return value.storage.offset == (value.storage.size >= 8 ? ~u64{0} : (u64{1} << (value.storage.size * 8)) - 1);
+    return value.def == SsaDef::kInsn && value.storage.offset == x86::kRax && function.insns[value.defIndex].dest != process && names(value.defIndex, "GetCurrentProcess");
 }
 
-unsigned endBlocksAtNoReturnCalls(IrFunction* function, const std::function<bool(Address)>& noReturn) {
+void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions, const std::function<bool(const Function&, const InsnRecord&)>& endsPath) {
+    const Proof proof(code, *functions, endsPath);
+    for (size_t i = 0; i < functions->size(); ++i) {
+        Function& function = (*functions)[i];
+        function.noReturn = proof.holds(i);
+        function.exitedTo = proof.exits(function);
+    }
+}
+
+unsigned endBlocksAtNoReturnCalls(IrFunction* function, const std::function<bool(Address, Address)>& noReturn) {
     unsigned changed = 0;
     const std::vector<u8> before = reachableBlocks(*function);
     std::vector<std::vector<IrInsn>> bodies(function->blocks.size());
@@ -145,7 +234,7 @@ unsigned endBlocksAtNoReturnCalls(IrFunction* function, const std::function<bool
         for (u32 i = 0; i < block.insnCount; ++i) {
             IrInsn insn = function->insns[block.firstInsn + i];
             const bool leaves = insn.op == MintOp::kBranch && block.successors.empty();
-            const bool ends = (insn.op == MintOp::kCall || leaves) && insn.a.isConstant() && noReturn(insn.a.offset);
+            const bool ends = (insn.op == MintOp::kCall || leaves) && insn.a.isConstant() && noReturn(insn.a.offset, insn.address);
             if (ends) insn.op = MintOp::kCall;
             bodies[b].push_back(insn);
             if (!ends) continue;

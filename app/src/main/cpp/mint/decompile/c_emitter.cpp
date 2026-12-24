@@ -377,10 +377,35 @@ static ArgumentLayout argumentStorageOf(const SsaFunction& function, const CEmit
     return options.calls != nullptr && options.calls->layout.word != 0 ? options.calls->layout : argumentLayout(function.arch, function.windowsAbi, {});
 }
 
-/// How many bytes of the floating-point result register somebody reads after a call without a
-/// declaration, by the index of the call. Such a call returns a floating-point value: the
-/// register is only destroyed otherwise, and nobody reads that. A return does not count.
-static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmitterOptions& options) {
+/// What the function returns when nobody declared it, and the register that holds it.
+struct OwnResult {
+    ResultKind kind = ResultKind::kUnknown;
+    ResultEvidence evidence;
+    Varnode storage;
+};
+static ResultKind calledResult(const CEmitterOptions& options, Address target) {
+    if (options.calls == nullptr) return ResultKind::kUnknown;
+    const auto known = options.calls->returned.find(target);
+    return known == options.calls->returned.end() ? ResultKind::kUnknown : known->second;
+}
+static ResultKind calledResult(const SsaFunction& function, const SsaInsn& call, const CEmitterOptions& options) {
+    const SsaId target = call.op == MintOp::kCall ? call.use[0] : kNoValue;
+    const bool known = target < function.values.size() && function.values[target].def == SsaDef::kConstant;
+    return known ? calledResult(options, function.values[target].storage.offset) : ResultKind::kUnknown;
+}
+static OwnResult ownResult(const SsaFunction& function, const CEmitterOptions& options) {
+    const Varnode floating = floatingResultRegister(argumentStorageOf(function, options));
+    OwnResult own;
+    own.evidence = resultEvidence(function, floating);
+    own.kind = resultKind(own.evidence, [&](Address target) { return calledResult(options, target); });
+    own.storage = floatingBytes(own.kind) != 0 ? floating : returnRegister(function.arch);
+    return own;
+}
+
+/// How many bytes a call without a declaration returns in the floating-point result register, by
+/// the index of the call. Somebody reads the register after such a call: otherwise it is only
+/// destroyed. A return counts only when the function itself is known to return such a value.
+static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmitterOptions& options, const OwnResult& own) {
     std::map<u32, u8> found;
     const ArgumentLayout layout = argumentStorageOf(function, options);
     if (layout.integers >= layout.units.size()) return found;
@@ -415,7 +440,14 @@ static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmi
             if (function.values[id].storage == result) bytes = read[id];
             if (function.values[id].storage == integer) words = read[id] != 0;
         }
-        if (bytes != 0 && !words) found.emplace(index, bytes);
+        const u8 known = floatingBytes(calledResult(function, insn, options));
+        if (bytes != 0 && !words) found.emplace(index, known != 0 ? known : bytes);
+    }
+    if (floatingBytes(own.kind) != 0) for (const auto& exit : own.evidence.floatingCalls) {
+        const ResultKind callee = calledResult(options, exit.target);
+        const u8 known = floatingBytes(callee);
+        if ((known != 0 || callee == ResultKind::kUnknown) && !shownCall(function, function.insns[exit.instruction], options).authoritative)
+            found.emplace(exit.instruction, known != 0 ? known : floatingBytes(own.kind));
     }
     return found;
 }
@@ -535,7 +567,7 @@ static std::string contractSummary(const MemoryAnalysis& memory) {
 }
 
 static std::string emitAttempt(const SsaFunction& source, const ControlFlowStructure& structure,
-                               const CEmitterOptions& options, DecompileReport* report,
+                               const CEmitterOptions& options, const OwnResult& own, DecompileReport* report,
                                const std::set<SsaId>& needed, std::set<SsaId>* missing) {
     IndentedStream out;
     const auto note = [&](DecompileStatus status, std::string reason, Address address,
@@ -647,7 +679,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         }
     }
     const ReachingDefs reaching(function, pinned);
-    const std::map<u32, u8> floatingCalls = floatingResults(function, options);
+    const std::map<u32, u8> floatingCalls = floatingResults(function, options, own);
     const ArgumentLayout argumentStorage = argumentStorageOf(function, options);
     std::map<u32, std::vector<Varnode>> resultsOfCalls;
     const auto opaqueDefinition = [&](SsaId id) {
@@ -838,38 +870,30 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         }
     }
 
-    // Does the function produce a value? Only a definition of the result register
-    // that reaches a return says so; a function that never writes it returns nothing.
+    // Does the function produce a value? Without a declaration the last writers of the
+    // result registers say so.
     const Varnode result = returnRegister(function.arch);
+    const bool returnsValue = userPrototype.valid() ? userPrototype.returnType != "void" : own.kind != ResultKind::kNone;
+    const u8 ownFloating = userPrototype.valid() ? u8(0) : floatingBytes(own.kind);
 
     // Recorded by the builder, which knew the reaching definition without having to
-    // search for it. A value that is merely the caller's incoming register means the
-    // function never set a result, so heuristic inference cannot claim a return.
-    // An authoritative nonvoid prototype can establish an identity return of
-    // that incoming register instead; rejecting it would invent a return zero.
-    bool returnsValue = false;
+    // search for it. An authoritative nonvoid prototype can establish an identity return
+    // of the caller's incoming register; rejecting it would invent a return zero. Without
+    // one that register has to be a parameter: on x86-64 `rax` never is.
     auto returnValueAt = [&](u32 index) {
         // A declaration this target cannot map names no result storage. Reading
         // the default register instead would apply another convention silently.
         if(userPrototype.valid() && !abiStatus.ok()) return kNoValue;
-        if(userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size()==1) {
-            const auto storage=functionAbi.result.pieces[0].storage;
-            if(storage!=result){for(const auto& entry:function.abiReturnValues)if(entry.instruction==index && entry.storage==storage)return entry.value;return kNoValue;}
-        }
-        for (const auto& entry : function.returnValues) {
-            if (entry.first != index) continue;
-            const SsaId id = entry.second;
-            if (id == kNoValue || id >= function.values.size()) return kNoValue;
-            if (function.values[id].def == SsaDef::kEntry &&
-                !(userPrototype.valid() && userPrototype.returnType != "void")) return kNoValue;
-            return id;
-        }
-        return kNoValue;
+        const Varnode storage=!userPrototype.valid() ? own.storage : functionAbi.result.pieces.size()==1 ? functionAbi.result.pieces[0].storage : result;
+        SsaId id=kNoValue;
+        if(storage!=result){for(const auto& entry:function.abiReturnValues)if(entry.instruction==index && entry.storage==storage){id=entry.value;break;}}
+        else for(const auto& entry:function.returnValues)if(entry.first==index){id=entry.second;break;}
+        if(id==kNoValue || id>=function.values.size()) return kNoValue;
+        const auto& value=function.values[id];
+        const bool callers=value.def==SsaDef::kEntry && value.storage==storage;
+        if(storage==result && userPrototype.valid() ? value.def==SsaDef::kEntry && !returnsValue : !userPrototype.valid() && callers && !parameters.count(id)) return kNoValue;
+        return id;
     };
-    for (const auto& entry : function.returnValues) {
-        if (returnValueAt(entry.first) != kNoValue) returnsValue = true;
-    }
-    if (userPrototype.valid()) returnsValue=userPrototype.returnType!="void";
 
     std::vector<bool> usedSlots(stack.slots.size());  // The text loads or stores them.
     bool needsStack = !incomingStack.empty();
@@ -883,7 +907,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             for (u32 index = 0; returnsValue && index < function.insns.size(); ++index)
                 if (function.insns[index].op == MintOp::kReturn) roots.values.push_back(returnValueAt(index));
         } else {
-            for (const auto& entry : function.returnValues) roots.values.push_back(entry.second);
+            if (userPrototype.valid() || (returnsValue && ownFloating == 0)) for (const auto& entry : function.returnValues) roots.values.push_back(entry.second);
             // Without a prototype any of these may be the result, so what computes them stays visible.
             for (const auto& entry : function.abiReturnValues) {
                 roots.values.push_back(entry.value);
@@ -913,12 +937,18 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             }
             return stored || (!link.valid() && slot.offset == 0);
         };
+        // The target of a call that already carries the name of the import.
+        const auto importPointer = [&](const SsaInsn& insn) {
+            const SsaId address = copySource(function, insn.use[0], pinned);
+            return options.memoryModel.importSlot && address < function.values.size() && function.values[address].def == SsaDef::kConstant &&
+                   options.memoryModel.importSlot(function.values[address].storage.offset);
+        };
         for (u32 index = 0; index < function.insns.size(); ++index) {
             const SsaInsn& insn = function.insns[index];
             const StackSlot* slot = slotOf(index);
             roots.namedAddress[index] = slot && !slot->overlaps && (slot->width != 16 || slot->promoted);
             if ((insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) && insn.dest < source.values.size())
-                roots.keptLoads[index] = !insn.dead && source.values[insn.dest].uses != 0 && !slot;
+                roots.keptLoads[index] = !insn.dead && source.values[insn.dest].uses != 0 && !slot && !importPointer(insn);
             if (insn.op != MintOp::kReturn) continue;
             const SsaId target = copySource(function, insn.use[0], pinned);
             const bool loaded = target < function.values.size() && function.values[target].def == SsaDef::kInsn &&
@@ -997,7 +1027,14 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     }
 
     const std::string returnType =
-        userPrototype.valid() ? localCType(userPrototype.returnType) : returnsValue ? typeName(RecoveredTypeKind::kUnknown, result.valid() ? result.size : u8(8)) : "void";
+        userPrototype.valid() ? localCType(userPrototype.returnType) : !returnsValue ? "void" : ownFloating != 0 ? (ownFloating == 4 ? "float" : ownFloating == 8 ? "double" : "__uint128_t") :
+                                typeName(RecoveredTypeKind::kUnknown, result.valid() ? result.size : u8(8));
+    // What the caller had in the result register is no parameter when nothing but the return names it.
+    if (!userPrototype.valid() && (!returnsValue || ownFloating != 0))
+        types.parameters.erase(std::remove_if(types.parameters.begin(), types.parameters.end(), [&](const auto& parameter) {
+            const SsaValue& value = function.values[parameter.value];
+            return value.storage == result && value.uses == 0;
+        }), types.parameters.end());
     out << returnType << " "
         << (function.name.empty() ? "sub_" + std::to_string(function.entry)
                                   : identifier(function.name))
@@ -1567,8 +1604,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     }
                     const SsaId value = returnValueAt(index);
                     if (value != kNoValue && returnsValue) {
-                        const bool floating=userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size()==1 && functionFloatingResult;
-                        out << "    return " << (floating ? "op_abi_float_result("+expr.value(value)+", "+std::to_string(functionAbi.result.pieces[0].width)+")" : userPrototype.valid() ? "("+returnType+")("+expr.assigned(value)+")" : expr.assigned(value)) << ";\n";
+                        const u8 floating=userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size()==1 && functionFloatingResult ? functionAbi.result.pieces[0].width : ownFloating == 16 ? u8(0) : ownFloating;
+                        out << "    return " << (floating ? "op_abi_float_result("+expr.value(value)+", "+std::to_string(floating)+")" : userPrototype.valid() ? "("+returnType+")("+expr.assigned(value)+")" : expr.assigned(value)) << ";\n";
                     } else {
                         if (returnsValue)
                             note(DecompileStatus::kPartial, "Return value could not be proven for the ABI",
@@ -1698,7 +1735,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     std::string arguments;
                     const ShownCall shown=shownCall(function,insn,options);
                     UserPrototype calleePrototype=shown.prototype;
-                    if(const auto floating=floatingCalls.find(index);floating!=floatingCalls.end() && calleePrototype.valid())calleePrototype.returnType=floating->second==4 ? "float" : "double";
+                    const auto floatingCall=floatingCalls.find(index);
+                    const u8 floatingResult=calleePrototype.valid() && floatingCall!=floatingCalls.end() ? floatingCall->second : u8(0);
+                    const bool vectorResult=floatingResult==16;
+                    if(floatingResult!=0 && !vectorResult)calleePrototype.returnType=floatingResult==4 ? "float" : "double";
                     std::vector<std::string> shownTypes;
                     for(const auto& parameter:calleePrototype.parameters)shownTypes.push_back(localCType(parameter.type));
                     AbiModel calleeAbi;
@@ -1792,7 +1832,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     // saying so is better than leaving a variable that is declared
                     // and never assigned.
                     SsaId produced = kNoValue;
-                    const auto calleeResult=calleeStatus.ok() && calleeAbi.result.pieces.size()==1 ? calleeAbi.result.pieces[0].storage : result;
+                    const auto calleeResult=vectorResult ? argumentStorage.units[argumentStorage.integers] : calleeStatus.ok() && calleeAbi.result.pieces.size()==1 ? calleeAbi.result.pieces[0].storage : result;
                     for (SsaId clobber : insn.clobbers) {
                         if (clobber < function.values.size() &&
                             function.values[clobber].storage == calleeResult) {
@@ -1838,7 +1878,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     // default registers would replace the user's ABI unseen.
                     const bool unmappedAbi=calleePrototype.valid() && !calleeStatus.ok();
                     const std::string site = unmappedAbi ? "op_unmapped_abi_call("+(callee=="call"?expr.value(targetValue):callee)+")" :
-                            "((" + (calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
+                            "((" + (vectorResult ? "__uint128_t" : calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
                     DataTypeLayout calleeReturnLayout;
                     const bool knownReturnLayout=calleePrototype.valid()&&declaredLayout(calleePrototype.returnType,&calleeReturnLayout).ok();
                     const bool compositeReturn=calleeStatus.ok() && (calleeAbi.result.indirect || calleeAbi.result.pieces.size()>1 || (knownReturnLayout&&compositeLayout(calleeReturnLayout)));
@@ -1869,7 +1909,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     } else if (wantsResult && !(calleePrototype.valid() && calleePrototype.returnType=="void")) {
                         const bool floating=calleeStatus.ok() && calleeAbi.result.pieces.size()==1 && knownReturnLayout && calleeReturnLayout.isFloating;
                         const std::string rawResult=floating ? "op_abi_result_bits("+site+", "+std::to_string(calleeAbi.result.pieces[0].width)+")" : site;
-                        out << "    " << assign(produced, calleeStatus.ok()&&calleeAbi.result.pieces.size()==1&&knownReturnLayout ? abiScalarBits(function.arch,calleeAbi.result.pieces[0],calleeReturnLayout,rawResult) : rawResult) << "\n";
+                        out << "    " << assign(produced, !vectorResult&&calleeStatus.ok()&&calleeAbi.result.pieces.size()==1&&knownReturnLayout ? abiScalarBits(function.arch,calleeAbi.result.pieces[0],calleeReturnLayout,rawResult) : rawResult) << "\n";
                         assignedResults.insert(produced);
                     } else {
                         out << "    " << site << ";\n";
@@ -2056,7 +2096,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             if (!hasSideEffect(insn.op) && (insn.dest >= function.values.size() || function.values[insn.dest].uses == 0)) continue;
             for (unsigned slot = 0; slot < opInfo(insn.op).sources; ++slot) read(insn.use[slot]);
         }
-        if (returnsValue) for (const auto& entry : function.returnValues) read(returnValueAt(entry.first));
+        for (u32 index = 0; returnsValue && index < function.insns.size(); ++index)
+            if (function.insns[index].op == MintOp::kReturn) read(returnValueAt(index));
     }
     for (Address address : expr.renderedUndefinedValues())
         note(DecompileStatus::kPartial, "Machine value is undefined or unmodeled", address,
@@ -2069,10 +2110,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
 std::string emitC(const SsaFunction& function, const ControlFlowStructure& structure,
                   const CEmitterOptions& options, DecompileReport* report) {
     std::set<SsaId> needed;
+    const OwnResult own = ownResult(function, options);
     for (unsigned attempt = 0;; ++attempt) {
         DecompileReport current = report ? *report : DecompileReport{};
         std::set<SsaId> missing;
-        std::string text = emitAttempt(function, structure, options, report ? &current : nullptr, needed, &missing);
+        std::string text = emitAttempt(function, structure, options, own, report ? &current : nullptr, needed, &missing);
         const size_t before = needed.size();
         needed.insert(missing.begin(), missing.end());
         // Each attempt can only add values, so this ends; the bound limits the time.

@@ -5,8 +5,9 @@ usage: library_contract_test.py contracts_tool clang [filter]
 
 Images import the same names from the reviewed library, from another one, in another version, without a version, by
 ordinal, or define them themselves. Only the first kind may have a contract. The reviewed tables are compared with the
-stub libraries of the NDK next to `clang` and with the macOS SDK when they are there. Nothing is executed.
+stub libraries and the headers of the NDK next to `clang` and with the macOS SDK when they are there. Nothing is executed.
 """
+import json
 import re
 import subprocess
 import sys
@@ -46,7 +47,9 @@ def elf_image(clang, directory, arch, name, providers, imports, own=()):
     plt = "@PLT" if arch == "x86_32" else ""
     text = ".text\n.globl caller\n.type caller,%function\ncaller:\n" + "".join(f"{CALL[arch]} {s}{plt}\n" for s in imports)
     text += "".join(f".globl {s}\n.type {s},%function\n{s}:\n.long 0\n.size {s},.-{s}\n" for s in own)
-    text += ".data\n.balign 8\ntable:\n" + "".join(f"{word} {s}\n" for s in imports)
+    # The loader fills both tables, and the program can write to the second one.
+    for section in ('.section .data.rel.ro,"aw"', ".data"):
+        text += f"{section}\n.balign 8\n" + "".join(f"{word} {s}\n" for s in imports)
     image = build / "image.so"
     run(clang, f"--target={target}", "-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,--no-as-needed", "-Wl,-z,lazy", "-Wl,--unresolved-symbols=ignore-all",
         assembled(clang, target, build / "image", text), *libraries, "-o", image)
@@ -103,19 +106,22 @@ def elf_cases(arch):
     return cases
 
 
-def compare(check, facts, expected, own=()):
+def compare(check, facts, expected, own=(), tables=True):
     slots, called = {}, {}
     for name, contract in facts.all("slot"):
         slots.setdefault(name, set()).add(contract)
     for name, contract in facts.all("stub"):
         called.setdefault(name, set()).add(contract)
     for name, contract in expected.items():
-        check.same(f"contract of {name}", slots.get(name, {"no slot"}), {contract})
+        # What the image defines itself is no import, although another library can replace it.
+        check.same(f"contract of {name}", slots.get(name, {"no slot"}), {"no slot" if name in own else contract})
         check.same(f"contract of a call to {name}", called.get(name, {"no stub"}), {contract})
+    # A variable can point somewhere else by the time of the call.
+    check.same("variables", {tuple(row) for row in facts.all("variable")}, [(name, "-") for name in expected] if tables else [])
     known = {name for name, contract in expected.items() if contract not in ("-", "returns-twice")}
     edited = {name: contract for name, contract in facts.all("edited")}
     check.same("edited slot", {name for name, contract in edited.items() if contract == "-"}, known | {name for name, contract in expected.items() if contract == "returns-twice"})
-    check.that("addresses of another kind", all(row[0] in ("slot", "stub", "edited") for row in facts.rows))
+    check.that("addresses of another kind", all(row[0] in ("slot", "variable", "stub", "edited") for row in facts.rows))
     check.that("the image defines the name", all(name in slots or name in called for name in own))
 
 
@@ -170,7 +176,7 @@ def pe(tool, clang, directory, arch):
         # Slots are listed as "library!name".
         facts.rows = [[row[0], row[1].split("!")[-1], *row[2:]] if len(row) > 2 else row for row in facts.rows]
         check = Check(f"pe-{arch}-{name}")
-        compare(check, facts, expected)
+        compare(check, facts, expected, tables=False)
         checks.append(check)
     return checks
 
@@ -203,7 +209,9 @@ def macho(tool, clang, directory, arch):
                 run(bin_dir / "ld64.lld", *common, "-install_name", path, "-o", libraries[-1], code)
                 imports += names
             call = "bl" if arch == "arm64" else "callq"
-            text = ".text\n.globl _caller\n_caller:\n" + "".join(f"{call} _{s}\n" for s in imports) + ".data\n.p2align 3\n" + "".join(f".quad _{s}\n" for s in imports)
+            text = ".text\n.globl _caller\n_caller:\n" + "".join(f"{call} _{s}\n" for s in imports)
+            for section in (".section __DATA,__const", ".data"):
+                text += f"{section}\n.p2align 3\n" + "".join(f".quad _{s}\n" for s in imports)
             image = build / "image.dylib"
             run(bin_dir / "ld64.lld", *common, fixups, *options, "-install_name", "@rpath/image.dylib", "-o", image, assembled(clang, target, build / "image", text), *libraries)
             check = Check(label)
@@ -213,9 +221,33 @@ def macho(tool, clang, directory, arch):
 
 
 # ------------------------------------------------------------------------------- The tables and the platforms
-def tables(tool, clang):
+HEADERS = {
+    "c": ["string.h", "strings.h", "stdlib.h", "stdio.h", "math.h", "unistd.h", "malloc.h", "pthread.h", "errno.h", "time.h", "ctype.h", "wchar.h", "setjmp.h",
+          "signal.h", "fcntl.h", "assert.h", "sys/mman.h", "sys/time.h", "android/log.h", "android/set_abort_message.h"],
+    "cpp": ["cxxabi.h", "new"],
+}
+
+
+def declared(clang, target, directory, language, options=()):
+    """What the functions in the headers of the platform return, by the name in the symbol table."""
+    source, kinds = directory / f"headers-{target}.{language}", {}
+    source.write_text("".join(f"#if __has_include(<{name}>)\n#include <{name}>\n#endif\n" for name in HEADERS[language]))
+    pending = [json.loads(run(clang, f"--target={target}", *options, "-D_GNU_SOURCE", "-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", source))]
+    while pending:
+        node = pending.pop()
+        if node.get("kind") == "FunctionDecl":
+            returned = node["type"]["qualType"].split(" (")[0]
+            kinds[node.get("mangledName", node["name"]) if language == "cpp" else node["name"]] = {
+                "void": "nothing", "float": "float", "double": "double", "long double": "unknown"}.get(returned, "word")
+        elif node.get("kind") in ("TranslationUnitDecl", "LinkageSpecDecl", "NamespaceDecl"):
+            pending += node.get("inner", [])
+    return kinds
+
+
+def tables(tool, clang, directory):
     check, facts = Check("tables"), Facts(tool, "rows")
-    rows, without = facts.all("row"), [row[0] for row in facts.all("without")]
+    rows, without = [row[:4] for row in facts.all("row")], [row[0] for row in facts.all("without")]
+    returned = {(row[0], row[3]): row[4] for row in facts.all("row")}
     check.that("too few rows", len(rows) > 700 and len(without) > 20)
     check.same("row", {tuple(row) for row in rows}, [tuple(row) for row in rows])
     notes = []
@@ -240,6 +272,16 @@ def tables(tool, clang):
     for _, library, version, name in bionic if triples else []:
         check.same(f"version of {name} in {library}", exported.get((library, name), {"not exported"}), {version})
     notes.append(f"{len(triples)} NDK ABIs" if triples else "no NDK")
+
+    def results(sets, kinds, least):
+        both = [(group, name) for group, name in returned if group.startswith(sets) and name in kinds]
+        check.that(f"the headers declare only {len(both)} functions of {sets}", len(both) >= least)
+        for group, name in both:
+            check.same(f"what {name} of {group} returns", [returned[group, name]], [kinds[name]])
+
+    if triples:
+        kinds = {**declared(clang, "aarch64-linux-android35", directory, "cpp"), **declared(clang, "aarch64-linux-android35", directory, "c")}
+        results(("bionic", "glibc", "gnu", "llvm", "windows"), kinds, 600)
     sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=False).stdout.strip() if sys.platform == "darwin" else ""
     stubs = {"/usr/lib/libSystem.B.dylib": "libSystem.B.tbd", "/usr/lib/libc++.1.dylib": "libc++.1.tbd", "/usr/lib/libc++abi.dylib": "libc++abi.tbd"}
     if sdk and all((Path(sdk) / "usr/lib" / stub).exists() for stub in stubs.values()):
@@ -247,6 +289,7 @@ def tables(tool, clang):
         for _, library, _, name in (row for row in rows if row[0].startswith("darwin.")):
             # libc++ re-exports libc++abi.
             check.that(f"{library} does not export {name}", f"_{name}" in (text[library] if "System" in library else text["/usr/lib/libc++.1.dylib"] | text["/usr/lib/libc++abi.dylib"]))
+        results(("darwin",), declared(clang, "arm64-apple-macos13", directory, "c", ("-isysroot", sdk)), 150)
         notes.append("the macOS SDK")
     else:
         notes.append("no macOS SDK")
@@ -259,11 +302,10 @@ def main():
         directory = Path(directory)
         jobs = [(f"elf-{arch}", elf, arch) for arch in ELF_TARGETS] + [(f"pe-{arch}", pe, arch) for arch in ("x86_64", "i686", "aarch64")] + [(f"macho-{arch}", macho, arch) for arch in ("arm64", "x86_64")]
         results = [pool.submit(work, tool, clang, directory, arch) for name, work, arch in jobs if wanted in name]
-        checks = [check for result in results for check in result.result()]
-    notes = []
-    if wanted in "tables":
-        found, notes = tables(tool, clang)
-        checks += found
+        checks, notes = [check for result in results for check in result.result()], []
+        if wanted in "tables":
+            found, notes = tables(tool, clang, directory)
+            checks += found
     errors = [error for check in checks for error in check.errors]
     print("\n".join(errors[:60]))
     print(f"library contracts: {len(checks)} parts, {sum(check.count for check in checks)} facts, {len(errors)} differences; tables compared with {', '.join(notes) or 'nothing'}")

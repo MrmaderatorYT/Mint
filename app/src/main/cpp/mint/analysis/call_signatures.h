@@ -2,9 +2,12 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "mint/analysis/function_result.h"
+#include "mint/analysis/kept_registers.h"
 #include "mint/analysis/user_prototype.h"
 #include "mint/base/status.h"
 #include "mint/ir/ir_function.h"
@@ -31,6 +34,8 @@ ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& con
 /// The registers to look at. x86-32 passes nothing in one, except to a function that only its own
 /// file calls: there the compiler chooses them itself. Everything else uses its convention.
 ArgumentLayout evidenceLayout(Arch arch, bool windowsAbi, const std::string& convention);
+/// The register of a floating-point result: the one of the first such argument. Invalid where there is none.
+Varnode floatingResultRegister(const ArgumentLayout& layout);
 
 /// What is known about the arguments of a function nobody declared. The masks count the registers
 /// of evidenceLayout().
@@ -54,19 +59,23 @@ struct CalleeSignature {
 };
 using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
 
-/// What one function says about its own arguments. A register that still holds its entry value
-/// at a call is an argument if the callee of that call reads it.
+/// What one function says about its own arguments and its result. A register that still holds its
+/// entry value at a call is an argument if the callee of that call reads it.
 struct SignatureFacts {
     struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; };  ///< `used`: those that hold a result behind the call.
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
+    ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
+    std::optional<ResultEvidence> result;        ///< What the code says.
 };
 
 /// Follows the registers a function passes on. `facts` answers for one function at a time and is
 /// asked for a bounded number of them; what lies behind that bound stays in `open`.
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts);
+/// The same for the result: a function can return what its last call returns.
+ResultKind resolveResultKind(Address function, const std::function<SignatureFacts(Address)>& facts);
 
 /// The facts a declaration, a library contract or the code of a function gives.
 SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentLayout& layout, Arch arch,
@@ -93,6 +102,8 @@ struct CallSignature {
 struct CallSignatures {
     ArgumentLayout layout;
     std::map<Address, CallSignature> calls;
+    /// The results of the functions that are called or jumped to directly, by their address. Declared ones too.
+    std::map<Address, ResultKind> returned;
 };
 
 struct CallSignatureOptions {
@@ -100,15 +111,26 @@ struct CallSignatureOptions {
     std::function<UserPrototype(Address)> prototypes;
     std::function<Status(const std::string&, DataTypeLayout*)> typeLayouts;
     CalleeSignatureResolver callees;
+    std::function<ResultKind(Address)> results;
+    std::function<CallEffect(Address, u64 always, u64 ifCheck)> effects;
 };
+
+/// Notes the registers that the calls of `function` leave alone for the code behind them and for its caller.
+/// What it returns is declared, or `results` knows it. See bindKeptRegisters().
+void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options);
 
 /// Finds the arguments of every call without a declaration and makes their registers explicit
 /// uses of the call, as `bindCallInputs` does for the declared ones, whose inputs are set already.
 /// The function is normalized and not simplified. `facts` receives what the calls say about the
-/// arguments of the function itself.
+/// arguments of the function itself. Without a declaration of its own its result is expected.
 CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts = nullptr);
 
-/// Adds what the body reads of its own arguments. The calls of `body` name their inputs.
-void readOwnArguments(const SsaFunction& body, const std::string& convention, SignatureFacts* facts);
+/// Names the registers of a result nobody declared. Its last call can leave the result there, and
+/// then no instruction of the function mentions them. `floating` can be invalid.
+void expectResult(IrFunction* function, const Varnode& floating = {});
+
+/// Adds what the body reads of its own arguments and how it leaves a result. The calls of `body`
+/// name their inputs.
+void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts);
 
 }  // namespace mint

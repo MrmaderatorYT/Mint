@@ -372,7 +372,8 @@ Status Session::validateAnnotation(const EditRequest& edit, std::vector<ProgramA
     if (kind == "prototype" && !value.empty()) {
         UserPrototype prototype; auto status=parseUserPrototype(value,&prototype); if (!status.ok()) return status;
         prototype=effectivePrototype(std::move(prototype));
-        if (!analyzer_.functionAt(address)) return Status::error(ErrorCode::kNotFound,"prototype requires a function entry");
+        ImportBinding import;
+        if (!analyzer_.functionAt(address) && !image_.importBehind(address,&import)) return Status::error(ErrorCode::kNotFound,"prototype requires a function entry");
         const auto mode=image_.architectureAt(address);
         AbiModel model;status=buildAbiModel(mode,prototype,&model,[&](const std::string& type,DataTypeLayout* layout){return types.resolve(type,layout);});
         if(!status.ok())return status;
@@ -536,6 +537,15 @@ std::string Session::nameAt(Address address) const {
     return image_.describeAddress(address);
 }
 std::string Session::displayNameAt(Address address) const { return demangleSymbol(nameAt(address)); }
+std::string Session::calleeNameAt(Address address) const {
+    ImportBinding import;
+    if(!program_.get(address,"name").empty() || !image_.importBehind(address,&import))return nameAt(address);
+    // Mach-O shows symbols with the underscore of the format, its own and those of the stubs.
+    std::string name=image_.format()==ImageFormat::kMachO64?import.name:image_.importName(address);
+    // This image can have a function of its own under that name.
+    const auto* own=image_.findSymbol(name);
+    return own && !own->undefined ? name+"_import" : name;
+}
 std::string Session::memoryBlocksText() const {
     std::string out="Format: "+std::string(image_.formatName())+" | "+architectureName(image_.arch())+" | revision "+std::to_string(program_.revision())+"\n";
     out+="Data byte order: "+std::string(image_.memory().byteOrder()==ByteOrder::kBig?"big-endian":"little-endian")+"\n";
@@ -572,11 +582,17 @@ std::string Session::provenanceText(Address address) const {
         for(Address exit:fn->exitedTo)out+=" 0x"+hex(exit);
         out+='\n';
     }
-    out+="Confidence: "+std::string(fn->origin==FunctionOrigin::kLinearSweep?"heuristic":"metadata, direct reachability, or explicit user decision")+" (not a proof of semantics)\n";
+    const auto named=analyzer_.addressEvidence().find(fn->entry);
+    const bool named_=named!=analyzer_.addressEvidence().end() && named->second.origin==fn->origin;
+    const bool byAddress=named_ && fn->origin!=FunctionOrigin::kCallTarget;
+    if(named_)out+=(byAddress?"Named by: 0x":"Called from: 0x")+hex(named->second.site)+(fn->origin==FunctionOrigin::kAddress
+        ? " (an instruction that computes this address and hands it on)\n" : fn->origin==FunctionOrigin::kRelocation
+        ? " (a word of the data that the loader corrects)\n" : " (code that only a computed goto leads to)\n");
+    out+="Confidence: "+std::string(fn->origin==FunctionOrigin::kLinearSweep || byAddress?"heuristic":"metadata, direct reachability, or explicit user decision")+" (not a proof of semantics)\n";
     out+="Incomplete flow: "+std::string(fn->incomplete?"yes":"no")+"\nIndirect jumps: "+std::to_string(fn->indirectJumps)+"; recovered sites: "+std::to_string(fn->resolvedIndirectJumps.size())+"\nUndecodable sites: "+std::to_string(fn->undecodableSites)+"\n";
     const auto evidence=analyzer_.indirectFlowReports().find(fn->entry);
     if(evidence!=analyzer_.indirectFlowReports().end())for(const auto& site:evidence->second.sites) {
-        out+="\n0x"+hex(site.address)+(site.call?" indirect call":" indirect branch")+": "+(site.complete?"closed static target set":"partial / unresolved")+"\n";
+        out+="\n0x"+hex(site.address)+(site.call?" indirect call":" indirect branch")+": "+(site.complete?"closed static target set":site.importSlot!=kNoAddress?"import":"partial / unresolved")+"\n";
         for(const auto& target:site.targets)out+="  target 0x"+hex(target.address)+" ("+archName(target.decodeArch)+"; raw pointer 0x"+hex(target.rawPointer)+")\n";
         for(const auto& source:site.provenance)out+="  evidence: "+source+"\n";
         for(const auto& range:site.dependencies)out+="  dependency [0x"+hex(range.start)+", 0x"+hex(range.end)+")\n";
@@ -662,11 +678,12 @@ UserPrototype Session::prototypeAt(Address address) const {
     }
     if(signatures_.abi()!=SignatureAbi::kUnknown) {
         for(const auto& symbol:image_.symbols())if(!symbol.undefined && symbol.value==address){auto candidate=signatures_.prototypeFor(symbol.name);if(candidate.valid())return effective(candidate);}
-        const auto imported=image_.pltStubs().find(address);
-        if(imported!=image_.pltStubs().end()){auto candidate=signatures_.prototypeFor(image_.sourceName(imported->second));if(candidate.valid())return effective(candidate);}
     }
-    if(const auto imported=image_.pltStubs().find(address);imported!=image_.pltStubs().end())
-        if(const char* contract=noReturnImportPrototype(image_.sourceName(imported->second))){parseUserPrototype(contract,&result);return effective(result);}
+    // A stub, a thunk and a slot all stand for the import.
+    if(const std::string import=image_.importName(address);!import.empty()) {
+        if(signatures_.abi()!=SignatureAbi::kUnknown){auto candidate=signatures_.prototypeFor(import);if(candidate.valid())return effective(candidate);}
+        if(const char* contract=noReturnImportPrototype(import,image_.format()==ImageFormat::kPe64)){parseUserPrototype(contract,&result);return effective(result);}
+    }
     return result;
 }
 std::vector<Session::ListingRow> Session::programListing(Address start, size_t limit) {
@@ -743,6 +760,7 @@ Program::ReferenceGroup Session::functionReferences(const Function& function) {
     const auto indirect=analyzer_.indirectFlowReports().find(function.entry);
     if(indirect!=analyzer_.indirectFlowReports().end())for(const auto& site:indirect->second.sites) {
         for(const auto& dependency:site.dependencies)group.dependencies.push_back({dependency.start,dependency.end});
+        if(site.importSlot!=kNoAddress)group.references.push_back({site.address,site.importSlot,site.call?"import call":"import branch"});
         for(const auto& target:site.targets)group.references.push_back({site.address,target.address,
             std::string(site.call?"indirect call":"indirect branch")+(site.complete?" (closed static set)":" (candidate)")});
     }

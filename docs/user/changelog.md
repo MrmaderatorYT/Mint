@@ -42,6 +42,19 @@ Towards 1.0, in progress — nothing here is released:
   saved analysis.
 - Calls of functions without a declaration no longer lose arguments. Mint takes them from the code of
   the called function, from a library contract or from what is written for the call, and says which.
+- A function without a declaration shows what it returns: nothing, a word, a `float`, a `double` or a vector.
+  Before, a function that returns its own argument or the result of its last call could be shown as `void`,
+  even with the status `complete`.
+- Calls of imported functions through the import table have the name, the declaration and the library contract
+  of the import, in PE files, in Mach-O and in ELF files built with `-fno-plt`.
+- Callbacks, handlers and entries of function pointer tables are listed as candidates when nothing else names
+  them. In ELF files without unwind tables the labels of a computed `goto` are no functions any more.
+- x86: reads through `fs:` and `gs:` include the base of the segment. Before, the stack guard looked like a read
+  from address `0x28`. One unusual operand no longer stops the Pseudo-C of a whole function.
+- Functions that jump into the middle of an instruction keep all their paths.
+- A project that is opened again shows every function entry with the same state as right after the analysis.
+- The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
+- Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.
 - Strings on AArch64 are shown as themselves, not as another string plus a distance.
 - Declared stack parameters that a function changes or passes by address keep their value. An
   argument that depends on the path to the call is no longer taken from one of the paths.

@@ -31,6 +31,7 @@ struct LibraryContractRow {
     std::string library;  ///< Library name as the container records it.
     std::string version;  ///< Required symbol version, or a pattern such as "GLIBC_2.*". Empty for none.
     std::string symbol;
+    MemoryContract::Returns returns = MemoryContract::Returns::kUnknown;
 };
 std::vector<LibraryContractRow> libraryContractRows();
 /// Platform libraries reviewed not to export a C++ runtime or log function.

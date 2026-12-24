@@ -22,10 +22,13 @@ bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* outpu
     // the call and return it stands for.
     JumpTableRecovery recovery;recoverJumpTables(image_,ir,&recovery);augmentIrCfg(&ir,recovery);
     const auto known=[this](Address address){return analyzer_.functionAt(address);};
-    endBlocksAtNoReturnCalls(&ir,[&](Address address){const auto* callee=known(address);return callee&&callee->noReturn;});
+    bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});
+    endBlocksAtNoReturnCalls(&ir,[&](Address address,Address site){return neverReturns(function.entry,site,address);});
     const auto removed=[&](Address address)->u32{const auto* callee=known(address);return callee?callee->removedArguments:0;};
     addCalleeCleanup(&ir,removed);
-    lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr;},[](Address){return false;},removed);
+    ImportBinding import;
+    lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr||image_.importBehind(address,&import);},[](Address){return false;},removed);
+    unbindJumps(&ir);
     normalizeRegisterAccesses(&ir);
     return ir.insns.size()<=100000;
 }
@@ -85,9 +88,16 @@ MemoryFunctionResolver Session::decompilerMemoryFunctions() {
         result=std::move(ssa);return result;
     };
 }
+MemoryContractResolver Session::importContracts() const {
+    return [contracts=libraryContracts(image_)](Address address,bool slot) {
+        auto found=contracts(address,slot);
+        return found||slot ? found : contracts(address,true);
+    };
+}
 MemoryAnalysisOptions Session::decompilerMemoryModel(const MemoryFunctionResolver& functions) {
     MemoryAnalysisOptions options;
-    options.functions=functions;options.contracts=libraryContracts(image_);options.convention=true;
+    options.functions=functions;options.contracts=importContracts();options.convention=true;
+    options.importSlot=[this](u64 address){ImportBinding import;return image_.importBehind(address,&import);};
     options.globalAddress=[this](u64 address) {
         const auto& segments=image_.memory().segments();
         return std::any_of(segments.begin(),segments.end(),[&](const MemorySegment& segment){return segment.writable()&&segment.contains(address);});

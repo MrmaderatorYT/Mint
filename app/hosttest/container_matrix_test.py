@@ -321,6 +321,20 @@ def pe_images(clang, fixture, directory, wanted):
             yield name, arch, width, image
 
 
+def check_large_headers(check, tool, facts, image):
+    """The same file with a SizeOfHeaders that reaches into its first section (BLK-22). Windows opens it as well."""
+    data = bytearray(image.read_bytes())
+    struct.pack_into("<I", data, struct.unpack_from("<I", data, 60)[0] + 24 + 60, 0x1000)
+    copy = image.with_name(f"{image.stem}-headers.dll")
+    copy.write_bytes(data)
+    changed = Facts(tool, copy)
+    reported = [row for row in changed.rows if row[0] == "warning" and row[1].startswith("PE SizeOfHeaders reaches into")]
+    check.that("large headers without a warning", len(reported) == 1)
+    headers = [rows.all("segment")[0][0] for rows in (facts, changed)]
+    kept = [[tuple(row) for row in rows if row not in reported and row[:2] != ["segment", start]] for rows, start in ((changed.rows, headers[1]), (facts.rows, headers[0]))]
+    check.same("fact with large headers", *kept)
+
+
 def pe(tool, clang, fixture, directory, wanted):
     checks = []
     for name, arch, width, image in pe_images(clang, fixture, directory, wanted):
@@ -328,6 +342,7 @@ def pe(tool, clang, fixture, directory, wanted):
         check.that(f"rejected: {facts.rows[0]}", facts.rows[0][0] == "image")
         if not check.errors:
             check_pe(check, facts, image, arch, width, clang.parent)
+            check_large_headers(check, tool, facts, image)
         checks.append(check)
     return checks
 

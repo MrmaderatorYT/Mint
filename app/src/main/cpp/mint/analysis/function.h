@@ -21,10 +21,12 @@ enum class FunctionOrigin : u8 {
     kJniExport,     ///< Named Java_* or JNI_OnLoad.
     kUser,          ///< Explicit persistent user-defined function entry.
     kUnwind,        ///< Validated ELF EH-frame binary-search entry.
-    kRelocation,    ///< Executable pointer supplied by an ELF relocation.
+    kRelocation,    ///< A pointer in the file, named by a relocation, that holds this address.
     kLinearSweep,   ///< Prologue heuristic; lower confidence than metadata.
     kDwarf,         ///< Validated debug-information function entry.
+    kAddress,       ///< Known code computes this address and hands it on. Never a proof.
 };
+constexpr FunctionOrigin kLastFunctionOrigin = FunctionOrigin::kAddress;
 
 const char* functionOriginName(FunctionOrigin origin);
 
@@ -105,7 +107,7 @@ struct Function {
     /// relation than tailCalls: no ABI contract has been re-proved, only that the
     /// last instruction here runs off into another function's entry. The bytes
     /// beyond stay out of `instructions` so the neighbour is not absorbed; the
-    /// exit block keeps no successor. Derived, and re-derived on restore.
+    /// exit block keeps no successor. Set by deriveNoReturn() and re-derived on restore.
     std::vector<Address> exitedTo;
 
     /// How far the entry itself is proved. Derived like `exitedTo`; the default is

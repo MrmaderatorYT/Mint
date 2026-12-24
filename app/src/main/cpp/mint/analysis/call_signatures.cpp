@@ -113,6 +113,13 @@ void unnamedCanFollow(const std::vector<Entry>& entries, const CallRegisters& si
     signature->passing = passing && !written;
 }
 
+ResultKind declaredResult(const AbiModel& model) {
+    if (model.result.indirect) return ResultKind::kUnknown;  // Some conventions return the address of the object.
+    if (model.result.pieces.empty()) return ResultKind::kNone;
+    const AbiStoragePiece& piece = model.result.pieces.front();
+    return !piece.floating ? ResultKind::kInteger : piece.width == 4 ? ResultKind::kFloat : ResultKind::kDouble;
+}
+
 }  // namespace
 
 ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& convention) {
@@ -144,6 +151,10 @@ ArgumentLayout evidenceLayout(Arch arch, bool windowsAbi, const std::string& con
     return arch == Arch::kX86_32 ? argumentLayout(arch, windowsAbi, "gcc-local32") : argumentLayout(arch, windowsAbi, convention);
 }
 
+Varnode floatingResultRegister(const ArgumentLayout& layout) {
+    return layout.integers < layout.units.size() ? layout.units[layout.integers] : Varnode{};
+}
+
 SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentLayout& layout, Arch arch,
                                  const std::function<Status(const std::string&, DataTypeLayout*)>& typeLayouts) {
     SignatureFacts facts;
@@ -151,6 +162,7 @@ SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentL
     if (!prototype.valid() || !buildAbiModel(arch, prototype, &model, typeLayouts).ok()) return facts;
     facts.own.source = CalleeSignature::Source::kCode;
     facts.own.variadic = prototype.variadic;
+    facts.returned = declaredResult(model);
     std::vector<AbiStoragePiece> pieces = model.hiddenResult;
     for (const auto& parameter : model.parameters) pieces.insert(pieces.end(), parameter.pieces.begin(), parameter.pieces.end());
     for (const auto& piece : pieces) {
@@ -176,6 +188,9 @@ SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentL
     const u32 registers = low(contract.floating) << layout.integers;
     facts.own.read |= registers;
     if (contract.floatingBytes == 4) facts.own.single = registers;
+    using Returns = MemoryContract::Returns;
+    facts.returned = contract.returns == Returns::kNothing ? ResultKind::kNone : contract.returns == Returns::kWord ? ResultKind::kInteger :
+                     contract.returns == Returns::kFloat ? ResultKind::kFloat : contract.returns == Returns::kDouble ? ResultKind::kDouble : ResultKind::kUnknown;
     return facts;
 }
 
@@ -226,6 +241,39 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
     return result;
 }
 
+ResultKind resolveResultKind(Address function, const std::function<SignatureFacts(Address)>& facts) {
+    std::map<Address, SignatureFacts> asked;
+    return resolveResult(function, [&](Address at) -> ResultSource {
+        const SignatureFacts& known = asked[at] = facts(at);
+        return {known.returned, known.result ? &*known.result : nullptr};
+    });
+}
+
+void expectResult(IrFunction* function, const Varnode& floating) {
+    const auto registers = abiResultRegisters(function->arch);
+    if (!registers.empty()) function->declaredResult = {registers.front()};
+    if (floating.valid()) function->declaredResult.push_back(floating);
+}
+
+void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options) {
+    const auto registers = abiResultRegisters(function->arch);
+    if (registers.empty() || !options.effects) return;
+    const Varnode integer = registers.front(), floating = floatingResultRegister(argumentLayout(function->arch, function->windowsAbi, options.convention));
+    std::vector<Varnode> returned = function->declaredResult, passedBack;
+    if (!options.prototypes || !options.prototypes(function->entry).valid()) {
+        // Other registers a result could have stay out of it: they would look like arguments that are passed on.
+        const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
+        returned.clear();
+        if (kind == ResultKind::kInteger || kind == ResultKind::kUnknown) returned.push_back(integer);
+        if (floatingBytes(kind) != 0 || !options.results) returned.push_back(floating);
+    }
+    // `real(double)` on soft-float ARM can leave the upper half of its argument where the one of its result is.
+    const bool two = registers.size() > 1 && !(function->windowsAbi && function->arch == Arch::kX86_64);
+    for (const Varnode& unit : evidenceLayout(function->arch, function->windowsAbi, options.convention).units)
+        if (unit == integer || unit == floating || (two && unit == registers[1])) passedBack.push_back(unit);
+    bindKeptRegisters(function, returned, passedBack, options.effects);
+}
+
 CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts) {
     CallSignatures result;
     result.layout = argumentLayout(function->arch, function->windowsAbi, options.convention);
@@ -233,6 +281,9 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     const std::string word = result.layout.word == 4 ? "uint32_t" : "uint64_t";
     const ArgumentLayout evidence = evidenceLayout(function->arch, function->windowsAbi, options.convention);
     const ArgumentLayout clang = evidence.local ? argumentLayout(function->arch, function->windowsAbi, "clang-local32") : ArgumentLayout{};
+    bindKeptRegisters(function, options);
+    std::vector<u64> keptBits;
+    for (const Varnode& unit : evidence.units) keptBits.push_back(keptRegisterBit(function->arch, function->windowsAbi, unit));
 
     struct Call { CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, hidden = false; };
     std::vector<Call> calls;
@@ -261,6 +312,11 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             }
             // A result this function reads, in a register the callee can leave alone: that is an argument
             // passed back. How much of a floating-point register it fills nobody says.
+            for (size_t n = 0; n < keptBits.size(); ++n) {
+                // Somebody behind the call reads a register it leaves alone. So that was not written for the call.
+                if ((insn.kept & keptBits[n]) == 0 || (call.callee.read >> n & 1)) continue;
+                for (u32* mask : {&call.site.written, &call.site.copied, &call.site.untouched, &call.site.used}) *mask &= ~(u32{1} << n);
+            }
             const u32 back = call.callee.passedBack & call.site.used & ~call.callee.read;
             call.callee.read |= back & low(evidence.integers);
             call.hidden = back >> evidence.integers != 0;
@@ -373,10 +429,25 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     }
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) facts->own.open = ~u32{0};
+
+    bool floating = false;
+    for (const IrInsn& insn : function->insns) {
+        if ((insn.op != MintOp::kCall && insn.op != MintOp::kTailCall) || !insn.a.isConstant()) continue;
+        const auto [target, added] = result.returned.try_emplace(insn.a.offset, ResultKind::kUnknown);
+        if (added) {
+            const UserPrototype declared = options.prototypes ? options.prototypes(insn.a.offset) : UserPrototype{};
+            if (declared.valid()) target->second = declaredSignature(declared, evidence, function->arch, options.typeLayouts).returned;
+            else if (options.results) target->second = options.results(insn.a.offset);
+        }
+        floating |= insn.op == MintOp::kCall && floatingBytes(target->second) != 0;
+    }
+    if (!options.prototypes || !options.prototypes(function->entry).valid())
+        expectResult(function, floating ? floatingResultRegister(result.layout) : Varnode{});
     return result;
 }
 
-void readOwnArguments(const SsaFunction& body, const std::string& convention, SignatureFacts* facts) {
+void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts) {
+    facts->result = resultEvidence(body, floatingResultRegister(argumentLayout(body.arch, body.windowsAbi, convention)));
     const ArgumentLayout layout = evidenceLayout(body.arch, body.windowsAbi, convention);
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;

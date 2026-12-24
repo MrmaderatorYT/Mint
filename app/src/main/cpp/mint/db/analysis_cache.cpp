@@ -166,7 +166,7 @@ Status encode(const std::string& key, const CachedAnalysis& cache, Writer* out) 
     for (const auto& function : analysis.functions) {
         ArchitectureDescription architecture;
         if ((function.decodeArch!=Arch::kUnknown && !architectureDescription(function.decodeArch,&architecture)) ||
-            static_cast<u8>(function.origin) > static_cast<u8>(FunctionOrigin::kDwarf) ||
+            static_cast<u8>(function.origin) > static_cast<u8>(kLastFunctionOrigin) ||
             function.entry == kNoAddress || function.lowAddress > function.highAddress ||
             !sortedUnique(function.instructions)) return bad("invalid function metadata");
         if (!out->integer(function.entry, 8) || !out->string(function.name, kMaxNameBytes) ||
@@ -262,7 +262,7 @@ Status decode(const u8* data, size_t size, const std::string& dependencyKey, Cac
         function.origin = static_cast<FunctionOrigin>(origin);
         function.decodeArch=static_cast<Arch>(decodeArch);ArchitectureDescription architecture;
         if ((function.decodeArch!=Arch::kUnknown && !architectureDescription(function.decodeArch,&architecture)) ||
-            origin > static_cast<u8>(FunctionOrigin::kDwarf) || function.entry == kNoAddress ||
+            origin > static_cast<u8>(kLastFunctionOrigin) || function.entry == kNoAddress ||
             function.lowAddress > function.highAddress || !sortedUnique(function.instructions)) return bad("invalid function metadata");
         if (!reader.count(kMaxIndirectBranches, 12, &count) || count > kMaxIndirectBranches - branches)
             return bad("invalid indirect branch count");

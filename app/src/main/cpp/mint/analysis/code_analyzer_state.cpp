@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <unordered_map>
@@ -43,12 +44,6 @@ bool strictlySorted(const std::vector<Address>& addresses) {
         if (addresses[i - 1] >= addresses[i]) return false;
     }
     return true;
-}
-
-std::string generatedName(Address entry) {
-    char buffer[32];
-    std::snprintf(buffer, sizeof(buffer), "sub_%llx", static_cast<unsigned long long>(entry));
-    return buffer;
 }
 
 }  // namespace
@@ -135,6 +130,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     branchModeHints_ = std::move(entryModes);
     instructionArchitectures_.clear();
     indirectFlowReports_.clear();
+    addressEvidence_.clear();
     excludedRanges_ = std::move(normalized);
     userFunctionEntries_ = std::move(entries);
     debugFunctionEntries_.clear();
@@ -208,6 +204,9 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     branchModeHints_ = std::move(state.branchModeHints_);
     instructionArchitectures_ = std::move(state.instructionArchitectures_);
     indirectFlowReports_ = std::move(state.indirectFlowReports_);
+    addressEvidence_ = std::move(state.addressEvidence_);
+    labels_ = std::move(state.labels_);
+    unwindExtents_ = std::move(state.unwindExtents_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
     followedCalls_ = state.followedCalls_;
@@ -234,6 +233,12 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     std::vector<Root> roots;
     Status status = prepared.prepareState(image, options, &roots);
     if (!status.ok()) return status;
+    if (strictlySorted(state.functionBoundaries)) {
+        // The labels are not saved. They are what the boundaries lack, and are looked at again below.
+        std::set_difference(prepared.sortedFunctionBoundaries_.begin(), prepared.sortedFunctionBoundaries_.end(),
+                            state.functionBoundaries.begin(), state.functionBoundaries.end(), std::inserter(prepared.labels_, prepared.labels_.end()));
+        if (!prepared.labels_.empty() && !(status = prepared.prepareState(image, options, &roots)).ok()) return status;
+    }
     if (!strictlySorted(state.functionBoundaries) ||
         state.functionBoundaries != prepared.sortedFunctionBoundaries_) {
         return invalidState("authoritative function boundaries changed");
@@ -311,7 +316,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         function.tailCalls.clear();
         if ((fi != 0 && function.entry <= previous) || function.entry == kNoAddress ||
             !image.memory().isExecutable(function.entry) || prepared.excluded(function.entry) ||
-            static_cast<u8>(function.origin) > static_cast<u8>(FunctionOrigin::kDwarf) ||
+            static_cast<u8>(function.origin) > static_cast<u8>(kLastFunctionOrigin) ||
             function.name.size() > 4096 || function.name.find('\0') != std::string::npos ||
             !strictlySorted(function.instructions) || !strictlySorted(function.callees) ||
             function.instructions.size() > kMaxMemberships - memberships ||
@@ -324,10 +329,11 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         resolvedRecords += function.resolvedIndirectJumps.size();
         const auto root = automatic.find(function.entry);
         if (root != automatic.end()) {
-            const std::string expected = root->second.name.empty() ? generatedName(function.entry) : root->second.name;
+            const std::string expected = root->second.name.empty() ? generatedName(image, function.entry) : root->second.name;
             if (function.origin != root->second.origin || function.name != expected || function.decodeArch != root->second.decodeArch)
                 return invalidState("function provenance/name/mode differs from roots");
-        } else if (function.origin != FunctionOrigin::kCallTarget && function.origin != FunctionOrigin::kLinearSweep) {
+        } else if (function.origin != FunctionOrigin::kCallTarget && function.origin != FunctionOrigin::kLinearSweep &&
+                   !prepared.knownByAddressOnly(function)) {
             return invalidState("function has unsupported provenance");
         }
         const auto modeHint = prepared.branchModeHints_.find(function.entry);
@@ -426,7 +432,6 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
 
         std::unordered_set<Address> reached, callees;
         const std::unordered_set<Address>& cutSet = cutSets[fi];
-        std::vector<Address> exits;
         std::vector<Address> pending{function.entry};
         // Landing pads are reached by the unwinder, not by a branch, so they are
         // walk roots here too. Without them every pad instruction would read as
@@ -473,11 +478,11 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     if (record.flow == FlowKind::kIndirectCall)
                         if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
                             for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
-                    if (!callEndsPath(image, record)) follow(record.next());
+                    if (!prepared.callEndsPath(image, function.entry, record)) follow(record.next());
                     break;
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
-                    if (jump == resolved.end()) { incomplete = true; break; }
+                    if (jump == resolved.end()) { incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress; break; }
                     if (const auto* site = prepared.provenIndirectSite(function.entry, address, false))
                         incomplete |= site->candidate;
                     for (Address target : jump->second) follow(target);
@@ -498,18 +503,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             (incomplete && !function.incomplete) || (!incomplete && function.incomplete && !state.reachedInstructionLimit)) {
             return invalidState("function reachability/callees/completeness mismatch");
         }
-        for (Address address : function.instructions) {
-            const InsnRecord* record = prepared.code_.find(address);
-            if (record == nullptr || !fallsThrough(record->flow) || callEndsPath(image, *record)) continue;
-            const Address next = record->next();
-            // The cut entry itself is no longer a member, so it can only be seen
-            // through the boundary list, which holds every entry either way.
-            if (next != function.entry &&
-                (prepared.functionBoundaries_.count(next) != 0 || cutSet.count(next) != 0)) {
-                exits.push_back(next);
-            }
-        }
-        function.exitedTo = std::move(exits);
+        function.exitedTo.clear();
         function.entryEvidence = EntryEvidence::kCandidate;
         // Re-proof can reattach selector/case labels but preserves branch
         // addresses and ordered targets. The validated CFG already has every
@@ -531,6 +525,19 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     prepared.hasState_ = true;
     prepared.buildIndexes();
     prepared.classifyEntries(image);
+    // What spoke for an entry that only an address names is not saved, so it has to be found again.
+    std::set<Address> labels;
+    status = prepared.collectAddressEvidence(image, options, &prepared.addressEvidence_, &labels);
+    if (!status.ok()) return status;
+    if (!std::includes(labels.begin(), labels.end(), prepared.labels_.begin(), prepared.labels_.end()))
+        return invalidState("a relocation names a function that is missing");
+    for (const Function& function : prepared.functions_) {
+        if (!prepared.knownByAddressOnly(function)) continue;
+        const auto evidence = prepared.addressEvidence_.find(function.entry);
+        if (evidence == prepared.addressEvidence_.end() || evidence->second.origin != function.origin ||
+            image.architectureAt(evidence->second.pointer) != function.decodeArch)
+            return invalidState("nothing names the address of a function that is known by it");
+    }
     status = disassembler_.open(image.arch());
     if (!status.ok()) return status;
     adoptState(std::move(prepared));
@@ -554,6 +561,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (stats_.reachedInstructionLimit || functions_.size() >= options.maxFunctions) return fallback("prior analysis reached a resource limit");
     if (dirtyRanges.empty() || dirtyRanges.size() > 100000) return fallback("no bounded instruction patch range");
     CodeAnalyzer prepared;
+    prepared.labels_ = labels_;
     std::vector<Root> roots;
     Status status = prepared.prepareState(image, options, &roots);
     if (!status.ok()) return status;
@@ -570,6 +578,9 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         if (!merged.empty() && merged.back().end >= range.start) merged.back().end = std::max(merged.back().end, range.end);
         else merged.push_back(range);
     }
+    for (const ElfRelocation& relocation : image.relocations())
+        if (!relocation.symbolName.empty()) for (const auto& range : merged)
+            if (relocation.offset < range.end && range.start < relocation.offset + image.pointerSize()) return fallback("patch includes the slot of an import");
     std::unordered_set<Address> changedInstructions;
     auto knownData = [&](Address start, Address end) {
         if (start >= end) return true;
@@ -630,7 +641,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         IndirectFlowReport current;
         proveIndirectFlow(image, function, &current);
         const IndirectFlowReport empty;
-        if (!sameProvenFlow(saved == indirectFlowReports_.end() ? empty : saved->second, current)) return fallback("general indirect-flow target dependency changed");
+        if (!sameProvenFlow(image, saved == indirectFlowReports_.end() ? empty : saved->second, current)) return fallback("general indirect-flow target dependency changed");
         prepared.indirectFlowReports_[function.entry] = std::move(current);
     }
     const auto preparedFunction = [&](Address entry) -> const Function* {
@@ -745,6 +756,13 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     prepared.discardedSwitchProposals_ = discardedSwitchProposals_;
     prepared.buildIndexes();
     prepared.classifyEntries(image);
+    // An address in the patched bytes can name a function, or stop naming one.
+    std::set<Address> labels;
+    status = prepared.collectAddressEvidence(image, options, &prepared.addressEvidence_, &labels);
+    if (!status.ok()) return status;
+    if (labels != labels_ || !std::equal(addressEvidence_.begin(), addressEvidence_.end(), prepared.addressEvidence_.begin(), prepared.addressEvidence_.end(),
+                    [](const auto& a, const auto& b) { return a.first == b.first && a.second.pointer == b.second.pointer && a.second.origin == b.second.origin; }))
+        return fallback("the addresses that name functions changed");
     // The inherited list is already canonical, but publishing is the contract, not
     // the copy: this keeps an incremental result ordered the same way.
     prepared.publishWarnings();

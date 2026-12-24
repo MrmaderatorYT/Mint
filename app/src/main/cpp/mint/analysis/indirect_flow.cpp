@@ -1,9 +1,11 @@
 #include "mint/analysis/indirect_flow.h"
+#include "mint/analysis/no_return.h"
 #include "mint/disasm/disassembler.h"
 
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <map>
 
 namespace mint {
 namespace {
@@ -13,11 +15,13 @@ struct Fact {
     std::vector<IndirectFlowDependency> dependencies;
     u32 provenance=0;
     bool unknown=false;
+    Address slot=kNoAddress; // An unknown value that is exactly what the loader wrote there.
+    bool bottom() const {return values.empty()&&!unknown;}
 };
 u64 mask(u8 width){return width==8?~u64{0}:((u64{1}<<(width*8))-1);}
 i64 signedValue(u64 value,u8 width){const u64 bit=u64{1}<<(width*8-1);return static_cast<i64>((value^bit)-bit);}
 bool same(const Fact& a,const Fact& b){
-    if(a.values!=b.values || a.unknown!=b.unknown || a.provenance!=b.provenance || a.dependencies.size()!=b.dependencies.size())return false;
+    if(a.values!=b.values || a.unknown!=b.unknown || a.slot!=b.slot || a.provenance!=b.provenance || a.dependencies.size()!=b.dependencies.size())return false;
     for(size_t i=0;i<a.dependencies.size();++i)if(a.dependencies[i].start!=b.dependencies[i].start || a.dependencies[i].end!=b.dependencies[i].end)return false;
     return true;
 }
@@ -60,6 +64,12 @@ private:
         into->unknown|=from.unknown;into->provenance|=from.provenance;
         into->dependencies.insert(into->dependencies.end(),from.dependencies.begin(),from.dependencies.end());
     }
+    /// Adds one of the values that can arrive. Two slots, or a slot and anything else, name no import.
+    void either(Fact* into,const Fact& from){
+        if(from.bottom())return;
+        into->slot=into->bottom()||into->slot==from.slot?from.slot:kNoAddress;
+        evidence(into,from);into->values.insert(into->values.end(),from.values.begin(),from.values.end());
+    }
     const Fact& value(SsaId id) const {
         static const Fact unknown{{},{},0,true};
         return id < facts_.size() ? facts_[id] : unknown;
@@ -100,8 +110,8 @@ Fact Recovery::operation(const SsaInsn& instruction,u8 width){
         // A live-in condition can select either of two completely known sets;
         // the union is still complete. Condition dependencies are retained.
         out.dependencies=a.dependencies;out.provenance=a.provenance|kSelection;
-        if(yes){evidence(&out,b);out.values.insert(out.values.end(),b.values.begin(),b.values.end());}
-        if(no){evidence(&out,c);out.values.insert(out.values.end(),c.values.begin(),c.values.end());}
+        if(yes)either(&out,b);
+        if(no)either(&out,c);
         bound(&out);return out;
     }
     if(instruction.op==MintOp::kLoad){
@@ -110,12 +120,15 @@ Fact Recovery::operation(const SsaInsn& instruction,u8 width){
             if(address<=std::numeric_limits<Address>::max()-width)out.dependencies.push_back({address,address+width});
             if(!readOnly(address,width,&loaded,&relocated)){out.unknown=true;continue;}
             out.values.push_back(loaded);if(relocated)out.provenance|=kRelocation;}
+        ImportBinding import;
+        if(a.values.size()==1 && !a.unknown && out.unknown && width==image_.pointerSize() && image_.importBehind(a.values[0],&import))out.slot=a.values[0];
         bound(&out);return out;
     }
     switch(instruction.op){
         case MintOp::kCopy:case MintOp::kZeroExt:case MintOp::kSignExt:case MintOp::kTrunc:case MintOp::kNeg:case MintOp::kNot:{
             const u8 inputWidth=sourceWidth(instruction.use[0]);if(!inputWidth || inputWidth>8)return Fact{{},{},0,true};
             evidence(&out,a);out.provenance|=kArithmetic;
+            if(instruction.op==MintOp::kCopy)out.slot=a.slot;
             for(u64 v:a.values){v&=mask(inputWidth);if(instruction.op==MintOp::kSignExt)v=static_cast<u64>(signedValue(v,inputWidth));else if(instruction.op==MintOp::kNeg)v=0-v;else if(instruction.op==MintOp::kNot)v=~v;out.values.push_back(v&mask(width));}
             bound(&out);return out;
         }
@@ -125,6 +138,10 @@ Fact Recovery::operation(const SsaInsn& instruction,u8 width){
     const u8 inputWidth=sourceWidth(instruction.use[0]);
     if(!inputWidth || inputWidth>8 || !sourceWidth(instruction.use[1]) || sourceWidth(instruction.use[1])>8)return Fact{{},{},0,true};
     evidence(&out,a);evidence(&out,b);out.provenance|=kArithmetic;
+    // A branch clears the low bit of its target, and RISC-V adds a displacement that is zero as a rule.
+    const auto only=[](const Fact& fact,u64 number){return !fact.unknown&&fact.values.size()==1&&fact.values[0]==number;};
+    for(const auto& [from,by]:{std::pair<const Fact*,const Fact*>{&a,&b},{&b,&a}})
+        if((instruction.op==MintOp::kAnd&&only(*by,mask(width)&~u64{1}))||(instruction.op==MintOp::kAdd&&only(*by,0)))out.slot=from->slot;
     for(u64 left:a.values){for(u64 right:b.values){if(!work()){out.unknown=true;break;}u64 result=0;if(foldIntegerBinary(instruction.op,left,right,inputWidth,width,&result))out.values.push_back(result);else out.unknown=true;}if(workLimit_)break;}
     bound(&out);return out;
 }
@@ -136,7 +153,7 @@ Fact Recovery::evaluate(SsaId id){
     if(value.def==SsaDef::kPhi){
         if(value.defIndex>=f_.phis.size() || f_.phis[value.defIndex].dest!=id || f_.phis[value.defIndex].dead)return Fact{{},{},0,true};
         Fact out;out.provenance=kPhi;
-        for(SsaId argument:f_.phis[value.defIndex].args){const auto& fact=this->value(argument);evidence(&out,fact);out.values.insert(out.values.end(),fact.values.begin(),fact.values.end());}
+        for(SsaId argument:f_.phis[value.defIndex].args)either(&out,this->value(argument));
         bound(&out);return out;
     }
     if(value.def!=SsaDef::kInsn || value.defIndex>=f_.insns.size() || f_.insns[value.defIndex].dest!=id)return Fact{{},{},0,true};
@@ -200,8 +217,23 @@ Status Recovery::run(IndirectFlowReport* output){
             if(fact.provenance&pair.first)site.provenance.emplace_back(pair.second);
         site.confidence=site.complete?IndirectFlowConfidence::kProven:(site.targets.empty()?IndirectFlowConfidence::kUnknown:IndirectFlowConfidence::kPartial);
         site.reason=site.complete?"all paths have bounded proven executable targets":(!report.converged?"finite-set work limit reached":"unknown path, mutable memory, unsupported operation or invalid target");
+        ImportBinding import;
+        if(report.converged && fact.slot!=kNoAddress && image_.importBehind(fact.slot,&import)) {
+            char slot[32];std::snprintf(slot,sizeof(slot),"0x%llx",static_cast<unsigned long long>(fact.slot));
+            site.importSlot=fact.slot;
+            site.reason="the loader fills slot "+std::string(slot)+" with the address of "+image_.sourceName(import.name)+(import.library.empty()?"":" ("+import.library+")");
+        }
         report.sites.push_back(std::move(site));
     }
+    std::map<u32,size_t> imports;
+    for(u32 n=0,at=0;n<f_.insns.size();++n) {
+        const auto& instruction=f_.insns[n];
+        if(instruction.dead || (instruction.op!=MintOp::kBranchInd && instruction.op!=MintOp::kCallInd))continue;
+        if(report.sites[at++].importSlot!=kNoAddress)imports.emplace(n,at-1);
+    }
+    for(const auto& [instruction,at]:imports)report.sites[at].endsProcess=endsOwnProcess(image_,f_,instruction,[&](u32 index) {
+        const auto found=imports.find(index);return found==imports.end()?kNoAddress:report.sites[found->second].importSlot;
+    });
     // Clobber definitions block stale register values, but an opaque operation
     // may also change control flow or memory. The evaluator already tracks
     // named undefined values through their uses. An unresolved branch can add
@@ -211,7 +243,7 @@ Status Recovery::run(IndirectFlowReport* output){
         opaque|=instruction.op==MintOp::kIntrinsic;
         if(instruction.op==MintOp::kCondBranch){const auto& target=value(instruction.use[1]);if(target.unknown || target.values.empty())unclosed=true;}
     }
-    for(const auto& site:report.sites)if(!site.call && !site.complete)unclosed=true;
+    for(const auto& site:report.sites)if(!site.call && !site.complete && site.importSlot==kNoAddress)unclosed=true;
     if(opaque || unclosed)for(auto& site:report.sites)if(site.complete){
         site.complete=false;site.confidence=IndirectFlowConfidence::kPartial;
         site.reason=opaque?"unmodeled side effects may invalidate reaching SSA registers":"unresolved control flow may introduce unknown reaching predecessors";

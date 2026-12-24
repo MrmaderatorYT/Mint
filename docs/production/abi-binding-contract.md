@@ -71,7 +71,9 @@ Roadmap: ABI-03. Suite: `signature_inference`.
 | Parameter through a spill | The memory analysis proves which store the reload reads. A register that is only saved is not a parameter. |
 | Parameter that passes through | A callee parameter with evidence of its own, bound to an unchanged entry register or to the value of one path. |
 | Result width | The definition that reaches the return, marked as possible leftover data until an analyzed caller reads it. |
-| Floating-point result, second result register | Only a caller that reads the register after the call. |
+| Floating-point result | The code of the function, by the [rules for results](#result-of-a-function-without-a-declaration), or a caller that reads the register after the call. |
+| No result | The same rules. The report then says `none, as far as the code shows`. |
+| Second result register | Only a caller that reads the register after the call. |
 | Result through memory | On AArch64 the entry `x8` is used as an address. Elsewhere the hidden pointer is the first pointer parameter. |
 
 Callers never widen a parameter: the bytes above the declared type are unspecified and callers disagree about
@@ -139,6 +141,57 @@ data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 call
 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are parameters that the
 callee never uses, or belong to callees whose body is not known.
 
+## Result of a function without a declaration
+
+Roadmap: ABI-03. Source: `analysis/function_result.cpp`, `analysis/kept_registers.cpp`. Suites: `function_results`,
+`call_signatures`, `library_contracts`.
+
+A machine return does not say whether there is a result. The header of the pseudo-C, `return` and the `prototypes`
+report use one answer. It comes from the last instruction that wrote a result register on each path to a return,
+and the first rule that applies decides:
+
+| What the paths leave behind | Shown result |
+| --- | --- |
+| A value the function computes for the integer register and does not use itself | A word. |
+| Such a value in the floating-point result register | `float`, `double` or all 16 bytes. A copy of a whole register is as wide as what else reads that value, or as the result of the call it comes from. |
+| A copy of another register in the integer register, for example `mov x0, x19` | A word. |
+| On some path nothing: the last call there returns nothing, the register holds the number that guards the stack frame, or nobody wrote it | `void`. That nobody wrote it counts where the register cannot hold an argument: always on x86-64, elsewhere in a function that uses no argument register and has no unknown part. |
+| A value the function also stores, or uses as an address or a condition | A word, because `void` would hide a result. It can be scratch data. |
+| The result of the last call, or of the function it jumps to | What that function returns. It is followed through at most 64 functions, and a call that leads back to the function itself says nothing. Imports answer with their declaration or library contract. |
+| On every path only what the caller had there | `void`. |
+| Anything else, code that is not known included | A word. |
+
+A library contract knows whether the C declaration returns nothing, a word, a `float` or a `double`.
+`library_contracts` compares that with the headers of the NDK and of the macOS SDK.
+
+**Registers that a call leaves alone.** A convention lets a call destroy its scratch registers, but code can rely on
+more when it knows the callee: the Windows compilers call the stack check behind the instruction that sets the result,
+and a compiler keeps values in registers that a function of the same file does not touch. For a direct call of a
+function of the image Mint reads which scratch registers its code and the code of everything it calls write. A value
+that is read behind the call survives there when nothing writes its register. A register that can hold both an argument
+and a part of the result, on 32-bit ARM `r0` and `r1`, survives only a pure check: a callee that stores nothing and
+either comes back or ends the program. When the check hands that register on to the code that ends the program, and that
+code needs it, the value was an argument of the check and is no result. A body that runs on behind its last block goes
+on in the function that begins there. One that ends with a call or with an instruction without a model does not, because
+nothing comes back from those. Mint assumes nothing for a call through the linkage table, an import, an indirect call, a
+call with a landing pad, an incomplete callee or one that leads to more than 64 functions.
+
+`function_results` compiles 49 functions for 12 targets at four levels, and 13 functions with a stack check for the
+three Windows targets. It compares the header and the `prototypes` line with the source. On AArch64, x86-64 and
+Windows x64 the recovered functions also run beside the original ones.
+
+Limits:
+
+- A `void` function shows a value when every way back leaves something in its result register, for example a number it
+  stored or used as an address.
+- On AArch64, ARM and RISC-V a function that returns its first argument without touching the register looks like `void`
+  when it uses no argument.
+- The cast of a call to a function without a declaration always names a word, also when the callee returns nothing.
+- A result on the x87 stack and a floating-point result that RISC-V code computes show a word.
+- Of a result in several registers only the first one is shown.
+- A result that is only copied from one whole register into another, and that nothing else reads, shows `double`.
+- A body with unknown parts, for example a jump through a pointer at its end, shows a word instead of `void`.
+
 ## Effect on output
 
 `Session::interproceduralText` prints `[proven binding]`, `[unproven binding]` or `[no call input]` per
@@ -153,7 +206,7 @@ now shows its missing proof instead of silently widening a signature.
 - A call argument counts as a use of the value. A call result or a load that only feeds an argument
   register is named before the call, so it is neither dropped nor evaluated again.
 - A register that a call may overwrite and that does not hold its result is not an argument of the next
-  call.
+  call. Registers that the code of the callee provably leaves alone are the exception, see above.
 - Preserved registers: AArch64 `x19`-`x28`; x86-64 System V `rbx`, `rbp`, `r12`-`r15`; Windows x64 also
   `rsi`, `rdi`, `xmm6`-`xmm15`; ARM `r4`-`r11` and `d8`-`d15`; RISC-V `s0`-`s11` and `fs0`-`fs11`. RISC-V code
   built without the D extension may lose `fs0`-`fs11` in a call, but then it does not read them afterwards.
@@ -181,29 +234,71 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
 
 - **Calls that do not return.** `deriveNoReturn` starts by assuming that no body has a normal exit
   and removes every body that can reach a return, an unknown transfer or the end of its code. Imports
-  count only by exact name behind a PLT stub (`noReturnImportPrototype`). Discovery stops after such an
-  import; for a body the IR block ends at the call. The fact is derived after each analysis, so a patch
-  to the callee changes its callers.
+  count only by exact name behind a stub, a thunk or a loader slot (`noReturnImportPrototype`). In a PE file
+  `TerminateProcess` counts when it gets the running process: the result of `GetCurrentProcess` or the constant -1.
+  Discovery stops after such an import; for a body the IR block ends at the call. The fact is derived after each
+  analysis, so a patch to the callee changes its callers.
 - **Tail branches.** `lowerTailExits` rewrites a direct branch to a known entry as call and return on
   AArch64, ARM, Thumb, RISC-V, x86-64 and 32-bit x86. The stack pointer must equal its entry value on every
   path. Where a register holds the return address, it must be the entry value or a word reloaded from this
   frame. The content of that word is trusted to the ABI, as it is for `ret`. A conditional branch gets its own
   block. If both prototypes are declared and the machine state is proved, `kTailCall` keeps its stronger contract.
-  In a PE file a direct jump to an import thunk (`jmp [slot]`) ends the function as a jump to a PLT stub does. A
-  jump through the slot itself (`jmp *[slot]`) is indirect and stays unproven.
+  In a PE file a direct jump to an import thunk (`jmp [slot]`) ends the function as a jump to a PLT stub does.
+- **Calls and jumps through an import slot.** Code built with `-fno-plt`, `__declspec(dllimport)` or for Mach-O takes
+  the address of an import from the word that the loader fills. `bindImports` turns such a transfer into a direct one
+  to the slot when every path loads its target from that slot. The import then gives the name, the declaration, the
+  library contract and the fact that it does not return. Only slots that nobody but the loader writes count: a pointer
+  variable of the program that starts with the address of an import stays an indirect call. A jump ends the function
+  only when the frame is gone in front of it. Suite: `import_slots`.
 - **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`.
   `deriveRemovedArguments` reads `n` from every return; a jump to another function counts as the return of that
   function, and returns that disagree prove nothing. `addCalleeCleanup` moves the stack pointer up behind each
   direct call to such a function; behind a protected call that is in the next block, because a landing pad starts
   with the frame of the call. Indirect calls and imports are not corrected: a `stdcall` import (WinAPI) still
-  needs manual care, even with a declared `stdcall32` prototype.
+  needs manual care, even with a declared `stdcall32` prototype. This holds for a call through a slot as well.
 - **Results that are passed on.** A function can return the result of its last call without naming the result
-  register. If its prototype declares a result, that register is followed all the same.
+  register. If its prototype declares a result, or if it has no prototype, that register is followed all the same.
 - **Interior pointers.** A relocation that points strictly inside one `.eh_frame` range is a label, not
-  a function, unless a symbol or a direct call also names it.
+  a function, unless a symbol or a direct call also names it. A file without unwind ranges has no such proof. There a
+  relocated address that nothing calls is a label when it belongs to a table that an indirect jump inside a function
+  loads its target from, or when the code at the address cannot be entered by a call: it uses a register that no
+  caller fills, or it returns from a frame it did not make. The jump can get the address of the table on several ways or
+  from the frame. A table ends where the code names another address in the data; a step on the way to an address, such
+  as the page that `adrp` gives, names nothing. What a label calls is a function, also when that call does not return
+  and data follows it.
 
 Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `callee_cleanup`, `memory_trace`,
-`invalidation` (a callee stops returning, undo, reopen), `semantic_differential`.
+`import_slots`, `invalidation` (a callee stops returning, undo, reopen), `semantic_differential`.
+
+## Functions that only their address leads to
+
+Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suite: `address_entries`.
+
+A callback, a handler or an entry of a table has no caller in the image. When no symbol, unwind entry or debug record
+names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in two
+places: values that known code computes and stores, passes, returns or compares (origin `address`), and words that the
+loader corrects (origin `relocation`). An address becomes a function when all of this holds:
+
+1. In an image that the loader can move, the value follows the image: it comes from the program counter or from a
+   corrected word. A plain number counts only in an image with a fixed address. The address behind a call, which many
+   machines keep in a register, does not count.
+2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range.
+3. The code there decodes to its end, does not run into the start or the middle of another function and ends with a
+   return, a tail jump, a call that does not return or an endless loop.
+4. Nothing in the code contradicts an entry by a call: it uses no register that no caller fills, reads no condition
+   that nobody set and returns only from the frame it made.
+
+What such a function calls is followed in the same way, so the search repeats until nothing is added. A function found
+like this stays a candidate: `functions` marks it, and its details name the instruction or the word that led to it. A
+patch that removes the address removes the function.
+
+Not found:
+
+- pointer tables in images without relocations, because a word of data proves nothing there;
+- a function that only a tail call reaches and whose bytes another function already covers, and one that itself ends
+  with a jump to such bytes, for example to a piece that the linker put between Thumb code and an import (BLK-28);
+- on 32-bit x86 without optimization, addresses that are counted from an image base kept on the stack, when a call
+  stands between the two.
 
 ## Storage of declared types
 
@@ -216,14 +311,14 @@ Undefined bits hold noise. It covers `-O0` and `-O2` of every convention below.
 
 | Convention | Declared types | Without a declaration |
 | --- | --- | --- |
-| `aapcs64` (little and big endian) | scalars, HFAs, aggregates in registers, on the stack and by reference, `x8` result | `x0`-`x7`, `v0`-`v7`, result in `x0` |
-| `sysv64` | scalars, INTEGER/SSE eightbytes including arrays, MEMORY class, hidden result | `rdi`...`r9`, `xmm0`-`xmm7`, result in `rax` |
-| `windows64` | scalars, 1/2/4/8-byte aggregates, by-reference aggregates, shadow space | `rcx`, `rdx`, `r8`, `r9`, `xmm0`-`xmm3`, result in `rax` |
+| `aapcs64` (little and big endian) | scalars, HFAs, aggregates in registers, on the stack and by reference, `x8` result | `x0`-`x7`, `v0`-`v7`, result in `x0` or `v0` |
+| `sysv64` | scalars, INTEGER/SSE eightbytes including arrays, MEMORY class, hidden result | `rdi`...`r9`, `xmm0`-`xmm7`, result in `rax` or `xmm0` |
+| `windows64` | scalars, 1/2/4/8-byte aggregates, by-reference aggregates, shadow space | `rcx`, `rdx`, `r8`, `r9`, `xmm0`-`xmm3`, result in `rax` or `xmm0` |
 | `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result; an x87 result is refused | stack words the callee loads |
 | `clang-local32`, `gcc-local32` | scalars in `ecx`, `edx` or `eax`, `edx`, `ecx` and in `xmm0`-`xmm2` | the same, for functions of the image |
 | `aapcs32` | scalars, aligned pairs, aggregates split between registers and stack | `r0`-`r3`, result in `r0` |
-| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0`; `s0`-`s15` are only announced |
-| `riscv32`, `riscv64`, `f` and `d` variants | scalars, mixed aggregates, NaN boxing, split pairs | `a0`-`a7`, result in `a0` |
+| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0` or `d0`; arguments in `s0`-`s15` are only announced |
+| `riscv32`, `riscv64`, `f` and `d` variants | scalars, mixed aggregates, NaN boxing, split pairs | `a0`-`a7`, result in `a0` or `fa0` |
 
 An ELF header that declares its float convention (RISC-V flags, ARM EABI5 hard float) selects the
 convention for declarations that name none. Types use natural alignment, so a 32-bit x86 Linux structure

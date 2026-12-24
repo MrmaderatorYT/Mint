@@ -1,0 +1,460 @@
+#include "mint/analysis/function_result.h"
+
+#include <algorithm>
+#include <map>
+#include <optional>
+
+#include "mint/analysis/abi_model.h"
+#include "mint/analysis/kept_registers.h"
+#include "mint/ir/memory_model.h"
+#include "mint/ir/registers.h"
+#include "mint/ssa/ssa_reduce.h"
+
+namespace mint {
+namespace {
+
+constexpr u32 kFromCaller = ~u32{0};
+constexpr u8 kAnyWidth = 1;  // A scalar, and the code does not say how wide it is.
+constexpr size_t kMaxFunctions = 64;  // Functions one result is followed through.
+
+bool isCall(MintOp op) { return op == MintOp::kCall || op == MintOp::kCallInd; }
+
+class Evidence {
+public:
+    Evidence(const SsaFunction& function, const Varnode& integer, const Varnode& floating)
+        : f_(function), integer_(integer), floating_(floating),
+          integerBit_(keptRegisterBit(function.arch, function.windowsAbi, integer)),
+          floatingBit_(keptRegisterBit(function.arch, function.windowsAbi, floating)),
+          x86_(function.arch == Arch::kX86_64 || function.arch == Arch::kX86_32) {}
+
+    ResultEvidence collect() {
+        findBlocks();
+        findReaders();
+        for (const SsaInsn& insn : f_.insns) {
+            if (insn.dead || !live(insn.block)) continue;
+            if (insn.op == MintOp::kTailCall) out_.tails.push_back(exit(static_cast<u32>(&insn - f_.insns.data())));
+            if (insn.op == MintOp::kBranchInd) out_.open |= !insn.targetsProven;
+            if (insn.op == MintOp::kBranch || insn.op == MintOp::kCondBranch) out_.open |= !memory::internalBranch(f_, insn);
+        }
+        for (u32 at = 0; at < f_.blocks.size(); ++at) {
+            const SsaBlock& block = f_.blocks[at];
+            if (!live(at) || !block.successors.empty() || block.insnCount == 0) continue;
+            const u32 last = block.firstInsn + block.insnCount - 1;
+            if (runsOn(f_.insns[last].op)) out_.tails.push_back({last, block.end});
+        }
+        std::vector<Range> way;
+        out_.separate = floating_.valid();
+        if (out_.separate) {
+            const std::vector<u32> writers = lastWrites(floating_, &way);
+            std::vector<SsaId> behind;
+            for (u32 index : writers) if (index != kFromCaller && floating(index, way))
+                for (SsaId id : f_.insns[f_.values[source(f_.insns[index].dest)].defIndex].use) behind.push_back(id);
+            // A path that leaves the register alone has no result there either.
+            if (std::count(writers.begin(), writers.end(), kFromCaller) && !entryRead(floating_)) out_.floatingCalls.clear();
+            out_.floatingCalls.insert(out_.floatingCalls.end(), saved_.begin(), saved_.end());
+            // The address such a value was loaded from is no second result.
+            read(std::move(behind));
+        }
+        for (u32 index : lastWrites(integer_, &way)) integer(index);
+        // Code that is not known can use an argument, too.
+        out_.absent = guarded_ || (callers_ && !carriesArgument() && !(out_.open && f_.arch != Arch::kX86_64));
+        if (f_.arch == Arch::kX86_32) for (u32 index : lastWrites({}, &way)) {
+            if (index == kFromCaller) continue;
+            if (isCall(f_.insns[index].op)) { out_.floatingCalls.push_back(exit(index)); continue; }
+            // `fld` can leave the result on the x87 stack, which has no model. Then `eax` says nothing.
+            out_ = {};
+            out_.open = true;
+            break;
+        }
+        return std::move(out_);
+    }
+
+private:
+    struct Range { u32 first, end; };  // Instructions of one block.
+
+    bool live(u32 block) const { return block < live_.size() && live_[block] != 0; }
+    SsaId source(SsaId id) const {
+        static const std::vector<bool> none;
+        return copySource(f_, id, none);
+    }
+    bool read(SsaId id) const { return id < read_.size() && read_[id] != 0; }
+    ResultEvidence::Exit exit(u32 index) const {
+        const SsaInsn& insn = f_.insns[index];
+        const SsaId target = insn.op == MintOp::kCallInd ? kNoValue : insn.use[0];
+        if (target >= f_.values.size() || f_.values[target].def != SsaDef::kConstant) return {index, kNoAddress};
+        return {index, f_.values[target].storage.offset};
+    }
+
+    void findBlocks() {
+        live_.assign(f_.blocks.size(), 0);
+        if (live_.empty()) return;
+        live_[0] = 1;
+        std::vector<u32> pending{0};
+        while (!pending.empty()) {
+            const SsaBlock& block = f_.blocks[pending.back()];
+            pending.pop_back();
+            const auto go = [&](u32 next) {
+                if (next >= live_.size() || live_[next]) return;
+                live_[next] = 1;
+                pending.push_back(next);
+            };
+            for (u32 next : block.successors) go(next);
+            for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) go(edge.target);
+        }
+    }
+
+    /// Marks what an effect of the function depends on. That a value is returned does not count.
+    void findReaders() {
+        read_.assign(f_.values.size(), 0);
+        std::vector<SsaId> roots;
+        for (const SsaInsn& insn : f_.insns) {
+            if (insn.dead || !live(insn.block)) continue;
+            const bool store = insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
+            if (store || insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad)
+                if (const SsaId at = source(insn.use[0]); at < f_.values.size() && f_.values[at].def == SsaDef::kConstant) places_.push_back(f_.values[at].storage.offset);
+            if (insn.dest != kNoValue && !hasSideEffect(insn.op)) continue;
+            roots.insert(roots.end(), std::begin(insn.use), std::end(insn.use));
+            roots.insert(roots.end(), insn.callInputs.begin(), insn.callInputs.end());
+            if (store) constantUsed(insn.use[1]);
+            for (SsaId id : insn.callInputs) constantUsed(id);
+        }
+        read(std::move(roots));
+    }
+    /// The function reads these values, and what they are computed from.
+    void read(std::vector<SsaId> pending) {
+        while (!pending.empty()) {
+            const SsaId id = pending.back();
+            pending.pop_back();
+            if (id >= read_.size() || read_[id]) continue;
+            read_[id] = 1;
+            const SsaValue& value = f_.values[id];
+            if (value.def == SsaDef::kPhi && value.defIndex < f_.phis.size())
+                for (SsaId argument : f_.phis[value.defIndex].args) {
+                    pending.push_back(argument);
+                    if (value.storage == integer_ || value.storage == floating_) constantUsed(argument);
+                }
+            if (value.def == SsaDef::kInsn && value.defIndex < f_.insns.size() && f_.insns[value.defIndex].dest == id)
+                for (SsaId operand : f_.insns[value.defIndex].use) pending.push_back(operand);
+        }
+    }
+
+    void constantUsed(SsaId id) {
+        id = source(id);
+        if (id < f_.values.size() && f_.values[id].def == SsaDef::kConstant) used_.push_back(f_.values[id].storage);
+    }
+    /// The function also stores or passes this constant, or joins it with a value it reads. So it can
+    /// have used the register for that. The same holds for the upper half of an address, `lui a0, 16`.
+    bool usedConstant(const Varnode& value) const {
+        const auto near = [&](u64 place) { return place - value.offset + 0x1000 < 0x2000; };
+        return (value.offset != 0 && std::any_of(places_.begin(), places_.end(), near)) || std::any_of(used_.begin(), used_.end(), [&](const Varnode& other) {
+            const u8 size = std::min(value.size, other.size);
+            const u64 mask = size >= 8 ? ~u64{0} : (u64{1} << (size * 8)) - 1;
+            return (value.offset & mask) == (other.offset & mask);
+        });
+    }
+
+    bool writes(const SsaInsn& insn, const Varnode& unit) const {
+        // A check stands between the result and the return. It has no result itself.
+        if (insn.op == MintOp::kCall && insn.checks && (!unit.valid() || (insn.kept & (unit == integer_ ? integerBit_ : floatingBit_)) != 0)) return false;
+        // Every convention lets a call destroy its result registers, and nobody knows what an intrinsic writes.
+        if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) return true;
+        return insn.dest < f_.values.size() && f_.values[insn.dest].storage == unit;
+    }
+    /// The last instructions that wrote `unit` in front of each return, and kFromCaller if there is none on a
+    /// path. `way` gets what runs between them and the returns.
+    std::vector<u32> lastWrites(const Varnode& unit, std::vector<Range>* way) const {
+        std::vector<u32> found;
+        way->clear();
+        std::vector<u8> seen(f_.blocks.size());
+        std::vector<std::pair<u32, u32>> pending;  // Block, and the instruction to look in front of.
+        for (u32 at = 0; at < f_.blocks.size(); ++at) {
+            if (!live(at)) continue;
+            const SsaBlock& block = f_.blocks[at];
+            for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount && n < f_.insns.size(); ++n)
+                if (f_.insns[n].op == MintOp::kReturn && !f_.insns[n].dead) pending.push_back({at, n});
+        }
+        while (!pending.empty()) {
+            const auto [at, end] = pending.back();
+            pending.pop_back();
+            const SsaBlock& block = f_.blocks[at];
+            u32 n = end;
+            while (n > block.firstInsn && !writes(f_.insns[n - 1], unit)) --n;
+            way->push_back({n, end});
+            if (n > block.firstInsn) {
+                found.push_back(n - 1);
+                continue;
+            }
+            if (at == 0) found.push_back(kFromCaller);
+            for (u32 previous : block.predecessors) {
+                if (!live(previous) || seen[previous]) continue;
+                seen[previous] = 1;
+                pending.push_back({previous, f_.blocks[previous].firstInsn + f_.blocks[previous].insnCount});
+            }
+        }
+        std::sort(found.begin(), found.end());
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        return found;
+    }
+
+    /// The machine instruction of `index` defines something the rest of the function reads. An x86 division
+    /// leaves the quotient in `rax` also when only the remainder is wanted.
+    bool readElsewhere(u32 index) const {
+        const Address address = f_.insns[index].address;
+        u32 first = index, end = index + 1;
+        while (first > 0 && f_.insns[first - 1].address == address && f_.insns[first - 1].block == f_.insns[index].block) --first;
+        while (end < f_.insns.size() && f_.insns[end].address == address && f_.insns[end].block == f_.insns[index].block) ++end;
+        SsaId stack = kNoValue;
+        for (u32 n = first; n < end; ++n) if (isStackPointer(f_.insns[n].dest)) stack = source(f_.insns[n].dest);
+        for (u32 n = first; n < end; ++n) {
+            const SsaId id = f_.insns[n].dest;
+            if (id < f_.values.size() && source(id) != stack && (read(id) || read(source(id)))) return true;
+        }
+        return false;
+    }
+    bool isStackPointer(SsaId id) const {
+        return x86_ && id < f_.values.size() && f_.values[id].storage.isRegister() && f_.values[id].storage.offset == x86::kRsp;
+    }
+
+    void integer(u32 index) {
+        if (index == kFromCaller) { callers_ = true; return; }
+        const SsaInsn& insn = f_.insns[index];
+        if (isCall(insn.op)) { out_.calls.push_back(exit(index)); return; }
+        if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) { out_.written = true; return; }
+        const SsaId id = source(insn.dest);
+        const SsaValue& value = f_.values[id];
+        if (value.def == SsaDef::kConstant) {
+            (usedConstant(value.storage) ? out_.written : out_.computed) = true;
+        } else if (value.def != SsaDef::kInsn || f_.insns[value.defIndex].address != insn.address) {
+            out_.moved = true;
+        } else if (restoresCaller(index, id)) {
+            callers_ = true;
+        } else if (guardsFrame(id)) {
+            guarded_ = true;
+        } else {
+            (readElsewhere(index) ? out_.written : out_.computed) = true;
+        }
+    }
+
+    /// An address in the frame of this function.
+    const MemoryAddress* place(SsaId address) {
+        if (addresses_.empty() && !memory::addressFacts(f_, &addresses_).ok()) return nullptr;
+        if (address >= addresses_.size() || addresses_[address].kind != MemoryBaseKind::kEntryStack) return nullptr;
+        return &addresses_[address];
+    }
+
+    /// The number that guards the stack frame. Windows mixes it with the address of the frame in front of the
+    /// body, Linux compares it with a word of the thread behind the body. A function without a result can
+    /// use its register for that.
+    bool guardsFrame(SsaId id) {
+        const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
+        if (!x86_ || insn.dest != id || (insn.op != MintOp::kXor && insn.op != MintOp::kSub)) return false;
+        const auto thread = [&](SsaId value) {
+            value = source(value);
+            if (value >= f_.values.size() || f_.values[value].def != SsaDef::kInsn || f_.insns[f_.values[value].defIndex].op != MintOp::kLoad) return false;
+            const SsaValue& at = f_.values[source(f_.insns[f_.values[value].defIndex].use[0])];
+            if (at.def != SsaDef::kInsn || f_.insns[at.defIndex].op != MintOp::kAdd) return false;
+            const SsaValue& base = f_.values[source(f_.insns[at.defIndex].use[0])];
+            const SsaValue& offset = f_.values[source(f_.insns[at.defIndex].use[1])];
+            return base.def == SsaDef::kEntry && (base.storage.offset == x86::kFsBase || base.storage.offset == x86::kGsBase) &&
+                   offset.def == SsaDef::kConstant && offset.storage.offset == (f_.arch == Arch::kX86_64 ? 0x28u : 0x14u);
+        };
+        return std::any_of(std::begin(insn.use), std::begin(insn.use) + 2, [&](SsaId use) {
+            return thread(use) || (insn.op == MintOp::kXor && (isStackPointer(use) || place(use) != nullptr));
+        });
+    }
+
+    /// Clang removes an alignment word from the stack with `pop rax` when `rax` holds no result. The word is
+    /// the one that `push rax` made room for, whatever else was stored there since.
+    bool restoresCaller(u32 index, SsaId id) {
+        const SsaInsn& load = f_.insns[f_.values[id].defIndex];
+        if (!x86_ || load.op != MintOp::kLoad || load.dest != id) return false;
+        const auto sameInstruction = [&](const SsaInsn& other) { return other.address == load.address && isStackPointer(other.dest); };
+        const auto near = f_.insns.begin() + index;
+        if (!std::any_of(near - std::min<std::ptrdiff_t>(index, 8), near + std::min<std::ptrdiff_t>(f_.insns.end() - near, 8), sameInstruction)) return false;
+        const MemoryAddress* slot = place(load.use[0]);
+        return slot != nullptr && std::any_of(f_.insns.begin(), f_.insns.end(), [&](const SsaInsn& store) {
+            if (store.op != MintOp::kStore || store.dead) return false;
+            const SsaId saved = source(store.use[1]);
+            if (saved >= f_.values.size() || f_.values[saved].def != SsaDef::kEntry || f_.values[saved].storage != integer_) return false;
+            const MemoryAddress* at = place(store.use[0]);
+            return at != nullptr && at->offset == slot->offset;
+        });
+    }
+
+    bool entryRead(const Varnode& unit) const {
+        for (SsaId id = 0; id < f_.values.size(); ++id)
+            if (f_.values[id].def == SsaDef::kEntry && f_.values[id].storage == unit && read(id)) return true;
+        return false;
+    }
+    /// What the caller had in the result register can be the first argument, and returning that is a result.
+    /// Nothing says so, but the use of any argument shows that the function has one.
+    bool carriesArgument() const {
+        if (f_.arch == Arch::kX86_64) return false;
+        if (f_.arch == Arch::kX86_32) return entryRead(integer_);
+        std::vector<AbiSlotLayout> slots;
+        if (!abiArgumentSlots(f_.arch, {}, &slots).ok()) return true;
+        return std::any_of(slots.begin(), slots.end(), [&](const AbiSlotLayout& slot) {
+            return slot.kind == AbiStorageKind::kRegister && !slot.floating && entryRead(Varnode::reg(slot.offset, slot.width));
+        });
+    }
+
+    /// `id` is a scalar out of the register that the call at `index` left.
+    bool comesFrom(SsaId id, u32 index) const {
+        for (unsigned step = 0; step < 8; ++step) {
+            id = source(id);
+            if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return false;
+            const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
+            if (f_.values[id].defIndex == index) return f_.values[id].storage == floating_;
+            if (insn.op != MintOp::kTrunc && insn.op != MintOp::kVectorExtract) return false;
+            id = insn.use[0];
+        }
+        return false;
+    }
+    /// True when the instruction computes such a result.
+    bool floating(u32 index, const std::vector<Range>& way) {
+        const SsaInsn& insn = f_.insns[index];
+        if (isCall(insn.op)) {
+            // `p->x = g()` leaves the value in the register too. Nearly always that is all it does.
+            for (const Range& range : way) for (u32 n = range.first; n < range.end; ++n) {
+                const SsaInsn& store = f_.insns[n];
+                if ((store.op == MintOp::kStore || store.op == MintOp::kVectorStore) && !store.dead && comesFrom(store.use[1], index)) return false;
+            }
+            out_.floatingCalls.push_back(exit(index));
+            return false;
+        }
+        if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) return false;
+        const SsaValue& value = f_.values[source(insn.dest)];
+        const bool here = value.def == SsaDef::kInsn && f_.insns[value.defIndex].address == insn.address;
+        if (value.def == SsaDef::kConstant ? usedConstant(value.storage) : here && readElsewhere(index)) return false;
+        std::vector<SsaId> seen;
+        const u8 bytes = scalar(insn.dest, &seen);
+        out_.floating = std::max(out_.floating, bytes != 0 ? bytes : f_.values[insn.dest].storage.size);
+        return value.def == SsaDef::kInsn;
+    }
+    /// The part of a whole register that other instructions read.
+    u8 readPart(SsaId id) const {
+        u8 width = kAnyWidth;
+        for (const SsaInsn& insn : f_.insns)
+            if (insn.op == MintOp::kTrunc && !insn.dead && insn.dest < f_.values.size() && source(insn.use[0]) == id) width = std::max(width, f_.values[insn.dest].storage.size);
+        return width;
+    }
+    /// Bytes of the scalar in a floating-point register, or zero when it holds a vector.
+    u8 scalar(SsaId id, std::vector<SsaId>* seen) {
+        id = source(id);
+        if (id >= f_.values.size() || seen->size() >= 64) return 0;
+        if (std::find(seen->begin(), seen->end(), id) != seen->end()) return kAnyWidth;
+        seen->push_back(id);
+        const SsaValue& value = f_.values[id];
+        if (value.def == SsaDef::kEntry) return readPart(id);
+        if (value.def == SsaDef::kConstant) return value.storage.offset == 0 ? kAnyWidth : value.storage.offset >> 32 ? 8 : 4;
+        if (value.def == SsaDef::kPhi) {
+            u8 width = kAnyWidth;
+            for (SsaId argument : f_.phis[value.defIndex].args) {
+                const u8 one = scalar(argument, seen);
+                if (one == 0) return 0;
+                width = std::max(width, one);
+            }
+            return width;
+        }
+        const SsaInsn& insn = f_.insns[value.defIndex];
+        if (insn.dest != id) {
+            if (!isCall(insn.op)) return 0;
+            saved_.push_back(exit(value.defIndex));
+            return readPart(id);
+        }
+        const auto part = [&](SsaId operand) -> u8 {
+            const u8 size = operand < f_.values.size() ? f_.values[operand].storage.size : u8(0);
+            return size == 4 || size == 8 ? size : 0;
+        };
+        const auto constant = [&](SsaId operand, u64 expected) {
+            operand = source(operand);
+            return operand < f_.values.size() && f_.values[operand].def == SsaDef::kConstant && f_.values[operand].storage.offset == expected;
+        };
+        if (insn.op == MintOp::kZeroExt) return part(insn.use[0]);
+        if (insn.op == MintOp::kVectorInsert) {
+            // Two words can be the halves of one double, as `vmov d0, r0, r1` writes them.
+            const u8 lane = part(insn.use[1]);
+            return constant(insn.use[2], 0) ? lane : lane == 4 && constant(insn.use[2], 1) ? 8 : 0;
+        }
+        if (value.storage.size != 8) return 0;
+        // RISC-V fills the upper half of the register with ones around a float.
+        return insn.op == MintOp::kOr && (constant(insn.use[0], ~u64{0} << 32) || constant(insn.use[1], ~u64{0} << 32)) ? 4 : 8;
+    }
+
+    const SsaFunction& f_;
+    const Varnode integer_, floating_;
+    const u64 integerBit_, floatingBit_;  // In the masks of kept registers.
+    const bool x86_;
+    ResultEvidence out_;
+    bool callers_ = false;            // A path leaves what the caller had in the integer register.
+    bool guarded_ = false;            // A path leaves the guard of the stack frame there.
+    std::vector<u8> live_, read_;     // By block and by value.
+    std::vector<ResultEvidence::Exit> saved_;  // Calls that a moved floating-point value comes from.
+    std::vector<Varnode> used_;       // Constants the function itself can have read from a register.
+    std::vector<u64> places_;         // Constant addresses it loads from or stores to.
+    std::vector<MemoryAddress> addresses_;
+};
+
+/// The result of one function. There is no answer for one that is being asked about already.
+using Answer = std::function<std::optional<ResultKind>(Address)>;
+
+/// resultKind(), and no answer when all of it depends on such functions.
+std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer& callee) {
+    if (evidence.computed) return ResultKind::kInteger;
+    // Elsewhere such a value is in an integer register, or on the x87 stack, which has no model.
+    const auto ask = [&](const ResultEvidence::Exit& exit) {
+        const std::optional<ResultKind> kind = callee(exit.target);
+        return kind && floatingBytes(*kind) != 0 && !evidence.separate ? ResultKind::kUnknown : kind;
+    };
+    u8 floating = evidence.floating;
+    bool hidden = false;
+    for (const auto* exits : {&evidence.floatingCalls, &evidence.tails}) for (const auto& exit : *exits) {
+        const ResultKind kind = ask(exit).value_or(ResultKind::kNone);
+        floating = std::max(floating, floatingBytes(kind));
+        hidden |= kind == ResultKind::kUnknown && !evidence.separate && exits == &evidence.floatingCalls;
+    }
+    // A copy of a whole register does not say how wide the number is. Then the other ways do, and a `double` is most likely.
+    if (floating != 0) return floating == 4 ? ResultKind::kFloat : floating == 16 ? ResultKind::kVector : ResultKind::kDouble;
+    if (evidence.moved) return ResultKind::kInteger;
+    bool nothing = evidence.absent, some = evidence.written, unknown = evidence.open || hidden, circle = false;
+    for (const auto* exits : {&evidence.calls, &evidence.tails}) for (const auto& exit : *exits) {
+        const std::optional<ResultKind> kind = ask(exit);
+        nothing |= kind == ResultKind::kNone;
+        some |= kind == ResultKind::kInteger;
+        unknown |= kind == ResultKind::kUnknown;
+        circle |= !kind;
+    }
+    // One way back to the caller without a value is enough. What the others leave is scratch data then.
+    if (nothing && !hidden) return ResultKind::kNone;
+    if (some) return ResultKind::kInteger;
+    if (unknown) return ResultKind::kUnknown;
+    return circle && !nothing ? std::nullopt : std::optional(ResultKind::kNone);
+}
+
+}  // namespace
+
+ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating) {
+    const std::vector<Varnode> registers = abiResultRegisters(function.arch);
+    if (registers.empty() || function.blocks.empty()) return {};
+    return Evidence(function, registers.front(), floating).collect();
+}
+
+ResultKind resultKind(const ResultEvidence& evidence, const std::function<ResultKind(Address)>& callee) {
+    return combined(evidence, callee).value_or(ResultKind::kNone);
+}
+
+ResultKind resolveResult(Address function, const std::function<ResultSource(Address)>& sources) {
+    std::map<Address, std::optional<ResultKind>> known;
+    const Answer follow = [&](Address at) -> std::optional<ResultKind> {
+        if (at == kNoAddress) return ResultKind::kUnknown;
+        // A function that ends by calling itself says nothing about its result there.
+        const auto [entry, added] = known.emplace(at, std::nullopt);
+        if (!added) return entry->second;
+        if (known.size() > kMaxFunctions) return entry->second = ResultKind::kUnknown;
+        const ResultSource source = sources(at);
+        return entry->second = source.code != nullptr ? combined(*source.code, follow) : source.declared;
+    };
+    return follow(function).value_or(ResultKind::kNone);
+}
+
+}  // namespace mint

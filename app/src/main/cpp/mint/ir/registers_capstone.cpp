@@ -150,11 +150,8 @@ Varnode x86Register(unsigned reg) {
         case X86_REG_RIP: return Varnode::reg(x86::kRip, 8);
         case X86_REG_EIP:return Varnode::reg(x86::kRip,4);
 
-        // Segment registers stand in for their bases. Only fs and gs have a base
-        // that matters in 64-bit mode, and fs is where the thread pointer lives —
-        // stack guards and a good deal of anti-debug code read through it.
-        case X86_REG_FS: return Varnode::reg(x86::kFsBase, 8);
-        case X86_REG_GS: return Varnode::reg(x86::kGsBase, 8);
+        // No case for FS and GS: an instruction that names one reads its selector. The
+        // base takes part in the address of a memory operand only.
 
         default: break;
     }

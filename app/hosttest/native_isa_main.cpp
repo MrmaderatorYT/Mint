@@ -57,6 +57,9 @@ void run(Arch architecture, const std::vector<u8>& bytes, u64 expected, const st
     } else if (architecture == Arch::kRiscV32 || architecture == Arch::kRiscV64) {
         emulator.state().setRegister(riscv::kXn(1), 0x8000, width);
         emulator.state().setRegister(riscv::kSp, 0x4000, width);
+    } else if (architecture == Arch::kX86_32 || architecture == Arch::kX86_64) {
+        emulator.state().setRegister(x86::kRsp, 0x4000, width);
+        emulator.state().memory().write(0x4000, InterpValue::concrete(0x8000, width), width);
     }
     if (initialize) initialize(emulator.state());
     InterpResult result;
@@ -116,6 +119,71 @@ void armContracts() {
     }
     run(Arch::kArm32,words({0xe1a00110,0xe12fff1e}),0,"ARM register shift over width",[](InterpState& s){s.setRegister(arm32::kRn(0),7,4);s.setRegister(arm32::kRn(1),33,4);});
     run(Arch::kThumb,halves({0xa001,0x4770}),0x1008,"Thumb ADR aligned PC value");
+}
+
+// The address of every form of a memory operand (BLK-24). RDX, RSI and RDI have bits that 32-bit addressing drops.
+void x86Operands() {
+    static constexpr u64 kFs = 0x700000, kGs = 0x710000, kMarker = 0x44332211;
+    const auto setup = [](u64 address) {
+        return [=](InterpState& s) {
+            const u8 word = s.arch() == Arch::kX86_32 ? 4 : 8;
+            const std::pair<u64, u64> registers[] = {{x86::kRbx, word == 4 ? 0x12345000 : 0x5000}, {x86::kRcx, 0x10}, {x86::kRdx, 0x300000020}, {x86::kRsi, 0x500005100},
+                                                     {x86::kRdi, 0x9ffffff00}, {x86::kFsBase, kFs}, {x86::kGsBase, kGs}};
+            for (const auto& [reg, value] : registers) s.setRegister(reg, word == 4 ? value & 0xffffffff : value, word);
+            s.memory().write(address, InterpValue::concrete(kMarker, 4), 4);
+        };
+    };
+    struct Form { const char* name; std::vector<u8> bytes; u64 address; };
+    const auto load = [&](Arch arch, const Form& form) {
+        auto bytes = form.bytes;
+        bytes.push_back(0xc3);
+        run(arch, bytes, kMarker, std::string("x86 mov eax, ") + form.name, setup(form.address));
+    };
+    for (const Form& form : std::vector<Form>{
+             {"[rbx+riz*1]", {0x8b, 0x04, 0x23}, 0x5000}, {"[rbx+riz*8]", {0x8b, 0x04, 0xe3}, 0x5000}, {"[rbx+riz*1+0x10]", {0x8b, 0x44, 0x23, 0x10}, 0x5010},
+             {"[rbx+rcx*8]", {0x8b, 0x04, 0xcb}, 0x5080}, {"[rcx*8+0x5000]", {0x8b, 0x04, 0xcd, 0, 0x50, 0, 0}, 0x5080}, {"[0x5000]", {0x8b, 0x04, 0x25, 0, 0x50, 0, 0}, 0x5000},
+             {"[0xffffffffffffffe0]", {0x8b, 0x04, 0x25, 0xe0, 0xff, 0xff, 0xff}, 0xffffffffffffffe0}, {"[rip+0x100]", {0x8b, 0x05, 0, 1, 0, 0}, 0x1106},
+             {"[esi]", {0x67, 0x8b, 0x06}, 0x5100}, {"[esi+eiz*1]", {0x67, 0x8b, 0x04, 0x26}, 0x5100}, {"[esi+edx*4]", {0x67, 0x8b, 0x04, 0x96}, 0x5180},
+             {"[edx*4+0x5000]", {0x67, 0x8b, 0x04, 0x95, 0, 0x50, 0, 0}, 0x5080}, {"[edi+0x5200], over the end", {0x67, 0x8b, 0x87, 0, 0x52, 0, 0}, 0x5100},
+             {"[edi+esi], over the end", {0x67, 0x8b, 0x04, 0x37}, 0x5000}, {"[0xffffffe0]", {0x67, 0x8b, 0x04, 0x25, 0xe0, 0xff, 0xff, 0xff}, 0xffffffe0},
+             {"[eip+0x100]", {0x67, 0x8b, 0x05, 0, 1, 0, 0}, 0x1107}, {"fs:[0x28]", {0x64, 0x8b, 0x04, 0x25, 0x28, 0, 0, 0}, kFs + 0x28},
+             {"fs:[-0x20]", {0x64, 0x8b, 0x04, 0x25, 0xe0, 0xff, 0xff, 0xff}, kFs - 0x20}, {"gs:[0]", {0x65, 0x8b, 0x04, 0x25, 0, 0, 0, 0}, kGs},
+             {"gs:[rbx+rcx*8]", {0x65, 0x8b, 0x04, 0xcb}, kGs + 0x5080}, {"fs:[rbx+8]", {0x64, 0x8b, 0x43, 0x08}, kFs + 0x5008},
+             {"gs:[edx*8+0x1480]", {0x65, 0x67, 0x8b, 0x04, 0xd5, 0x80, 0x14, 0, 0}, kGs + 0x1580}, {"gs:[esi]", {0x65, 0x67, 0x8b, 0x06}, kGs + 0x5100},
+             {"fs:[edi+0x5200], over the end", {0x64, 0x67, 0x8b, 0x87, 0, 0x52, 0, 0}, kFs + 0x5100}, {"ds:[rbx]", {0x3e, 0x8b, 0x03}, 0x5000}, {"cs:[rbx]", {0x2e, 0x8b, 0x03}, 0x5000}})
+        load(Arch::kX86_64, form);
+    for (const Form& form : std::vector<Form>{
+             {"[ebx+eiz*1+0x10] in 32-bit code", {0x8b, 0x44, 0x23, 0x10}, 0x12345010}, {"fs:[0] in 32-bit code", {0x64, 0xa1, 0, 0, 0, 0}, kFs},
+             {"gs:[0x14] in 32-bit code", {0x65, 0xa1, 0x14, 0, 0, 0}, kGs + 0x14}, {"es:[ebx]", {0x26, 0x8b, 0x03}, 0x12345000}, {"[bx]", {0x67, 0x8b, 0x07}, 0x5000},
+             {"[bx+di+0x5200], over the end", {0x67, 0x8b, 0x81, 0, 0x52}, 0xa100}, {"[0x5000] of 16 bits", {0x67, 0x8b, 0x06, 0, 0x50}, 0x5000}, {"fs:[bx]", {0x64, 0x67, 0x8b, 0x07}, kFs + 0x5000}})
+        load(Arch::kX86_32, form);
+
+    // Written with one form and read with a plain one.
+    const auto store = [&](const char* name, std::vector<u8> bytes, u32 address) {
+        for (u8 byte : {0x8b, 0x04, 0x25}) bytes.push_back(byte);
+        for (unsigned n = 0; n < 4; ++n) bytes.push_back(static_cast<u8>(address >> (n * 8)));
+        bytes.push_back(0xc3);
+        run(Arch::kX86_64, bytes, 0x20, std::string("x86 mov ") + name + ", edx", setup(address));
+    };
+    store("[rbx+riz*8]", {0x89, 0x14, 0xe3}, 0x5000); store("[esi]", {0x67, 0x89, 0x16}, 0x5100); store("[edi+0x5200]", {0x67, 0x89, 0x97, 0, 0x52, 0, 0}, 0x5100);
+    store("fs:[0x28]", {0x64, 0x89, 0x14, 0x25, 0x28, 0, 0, 0}, kFs + 0x28); store("gs:[esi]", {0x65, 0x67, 0x89, 0x16}, kGs + 0x5100);
+
+    // `lea` keeps the offset: no segment takes part.
+    const auto computed = [&](const char* name, const std::vector<u8>& bytes, u64 value) { run(Arch::kX86_64, bytes, value, std::string("x86 lea ") + name, setup(0x5000)); };
+    computed("rax, [rbx+riz*8]", {0x48, 0x8d, 0x04, 0xe3, 0xc3}, 0x5000); computed("eax, [edi+1]", {0x67, 0x8d, 0x47, 0x01, 0xc3}, 0xffffff01);
+    computed("rax, [edi+esi]", {0x67, 0x48, 0x8d, 0x04, 0x37, 0xc3}, 0x5000); computed("rax, fs:[rbx+8]", {0x64, 0x48, 0x8d, 0x43, 0x08, 0xc3}, 0x5008);
+    computed("eax, [rdi+rsi]", {0x8d, 0x04, 0x37, 0xc3}, 0x5000); computed("rax, [rdi+rsi]", {0x48, 0x8d, 0x04, 0x37, 0xc3}, 0xf00005000);
+
+    // No model: one marked instruction, and IR that the verifier accepts.
+    for (const auto& [name, bytes] : std::vector<std::pair<const char*, std::vector<u8>>>{
+             {"scasb [edi]", {0x67, 0xae}}, {"fnstenv", {0xd9, 0x74, 0x24, 0xe0}}, {"fldenv", {0xd9, 0x64, 0x24, 0xe0}}, {"fnsave", {0xdd, 0x37}}, {"frstor", {0xdd, 0x27}},
+             {"fxsave", {0x0f, 0xae, 0x07}}, {"fxrstor", {0x0f, 0xae, 0x0f}}, {"xsave", {0x0f, 0xae, 0x27}}, {"stmxcsr", {0x0f, 0xae, 0x1f}}, {"fnstcw", {0xd9, 0x3f}},
+             {"fld tbyte", {0xdb, 0x2f}}, {"fstp tbyte", {0xdb, 0x3f}}, {"cmpxchg16b", {0xf0, 0x48, 0x0f, 0xc7, 0x0f}}, {"vmovups ymm", {0xc5, 0xfc, 0x10, 0x07}},
+             {"vmovups zmm", {0x62, 0xf1, 0x7c, 0x48, 0x10, 0x07}}, {"mov eax, fs", {0x8c, 0xe0}}, {"mov fs, eax", {0x8e, 0xe0}}, {"push fs", {0x0f, 0xa0}}, {"pop gs", {0x0f, 0xa9}}}) {
+        auto code = bytes;
+        code.push_back(0xc3);
+        run(Arch::kX86_64, code, 0, std::string("x86 ") + name, setup(0x5000), 1);
+    }
 }
 
 void riscvContracts(Arch architecture) {
@@ -240,6 +308,7 @@ void riscvLinkAlias(Arch architecture) {
 }
 int main(){
     armContracts(); armConditionalCall(Arch::kArm32); armConditionalCall(Arch::kThumb);
+    x86Operands();
     for (Arch arch : {Arch::kRiscV32, Arch::kRiscV64}) { riscvContracts(arch); riscvBitManipulation(arch); riscvLinkAlias(arch); }
     std::cout<<"Native ISA lift/execute/decompile contracts: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;

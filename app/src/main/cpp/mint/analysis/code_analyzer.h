@@ -6,6 +6,8 @@
 #include <unordered_set>
 #include <vector>
 #include <map>
+#include <set>
+#include <utility>
 
 #include "mint/analysis/cfg.h"
 #include "mint/analysis/code_map.h"
@@ -128,6 +130,20 @@ public:
     /// Derived SSA evidence. Cache restore re-proves it from current bytes;
     /// only complete sites contribute actual CFG edges or discovered callees.
     const std::map<Address, IndirectFlowReport>& indirectFlowReports() const { return indirectFlowReports_; }
+    /// Why an address is taken for a function that no symbol, call or unwind entry names.
+    struct AddressEvidence {
+        Address pointer = 0;  ///< The address as it is kept, with the Thumb bit.
+        Address site = 0;     ///< The instruction that computes it, or the word of the file that holds it.
+        /// kAddress, kRelocation, or kCallTarget for a call that only a computed goto leads to.
+        FunctionOrigin origin = FunctionOrigin::kAddress;
+    };
+    /// The addresses for which that evidence holds in the current state, by function entry.
+    const std::map<Address, AddressEvidence>& addressEvidence() const { return addressEvidence_; }
+    /// The slot of an import that an indirect call or jump of the function takes its target from on
+    /// every path, or kNoAddress. x86 can name the slot in the instruction; otherwise SSA proves it.
+    Address importSlot(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
+    /// True when the call or jump at `site` ends the running process. See endsOwnProcess().
+    bool endsProcess(Address functionEntry, Address site) const;
 
     struct Stats {
         size_t instructions = 0;
@@ -217,6 +233,11 @@ private:
     /// PE has no list of its import thunks. A jump to one is a tail call, as a jump to a PLT
     /// stub is, so the target becomes a boundary when such a jump is met.
     void noteImportThunk(const ElfImage& image, Address target);
+    /// The name of a function that no symbol, unwind entry or user names.
+    static std::string generatedName(const ElfImage& image, Address entry);
+    /// True for a call of an import that never returns: discovery stops there, because what
+    /// follows may be padding, a PLT or another function.
+    bool callEndsPath(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
     std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const InsnRecord& record);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
@@ -228,8 +249,27 @@ private:
     /// graph and no other code of the function is missing from it.
     bool closedOverIndirectJumps(const Function& function, const IndirectFlowReport& report) const;
     Status analyzeDiscovery(const ElfImage& image, const Options& options,
-                           const std::map<Address, IndirectFlowReport>& proven);
-    static bool sameProvenFlow(const IndirectFlowReport& a, const IndirectFlowReport& b);
+                           const std::map<Address, IndirectFlowReport>& proven,
+                           const std::map<Address, AddressEvidence>& named);
+    /// Repeats discovery until the proofs of indirect flow and the code found agree.
+    Status settleIndirectFlow(const ElfImage& image, const Options& options,
+                              const std::map<Address, AddressEvidence>& named,
+                              std::map<Address, IndirectFlowReport>* proofs,
+                              std::set<std::pair<Address, Address>>* refuted, bool* settled);
+
+    /// Finds the functions that never come back. It depends on the proofs of indirect flow.
+    void deriveEnds(const ElfImage& image);
+    /// True for a function that is here only because of an address somewhere.
+    bool knownByAddressOnly(const Function& function) const;
+    /// Looks for code addresses that known code computes and hands on or that a relocated word of
+    /// the data holds, where no better-founded function is. Each one is kept only when the code
+    /// there reads like a function: it decodes, it leaves the way a call returns, and
+    /// it does not run into the middle of something else. A function of the current state never
+    /// speaks for itself, so the answer for a state is the same however it was reached.
+    /// `labels` gets the places inside a function that a relocation of an ELF file names.
+    Status collectAddressEvidence(const ElfImage& image, const Options& options,
+                                  std::map<Address, AddressEvidence>* evidence, std::set<Address>* labels) const;
+    bool sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const;
     void adoptState(CodeAnalyzer&& state);
 
     Disassembler disassembler_;
@@ -268,6 +308,11 @@ private:
     std::unordered_map<Address, Arch> branchModeHints_;
     std::unordered_map<Address, Arch> instructionArchitectures_;
     std::map<Address, IndirectFlowReport> indirectFlowReports_;
+    std::map<Address, AddressEvidence> addressEvidence_;
+    /// Targets of relocations that a computed goto of a function takes. They are no entries.
+    std::set<Address> labels_;
+    /// Validated extents from unwind tables: an address inside one is a label of that function.
+    std::vector<AddressRange> unwindExtents_;
     /// Per-entry LSDA evidence, keyed by function entry. Captured with the unwind
     /// frames in `collectRoots`, so no path re-parses `.eh_frame` for it.
     std::map<Address, ExceptionEvidence> exceptionEvidence_;

@@ -95,8 +95,10 @@ private:
     std::vector<std::pair<u32, SsaId>> replaced_;
     std::vector<SsaId> entryValues_;  // By variable.
     std::unordered_map<ConstantKey, SsaId, ConstantKeyHash> constants_;
-    /// Variable indices a call destroys — only those the function mentions at all.
+    /// Variable indices a call destroys — only those the function mentions at all — and
+    /// the bits that stand for them in IrInsn::kept.
     std::vector<u32> callerSaved_;
+    std::vector<u64> callerSavedBits_;
     std::vector<u32> intrinsicClobbers_;
     /// Per block one bit for each variable, set when it is live on entry. Phis go only
     /// where a variable is live, which is what keeps the form from filling up with phis
@@ -116,6 +118,8 @@ private:
     SsaId read(const Varnode& node);
     Status collectClobbers();
     const std::vector<u32>& clobbers(MintOp op) const;
+    /// True when `insn` is a call that leaves entry `n` of clobbers() alone.
+    bool keeps(const IrInsn& insn, size_t n) const { return insn.op == MintOp::kCall && (insn.kept & callerSavedBits_[n]) != 0; }
     void computeVariableLiveness();
     void placePhis();
     void materializePhis();
@@ -226,14 +230,18 @@ Status Builder::collectClobbers() {
     // Only registers the function already mentions are worth clobbering: a register
     // never read or written anywhere has no variable, and inventing one would place
     // phis for a value nothing can observe.
-    for (const Varnode& unit : abiCallerSavedRegisters(input_.arch, input_.windowsAbi)) {
+    const std::vector<Varnode> units = abiCallerSavedRegisters(input_.arch, input_.windowsAbi);
+    for (const Varnode& unit : units) {
         // AAPCS64 keeps the low 64 bits of v8 to v15. A caller that follows it never
         // reads the upper halves after a call, so the register survives as a whole.
         if (input_.arch == Arch::kAArch64 && unit.size == 16 &&
             unit.offset >= arm64::kVn(8) && unit.offset <= arm64::kVn(15)) continue;
         const VarKey key{unit.space, unit.offset, unit.size};
         const auto found = variableIds_.find(key);
-        if (found != variableIds_.end()) callerSaved_.push_back(found->second);
+        if (found == variableIds_.end()) continue;
+        const size_t bit = static_cast<size_t>(&unit - units.data());
+        callerSaved_.push_back(found->second);
+        callerSavedBits_.push_back(bit < 64 ? u64{1} << bit : 0);
     }
     if (std::any_of(input_.insns.begin(), input_.insns.end(),
             [](const auto& insn) { return insn.op == MintOp::kIntrinsic; })) {
@@ -307,7 +315,8 @@ void Builder::computeVariableLiveness() {
                 }
             }
             if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) {
-                for (u32 variable : clobbers(insn.op)) mark(killed, variable);
+                const std::vector<u32>& defined = clobbers(insn.op);
+                for (size_t n = 0; n < defined.size(); ++n) if (!keeps(insn, n)) mark(killed, defined[n]);
             }
             if (insn.dest.valid() && !insn.dest.isConstant()) {
                 const u32 variable = variableFor(insn.dest, false);
@@ -548,7 +557,11 @@ void Builder::renameBlock(u32 block) {
         if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) {
             const auto& defined = clobbers(insn.op);
             insn.clobbers.reserve(defined.size());
-            for (u32 variable : defined) {
+            insn.kept = inputInsn.kept;
+            insn.checks = inputInsn.checks;
+            for (size_t n = 0; n < defined.size(); ++n) {
+                if (keeps(inputInsn, n)) continue;
+                const u32 variable = defined[n];
                 const VarKey& key = variables_[variable];
                 const Varnode storage{key.space, key.size, key.offset};
                 const SsaId value = newValue(storage, SsaDef::kInsn, instructionIndex);

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 #include <sys/stat.h>
@@ -313,7 +314,12 @@ bool Session::renderInstruction(Address addr, DecodedInsn* out) {
 }
 
 std::string Session::commentFor(const InsnRecord& record) const {
-    if (!record.hasKnownTarget()) return {};
+    if (!record.hasKnownTarget()) {
+        if (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump) return {};
+        const Function* owner = analyzer_.functionContaining(record.address);
+        const Address slot = owner == nullptr ? kNoAddress : analyzer_.importSlot(image_, owner->entry, record);
+        return slot == kNoAddress ? std::string{} : nameAt(slot);
+    }
     std::string name = nameAt(record.target);
     if (name.empty()) return {};
 
@@ -494,7 +500,7 @@ DecompileReport Session::renderReport(Address address) {
     const auto memoryFunctions = decompilerMemoryFunctions();
     status = decompileIr(
         ir, &result,
-        [this](Address target) { return nameAt(target); },
+        [this](Address target) { return calleeNameAt(target); },
         [this](Address data) { return stringAt(data); },
         [this](Address base) { return offsetTableText(base); },
         [this](Address target) { return prototypeAt(target); },
@@ -525,9 +531,11 @@ DecompileReport Session::renderReport(Address address) {
                 "discovery", DecompileAction::kInspectCfg);
         }
     }
+    std::set<Address> imports;
     if (const auto found = analyzer_.indirectFlowReports().find(function->entry);
         found != analyzer_.indirectFlowReports().end()) {
         for (const auto& site : found->second.sites) {
+            if (site.importSlot != kNoAddress) { imports.insert(site.importSlot); continue; }
             if (!site.complete && !site.reason.empty())
                 result.report.note(found->second.converged ? DecompileStatus::kPartial : DecompileStatus::kBudgetExhausted,
                     (site.call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
@@ -536,6 +544,19 @@ DecompileReport Session::renderReport(Address address) {
         }
     }
     const auto sourceBytes = result.cSource.size();
+    if (!imports.empty()) {
+        constexpr size_t kShown = 32;
+        size_t shown = 0;
+        std::string list;
+        for (const Address slot : imports) {
+            if (++shown > kShown) { list += ", ..."; break; }
+            char place[32];
+            std::snprintf(place, sizeof(place), " (slot 0x%llx)", static_cast<unsigned long long>(slot));
+            list += (list.empty() ? "" : ", ") + nameAt(slot) + place;
+        }
+        size_t at = 0; while ((at = list.find("*/", at)) != std::string::npos) { list.replace(at, 2, "* /"); at += 3; }
+        result.cSource = "/* Imports the loader binds: " + list + ". It decides what these calls reach. */\n" + result.cSource;
+    }
     std::string userComment=program_.get(function->entry,"comment");
     if (!userComment.empty()) {
         size_t at=0; while ((at=userComment.find("*/",at))!=std::string::npos) {userComment.replace(at,2,"* /");at+=3;}
@@ -566,10 +587,8 @@ DecompileReport Session::renderReport(Address address) {
 }
 
 void Session::lowerExits(IrFunction* ir) const {
-    endBlocksAtNoReturnCalls(ir, [this](Address target) {
-        const Function* callee = analyzer_.functionAt(target);
-        return callee != nullptr && callee->noReturn;
-    });
+    bindImports(ir, [&](Address site) { return importSlotAt(ir->entry, site); });
+    endBlocksAtNoReturnCalls(ir, [&](Address target, Address site) { return neverReturns(ir->entry, site, target); });
     const auto removed = [this](Address target) -> u32 {
         const Function* callee = analyzer_.functionAt(target);
         return callee != nullptr ? callee->removedArguments : 0;
@@ -582,7 +601,8 @@ void Session::lowerExits(IrFunction* ir) const {
         return program_.types().resolve(type, layout);
     };
     lowerTailExits(ir, [&](Address target) {
-                       return analyzer_.functionAt(target) != nullptr &&
+                       ImportBinding import;
+                       return (analyzer_.functionAt(target) != nullptr || image_.importBehind(target, &import)) &&
                               tailTransferForwards(ir->arch, ir->byteOrder, caller, prototypeAt(target), layouts);
                    },
                    [&](Address target) {
@@ -590,6 +610,17 @@ void Session::lowerExits(IrFunction* ir) const {
                        return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
                                                                       layouts, &contract).ok();
                    }, removed);
+    unbindJumps(ir);
+}
+
+Address Session::importSlotAt(Address function, Address site) const {
+    const InsnRecord* record = analyzer_.code().find(site);
+    return record == nullptr ? kNoAddress : analyzer_.importSlot(image_, function, *record);
+}
+
+bool Session::neverReturns(Address function, Address site, Address target) const {
+    const Function* callee = analyzer_.functionAt(target);
+    return callee != nullptr ? callee->noReturn : importNeverReturns(image_, target) || analyzer_.endsProcess(function, site);
 }
 
 std::string Session::cfgTextFor(Address address) {
@@ -896,7 +927,7 @@ void Session::buildPrototypes() {
 
         DecompileResult result;
         const Status status = decompileIr(
-            ir, &result, [this](Address target) { return nameAt(target); }, {}, {},
+            ir, &result, [this](Address target) { return calleeNameAt(target); }, {}, {},
             [this](Address target) { return prototypeAt(target); }, {}, {}, {}, {}, {}, {}, signatures);
         if (!status.ok()) continue;
 
@@ -1479,17 +1510,32 @@ std::string Session::xrefsText(Address address) {
         }
         callees += line;
     }
+    // Imports it reaches through the pointers the loader fills.
+    std::set<Address> imports;
+    u32 importJumps = 0;
+    for (const Address at : target->instructions) {
+        const InsnRecord* record = code.find(at);
+        const Address slot = record == nullptr ? kNoAddress : analyzer_.importSlot(image_, target->entry, *record);
+        if (slot == kNoAddress) continue;
+        imports.insert(slot);
+        importJumps += record->flow == FlowKind::kIndirectJump;
+    }
+    for (const Address slot : imports) {
+        ++calleeCount;
+        std::snprintf(line, sizeof(line), "  %08llx  ", static_cast<unsigned long long>(slot));
+        callees += line + nameAt(slot) + "  (import)\n";
+    }
     std::snprintf(line, sizeof(line), "\n/* calls %zu target(s) */\n", calleeCount);
     out += line;
     out += callees.empty() ? "  calls nothing directly\n" : callees;
 
     // An indirect call reaches a target this cannot see, so say how many there are:
     // "no callers" means something different in a function full of vtable dispatch.
-    if (target->indirectJumps != 0) {
+    if (target->indirectJumps > importJumps) {
         std::snprintf(line, sizeof(line),
                       "\n/* %u indirect branch(es) here; their targets are not in the"
                       " list above */\n",
-                      target->indirectJumps);
+                      target->indirectJumps - importJumps);
         out += line;
     }
     return out;

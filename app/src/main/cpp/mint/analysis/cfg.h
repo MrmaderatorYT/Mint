@@ -144,9 +144,7 @@ struct BasicBlock {
     /// One past the last byte of the last instruction.
     Address end = 0;
 
-    /// Index into CodeMap::instructions() of this block's first instruction, and
-    /// how many follow. Blocks do not own their instructions; the code map does.
-    u32 firstInsn = 0;
+    /// How many instructions the block has. The code map owns them: `follow(start, insnCount)`.
     u32 insnCount = 0;
 
     FlowKind terminator = FlowKind::kNormal;

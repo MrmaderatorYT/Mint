@@ -59,9 +59,9 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
 
     const std::unordered_set<Address> owned(addresses.begin(), addresses.end());
 
-    // A leader starts a basic block. Three things make an address a leader: it is
-    // the function entry, it is branched to, or it follows an instruction that
-    // ends a block.
+    // A leader starts a basic block. Four things make an address a leader: it is
+    // the function entry, it is branched to, it follows an instruction that ends a
+    // block, or it follows several instructions that overlap each other.
     //
     // Calls are not leaders. A call returns to the following instruction, so
     // splitting there would double the block count for no structural gain — the
@@ -80,10 +80,16 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         if (owned.count(region.landingPad) != 0) leaders.insert(region.landingPad);
     }
 
-    for (Address addr : addresses) {
-        const InsnRecord* insn = code.find(addr);
+    for (size_t i = 0; i < addresses.size(); ++i) {
+        const InsnRecord* insn = code.find(addresses[i]);
         if (insn == nullptr) continue;
 
+        // Two paths can decode the same bytes from different addresses and meet again:
+        // `je 1f; lock; 1: cmpxchg [m], r` runs into the same instruction with the prefix
+        // and without it. It cannot be in the middle of one of the two blocks.
+        if (!terminatesBlock(insn->flow) && owned.count(insn->next()) != 0 && addresses[i + 1] != insn->next()) {
+            leaders.insert(insn->next());
+        }
         if (terminatesBlock(insn->flow)) {
             if (fallsThrough(insn->flow) && owned.count(insn->next()) != 0) {
                 leaders.insert(insn->next());
@@ -103,6 +109,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
 
     // Walk the sorted addresses, closing a block whenever the next address is a
     // leader or the current instruction ends one.
+    std::vector<const InsnRecord*> lasts;  // The terminating instruction of each block.
     for (size_t i = 0; i < addresses.size();) {
         const Address start = addresses[i];
         const InsnRecord* first = code.find(start);
@@ -114,7 +121,6 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         BasicBlock block;
         block.id = static_cast<u32>(cfg.blocks_.size());
         block.start = start;
-        block.firstInsn = static_cast<u32>(code.lowerBound(start));
 
         size_t j = i;
         const InsnRecord* last = first;
@@ -139,6 +145,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         block.terminator = last->flow;
         cfg.blockByStart_[start] = block.id;
         cfg.blocks_.push_back(std::move(block));
+        lasts.push_back(last);
         i = j;
     }
 
@@ -147,16 +154,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
 
     // Now that every block exists, wire the edges.
     for (BasicBlock& block : cfg.blocks_) {
-        // The terminating instruction is the last one in the block.
-        const InsnRecord* last = nullptr;
-        if (block.insnCount > 0) {
-            const size_t index = block.firstInsn + block.insnCount - 1;
-            if (index < code.instructions().size()) {
-                last = &code.instructions()[index];
-            }
-        }
-        if (last == nullptr) continue;
-
+        const InsnRecord* last = lasts[block.id];
         const u32 from = block.id;
         switch (last->flow) {
             case FlowKind::kCondJump: {
@@ -213,6 +211,10 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
 
     // Exception edges are attached last: they need the final block ids, and they
     // never affect the static successors wired above.
+    std::vector<Address> ends;  // The largest one so far, since blocks can overlap.
+    if (!exceptionRegions.empty()) {
+        for (const BasicBlock& block : cfg.blocks_) ends.push_back(ends.empty() ? block.end : std::max(ends.back(), block.end));
+    }
     for (const ExceptionRegion& region : exceptionRegions) {
         const u32 to = cfg.blockAt(region.landingPad);
         // Every block with a call inside the protected range can unwind, so each of
@@ -223,25 +225,22 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         // belongs to the unwind frame, not to the analysis cut. That falls back to
         // the last block before it, so the edge is kept instead of being dropped by
         // a body boundary the metadata never saw.
-        const auto overlap = std::lower_bound(
-            cfg.blocks_.begin(), cfg.blocks_.end(), region.start,
-            [](const BasicBlock& block, Address address) { return block.end <= address; });
+        const auto overlap = cfg.blocks_.begin() + (std::upper_bound(ends.begin(), ends.end(), region.start) - ends.begin());
         std::vector<std::pair<u32, std::vector<ExceptionCfgEdge::Call>>> sources;
         const auto pushed = [&](Address call) {
             u32 bytes = 0;
             for (const auto& [from, count] : region.pushedArguments) if (from <= call) bytes = count;
             return bytes;
         };
-        const auto& records = code.instructions();
         for (auto block = overlap; block != cfg.blocks_.end() && block->start < region.end; ++block) {
-            for (u32 i = 0; i < block->insnCount && block->firstInsn + i < records.size(); ++i) {
-                const InsnRecord& insn = records[block->firstInsn + i];
-                if (insn.address >= region.end) break;
-                if (insn.next() <= region.start) continue;
-                if (insn.flow != FlowKind::kCall && insn.flow != FlowKind::kIndirectCall) continue;
+            code.follow(block->start, block->insnCount, [&](const InsnRecord& insn) {
+                if (insn.address >= region.end) return false;
+                if (insn.next() <= region.start) return true;
+                if (insn.flow != FlowKind::kCall && insn.flow != FlowKind::kIndirectCall) return true;
                 if (sources.empty() || sources.back().first != block->id) sources.push_back({block->id, {}});
                 sources.back().second.push_back({insn.address, pushed(insn.address)});
-            }
+                return true;
+            });
         }
         if (sources.empty()) {
             if (overlap != cfg.blocks_.end() && overlap->start < region.end) {

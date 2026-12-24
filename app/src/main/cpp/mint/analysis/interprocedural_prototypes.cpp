@@ -809,10 +809,11 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
             calls_.push_back(std::move(call));
         }
     }
+    if(options_.returned)for(const auto& context:contexts_)if(auto& prototype=evidence_[context.first];!prototype.authoritative)prototype.returned=options_.returned(context.first);
     InterproceduralPrototypeReport report;bool changed=true;
     for(size_t iteration=0;changed && !workLimit_ && iteration<options_.maxIterations;++iteration){changed=false;
         for(auto& pair:contexts_){auto& c=pair.second;auto& prototype=evidence_[pair.first];if(prototype.authoritative)continue;
-            for(const auto& returned:c.f->returnValues){std::set<SsaId> visiting;const u8 width=definitionWidth(c,returned.second,evidence_,&visiting);visiting.clear();const bool pointer=definitionPointer(c,returned.second,evidence_,&visiting);changed|=join(&prototype.result,width,pointer,"observed return definition");}
+            if(prototype.returned==ResultKind::kUnknown || prototype.returned==ResultKind::kInteger)for(const auto& returned:c.f->returnValues){std::set<SsaId> visiting;const u8 width=definitionWidth(c,returned.second,evidence_,&visiting);visiting.clear();const bool pointer=definitionPointer(c,returned.second,evidence_,&visiting);changed|=join(&prototype.result,width,pointer,"observed return definition");}
         }
         for(auto& call:calls_){if(!work())break;if(!call.complete)continue;auto& caller=contexts_.at(call.caller);
             for(Address target:call.targets){auto callee=evidence_.find(target);if(callee==evidence_.end())continue;auto& signature=callee->second;

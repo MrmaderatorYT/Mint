@@ -202,6 +202,8 @@ public:
     std::string recoveryText() const;
     std::string annotation(Address address, const std::string& kind) const { return program_.get(address, kind); }
     std::string nameAt(Address address) const;
+    /// The name of a call target in pseudo-C, where the address of a slot stands for its import.
+    std::string calleeNameAt(Address address) const;
     std::string displayNameAt(Address address) const;
     UserPrototype prototypeAt(Address address) const;
     UserPrototype effectivePrototype(UserPrototype prototype) const;
@@ -431,6 +433,8 @@ private:
     CallSignatureOptions callSignatures();
     SignatureFacts signatureFacts(Address target, Lifter* lifter);
     std::map<Address, SignatureFacts> signatureFacts_;
+    CallEffect callEffect(Address target, u64 always, u64 ifCheck, Lifter* lifter);
+    std::map<Address, RegisterEffects> registerEffects_;
     struct MemoryBodies {
         struct Body {
             std::shared_ptr<const SsaFunction> function;  // Null for a function that is refused.
@@ -443,7 +447,7 @@ private:
     };
     MemoryBodies memoryBodies_;
     /// Forgets what was derived from other functions. Every edit and every analysis does.
-    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); }
+    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); registerEffects_.clear(); }
     /// The calling convention model with the contracts of this image's imports.
     MemoryAnalysisOptions decompilerMemoryModel(const MemoryFunctionResolver& functions);
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
@@ -456,6 +460,13 @@ private:
     /// Gives transfers that leave the body their meaning once every function is known:
     /// calls that do not return end their block, proved tail branches call and return.
     void lowerExits(IrFunction* ir) const;
+    /// The slot through which the call or jump at `site` reaches an import, or kNoAddress.
+    Address importSlotAt(Address function, Address site) const;
+    /// True when nothing comes back from the transfer at `site` of `function` to a function or import.
+    bool neverReturns(Address function, Address site, Address target) const;
+    /// The library contracts of this image for calls lowered by lowerExits(): the address of a slot
+    /// is a call target there.
+    MemoryContractResolver importContracts() const;
     /// With `inferred` false the calls without a declaration do not name their inputs, as in
     /// earlier versions.
     Status prepareLocalSsa(Address function,SsaFunction* output,bool inferred=true);

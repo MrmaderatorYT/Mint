@@ -175,7 +175,7 @@ std::string analysisSnapshot(const CodeAnalyzer& analyzer) {
         }
         for (const auto& block : function.cfg.blocks()) {
             out << "block " << block.id << ' ' << block.start << ' ' << block.end << ' '
-                << block.firstInsn << ' ' << block.insnCount << ' ' << unsigned(block.terminator) << '\n';
+                << block.insnCount << ' ' << unsigned(block.terminator) << '\n';
             for (const auto& edge : block.successors) out << "edge " << edge.target << ' ' << unsigned(edge.kind) << '\n';
             for (u32 predecessor : block.predecessors) out << "predecessor " << predecessor << '\n';
         }

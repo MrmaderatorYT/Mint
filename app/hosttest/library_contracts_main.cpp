@@ -22,7 +22,9 @@ std::string described(const std::shared_ptr<const MemoryContract>& contract) {
 int main(int argc, char** argv) {
     if (argc != 2) { std::cerr << "usage: mint_library_contracts rows | mint_library_contracts IMAGE\n"; return 2; }
     if (std::string(argv[1]) == "rows") {
-        for (const LibraryContractRow& row : libraryContractRows()) std::cout << "row\t" << row.set << "\t" << row.library << "\t" << row.version << "\t" << row.symbol << "\n";
+        const char* const results[] = {"unknown", "nothing", "word", "float", "double"};
+        for (const LibraryContractRow& row : libraryContractRows())
+            std::cout << "row\t" << row.set << "\t" << row.library << "\t" << row.version << "\t" << row.symbol << "\t" << results[static_cast<unsigned>(row.returns)] << "\n";
         for (const std::string& name : librariesWithoutRuntimeExports()) std::cout << "without\t" << name << "\n";
         return 0;
     }
@@ -36,7 +38,9 @@ int main(int argc, char** argv) {
     const auto contracts = libraryContracts(image);
     for (const Address slot : slots) {
         const auto name = image.sourceName(image.relocationAt(slot)->symbolName);
-        std::cout << "slot\t" << name << "\t" << described(contracts(slot, true)) << "\n";
+        // Only a slot that nobody but the loader writes stands for the import.
+        ImportBinding binding;
+        std::cout << (image.importBehind(slot, &binding) ? "slot\t" : "variable\t") << name << "\t" << described(contracts(slot, true)) << "\n";
     }
     for (const auto& stub : image.pltStubs()) std::cout << "stub\t" << image.sourceName(stub.second) << "\t" << described(contracts(stub.first, false)) << "\n";
     // PE has no list of stubs: every place that jumps through a slot is one.

@@ -114,17 +114,24 @@ def run(*command, **options):
 
 
 def mapped_image(binary):
-    """C that maps the file's PT_LOAD segments as plain data at their linked address."""
+    """C that maps the segments of an ELF64 file, or the sections of a PE32+ one, as plain data at their linked address."""
     data = binary.read_bytes()
-    offset, size, count = struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)
-    lines, low, high = [], None, 0
-    for index in range(count):
-        kind, _, start, address, _, length, memory, _ = struct.unpack_from("<IIQQQQQQ", data, offset + index * size)
-        if kind != 1:
-            continue
-        low = address if low is None else min(low, address)
-        high = max(high, address + memory)
-        lines.append(f"  if (pread(f, (void *){address:#x}ull, {length}, {start}) != {length}) exit(8);\n")
+    parts = []  # Address and size in memory, offset and size in the file.
+    if data[:2] == b"MZ":
+        header = struct.unpack_from("<I", data, 0x3c)[0]
+        count, optional = struct.unpack_from("<H", data, header + 6)[0], struct.unpack_from("<H", data, header + 20)[0]
+        base = struct.unpack_from("<Q", data, header + 48)[0]
+        for index in range(count):
+            memory, address, length, start = struct.unpack_from("<IIII", data, header + 32 + optional + index * 40)
+            parts.append((base + address, memory, start, min(length, memory)))
+    else:
+        offset, size, count = struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)
+        for index in range(count):
+            kind, _, start, address, _, length, memory, _ = struct.unpack_from("<IIQQQQQQ", data, offset + index * size)
+            if kind == 1:
+                parts.append((address, memory, start, length))
+    low, high = min(part[0] for part in parts), max(part[0] + part[1] for part in parts)
+    lines = [f"  if (pread(f, (void *){address:#x}ull, {length}, {start}) != {length}) exit(8);\n" for address, _, start, length in parts]
     page = 0x4000
     low, high = low // page * page, (high + page - 1) // page * page
     return ("#include <fcntl.h>\n#include <sys/mman.h>\n#include <sys/wait.h>\n#include <unistd.h>\nstatic void map_image(void) {\n"

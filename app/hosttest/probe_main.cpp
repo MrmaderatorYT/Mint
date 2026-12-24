@@ -298,11 +298,7 @@ void dumpFunctionListing(const mint::ElfImage& image, const mint::CodeAnalyzer& 
         }
         printf("]\n");
 
-        for (mint::u32 k = 0; k < block.insnCount; ++k) {
-            const size_t index = block.firstInsn + k;
-            if (index >= analyzer.code().instructions().size()) break;
-            const mint::InsnRecord& record = analyzer.code().instructions()[index];
-
+        analyzer.code().follow(block.start, block.insnCount, [&](const mint::InsnRecord& record) {
             mint::ByteView bytes =
                 image.memory().viewAt(record.address, disassembler.maxInstructionSize());
             mint::DecodedInsn decoded;
@@ -314,7 +310,8 @@ void dumpFunctionListing(const mint::ElfImage& image, const mint::CodeAnalyzer& 
                 printf("  ; -> 0x%" PRIx64 " %s", record.target, name.c_str());
             }
             printf("\n");
-        }
+            return true;
+        });
     }
 }
 

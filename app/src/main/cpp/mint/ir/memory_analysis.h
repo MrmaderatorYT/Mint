@@ -236,6 +236,9 @@ struct MemoryAnalysisOptions {
     // Constants below 4096 count as offsets and sizes. This says which of them are
     // addresses of writable image memory all the same.
     std::function<bool(u64)> globalAddress;
+    // Says which addresses hold the pointer to an import. Only the loader writes there, so a read
+    // that nothing uses has no effect.
+    std::function<bool(u64)> importSlot;
     bool convention=false;
     // Separate models, each sound without the others.
     bool frame=true;       // Own frame is private until its address is given out.

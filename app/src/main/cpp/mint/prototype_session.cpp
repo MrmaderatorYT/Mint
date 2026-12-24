@@ -1,8 +1,10 @@
 #include "mint/session.h"
 #include "mint/ir/normalize.h"
+#include "mint/ir/tail_exits.h"
 #include "mint/ssa/ssa_builder.h"
 #include <sstream>
 #include "mint/analysis/abi_model.h"
+#include "mint/analysis/call_signatures.h"
 
 namespace mint {
 std::string Session::abiText(Address function) const {
@@ -21,6 +23,7 @@ std::string Session::interproceduralText() {
         std::vector<const SsaFunction*> functions;
         std::map<Address,UserPrototype> authoritative;
         std::vector<IndirectFlowReport> indirect;
+        const auto signatures=callSignatures();
         Lifter lifter;size_t values=0,instructions=0;
         for(const auto& function:analyzer_.functions()) {
             if(cancel_.load())return "Prototype inference cancelled.\n";
@@ -28,19 +31,29 @@ std::string Session::interproceduralText() {
             const auto mode=function.decodeArch==Arch::kUnknown?image_.arch():function.decodeArch;
             if(!lifter.ready() || lifter.arch()!=mode)if(!lifter.open(mode).ok()){++excluded;continue;}
             IrFunction ir;if(!lifter.liftFunction(function,image_.memory(),&ir).ok() || !ir.verify().empty()){++excluded;continue;}
-            normalizeRegisterAccesses(&ir);auto ssa=std::make_unique<SsaFunction>();
+            // A call through the slot of an import has the declaration of that import.
+            bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});unbindJumps(&ir);
+            const auto prototype=prototypeAt(function.entry);
+            normalizeRegisterAccesses(&ir);if(!prototype.valid())expectResult(&ir);
+            bindKeptRegisters(&ir,signatures);
+            auto ssa=std::make_unique<SsaFunction>();
             if(ir.insns.size()>200000 || !buildSsa(ir,ssa.get()).ok() || !ssa->verify().empty()){++excluded;continue;}
             if(values+ssa->values.size()>250000 || instructions+ssa->insns.size()>250000){++excluded;continue;}
             values+=ssa->values.size();instructions+=ssa->insns.size();
             IndirectFlowReport report;if(recoverIndirectFlow(image_,*ssa,&report).ok())indirect.push_back(std::move(report));
-            const auto prototype=prototypeAt(function.entry);if(prototype.valid())authoritative[function.entry]=prototype;
+            if(prototype.valid())authoritative[function.entry]=prototype;
             functions.push_back(ssa.get());owned.push_back(std::move(ssa));
         }
         // Include imported direct-call declarations even without a local body.
         for(const auto& function:analyzer_.functions())for(Address target:function.callees) {
             const auto declaration=prototypeAt(target);if(declaration.valid())authoritative[target]=declaration;
         }
+        for(const auto& report:analyzer_.indirectFlowReports())for(const auto& site:report.second.sites)if(site.call && site.importSlot!=kNoAddress) {
+            const auto declaration=prototypeAt(site.importSlot);if(declaration.valid())authoritative[site.importSlot]=declaration;
+        }
         InterproceduralPrototypeOptions options;options.maxValues=250000;options.maxInstructions=250000;options.convention=image_.defaultCallingConvention();
+        // The header of the pseudo-C shows the same answer.
+        options.returned=signatures.results;
         const auto status=inferInterproceduralPrototypes(functions,authoritative,indirect,&prototypeEvidence_,options);
         if(!status.ok())return status.toString();prototypeEvidenceExcluded_=excluded;prototypeEvidenceBuilt_=true;
     }
@@ -58,7 +71,10 @@ std::string Session::interproceduralText() {
     };
     for(const auto& function:prototypeEvidence_.functions) {
         text<<"\n0x"<<std::hex<<function.entry<<std::dec<<' '<<displayNameAt(function.entry)<<" ["<<(function.authoritative?"authoritative":"inferred constraints")<<"]\n";
-        text<<"  result: ";if(function.returnsVoid)text<<"declared void";else {
+        text<<"  result: ";if(function.returnsVoid)text<<"declared void";
+        else if(function.returned==ResultKind::kNone && !function.result.width && !function.result.pointer)text<<"none, as far as the code shows";
+        else if(floatingBytes(function.returned) && !function.result.width && !function.result.pointer)text<<unsigned(floatingBytes(function.returned))*8<<"-bit, in the floating-point register";
+        else {
             scalar(function.result);
             if(!function.authoritative && (function.result.width || function.result.pointer))
                 text<<(function.result.binding==PrototypeBindingState::kProven?" [read by a caller]":" [no analyzed caller reads it; it may be leftover data]");
