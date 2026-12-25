@@ -181,6 +181,20 @@ their limits are in [the other x86 instructions](semantic-suite.md#the-other-x86
 Regressions: `x86_instructions`, `native_isa`, `floating_atomic_semantics`, `computed_transfers`, `indirect_flow`,
 `machine_execution`, `semantic_differential`, `compiler_idioms`, `stack_analysis`, `stack_room`, `isa_inventory`.
 
+**BLK-31 is corrected in the development tree and stays open, because one check is missing.** `cmpxchg` writes one of its
+two places: the destination when the values are equal, the accumulator when they are not. The 32-bit register that it does
+not write keeps its upper half, also with `lock` and for `cmpxchg8b`.
+
+- **What is missing.** The rule follows the Intel manual for the accumulator. For a register as the destination the text of
+  the manual is not clear, so the rule follows QEMU and Bochs. The cases for it in `x86_instructions` need an x86-64
+  processor. They have not run yet: Rosetta clears the upper half in every case, so they are left out on a Mac with
+  Apple silicon, and the output says so.
+- **Text.** Code that reads only the lower half is as short as before. A choice between two values that are equal, or whose
+  condition was already tested on the way, is not shown. This also shortened other code: of 14,446 functions of 14
+  libraries 1,397 have another text, and all texts together lost 61,039 characters. No status changed.
+
+Regressions: `floating_atomic_semantics`, `x86_instructions`, `expression_reduction`, `compiler_idioms`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |

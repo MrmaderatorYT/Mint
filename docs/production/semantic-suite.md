@@ -96,6 +96,9 @@ vector instructions of SSE to SSE4.2. Every case runs on the processor, in the i
 - `lock cmpxchg8b` is one atomic operation on eight bytes. `cmpxchg16b` is modelled only without `lock`, because the IR has
   no atomic operation on 16 bytes.
 - `prefetch` leaves nothing in the text, and `movnti` and its kin are plain stores.
+- `cmpxchg` writes the destination or the accumulator, never both. In 64-bit code the 32-bit register that is not
+  written keeps its upper half. The cases with the mark `real` check it. Rosetta gets them wrong, so they are left out
+  on a Mac with Apple silicon, and the output says so.
 
 ## Lifted code against its source
 

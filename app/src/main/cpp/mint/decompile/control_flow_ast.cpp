@@ -99,9 +99,7 @@ private:
     }
     /// One present edge that is both the taken and the fall-through side.
     bool degenerate(u32 id) const {
-        if (graph_[id].size() != 1) return false;
-        const u32 taken = conditionalSuccessor(f_, f_.blocks[id], *terminator(id), true);
-        return taken != kNoBlock && f_.blocks[taken].start == f_.blocks[id].end;
+        return graph_[id].size() == 1 && decidesNothing(f_, f_.blocks[id], *terminator(id));
     }
     /// The block whose own edge the edge `from` -> `target` of the merged graph is.
     u32 origin(u32 from, u32 target) const {
@@ -917,6 +915,12 @@ u32 conditionalSuccessor(const SsaFunction& function, const SsaBlock& block,
     }
     // What ARM code does under a condition has the address of its first instruction, which stands inside the block.
     return !taken && start >= block.start && start <= block.end ? target : kNoBlock;
+}
+
+bool decidesNothing(const SsaFunction& function, const SsaBlock& block, const SsaInsn& term) {
+    if (term.op != MintOp::kCondBranch || block.successors.size() != 1) return false;
+    const u32 next = conditionalSuccessor(function, block, term, true);
+    return next != kNoBlock && function.blocks[next].start == block.end;
 }
 
 u32 onlySuccessor(const SsaFunction& function, const SsaBlock& block, const SsaInsn& term) {

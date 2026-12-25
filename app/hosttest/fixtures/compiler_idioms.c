@@ -67,6 +67,25 @@ EXPORT uint32_t around_removed(uint32_t a, uint32_t b) {
 }
 #endif
 
+// On x86-64 a compare and exchange clears the upper half of rax or leaves it alone. Nothing here reads it.
+#if defined(__x86_64__)
+#define TRY(p, old, new) __atomic_compare_exchange_n(p, old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+EXPORT uint32_t exchange_larger(uint32_t *p, uint32_t n) {
+    uint32_t old = __atomic_load_n(p, __ATOMIC_RELAXED);
+    while (old < n && !TRY(p, &old, n)) {}
+    return old;
+}
+EXPORT uint32_t exchange_often(uint32_t *p, uint32_t old, uint32_t count) {  // Nobody asks whether it was equal.
+    for (; count != 0; --count) TRY(p, &old, count);
+    return old;
+}
+EXPORT uint32_t exchange_after_call(uint32_t *p, uint32_t n) {  // The callee may leave anything in the upper half.
+    uint32_t old = callee_two(n, n);
+    while (!TRY(p, &old, old + n)) {}
+    return n;
+}
+#endif
+
 #if defined(__aarch64__)
 #define FUNCTION(name, body) __asm__(".text\n.p2align 2\n.globl " name "\n.type " name ", %function\n" name ":\n" body ".size " name ", .-" name "\n")
 FUNCTION("tail_condition", "cmp w0, w1\nb.lo callee_near\nmov w0, w1\nret\n");

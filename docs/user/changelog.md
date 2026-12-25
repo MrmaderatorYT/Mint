@@ -74,6 +74,8 @@ Towards 1.0, in progress — nothing here is released:
   stack variables behind the call are right. So are those of functions with a large local array or with `alloca`.
 - x86: string instructions such as `rep movs`, `leave`, flags, bit strings, BMI and more vector instructions are shown
   as code. Before, Pseudo-C stopped there.
+- x86-64: a 32-bit `cmpxchg` leaves the upper half of the register alone that it does not write.
+- A choice between two equal values, or one whose condition was already tested, is not shown any more.
 - 32-bit x86: floating-point code for the x87 is shown as calculations with 80 bits. Before, it had no model.
   Position-independent code keeps its jump tables also when their address waits on the stack.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was

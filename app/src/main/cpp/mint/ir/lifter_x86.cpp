@@ -309,6 +309,16 @@ void setShiftFlags(IrBuilder& builder, const Varnode& result, const Varnode& cou
                      count.isConstant() && count.offset == 1 ? overflow : Varnode::invalid());
 }
 
+/// A compare and exchange writes only one of its two places. That is no write of the old value to the other one:
+/// a 32-bit register of 64-bit code loses its upper half with every write.
+bool staysWhole(const cs_x86_op& operand, IrBuilder& builder) {
+    return operand.type == X86_OP_REG && operand.size == 4 && wordSize(builder) == 8 && !builder.asRelease09();
+}
+void keepWhole(const cs_x86_op& operand, const Varnode& kept, const Varnode& value, IrBuilder& builder) {
+    const Varnode whole = Varnode::reg(registerView(operand.reg, 4, builder).offset, 8);
+    builder.emit(MintOp::kSelect, whole, kept, whole, builder.resize(value, 8, false));
+}
+
 /// CF and OF after a multiply say whether the full product needs its upper half. The
 /// other arithmetic flags are undefined.
 void setMultiplyFlags(IrBuilder& builder, const Varnode& significant) {
@@ -1076,7 +1086,8 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             builder.emit(MintOp::kAtomicCompareExchange,previous,address,expected,snapshot);
             setArithmeticFlags(builder,MintOp::kSub,expected,previous,builder.binary(MintOp::kSub,expected,previous));
             auto accumulator=holder;accumulator.reg=width==8?X86_REG_RAX:width==4?X86_REG_EAX:width==2?X86_REG_AX:X86_REG_AL;
-            writeOperand(accumulator,{},previous,builder);
+            if(staysWhole(accumulator,builder))keepWhole(accumulator,builder.binary(MintOp::kEqual,expected,previous),previous,builder);
+            else writeOperand(accumulator,{},previous,builder);
         } else {
             builder.emit(insn.id==X86_INS_XADD?MintOp::kAtomicAdd:MintOp::kAtomicExchange,previous,address,snapshot);
             if(insn.id==X86_INS_XADD)setArithmeticFlags(builder,MintOp::kAdd,previous,snapshot,builder.binary(MintOp::kAdd,previous,snapshot));
@@ -1476,13 +1487,17 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             const Varnode previous = builder.newTemp(width), expected = builder.newTemp(width), stored = builder.newTemp(width);
             builder.assign(previous, dst.value);
             builder.assign(expected, Varnode::reg(x86::kRax, width));
-            builder.emit(MintOp::kSelect, stored, builder.binary(MintOp::kEqual, expected, previous), src.value, previous);
+            const Varnode equal = builder.binary(MintOp::kEqual, expected, previous);
+            builder.emit(MintOp::kSelect, stored, equal, src.value, previous);
             setArithmeticFlags(builder, MintOp::kSub, expected, previous, builder.binary(MintOp::kSub, expected, previous));
-            writeOperand(ops[0], dst, stored, builder);
             auto accumulator = ops[1];
             accumulator.reg = width == 8 ? X86_REG_RAX : width == 4 ? X86_REG_EAX : width == 2 ? X86_REG_AX : X86_REG_AL;
             // Compared with itself it is always equal, and then only the destination changes.
-            if (ops[0].type != X86_OP_REG || ops[0].reg != accumulator.reg) writeOperand(accumulator, {}, previous, builder);
+            if (ops[0].type == X86_OP_REG && ops[0].reg == accumulator.reg) { writeOperand(ops[0], dst, stored, builder); return; }
+            if (staysWhole(ops[0], builder)) keepWhole(ops[0], logicalNot(builder, equal), stored, builder);
+            else writeOperand(ops[0], dst, stored, builder);
+            if (staysWhole(accumulator, builder)) keepWhole(accumulator, equal, previous, builder);
+            else writeOperand(accumulator, {}, previous, builder);
             return;
         }
         if ((insn.id == X86_INS_ADC || insn.id == X86_INS_SBB) &&

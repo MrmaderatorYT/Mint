@@ -201,10 +201,28 @@ void x86Operands() {
              {"scasb [edi]", {0x67, 0xae}}, {"fnstenv", {0xd9, 0x74, 0x24, 0xe0}}, {"fldenv", {0xd9, 0x64, 0x24, 0xe0}}, {"fnsave", {0xdd, 0x37}}, {"frstor", {0xdd, 0x27}},
              {"fxsave", {0x0f, 0xae, 0x07}}, {"fxrstor", {0x0f, 0xae, 0x0f}}, {"xsave", {0x0f, 0xae, 0x27}}, {"stmxcsr", {0x0f, 0xae, 0x1f}},
              {"fbld", {0xdf, 0x27}}, {"fbstp", {0xdf, 0x37}}, {"cmpxchg16b", {0xf0, 0x48, 0x0f, 0xc7, 0x0f}}, {"vmovups ymm", {0xc5, 0xfc, 0x10, 0x07}},
-             {"vmovups zmm", {0x62, 0xf1, 0x7c, 0x48, 0x10, 0x07}}, {"mov eax, fs", {0x8c, 0xe0}}, {"mov fs, eax", {0x8e, 0xe0}}, {"push fs", {0x0f, 0xa0}}, {"pop gs", {0x0f, 0xa9}}}) {
+             {"enter 16, 1", {0xc8, 0x10, 0, 1}}, {"vmovups zmm", {0x62, 0xf1, 0x7c, 0x48, 0x10, 0x07}}, {"mov eax, fs", {0x8c, 0xe0}}, {"mov fs, eax", {0x8e, 0xe0}}, {"push fs", {0x0f, 0xa0}}, {"pop gs", {0x0f, 0xa9}}}) {
         auto code = bytes;
         code.push_back(0xc3);
         run(Arch::kX86_64, code, 0, std::string("x86 ") + name, setup(0x5000), 1);
+    }
+}
+
+/// `pushal` and `popal` only exist in 32-bit code, which the computers that run the other cases cannot execute.
+void x86AllRegisters() {
+    static constexpr u64 kPlaces[] = {x86::kRdi, x86::kRsi, x86::kRbp, x86::kRsp, x86::kRbx, x86::kRdx, x86::kRcx, x86::kRax};
+    const auto setup = [](InterpState& s) { for (u64 place : kPlaces) if (place != x86::kRsp) s.setRegister(place, 0x1000 + place, 4); };
+    for (u8 n = 0; n < 8; ++n) {
+        const u8 at = static_cast<u8>(n * 4);
+        if (kPlaces[n] != x86::kRsp) run(Arch::kX86_32, {0x60, 0x8b, 0x44, 0x24, at, 0x83, 0xc4, 0x20, 0xc3}, 0x1000 + kPlaces[n], "x86 pushal; mov eax, [esp+" + std::to_string(at) + "]", setup);
+    }
+    run(Arch::kX86_32, {0x60, 0x8b, 0x44, 0x24, 0x0c, 0x2b, 0xc4, 0x83, 0xc4, 0x20, 0xc3}, 32, "x86 pushal stores the stack pointer from before it", setup);
+    // Each register is changed between the two, and the stack pointer that `pushal` stored as well.
+    for (u8 n = 0; n < 8; ++n) {
+        const u8 number = static_cast<u8>(7 - n);
+        if (kPlaces[n] == x86::kRsp) continue;
+        run(Arch::kX86_32, {0x60, 0xc7, 0x44, 0x24, 0x0c, 0, 0, 0, 0, 0x31, static_cast<u8>(0xc0 | number * 9), 0x61, 0x89, static_cast<u8>(0xc0 | number << 3), 0xc3}, 0x1000 + kPlaces[n],
+            "x86 popal, register " + std::to_string(number), setup);
     }
 }
 
@@ -396,7 +414,7 @@ void riscvLinkAlias(Arch architecture) {
 }
 int main(){
     armContracts(); armConditionalCall(Arch::kArm32); armConditionalCall(Arch::kThumb);
-    x86Operands(); x86Strings();
+    x86Operands(); x86AllRegisters(); x86Strings();
     for (Arch arch : {Arch::kRiscV32, Arch::kRiscV64}) { riscvContracts(arch); riscvBitManipulation(arch); riscvLinkAlias(arch); }
     std::cout<<"Native ISA lift/execute/decompile contracts: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;

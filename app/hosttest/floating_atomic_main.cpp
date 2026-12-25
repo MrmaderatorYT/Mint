@@ -429,19 +429,36 @@ void atomics(){
     for(bool success:{false,true}){InterpState x(Arch::kX86_64);x.setRegister(x86::kRdi,0x3000,8);x.setRegister(x86::kRax,success?9:8,8);x.setRegister(x86::kRcx,21,8);x.memory().write(0x3000,InterpValue::concrete(9,8),8);execute(cmp,x);expect(same(x.memory().read(0x3000,8),success?21:9)&&same(x.registerValue(x86::kRax,8),9)&&same(x.registerValue(x86::kFlagZf,1),success),"LOCK CMPXCHG success/failure updates accumulator and ZF");}
     // Without the prefix the same comparison is a plain load and store of the operand's width.
     const std::pair<unsigned,std::vector<u8>> plain[]={{8,{0x48,0x0f,0xb1,0x0f,0xc3}},{4,{0x0f,0xb1,0x0f,0xc3}},{2,{0x66,0x0f,0xb1,0x0f,0xc3}},{1,{0x0f,0xb0,0x0f,0xc3}}};
-    for(const auto& [size,bytes]:plain)for(bool success:{false,true}) {
+    for(const auto& [size,code]:plain)for(bool locked:{false,true})for(bool success:{false,true}) {
+        auto bytes=code;if(locked)bytes.insert(bytes.begin(),0xf0);
         const auto ir=lift(Arch::kX86_64,bytes,"CMPXCHG [rdi],rcx");
-        const u64 mask=size==8?~u64{0}:(u64{1}<<(size*8))-1,before=0x1122334455667788,holder=success?before:before^1,source=0x99aabbccddeeff01;
+        const u64 mask=size==8?~u64{0}:(u64{1}<<(size*8))-1,before=0x1122334455667788,source=0x99aabbccddeeff01;
+        const u64 holder=((success?before:before^1)&mask)|(0xa5a5a5a5a5a5a5a5&~mask);
         InterpState x(Arch::kX86_64);x.setRegister(x86::kRdi,0x3000,8);x.setRegister(x86::kRax,holder,8);x.setRegister(x86::kRcx,source,8);
         x.memory().write(0x3000,InterpValue::concrete(before,8),8);execute(ir,x);
         expect(same(x.memory().read(0x3000,8),success?(before&~mask)|(source&mask):before),"CMPXCHG writes the operand's bytes only when equal");
-        expect(same(x.registerValue(x86::kRax,8),size==4?before&mask:(holder&~mask)|(before&mask))&&same(x.registerValue(x86::kFlagZf,1),success)&&
+        // A write of eax clears the upper half of rax. When both are equal there is no write.
+        expect(same(x.registerValue(x86::kRax,8),success?holder:size==4?before&mask:(holder&~mask)|(before&mask))&&same(x.registerValue(x86::kFlagZf,1),success)&&
                same(x.registerValue(x86::kRcx,8),source),"CMPXCHG success/failure updates accumulator and ZF");
     }
     for(bool success:{false,true}) {
         InterpState x(Arch::kX86_64);x.setRegister(x86::kRbx,9,8);x.setRegister(x86::kRax,success?9:8,8);x.setRegister(x86::kRcx,21,8);
         execute(lift(Arch::kX86_64,{0x48,0x0f,0xb1,0xcb,0xc3},"CMPXCHG rbx,rcx"),x);
         expect(same(x.registerValue(x86::kRbx,8),success?21:9)&&same(x.registerValue(x86::kRax,8),9),"CMPXCHG of a register");
+        // With 32 bits, only the register that is written loses its upper half.
+        const u64 rbx=0x5555666600000009,rax=0x7777888800000000|(success?9:8);
+        InterpState half(Arch::kX86_64);half.setRegister(x86::kRbx,rbx,8);half.setRegister(x86::kRax,rax,8);half.setRegister(x86::kRcx,0x9999000000000021,8);
+        execute(lift(Arch::kX86_64,{0x0f,0xb1,0xcb,0xc3},"CMPXCHG ebx,ecx"),half);
+        expect(same(half.registerValue(x86::kRbx,8),success?0x21:rbx)&&same(half.registerValue(x86::kRax,8),success?rax:9),"CMPXCHG of a 32-bit register");
+    }
+    // The same for both halves of 64 bits: edx:eax is compared, ecx:ebx is written.
+    for(bool locked:{false,true})for(bool success:{false,true}) {
+        std::vector<u8> bytes{0x0f,0xc7,0x0f,0xc3};if(locked)bytes.insert(bytes.begin(),0xf0);
+        const u64 before=0x1122334455667788,rax=0xaaaaaaaa00000000|(before&0xffffffff),rdx=0xbbbbbbbb00000000|((before>>32)^!success);
+        InterpState x(Arch::kX86_64);x.setRegister(x86::kRdi,0x3000,8);x.setRegister(x86::kRax,rax,8);x.setRegister(x86::kRdx,rdx,8);x.setRegister(x86::kRbx,0xcccccccc00000005,8);x.setRegister(x86::kRcx,0xdddddddd00000006,8);
+        x.memory().write(0x3000,InterpValue::concrete(before,8),8);execute(lift(Arch::kX86_64,bytes,"CMPXCHG8B [rdi]"),x);
+        expect(same(x.memory().read(0x3000,8),success?0x600000005:before)&&same(x.registerValue(x86::kFlagZf,1),success)&&
+               same(x.registerValue(x86::kRax,8),success?rax:before&0xffffffff)&&same(x.registerValue(x86::kRdx,8),success?rdx:before>>32),"CMPXCHG8B success/failure updates both halves");
     }
     InterpState itself(Arch::kX86_64);itself.setRegister(x86::kRax,9,8);itself.setRegister(x86::kRcx,21,8);
     execute(lift(Arch::kX86_64,{0x48,0x0f,0xb1,0xc8,0xc3},"CMPXCHG rax,rcx"),itself);

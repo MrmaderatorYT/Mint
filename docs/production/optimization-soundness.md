@@ -60,9 +60,13 @@ A statement is left out when the value is pure and nothing in the text reads it;
 fences and unknown operations are always written. If the emitter meets a value it did not count, it
 starts again with that value declared.
 
-`expression_reduction_c` checks the rules. It builds 12 000 random computations at widths 1, 2, 4 and 8
-and evaluates them with its own code. Every value must have the same bits before and after the pass. The
-C of 400 of them is compiled under UBSan and must return the evaluated result. Some compare floating-point
+A choice disappears when both sides are the same wherever the condition holds, as `x == y ? x : y`, or when a branch on
+the way has already tested the condition. The bits that a value can have are found once for all values, because they feed
+each other around a loop. When that does not settle, every value can have all bits.
+
+`expression_reduction_c` checks the rules. It builds 12 000 random computations at widths 1, 2, 4 and 8 and 6 000 random
+functions with branches and loops, and evaluates them with its own code. Every value must have the same bits before and
+after the pass, in every step. The C of 800 of them is compiled under UBSan and must return the evaluated result. Some compare floating-point
 numbers through flags or the status word of the x87, see
 [the registers of the x87](semantic-suite.md#the-registers-of-the-x87).
 

@@ -22,6 +22,8 @@ SLOT = 16  # Bytes for each operand and each result.
 SLOTS = 3
 # What a mark of a case asks of the processor, with an instruction that needs it.
 FEATURES = {"bmi": "blsi eax, ecx", "bmi2": "rorx eax, ecx, 3", "adx": "adcx eax, ecx", "movbe": "movbe eax, dword ptr [rdi]", "cx16": "cmpxchg16b xmmword ptr [rdi]"}
+# What a program that is translated for another processor gets wrong. Rosetta always writes the accumulator of cmpxchg.
+UNTRANSLATED = "real"
 WIDTHS = {"b": 1, "w": 2, "i": 4, "q": 8, "f": 4, "d": 8, "t": 10, "x": 16, "v": 16, "u": 16, "n": 16}
 INTEGERS = {bits: [0, 1, 2, 7, (1 << (bits - 1)) - 1, 1 << (bits - 1), (1 << (bits - 1)) + 1, (1 << bits) - 1, (1 << bits) - 2,
                    0x5a96c3e1f00d1234b7 & ((1 << bits) - 1), 0x80402010080402 & ((1 << bits) - 1), 33 & ((1 << bits) - 1)] for bits in (8, 16, 32, 64)}
@@ -61,7 +63,7 @@ class Case:
         self.vague = "vague" in marks  # The interpreter meets bits that it does not know, although no result depends on them.
         self.open = "open" in marks  # The text says that a value is unknown.
         self.rounding = "rounding" in marks  # The function sets another rounding than the text shows, and that says so.
-        self.needs = set(marks) & set(FEATURES)
+        self.needs = set(marks) & {*FEATURES, UNTRANSLATED}
         self.inputs, self.outputs = inputs.split(), outputs.split()
         assert len(self.inputs) <= SLOTS and len(self.outputs) <= SLOTS, line
 
@@ -165,6 +167,8 @@ def missing_features(native, directory):
         run(*native, "-w", "-masm=intel", source, "-o", source.with_suffix(""))
         if subprocess.run([str(source.with_suffix(""))], capture_output=True, timeout=60, check=False).returncode != 0:
             missing.add(name)
+    if sys.platform == "darwin" and run("sysctl", "-in", "hw.optional.arm64").strip() == "1":
+        missing.add(UNTRANSLATED)
     return missing
 
 
@@ -273,8 +277,9 @@ def main():
         with ThreadPoolExecutor(2) as pool:
             for found in pool.map(one, (True, False)):
                 problems += found
-    if left_out:
-        print(f"{len(left_out)} instructions not checked, this processor has no {', '.join(sorted(missing))}")
+    for name in sorted(missing):
+        reason = "this is no real x86 processor" if name == UNTRANSLATED else f"this processor has no {name}"
+        print(f"{sum(name in case.needs for case in left_out)} instructions not checked, {reason}")
     print(f"{len(chosen)} instructions on {len(expected)} operands, {len(problems)} problems")
     print("\n".join(problems))
     return 1 if problems else 0

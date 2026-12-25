@@ -25,13 +25,18 @@ has not been measured again, so the entry stays open.
 *Workaround on 0.9 and older:* keep the project open; or accept the wait on
 reopen. A slow reopen is not a sign that edits were lost.
 
+### BLK-31 — upper half of `rax` after a 32-bit `cmpxchg`
+
+Before, x86-64 Pseudo-C had zero in the upper half of `rax` when the compared values were equal. Now this half
+stays, as the manual of the processor says. The check on an x86-64 processor has not run yet, so the entry stays
+open. Compiled code does not read this half.
+
 ### What else you can run into
 
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
 | BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
-| BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
 | BLK-44 | A `switch` without a test in front of its table ends at `Unresolved indirect transfer`. It is typical of the `match` of Rust. ARM and Thumb code is not concerned. | The table is in the read-only data; open its address and add its entries to it. |
 | BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
