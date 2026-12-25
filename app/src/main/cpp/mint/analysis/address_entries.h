@@ -38,6 +38,12 @@ bool holdsPointer(const ElfImage& image, const ElfRelocation& relocation);
 /// that chooses the address takes part.
 bool placesOwnAddress(const ElfImage& image, const ElfRelocation& relocation);
 
+/// The bits of 1, 2, 4 or 8 bytes in memory that the program cannot write. Memory that is read-only only once the
+/// loader is done does not count: code that runs early writes there too. False as well when the file does not say
+/// what the loader puts there, as for the address of an import. An address of the image is the one it has in the
+/// file, like every address that Mint shows.
+bool fixedWord(const ElfImage& image, Address address, u8 size, u64* value);
+
 /// The tables that `targets`, the targets of indirect jumps, are loaded from. Where the index is not known, the
 /// table starts at the part of the address that is. Several ways can lead to that part and do not have to agree:
 /// a table that is found only says that its words are not functions. A table starts with a word that the loader

@@ -13,16 +13,20 @@ namespace {
 
 class Proof {
 public:
-    using Ends = std::function<bool(const Function&, const InsnRecord&)>;
-    Proof(const CodeMap& code, const std::vector<Function>& functions, const Ends& endsPath) : code_(code), endsPath_(endsPath) {
+    Proof(const CodeMap& code, const std::vector<Function>& functions, const TransferTest& endsPath, const TransferTest& resumes,
+          const std::unordered_map<Address, Address>& definitions)
+        : code_(code), endsPath_(endsPath), resumes_(resumes), definitions_(definitions) {
         for (size_t i = 0; i < functions.size(); ++i) index_.emplace(functions[i].entry, i);
         candidate_.assign(functions.size(), 1);
         std::unordered_map<size_t, std::vector<size_t>> users;
         std::vector<size_t> work(functions.size());
         for (size_t i = 0; i < functions.size(); ++i) {
             work[i] = i;
-            for (Address callee : functions[i].callees)
+            const auto uses = [&](Address callee) {
                 if (const auto found = index_.find(callee); found != index_.end()) users[found->second].push_back(i);
+            };
+            for (Address callee : functions[i].callees) uses(callee);
+            if (const auto own = definitions_.find(functions[i].entry); own != definitions_.end()) uses(own->second);
         }
         while (!work.empty()) {
             const size_t current = work.back();
@@ -37,7 +41,7 @@ public:
     /// The other functions that the code of `function` runs on into, in order.
     std::vector<Address> exits(const Function& function) const {
         std::vector<Address> result;
-        walk(function, [&](const BasicBlock&, const InsnRecord* last) {
+        walk(function, [&](const BasicBlock&, const InsnRecord* last, bool) {
             if (last != nullptr && fallsThrough(last->flow) && last->next() != function.entry && index_.count(last->next()) != 0 &&
                 !std::binary_search(function.instructions.begin(), function.instructions.end(), last->next()))
                 result.push_back(last->next());
@@ -54,7 +58,8 @@ private:
         return found != index_.end() && candidate_[found->second] != 0;
     }
 
-    /// Calls `reached` with every block whose end can run and the last instruction of it, until that is false.
+    /// Calls `reached` with every block whose end can run, the last instruction of it and whether that one
+    /// stands right behind a call, until that is false.
     template <typename Reached>
     void walk(const Function& function, const Reached& reached) const {
         const auto& blocks = function.cfg.blocks();
@@ -69,33 +74,39 @@ private:
             const BasicBlock& block = blocks[stack.back()];
             stack.pop_back();
             for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) visit(edge.target);
-            bool stopped = false;
+            bool stopped = false, behindCall = false;
             const InsnRecord* last = nullptr;
             code_.follow(block.start, block.insnCount, [&](const InsnRecord& insn) {
+                behindCall = last != nullptr && (last->flow == FlowKind::kCall || last->flow == FlowKind::kIndirectCall);
                 last = &insn;
                 // A linker writes a call of the instruction itself for a symbol that nobody defines.
                 const bool known = insn.flow == FlowKind::kCall && insn.hasKnownTarget() && insn.target != insn.address;
-                stopped = (known && ends(insn.target)) || (endsPath_ && endsPath_(function, insn));
+                stopped = !insn.conditional && ((known && ends(insn.target)) || (endsPath_ && endsPath_(function, insn)));
                 return !stopped;
             });
             if (stopped) continue;
-            if (!reached(block, last)) return;
+            if (!reached(block, last, behindCall)) return;
             for (const CfgEdge& edge : block.successors) visit(edge.target);
         }
     }
 
     bool returns(const Function& function) const {
         if (function.origin == FunctionOrigin::kPltStub) {
+            if (const auto own = definitions_.find(function.entry); own != definitions_.end()) return !ends(own->second);
             const std::string suffix = "@plt";
             const std::string& name = function.name;
             return name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0 ||
                    noReturnImportPrototype(name.substr(0, name.size() - suffix.size())) == nullptr;
         }
         const auto& blocks = function.cfg.blocks();
-        if (function.incomplete || function.undecodableSites != 0 || blocks.empty() || function.cfg.entry() >= blocks.size() ||
+        if (blocks.empty() || function.cfg.entry() >= blocks.size() ||
             function.exceptionSupport == ExceptionSupport::kUnreadable || function.cfg.unresolvedExceptionEdges() != 0)
             return true;
-        const auto leaves = [&](const BasicBlock& block, const InsnRecord* last) {
+        // What is missing from the body matters only where a path leads to it: constants behind a call that does not
+        // return are no code of the function, and they often read as an instruction that does not exist.
+        std::unordered_map<Address, const ResolvedIndirectJump*> jumps;
+        for (const ResolvedIndirectJump& jump : function.resolvedIndirectJumps) jumps.emplace(jump.branch, &jump);
+        const auto leaves = [&](const BasicBlock& block, const InsnRecord* last, bool behindCall) {
             if (last == nullptr) return true;
             const auto has = [&](Address target) {
                 return std::any_of(block.successors.begin(), block.successors.end(), [&](const CfgEdge& edge) {
@@ -103,24 +114,35 @@ private:
                 });
             };
             switch (last->flow) {
-                case FlowKind::kTrap: return false;
+                // Behind a call it is how a compiler marks one that does not come back.
+                case FlowKind::kTrap: return !behindCall && resumes_ && resumes_(function, *last);
                 case FlowKind::kJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target));
                 case FlowKind::kCondJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target)) || !has(last->next());
                 case FlowKind::kReturn: case FlowKind::kCondReturn: case FlowKind::kInvalid: return true;
-                case FlowKind::kIndirectJump: return block.successors.empty() && !ends(function.leavesFor(last->address));
+                case FlowKind::kCondIndirectJump:
+                    if (!has(last->next())) return true;
+                    [[fallthrough]];
+                case FlowKind::kIndirectJump: {
+                    const auto found = jumps.find(last->address);
+                    if (found == jumps.end() || found->second->openEnded || found->second->targets.empty()) return true;
+                    const std::vector<Address>& targets = found->second->targets;
+                    return std::any_of(targets.begin(), targets.end(), [&](Address target) { return !has(target) && !ends(target); });
+                }
                 default: return !has(last->next());
             }
         };
         bool result = false;
-        walk(function, [&](const BasicBlock& block, const InsnRecord* last) {
-            result = leaves(block, last);
+        walk(function, [&](const BasicBlock& block, const InsnRecord* last, bool behindCall) {
+            result = leaves(block, last, behindCall);
             return !result;
         });
         return result;
     }
 
     const CodeMap& code_;
-    const Ends& endsPath_;
+    const TransferTest& endsPath_;
+    const TransferTest& resumes_;
+    const std::unordered_map<Address, Address>& definitions_;
     std::unordered_map<Address, size_t> index_;
     std::vector<u8> candidate_;
 };
@@ -154,7 +176,10 @@ const char* noReturnImportPrototype(const std::string& name, bool windows) {
         {"__assert_fail", "void(void* message, void* file, uint32_t line, void* function)"},
         {"__cxa_throw", "void(void* object, void* type, void* destructor)"}, {"__cxa_rethrow", "void()"},
         {"__cxa_bad_cast", "void()"}, {"__cxa_bad_typeid", "void()"}, {"__cxa_throw_bad_array_new_length", "void()"},
-        {"__cxa_pure_virtual", "void()"}, {"_Unwind_Resume", "void(void* exception)"}, {"_ZSt9terminatev", "void()"}};
+        {"__cxa_pure_virtual", "void()"}, {"_Unwind_Resume", "void(void* exception)"}, {"_ZSt9terminatev", "void()"},
+        // They end the process with what `main` returns.
+        {"__libc_init", "void(void* arguments, void* onexit, void* main, void* structors)"},
+        {"__libc_start_main", "void(void* main, int32_t argc, void* argv, void* init, void* fini, void* rtld_fini, void* stack_end)"}};
     static const std::unordered_map<std::string, const char*> kWindows = {
         {"ExitProcess", "void(uint32_t code)"}, {"ExitThread", "void(uint32_t code)"},
         {"FreeLibraryAndExitThread", "void(void* library, uint32_t code)"},
@@ -216,8 +241,28 @@ bool endsOwnProcess(const ElfImage& image, const SsaFunction& function, u32 tran
     return value.def == SsaDef::kInsn && value.storage.offset == x86::kRax && function.insns[value.defIndex].dest != process && names(value.defIndex, "GetCurrentProcess");
 }
 
-void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions, const std::function<bool(const Function&, const InsnRecord&)>& endsPath) {
-    const Proof proof(code, *functions, endsPath);
+bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address) {
+    const ByteView bytes = image.memory().viewAt(address, 8);
+    u8 first = 0, second = 0, third = 0;
+    u16 half = 0;
+    u32 word = 0, next = 0;
+    (void)bytes.read(0, &half); (void)bytes.read(0, &word); (void)bytes.read(4, &next);
+    // `hlt` and `udf` behind the break point say that nothing comes back.
+    switch (arch) {
+        case Arch::kX86_32: case Arch::kX86_64:
+            return bytes.read(0, &first) && first == 0xcc && !(bytes.read(1, &second) && bytes.read(2, &third) && second == 0x0f && third == 0x0b);
+        case Arch::kAArch64:
+            return ((word & 0xffe0001fu) == 0xd4200000u && ((word >> 5) & 0xffffu) == 0xf000u && (next & 0xffe0001fu) != 0xd4400000u) || word == 0xd45e0000u;
+        case Arch::kArm32: return (word & 0x0ff000f0u) == 0x01200070u && (next & 0xfff000f0u) != 0xe7f000f0u;
+        case Arch::kThumb: return (half & 0xff00u) == 0xbe00u && ((word >> 16) & 0xff00u) != 0xde00u;
+        case Arch::kRiscV32: case Arch::kRiscV64: return word == 0x00100073u || half == 0x9002u;
+        default: return false;
+    }
+}
+
+void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions, const TransferTest& endsPath, const TransferTest& resumes,
+                    const std::unordered_map<Address, Address>& definitions) {
+    const Proof proof(code, *functions, endsPath, resumes, definitions);
     for (size_t i = 0; i < functions->size(); ++i) {
         Function& function = (*functions)[i];
         function.noReturn = proof.holds(i);

@@ -409,9 +409,14 @@ private:
     size_t work_ = 0, unknown_ = 0;
 };
 
-bool startsItBlock(const MemoryMap& memory, const InsnRecord& record) {
+/// How many instructions behind it an IT instruction makes conditional. Any other instruction gives 0.
+size_t itBlockLength(const MemoryMap& memory, const InsnRecord& record) {
     const ByteView bytes = memory.viewAt(record.address, 2);
-    return bytes.size() == 2 && bytes.data()[1] == 0xbf && (bytes.data()[0] & 0x0f) != 0;
+    if (bytes.size() != 2 || bytes.data()[1] != 0xbf || (bytes.data()[0] & 0x0f) == 0) return 0;
+    // The lowest bit that is set in the mask stands behind the last one.
+    size_t length = kItBlock;
+    for (unsigned mask = bytes.data()[0] & 0x0f; (mask & 1) == 0; mask >>= 1) --length;
+    return length;
 }
 
 }  // namespace
@@ -423,7 +428,7 @@ bool BranchJudge::decide(const MemoryMap& memory, Arch arch, const InsnRecord& j
     const auto conditional = [&](const InsnRecord& record) {
         const InsnRecord* at = &record;
         for (size_t n = 0; arch == Arch::kThumb && at != nullptr && n <= kItBlock; ++n, at = previous(*at))
-            if (startsItBlock(memory, *at)) return true;
+            if (const size_t length = itBlockLength(memory, *at); length != 0 && n <= length) return true;
         return false;
     };
     StraightCode code(arch);

@@ -128,12 +128,45 @@ void decoded(Arch arch, Address address, const std::vector<u8>& bytes, FlowKind 
     expect(decoder.decodeVerbose(address, view(bytes), &result) && result.record.flow == flow &&
            result.record.target == target && result.record.size == size && !result.mnemonic.empty(), std::string(label) + " decoded flow/target/size");
 }
+// The conditions of an `it` belong to the instructions right behind it, whatever is read next.
+void conditionContracts() {
+    Disassembler decoder;
+    expect(decoder.open(Arch::kThumb).ok(), "Thumb decoder opens");
+    const auto read = [&](Address address, u16 first, u16 second = 0) {
+        std::vector<u8> bytes(4);
+        put<u16>(&bytes, 0, first); put<u16>(&bytes, 2, second);
+        InsnRecord record;
+        expect(decoder.decode(address, view(bytes), &record), "Thumb instruction decodes");
+        return record;
+    };
+    constexpr u16 kIt = 0xbf88, kItt = 0xbf84, kItttt = 0xbf81, kMove = 0x2007, kReturns = 0x4770, kCallFirst = 0xf000, kCallSecond = 0xf800;
+    (void)read(0x100, kIt);
+    expect(read(0x102, kReturns).flow == FlowKind::kCondReturn && read(0x104, kReturns).flow == FlowKind::kReturn, "an it block has one instruction");
+    (void)read(0x100, kItt); (void)read(0x102, kMove);
+    const InsnRecord inside = read(0x104, kCallFirst, kCallSecond), behind = read(0x108, kCallFirst, kCallSecond);
+    expect(inside.flow == FlowKind::kCall && inside.conditional && behind.flow == FlowKind::kCall && !behind.conditional, "a call in an it block has its condition");
+    (void)read(0x100, kItttt);
+    const InsnRecord elsewhere = read(0x200, kCallFirst, kCallSecond);
+    expect(elsewhere.flow == FlowKind::kCall && !elsewhere.conditional && read(0x204, kReturns).flow == FlowKind::kReturn &&
+           read(0x102, kReturns).flow == FlowKind::kReturn, "code elsewhere is not in the it block that was read last");
+    expect(decoder.open(Arch::kArm32).ok(), "ARM decoder opens");
+    const auto conditional = [&](u32 word) {
+        std::vector<u8> bytes(4);
+        put<u32>(&bytes, 0, word);
+        InsnRecord record;
+        return decoder.decode(0x1000, view(bytes), &record) && fallsThrough(record.flow) && record.conditional;
+    };
+    // blne, blxne r3, bl, blx to Thumb code, blx r3
+    expect(conditional(0x1b000002) && conditional(0x112fff33) && !conditional(0xeb000002) && !conditional(0xfa000002) && !conditional(0xe12fff33),
+           "an ARM call has the condition of its encoding");
+}
 bool pluginDecode(Address address, ByteView bytes, DecodedInsn* output) {
     if (bytes.empty() || bytes.data()[0] != 0x7a) return false;
     output->record.address = address; output->record.size = 1; output->record.flow = FlowKind::kReturn;
     output->mnemonic = "plugin-ret"; return true;
 }
 void decoderContracts() {
+    conditionContracts();
     decoded(Arch::kArm32, 0x1000, {0x1e,0xff,0x2f,0xe1}, FlowKind::kReturn, kNoAddress, 4, "ARM bx lr");
     decoded(Arch::kArm32, 0x1000, {0x02,0,0,0xeb}, FlowKind::kCall, 0x1010, 4, "ARM direct bl");
     decoded(Arch::kThumb, 0x1001, {0x70,0x47}, FlowKind::kReturn, kNoAddress, 2, "Thumb canonical bx lr");

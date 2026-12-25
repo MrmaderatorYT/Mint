@@ -213,6 +213,22 @@
   "decided_branches": {
    "kind": "recovered-c",
    "proof": "interprets random code in front of conditional jumps and compares each decided one, and runs the recovered functions beside the assembly they come from"
+  },
+  "no_return": {
+   "kind": "model",
+   "proof": "compares the code that every function owns with the symbols of the same image, for ten kinds of files with calls that never return"
+  },
+  "leaving_jumps": {
+   "kind": "model",
+   "proof": "compares the code that every function owns with the symbols of the same image where functions end with a jump to another one"
+  },
+  "open_tables": {
+   "kind": "model",
+   "proof": "compares the cases of tables of distances with the labels that the assembly puts into them"
+  },
+  "conditional_code": {
+   "kind": "recovered-c",
+   "proof": "interprets random conditional instructions together and one at a time, and runs the recovered functions of ARM and Thumb beside their source"
   }
  },
  "classes": [
@@ -410,15 +426,20 @@
    "semantic_differential",
    "semantic_differential_fp",
    "overlapping_code",
-   "address_entries"
+   "address_entries",
+   "no_return",
+   "leaving_jumps"
   ],
   "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp": [
    "switch_matrix",
    "computed_chains",
-   "computed_chains_generated_c"
+   "computed_chains_generated_c",
+   "conditional_code"
   ],
   "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp": [
-   "address_entries"
+   "address_entries",
+   "no_return",
+   "leaving_jumps"
   ],
   "app/src/main/cpp/mint/analysis/decided_branch.cpp": [
    "decided_branches"
@@ -431,7 +452,9 @@
    "semantic_differential",
    "switch_matrix",
    "arm64_guarded_switch",
-   "x86_pic_switch"
+   "x86_pic_switch",
+   "open_tables",
+   "conditional_code"
   ],
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp": [
    "semantic_differential",
@@ -457,11 +480,16 @@
   ],
   "app/src/main/cpp/mint/analysis/label_tables.cpp": [
    "address_entries",
-   "switch_matrix"
+   "switch_matrix",
+   "open_tables"
   ],
   "app/src/main/cpp/mint/analysis/local_variables.cpp": [
    "semantic_differential",
    "analysis_depth"
+  ],
+  "app/src/main/cpp/mint/analysis/no_return.cpp": [
+   "function_results",
+   "no_return"
   ],
   "app/src/main/cpp/mint/decompile/c_emitter.cpp": [
    "semantic_differential",
@@ -533,12 +561,14 @@
   "app/src/main/cpp/mint/ir/lifter.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
-   "native_isa"
+   "native_isa",
+   "conditional_code"
   ],
   "app/src/main/cpp/mint/ir/lifter_arm32.cpp": [
    "arm_vfp_semantics",
    "arm_neon_semantics",
-   "aapcs_aggregate_storage"
+   "aapcs_aggregate_storage",
+   "conditional_code"
   ],
   "app/src/main/cpp/mint/ir/lifter_arm64.cpp": [
    "semantic_differential",
@@ -596,7 +626,8 @@
    "memory_trace",
    "compiler_idioms",
    "computed_transfers",
-   "import_slots"
+   "import_slots",
+   "leaving_jumps"
   ],
   "app/src/main/cpp/mint/ir/type_recovery.cpp": [
    "type_memory_generated_c",
@@ -653,6 +684,7 @@
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp",
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp",
   "app/src/main/cpp/mint/analysis/kept_registers.cpp",
-  "app/src/main/cpp/mint/analysis/local_variables.cpp"
+  "app/src/main/cpp/mint/analysis/local_variables.cpp",
+  "app/src/main/cpp/mint/analysis/no_return.cpp"
  ]
 }

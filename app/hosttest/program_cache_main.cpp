@@ -954,7 +954,7 @@ BreadthFixture breadthFixture(Arch architecture) {
         word(0x060, 0x47702009);  // Thumb: movs r0,#9; bx lr
         for (size_t at = 0x064; at < 0x070; at += 4) word(at, 0x46c046c0);  // Thumb nop; nop
         word(0x070, 0xe3500000);  // cmp r0,#0 — the seed's own conditional
-        word(0x074, 0x0a000001);  // beq 0x1080 → local
+        word(0x074, 0x0a000000);  // beq 0x107c, both sides local to the seed
         word(0x078, 0xe12fff1e);  // fallthrough exit
         word(0x07c, 0xe12fff1e);  // taken exit
         word(0x080, 0xe2800001);  // add r0,r0,#1
@@ -969,7 +969,7 @@ BreadthFixture breadthFixture(Arch architecture) {
         result.callSite = 0x1004;
         result.callReplacement = "15 00 00 fa";  // blx 0x1060, a Thumb-only body
         result.branchSite = 0x1074;
-        result.branchReplacement = "00 00 00 ea"; // b 0x1080 (was beq)
+        result.branchReplacement = "00 00 00 ea"; // b 0x107c (was beq)
         result.caseSite = 0x1030;
         result.caseReplacement = "0e 00 a0 e3";   // mov r0,#14
     } else {
@@ -1112,8 +1112,8 @@ bool neighboringBranchContract() {
     };
     if (!success(live.editAnnotation(fixture.branchSite, "patch", directJump), "jump unconditionally to the neighboring function") ||
         !breadthStep(live, fixture, source, project, temporary, &serial, "full", "neighboring entry branch patch") ||
-        !check(live.analyzer().functionAt(neighbor) != nullptr && ownsNeighbor(),
-               "the branch shares the reached instructions and keeps the call-discovered entry") ||
+        !check(live.analyzer().functionAt(neighbor) != nullptr && !ownsNeighbor(),
+               "without a frame the branch leaves for the function that something calls") ||
         !success(live.undoEdit(false), "undo the neighboring entry branch patch") ||
         !breadthStep(live, fixture, source, project, temporary, &serial, "full", "neighboring entry branch undo") ||
         !success(live.undoEdit(true), "redo the neighboring entry branch patch") ||

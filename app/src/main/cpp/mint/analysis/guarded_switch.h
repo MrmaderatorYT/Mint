@@ -58,4 +58,26 @@ std::vector<ResolvedIndirectJump> indexOpenTables(const ElfImage& image, const S
                                                   const std::vector<ResolvedIndirectJump>& jumps,
                                                   const std::function<bool(SsaId, u64*)>& assume);
 
+/// A table in the code behind its jump that holds distances and not whole addresses, as for `tbb [pc, r0]` or
+/// `add pc, r1, r0`. A compiler that knows every value of the index does not test it, so nothing in the code limits it.
+struct OpenDistances {
+    /// What stands at an address: a label of this function, or nothing. Entries for values between the cases lead to
+    /// an empty place at the end of the function or in front of its constants.
+    enum class Place : u8 { kElsewhere, kNothing, kLabel };
+    Address branch = 0;
+    Address start = 0;                        ///< Right behind the jump. Entries of four bytes start at a multiple of four.
+    Address end = kNoAddress;                 ///< The next address that the function names.
+    std::function<Place(Address)> placeAt;
+    std::function<bool(Address)> isCode;      ///< An instruction that something leads to starts there.
+    std::function<bool(SsaId, u64*)> assume;  ///< As above.
+};
+
+/// Reads such a table for the value that gives its first entry for 0: up to the first of the labels behind it, to
+/// code that something else leads to, or to an entry that leads elsewhere. Short entries find a label too easily, so
+/// a table of bytes or half words has to end exactly where code starts. As above this is no proof: `openEnded` is
+/// set. Without a register that holds the index the selector stays empty. False without at least two labels, and
+/// with more than 256 entries.
+bool readOpenDistances(const ElfImage& image, const SsaFunction& function, const std::vector<SsaRegisterRead>& registers,
+                       const OpenDistances& table, GuardedSwitch* output);
+
 }  // namespace mint

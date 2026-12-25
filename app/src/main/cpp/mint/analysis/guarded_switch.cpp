@@ -90,6 +90,16 @@ public:
         return result;
     }
 
+    bool distances(const OpenDistances& table, GuardedSwitch* result) {
+        assume_ = &table.assume;
+        for (const SsaBlock& block : f_.blocks) {
+            const SsaInsn* last = block.insnCount ? &f_.insns[block.firstInsn + block.insnCount - 1] : nullptr;
+            if (last && !last->dead && last->op == MintOp::kBranchInd && last->address == table.branch)
+                return distances(block, *last, table, result);
+        }
+        return false;
+    }
+
 private:
     static constexpr u8 kUnset = 0xff, kActive = 0xfe;
 
@@ -471,6 +481,55 @@ private:
         return false;
     }
 
+    /// The entries for index 0, 1, 2 ... of the value that is the index: with it the reads start at the table and go
+    /// on without a gap.
+    bool distances(const SsaBlock& block, const SsaInsn& branch, const OpenDistances& table, GuardedSwitch* result) {
+        constexpr size_t kMostEntries = 256;
+        std::vector<Low> tried;
+        for (const SsaId id : slice(branch.use[0])) {
+            bound_ = low(id);
+            if (std::any_of(tried.begin(), tried.end(), [&](const Low& other) { return same(other, bound_); })) continue;
+            tried.push_back(bound_);
+            u64 first = 0;
+            index_ = 0;
+            reads_.clear();
+            if (!target(branch, &first) || reads_.size() != 1) continue;
+            const Address size = reads_[0].end - reads_[0].start, start = size == 4 ? (table.start + 3) & ~Address{3} : table.start;
+            GuardedSwitch found;
+            ResolvedIndirectJump& jump = found.jump;
+            Address slot = start, code = table.end;
+            bool stops = false;  // The entry leads elsewhere.
+            for (; slot < code && index_ <= kMostEntries && !(index_ != 0 && table.isCode(slot)); ++index_) {
+                u64 address = 0;
+                reads_.clear();
+                stops = !target(branch, &address) || reads_.size() != 1 || reads_[0].start != slot || (address >= start && address < reads_[0].end);
+                const OpenDistances::Place place = stops ? OpenDistances::Place::kElsewhere : table.placeAt(address);
+                if ((stops = place == OpenDistances::Place::kElsewhere)) break;
+                slot = reads_[0].end;
+                if (place == OpenDistances::Place::kNothing) continue;
+                if (address > start) code = std::min<Address>(code, address);
+                jump.switchCases.push_back({index_, address});
+                jump.targets.push_back(address);
+            }
+            if (work_ >= o_.maxWork) return false;
+            std::sort(jump.targets.begin(), jump.targets.end());
+            jump.targets.erase(std::unique(jump.targets.begin(), jump.targets.end()), jump.targets.end());
+            // A byte fills up a table of bytes when their number is odd.
+            if (jump.targets.size() < 2 || index_ > kMostEntries || (stops && size < 4 && !(size == 1 && slot + 1 == code))) continue;
+            found.dependencies.push_back({start, slot + size});
+            reads_.clear();
+            const auto relocations = image_.relocationsIn(start - std::min<Address>(start, 15), slot);
+            if (!std::all_of(relocations.begin(), relocations.end(), [&](const ElfRelocation* item) { return slides(*item, found.dependencies[0]); })) return false;
+            jump.branch = branch.address;
+            jump.table = start;
+            jump.openEnded = true;
+            (void)selector(block, jump.switchCases.back().value, &found);
+            *result = std::move(found);
+            return true;
+        }
+        return false;
+    }
+
     // --- table ------------------------------------------------------------------
 
     /// The word that corrects a whole entry when the loader places the image, or null.
@@ -592,7 +651,8 @@ private:
                                   clear == 0xfffffffeu;
         if (interworking) id = insn->use[0];
         loads_.clear();
-        if (!evaluate(id, out, true) || loads_.empty()) return false;
+        // Without a table the jump leads into a row of branches, or into the middle of an unrolled loop.
+        if (!evaluate(id, out, true)) return false;
         // The case has to be decoded in the mode of the dispatcher.
         if (interworking && (*out & 1) != (f_.arch == Arch::kThumb ? 1u : 0u) &&
             (f_.arch != Arch::kThumb || !staysInThumb(image_, branch.address))) return false;
@@ -687,7 +747,7 @@ private:
         for (index_ = 0; index_ <= fact.bound; ++index_) {
             u64 address = 0;
             if (!target(branch, &address)) return false;
-            if (index_ == 0) prepared.jump.table = reads_.front().start;
+            if (index_ == 0 && !reads_.empty()) prepared.jump.table = reads_.front().start;
             prepared.jump.switchCases.push_back({index_, address});
             prepared.jump.targets.push_back(address);
         }
@@ -743,6 +803,13 @@ std::vector<ResolvedIndirectJump> indexOpenTables(const ElfImage& image, const S
     if (function.blocks.empty() || image.memory().hasOverlaps()) return {};
     const GuardedSwitchOptions options;
     return Recovery(image, function, registers, options).describe(jumps, assume);
+}
+
+bool readOpenDistances(const ElfImage& image, const SsaFunction& function, const std::vector<SsaRegisterRead>& registers,
+                       const OpenDistances& table, GuardedSwitch* output) {
+    if (function.blocks.empty() || image.memory().hasOverlaps()) return false;
+    const GuardedSwitchOptions options;
+    return Recovery(image, function, registers, options).distances(table, output);
 }
 
 }  // namespace mint

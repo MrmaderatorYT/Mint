@@ -62,6 +62,12 @@ Towards 1.0, in progress — nothing here is released:
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
   `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
+- 32-bit ARM: strings are shown as strings. In Lua 609 lines show one, before 6. A `switch` with a table of distances,
+  as `tbb` uses it, and the `switch` of GCC have their cases. Neighbours with the same condition are one `if`.
+- The code behind a call that never returns is not read any more when functions are searched. It often consists of
+  constants. A function without a symbol that ends with a jump to another one ends there, and no longer shows the
+  parameters and the code of that function too.
+- Instructions that always stop a program, such as `brk`, `udf` and `unimp`, end the path.
 - The header of a function without a declaration names the parameters that its calls show, with stack parameters
   on 32-bit x86 and without registers that are only saved. A name given to a stack parameter appears in the header.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was

@@ -235,8 +235,17 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
     Addresses owned(function.instructions.begin(), function.instructions.end());
     if (owned.count(entry) == 0) return;
     CodeMap body;
-    std::vector<Address> behind;  // Code that 0.9 read as well: behind a call without return, or where a jump never leads.
+    // Code that 0.9 read as well: behind a call without return, where a jump never leads, or where one leaves for
+    // another function that no symbol names.
+    std::vector<Address> behind;
+    std::vector<ResolvedIndirectJump> further;
+    // What 0.9 read on ARM depends on the order, so only the reader below may read the code like that.
+    Disassembler disassembler, former;
     const auto add = [&](InsnRecord record) {
+        if (record.flow == FlowKind::kTrap && (former.isOpen() || former.open(decoded, true).ok())) {
+            record = decodeAt(image, record.address, &former);
+            if (record.flow == FlowKind::kNormal) behind.push_back(record.next());
+        }
         if (record.decided) {
             record = record.undecided();
             behind.insert(behind.end(), {record.next(), record.target});
@@ -245,6 +254,7 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
             record.target = kNoAddress;
         if ((record.flow == FlowKind::kCall || record.flow == FlowKind::kIndirectCall) && owned.count(record.next()) == 0)
             behind.push_back(record.next());
+        if ((record.flow == FlowKind::kJump || record.flow == FlowKind::kCondJump) && record.hasKnownTarget()) behind.push_back(record.target);
         body.insert(record);
     };
     for (const Address address : function.instructions) {
@@ -253,20 +263,22 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
         add(*found);
     }
     constexpr size_t kMostBehind = 20000;
-    Disassembler disassembler;
     const std::vector<Address>& boundaries = analyzer.functionBoundaries();
     while (!behind.empty() && owned.size() < function.instructions.size() + kMostBehind) {
         const Address address = behind.back();
         behind.pop_back();
         if (owned.count(address) != 0 || !image.memory().isExecutable(address) ||
             std::binary_search(boundaries.begin(), boundaries.end(), address)) continue;
-        if (!disassembler.isOpen() && !disassembler.open(decoded, true).ok()) return;
+        if (!disassembler.isOpen() && !disassembler.open(decoded).ok()) return;
         owned.insert(address);
         const InsnRecord record = decodeAt(image, address, &disassembler);
         add(record);
         if (fallsThrough(record.flow)) behind.push_back(record.next());
-        if (record.hasKnownTarget() && (record.flow == FlowKind::kJump || record.flow == FlowKind::kCondJump))
-            behind.push_back(record.target);
+        if (const Function* other = analyzer.functionAt(address); other != nullptr && other->entry != function.entry)
+            for (const ResolvedIndirectJump& jump : other->resolvedIndirectJumps) {
+                further.push_back(jump);
+                behind.insert(behind.end(), jump.targets.begin(), jump.targets.end());
+            }
     }
     body.finalize();
     Addresses cuts = pointedAt(owned, image);
@@ -277,6 +289,13 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
     // Only a function with unwind data has handlers, and that data names its first instruction.
     Function base = function;
     base.entry = entry;
+    base.resolvedIndirectJumps.insert(base.resolvedIndirectJumps.end(), further.begin(), further.end());
+    // 0.9 did not follow a computed jump with a condition.
+    auto& jumps = base.resolvedIndirectJumps;
+    jumps.erase(std::remove_if(jumps.begin(), jumps.end(), [&](const ResolvedIndirectJump& jump) {
+        const InsnRecord* record = body.find(jump.branch);
+        return record != nullptr && record->flow == FlowKind::kCondIndirectJump;
+    }), jumps.end());
     if (entry != function.entry) base.exceptionRegions.clear();
     cuts.erase(entry);
 

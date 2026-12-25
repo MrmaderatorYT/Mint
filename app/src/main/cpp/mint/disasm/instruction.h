@@ -36,8 +36,13 @@ enum class FlowKind : u8 {
     kInvalid,
     /// Returns when its condition holds, otherwise continues with the next instruction.
     kCondReturn,
+    /// A branch through a register or memory that happens only when a condition holds, as `ldrls pc, [pc, r0, lsl #2]`
+    /// of ARM. Otherwise the next instruction follows.
+    kCondIndirectJump,
 };
-constexpr FlowKind kLastFlowKind = FlowKind::kCondReturn;
+constexpr FlowKind kLastFlowKind = FlowKind::kCondIndirectJump;
+
+inline bool isIndirectJump(FlowKind kind) { return kind == FlowKind::kIndirectJump || kind == FlowKind::kCondIndirectJump; }
 
 const char* flowKindName(FlowKind kind);
 
@@ -47,6 +52,7 @@ inline bool terminatesBlock(FlowKind kind) {
         case FlowKind::kJump:
         case FlowKind::kCondJump:
         case FlowKind::kIndirectJump:
+        case FlowKind::kCondIndirectJump:
         case FlowKind::kReturn:
         case FlowKind::kCondReturn:
         case FlowKind::kTrap:
@@ -65,6 +71,7 @@ inline bool fallsThrough(FlowKind kind) {
     switch (kind) {
         case FlowKind::kNormal:
         case FlowKind::kCondJump:
+        case FlowKind::kCondIndirectJump:
         case FlowKind::kCondReturn:
         case FlowKind::kCall:
         case FlowKind::kIndirectCall:
@@ -99,6 +106,9 @@ struct InsnRecord {
     /// A conditional jump that can only go one way has the flow of that way: kJump or kNormal. The
     /// target stays the encoded one. See DecidedBranch.
     bool decided = false;
+    /// A call that happens only when a condition holds, as `blne` of ARM. Otherwise the next instruction follows,
+    /// also when the callee never returns.
+    bool conditional = false;
 
     Address next() const { return address + size; }
     bool hasKnownTarget() const { return target != kNoAddress; }

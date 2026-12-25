@@ -103,6 +103,9 @@ mint_tool(mint_machine_execution_test machine_execution_main.cpp)
 mint_tool(mint_abi_matrix_test abi_matrix_main.cpp)
 mint_tool(mint_switch_matrix_test switch_matrix_main.cpp)
 mint_tool(mint_decided_branches_test decided_branches_main.cpp)
+mint_tool(mint_no_return_test no_return_main.cpp)
+mint_tool(mint_leaving_jumps_test leaving_jumps_main.cpp)
+mint_tool(mint_conditional_code_test conditional_code_main.cpp)
 mint_tool(mint_signature_inference_test signature_inference_main.cpp)
 mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_ssa_depth_test ssa_depth_main.cpp)
@@ -290,6 +293,7 @@ add_test(NAME architecture_sdk COMMAND mint_architecture_sdk_test $<TARGET_FILE:
 add_test(NAME debugger_protocols COMMAND mint_debugger_test)
 add_test(NAME version_tracking COMMAND mint_version_tracking_test)
 add_test(NAME indirect_flow COMMAND mint_indirect_flow_test)
+add_test(NAME no_return_proof COMMAND mint_no_return_test)
 add_test(NAME interprocedural_prototypes COMMAND mint_interprocedural_test)
 add_test(NAME call_signatures COMMAND mint_call_signature_test)
 add_test(NAME exception_metadata COMMAND mint_exception_metadata_test)
@@ -462,6 +466,18 @@ if(MINT_HOST_CORPUS)
     # Jumps into the middle of an instruction: the recovered functions run and return what the assembly returns.
     add_test(NAME overlapping_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/overlapping_code_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
+    # Functions that never return, and the code behind their calls, against the source.
+    add_test(NAME no_return COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/no_return_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/no_return.c")
+    # Functions that end with a jump to another one: whose code is whose, against the source, saved projects and patches.
+    add_test(NAME leaving_jumps COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/leaving_jumps_test.py"
+        $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_leaving_jumps_test> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/leaving_jumps.c")
+    # Tables that nothing limits, behind the jump in ARM and Thumb code: every case and its label.
+    add_test(NAME open_tables COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/open_tables_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    # Conditional instructions of ARM and Thumb and the `switch` of GCC: recovered functions, and random code in the interpreter.
+    add_test(NAME conditional_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/conditional_code_test.py"
+        $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_conditional_code_test> $<TARGET_FILE:mint_decided_branches_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
     # Conditions that the code in front of a jump decides: recovered functions, saved projects, edits, and random code in the interpreter.
     add_test(NAME decided_branches COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/decided_branches_test.py"
         $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_decided_branches_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
@@ -474,7 +490,7 @@ if(MINT_HOST_CORPUS)
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

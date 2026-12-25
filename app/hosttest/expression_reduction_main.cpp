@@ -29,6 +29,15 @@ i64 extend(u64 value, unsigned bytes) {
 }
 using Wide = __int128;
 
+/// Memory that the program cannot write, with a number of its own at every address.
+constexpr u64 kFixed = 0x100000, kFixedSize = 0x1000;
+u64 word(u64 address) { return (address ^ 0x5bd1e995) * 0x9e3779b97f4a7c15ull; }
+bool fixedWord(u64 address, u8 size, u64* value) {
+    if (address < kFixed || address >= kFixed + kFixedSize) return false;
+    *value = word(address) & mask(size);
+    return true;
+}
+
 bool evaluate(MintOp op, unsigned size, unsigned from, u64 a, u64 b, u64 c, u64* out) {
     const unsigned bits = size * 8;
     const Wide low = -(Wide(1) << (from * 8 - 1)), high = -low - 1;
@@ -57,6 +66,7 @@ bool evaluate(MintOp op, unsigned size, unsigned from, u64 a, u64 b, u64 c, u64*
         case MintOp::kOverflowAdd: *out = sum < low || sum > high; break;
         case MintOp::kOverflowSub: *out = difference < low || difference > high; break;
         case MintOp::kSelect: *out = a ? b : c; break;
+        case MintOp::kLoad: *out = word(a); break;
         default: return false;
     }
     *out &= mask(size);
@@ -93,8 +103,9 @@ struct Generator {
     std::mt19937_64 random;
     IrFunction ir;
     std::map<unsigned, std::vector<Varnode>> values;  // By width.
+    bool executed;  // The text runs in this process, so it can read fixed memory only.
 
-    explicit Generator(u64 seed) : random(seed) {
+    explicit Generator(u64 seed, bool executed = false) : random(seed), executed(executed) {
         ir.arch = Arch::kAArch64; ir.entry = 0x1000; ir.name = "reduced_" + std::to_string(seed);
         IrBlock block; block.start = 0x1000; block.end = 0x4000; ir.blocks.push_back(block);
         values[8] = {Varnode::reg(arm64::kXn(0), 8), Varnode::reg(arm64::kXn(1), 8)};
@@ -146,8 +157,14 @@ struct Generator {
         const Varnode joined = pick(2) ? emit(MintOp::kOr, 8, kept, part) : emit(MintOp::kOr, 8, part, kept);
         emit(MintOp::kTrunc, pick(2) ? size : 4, joined);
     }
+    /// A read of fixed memory, whose address the code can put together, or of any other place.
+    void read(unsigned size) {
+        if (!executed && pick(3) == 0) { emit(MintOp::kLoad, size, any(8)); return; }
+        const u64 at = kFixed + pick(kFixedSize), part = pick(kFixedSize);
+        emit(MintOp::kLoad, size, pick(2) ? Varnode::constant(at, 8) : emit(MintOp::kAdd, 8, Varnode::constant(at - part, 8), Varnode::constant(part, 8)));
+    }
     void step() {
-        const unsigned kind = pick(16), size = width();
+        const unsigned kind = pick(17), size = width();
         static const MintOp binary[] = {MintOp::kAdd, MintOp::kSub, MintOp::kMul, MintOp::kAnd, MintOp::kOr, MintOp::kXor, MintOp::kShl, MintOp::kShrU, MintOp::kShrS};
         static const MintOp compare[] = {MintOp::kEqual, MintOp::kNotEqual, MintOp::kLessU, MintOp::kLessEqU, MintOp::kLessS, MintOp::kLessEqS,
                                          MintOp::kCarryAdd, MintOp::kBorrowSub, MintOp::kOverflowAdd, MintOp::kOverflowSub};
@@ -160,6 +177,7 @@ struct Generator {
             emit(pick(3) ? MintOp::kZeroExt : MintOp::kSignExt, size, any(from));
         } else if (kind < 14 && size < 8) emit(MintOp::kTrunc, size, any(size == 4 || pick(2) ? 8 : 4));
         else if (kind == 14) emit(pick(2) ? MintOp::kNot : MintOp::kNeg, size, any(size));
+        else if (kind == 15) read(size);
         else emit(MintOp::kSelect, size, any(1), any(size), any(size));
     }
     IrFunction finish(unsigned steps) {
@@ -183,7 +201,7 @@ unsigned written = 0;
 std::ostringstream bodies, calls;
 
 void one(u64 seed, bool emit) {
-    Generator generator(seed);
+    Generator generator(seed, emit);
     const IrFunction ir = generator.finish(6 + static_cast<unsigned>(seed % 20));
     SsaFunction original;
     const Status built = buildSsa(ir, &original);
@@ -192,7 +210,7 @@ void one(u64 seed, bool emit) {
     std::vector<bool> pinned(original.values.size());
     if (seed % 3 == 0) for (size_t id = 0; id < pinned.size(); id += 1 + seed % 5) pinned[id] = true;
     SsaFunction reduced = original;
-    reduceForDisplay(&reduced, pinned);
+    reduceForDisplay(&reduced, pinned, fixedWord);
     std::vector<u64> results;
     for (const auto& [x, y] : kInputs) {
         const auto before = run(original, x, y), after = run(reduced, x, y);
@@ -216,19 +234,23 @@ void one(u64 seed, bool emit) {
         const unsigned sources = opInfo(insn.op).sources;
         u64 value = 0;
         if (insn.op == MintOp::kCopy || insn.dest == kNoValue || sources < 1 || sources > 2 || !constant(insn.use[0]) || (sources == 2 && !constant(insn.use[1]))) continue;
-        if (foldConstants(insn.op, reduced.values[insn.dest].storage.size, reduced.values[insn.use[0]].storage.size, 1, 1, &value))
+        const u8 size = reduced.values[insn.dest].storage.size;
+        if (foldConstants(insn.op, size, reduced.values[insn.use[0]].storage.size, 1, 1, &value) ||
+            (insn.op == MintOp::kLoad && fixedWord(reduced.values[copySource(reduced, insn.use[0], pinned)].storage.offset, size, &value)))
             require(false, "constants left for seed " + std::to_string(seed), reduced.toText());
     }
     for (size_t index = 0; index < original.insns.size(); ++index)
-        if (hasSideEffect(original.insns[index].op) && (reduced.insns[index].op != original.insns[index].op || reduced.insns[index].use[0] != original.insns[index].use[0]))
+        if (hasSideEffect(original.insns[index].op) && original.insns[index].op != MintOp::kLoad && (reduced.insns[index].op != original.insns[index].op || reduced.insns[index].use[0] != original.insns[index].use[0]))
             require(false, "effect changed for seed " + std::to_string(seed));
     if (!emit) return;
     DecompileResult out;
+    MemoryAnalysisOptions memory;
+    memory.fixedWord = fixedWord;
     const Status status = decompileIr(ir, &out, {}, {}, {}, [&](Address) {
         UserPrototype prototype;
         require(parseUserPrototype("uint64_t(uint64_t a, uint64_t b)", &prototype).ok(), "prototype");
         return prototype;
-    });
+    }, {}, {}, {}, {}, memory);
     require(status.ok() && out.report.status == DecompileStatus::kComplete, "complete text for seed " + std::to_string(seed), out.cSource);
     bodies << out.cSource << '\n';
     for (size_t n = 0; n < results.size(); ++n)
@@ -273,6 +295,23 @@ void spelling() {
         Varnode sign, overflow, zero; flags(g, a, Varnode::constant(0xfffffffb, 4), &sign, &overflow, &zero); return g.emit(MintOp::kNotEqual, 1, sign, overflow); });
 }
 
+/// A pointer that the text shows as a fixed address has no local, so nobody can give it a suggested layout.
+void fixedPointer() {
+    for (const bool fixed : {false, true}) {
+        Generator g(0);
+        const Varnode place = g.emit(MintOp::kLoad, 8, Varnode::constant(kFixed, 8));
+        const Varnode first = g.emit(MintOp::kLoad, 8, place), second = g.emit(MintOp::kLoad, 8, g.emit(MintOp::kAdd, 8, place, Varnode::constant(16, 8)));
+        IrInsn insn; insn.op = MintOp::kAdd; insn.dest = Varnode::reg(arm64::kXn(0), 8); insn.a = first; insn.b = second; insn.address = 0x3000; g.ir.insns.push_back(insn);
+        insn = {}; insn.op = MintOp::kReturn; insn.a = Varnode::reg(arm64::kXn(30), 8); insn.address = 0x3004; g.ir.insns.push_back(insn);
+        g.ir.blocks[0].insnCount += 2;
+        MemoryAnalysisOptions memory;
+        if (fixed) memory.fixedWord = fixedWord;
+        DecompileResult out;
+        require(decompileIr(g.ir, &out, {}, {}, {}, {}, [](const std::string&, DataTypeLayout*) { return Status::error(ErrorCode::kNotFound, "no types"); }, {}, {}, {}, memory).ok(), "decompile");
+        require(out.report.layouts.empty() == fixed && (out.cSource.find("layout via") == std::string::npos) == fixed, "layout of a fixed address", out.cSource);
+    }
+}
+
 /// A result returned outside the integer register is written once, however often it is read.
 void sharedResult() {
     Generator g(0);
@@ -296,6 +335,7 @@ void sharedResult() {
 
 int main(int count, char** arguments) {
     spelling();
+    fixedPointer();
     sharedResult();
     for (u64 seed = 1; seed <= 12000; ++seed) one(seed, count == 2 && seed <= 400);
     if (count == 2) {

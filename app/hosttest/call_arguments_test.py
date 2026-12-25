@@ -38,8 +38,9 @@ EXECUTED = ("aarch64", "x86_64")
 CALLEES = {
     "take1": "w", "take2": "ww", "take3": "www", "wide2": "WW", "wide_mixed": "wWw", "wide_last": "wwwW", "many": "W" * 10, "real1": "d", "real2": "dd",
     "real_mixed": "wdwdw", "single2": "fwf", "halved": "d", "relay": "www", "relay_twice": "www", "relay_real": "dd", "stop": "w",
-    "kept": "w", "kept_wide": "W", "low_byte": "w", "kept_real": "d", "relay_kept": "w",
+    "kept": "w", "kept_wide": "W", "low_byte": "w", "kept_real": "d", "relay_kept": "w", "handed_over": "ww",
     "checked": "ww", "scanned": "ww", "store_pair": "wdd", "store_singles": "wffff", "local3": "www", "local4": "wwww",
+    "fill": "ww", "pushed": "www", "room": "w", "popped": "w", "called": "ww", "spilled": "w",
 }
 U2, U64, REAL = "uint32_t(uint32_t a, uint32_t b)", "uint64_t(uint64_t a, uint64_t b)", "uint64_t(double a, double b)"
 # The callers: prototype, kind of the driver, and what they call. A number is a constant the source passes there.
@@ -60,6 +61,7 @@ CALLERS = {
     "on_the_stack": (U64, "wide", ["many . . 21 22 23 24 25 26 . ."]),
     "not_counted": (U64, "wide", []),
     "also_read": (U64, "wide", []),
+    "unnamed_behind": (U2, "word", ["handed_over . .", "handed_over 27 ."]),
     "real_passed": (REAL, "f64", ["real2 . ."]),
     "real_swapped": (REAL, "f64", ["real2 . .", "real1 ."]),
     "real_joined": (REAL, "f64", ["real2 . ."]),
@@ -71,11 +73,13 @@ CALLERS = {
     "result_kept": (U2, "word", ["kept .", "low_byte .", "relay_kept ."]),
     "wide_kept": (U64, "wide", ["kept_wide ."]),
     "real_kept": (REAL, "f64", ["kept_real ."]),
+    "waits": (U2, "word", ["pushed . . 28", "room .", "popped .", "called . .", "spilled ."]),
     "unknown_target": ("uint32_t(uint64_t fn, uint32_t* p, uint32_t v)", "callback", []),
     # What a function hands on is known from the function that gets it.
     "relay": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["take3 . . ."]),
     "relay_twice": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["relay . . ."]),
     "relay_real": (REAL, None, ["real2 . ."]),
+    "handed_over": ("uint64_t(uint32_t a, uint32_t b)", None, []),
 }
 KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
 # The parameters of every function in the source.
@@ -88,7 +92,7 @@ OVERWRITTEN = "A register the call may overwrite is read afterwards"
 
 def reasons_for(target, name):
     """What the engine has to say about the calls it reconstructed, and what it may say besides."""
-    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept") else set()
+    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") else set()
     if name == "unknown_target":
         return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target"}
     if target in ARM:
@@ -148,7 +152,7 @@ def expected_shape(target, kinds):
     return words, found.count("f")
 
 
-def compare_calls(target, name, report, units):
+def compare_calls(target, level, name, report, units):
     """Problems of the calls one function shows, compared with its source."""
     problems, seen = [], set()
     expected = {}
@@ -165,12 +169,16 @@ def compare_calls(target, name, report, units):
             # 32-bit x86 passes everything on the stack, so its code does not look different.
             if target != "x86_32" and types[1:] != ["..."]:
                 problems.append(f"{name}: one parameter in front of the ellipsis expected: {line}")
-            if units is WIDE and MORE not in report and len(shown) - 1 != len(re.findall("[wud]", shown[0])):
+            counted = units is WIDE and MORE not in report if name != "handed_over" else target != "x86_32"
+            if counted and len(shown) - 1 != len(re.findall("[wud]", shown[0])):
                 problems.append(f"{name}: an unnamed argument is missing or invented: {line}")
             continue
         if callee not in CALLEES or callee not in expected:
             continue
         kinds = CALLEES[callee]
+        if level != "O0" and callee in LEFT_OUT.get(target, ()):
+            seen.add(callee)  # What the caller writes for it is shown, and only that.
+            continue
         if callee == "kept_real" and MORE in report and not types:
             seen.add(callee)  # Nothing in the callee says whether it is a float or a double.
             continue
@@ -195,6 +203,8 @@ LONGER = "This function can have more parameters than are shown."
 # Optimized code that leaves a register alone does not tell that a parameter is in it: `low_byte` is only a return,
 # and `real1` needs one word of its number.
 UNTOUCHED = {"low_byte": ("aarch64", "aarch64_be"), "real1": ("arm", "thumb")}
+# An unnamed 64-bit argument leaves an odd register out here, and `b` stays in one.
+LEFT_OUT = {"riscv32": ("handed_over", "unnamed_behind")}
 
 
 def compare_header(target, level, name, report):
@@ -206,25 +216,43 @@ def compare_header(target, level, name, report):
     if name == "collect":
         # 32-bit x86 passes everything on the stack, so its code does not look different.
         return [] if target == "x86_32" or (len(parts) == 2 and parts[1] == "...") else [f"{name}: one parameter and an ellipsis expected: {header[0]}"]
+    if "..." in parts:
+        return [f"{name} takes {SOURCE[name]}: {header[0]}"]
     found, expected = shape([part.split()[0] for part in parts], TARGETS[target][1]), expected_shape(target, SOURCE[name])
     if level != "O0" and target in UNTOUCHED.get(name, ()):
         expected = (expected[0] - 1, expected[1])
     hidden = any(not TARGETS[target][1][kind] for kind in SOURCE[name])
+    if level != "O0" and name in LEFT_OUT.get(target, ()):
+        expected, hidden = (1, 0), True
     if found != expected or len({part.split()[1] for part in parts}) != len(parts):
         return [f"{name} takes {SOURCE[name]}: {header[0]}"]
     return [f"{name}: the header does not say that parameters are missing"] if hidden and LONGER not in report else []
 
 
-def build(clang, fixture, target, level, directory):
-    image = directory / f"{target}-{level}.so"
+def build(clang, fixture, target, level, directory, *options, suffix=""):
+    image = directory / f"{target}-{level}{suffix}.so"
     base = [f"-Wl,--image-base={IMAGE_BASE:#x}"] if target in EXECUTED else []
-    run(clang, *TARGETS[target][0], *base, f"-{level}", "-ffreestanding", "-nostdlib", "-ffp-contract=off", "-fuse-ld=lld", "-w", fixture, "-o", image)
+    # Only the driver for Linux makes a shared library of a RISC-V program.
+    flags = [flag.replace("-unknown-elf", "-linux-gnu") if suffix else flag for flag in TARGETS[target][0]]
+    run(clang, *flags, *base, *options, f"-{level}", "-ffreestanding", "-nostdlib", "-ffp-contract=off", "-fuse-ld=lld", "-w", fixture, "-o", image)
     return image
 
 
-def reports_of(tool, image, declared, wanted):
-    """The reports of the functions in `wanted`, with those of `declared` declared and nothing else."""
-    symbols = dict(reversed(line.split("\t")[:2]) for line in run(tool, image, "functions").splitlines() if line.startswith("0x"))
+def without_symbols(clang, fixture, target, level, directory):
+    """The same code where only the callers have a name, and the image with all of the names."""
+    whole = build(clang, fixture, target, level, directory, '-DCALLEE=__attribute__((noinline, visibility("hidden")))', suffix="-hidden")
+    image = directory / f"{target}-{level}-stripped.so"
+    run(Path(clang).parent / "llvm-strip", "--strip-all", whole, "-o", image)
+    return image, whole
+
+
+def reports_of(tool, image, declared, wanted, named=None):
+    """The reports of the functions in `wanted`, with those of `declared` declared and nothing else. `named` is the same
+    image with symbols."""
+    symbols = dict(reversed(line.split("\t")[:2]) for line in run(tool, named or image, "functions").splitlines() if line.startswith("0x"))
+    if named:
+        found = {line.split("\t")[0] for line in run(tool, image, "functions").splitlines() if line.startswith("0x")}
+        symbols = {name: address for name, address in symbols.items() if address in found}
     missing = sorted(set(wanted) - set(symbols))
     if missing:
         raise RuntimeError(f"{image.stem}: functions not discovered: {missing}")
@@ -238,6 +266,9 @@ def reports_of(tool, image, declared, wanted):
     reports = re.split(r"(?m)^(?=/\* Decompilation status: )", output)[1:]
     if len(reports) != len(wanted):
         raise RuntimeError(f"{image.stem}: expected {len(wanted)} reports, got {len(reports)}")
+    if named:
+        names = {f"sub_{int(address, 16):x}": name for name, address in symbols.items()}
+        reports = [re.sub(r"\bsub_[0-9a-f]+\b", lambda word: names.get(word[0], word[0]), report) for report in reports]
     return dict(zip(wanted, reports))
 
 
@@ -304,21 +335,25 @@ def main():
             image = build(args.clang, args.fixture, target, level, directory)
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
-            undeclared = reports_of(args.tool, image, (), (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS)))
-            for name, report in undeclared.items():
-                # The result travels in an x87 register, whose instructions have no model.
-                if target == "x86_32" and name in ("real_result", "real_kept", "halved", "kept_real"):
-                    continue
-                problems += [f"{target} {level} {row}" for row in compare_header(target, level, name, report)]
-                if name not in CALLERS:
-                    continue
-                problems += [f"{target} {level} {row}" for row in compare_calls(target, name, report, TARGETS[target][1])]
-                if name != "unknown_target" and "Inferred call signatures: " not in report:
-                    problems.append(f"{target} {level} {name}: the report does not say that calls are inferred")
-                required, possible = reasons_for(target, name)
-                found = reasons_of(report)
-                if found - required - possible or required - found:
-                    problems.append(f"{target} {level} {name}: reasons {sorted(found)}")
+            wanted = (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS))
+            undeclared = reports_of(args.tool, image, (), wanted)
+            # Most files have no symbols either. Then only the code shows where a function that ends with a jump is over.
+            stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
+            for label, reports in ((level, undeclared), (f"{level} stripped", reports_of(args.tool, stripped, (), wanted, named))):
+                for name, report in reports.items():
+                    # The result travels in an x87 register, whose instructions have no model.
+                    if target == "x86_32" and name in ("real_result", "real_kept", "halved", "kept_real"):
+                        continue
+                    problems += [f"{target} {label} {row}" for row in compare_header(target, level, name, report)]
+                    if name not in CALLERS:
+                        continue
+                    problems += [f"{target} {label} {row}" for row in compare_calls(target, level, name, report, TARGETS[target][1])]
+                    if name != "unknown_target" and "Inferred call signatures: " not in report:
+                        problems.append(f"{target} {label} {name}: the report does not say that calls are inferred")
+                    required, possible = reasons_for(target, name)
+                    found = reasons_of(report)
+                    if found - required - possible or required - found:
+                        problems.append(f"{target} {label} {name}: reasons {sorted(found)}")
             if target in EXECUTED:
                 declared = reports_of(args.tool, image, CALLERS, CALLERS)
                 # A call that says it is incomplete is not run.
@@ -336,7 +371,7 @@ def main():
             outcomes = list(pool.map(one, jobs))
     problems = [problem for _, found in outcomes for problem in found]
     print(f"{len(jobs)} images, {sum(executed for executed, _ in outcomes)} recovered callers executed, {len(problems)} problems")
-    for problem in problems[:12]:
+    for problem in problems[:40]:
         print(f"call arguments: {problem}", file=sys.stderr)
     return bool(problems)
 

@@ -66,7 +66,7 @@ public:
 
     /// With `asRelease09` instructions are read as by Mint 0.9, for release09Shapes(): on RISC-V the
     /// bit-manipulation extensions do not decode, and on ARM decode() lets the alias of an earlier
-    /// instruction reach the next one.
+    /// instruction reach the next one. `udf`, the `trap` of ARM and `unimp` stop nothing there.
     Status open(Arch arch, bool asRelease09 = false);
     void close();
     bool isOpen() const { return handle_ != 0 || description_.decode != nullptr; }
@@ -99,14 +99,20 @@ private:
     void classifyX86(const void* insn, InsnRecord* out) const;
     void classifyArm(const void* insn, InsnRecord* out) const;
     void classifyRiscV(const void* insn, InsnRecord* out) const;
+    /// Decodes the instruction into `scratch_`.
+    bool read(Address addr, ByteView code, bool keepAlias);
     bool decodePlugin(Address addr, ByteView code, DecodedInsn* out) const;
 
     /// Capstone's csh, held as a uintptr so this header does not drag the
     /// Capstone headers into every translation unit that analyses code.
     size_t handle_ = 0;
     Arch arch_ = Arch::kUnknown;
-    bool keepsAlias_ = false;
+    bool asRelease09_ = false;
     ArchitectureDescription description_;
+
+    /// Thumb: where the rest of the block of an `it` stands and how many instructions it has.
+    Address itNext_ = kNoAddress;
+    unsigned itLeft_ = 0;
 
     /// Reused across decodes; allocating a cs_insn per instruction would dominate
     /// the cost of a sweep over half a million of them.

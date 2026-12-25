@@ -13,7 +13,7 @@ bool marked(const std::vector<bool>& set, size_t id) { return id < set.size() &&
 
 class Reducer {
 public:
-    Reducer(SsaFunction& function, const std::vector<bool>& pinned) : f_(function), pinned_(pinned) {
+    Reducer(SsaFunction& function, const std::vector<bool>& pinned, const FixedWord& fixed) : f_(function), pinned_(pinned), fixed_(fixed) {
         for (SsaId id = 0; id < f_.values.size(); ++id)
             if (f_.values[id].def == SsaDef::kConstant && f_.values[id].storage.isConstant())
                 constants_.emplace(std::make_pair(f_.values[id].storage.offset, f_.values[id].storage.size), id);
@@ -165,6 +165,7 @@ private:
         if (insn.op != MintOp::kCopy && sources >= 1 && sources <= 2 && constant(a, &value) && (sources == 1 || constant(b, &other)) &&
             foldConstants(insn.op, size, width(a), value, other, &value)) return copy(insn, literal(value, size));
         switch (insn.op) {
+            case MintOp::kLoad: return fixed_ && constant(a, &value) && fixed_(value, size, &other) && copy(insn, literal(other, size));
             case MintOp::kTrunc: return truncation(insn, a, size);
             case MintOp::kZeroExt: {
                 if (constant(a, &value)) return copy(insn, literal(value, size));
@@ -320,6 +321,7 @@ private:
 
     SsaFunction& f_;
     const std::vector<bool>& pinned_;
+    const FixedWord& fixed_;
     std::map<std::pair<u64, u8>, SsaId> constants_;
 };
 
@@ -338,7 +340,7 @@ SsaId copySource(const SsaFunction& function, SsaId id, const std::vector<bool>&
     return id;
 }
 
-void reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned) { Reducer(*function, pinned).run(); }
+void reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed) { Reducer(*function, pinned, fixed).run(); }
 
 void countUses(SsaFunction* function, const std::vector<bool>& pinned, const UseRoots& roots) {
     SsaFunction& f = *function;

@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 
 #include <algorithm>
@@ -212,6 +213,9 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     foundedEntries_ = std::move(state.foundedEntries_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
+    noReturn_ = std::move(state.noReturn_);
+    leavingJumps_ = std::move(state.leavingJumps_);
+    followsEnds_ = state.followsEnds_;
     followedCalls_ = state.followedCalls_;
     linearSweepEnabled_ = state.linearSweepEnabled_;
     instructionLimit_ = state.instructionLimit_;
@@ -297,32 +301,6 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             return invalidState("the code in front of a jump does not decide it");
         branch = again;
     }
-    // Recompute the body cuts ordinary analysis makes before the membership is
-    // checked. Without them a body that correctly stops at a neighbour's entry
-    // would read as "instructions the flow does not reach".
-    std::unordered_set<Address> entrySet;
-    entrySet.reserve(state.functions.size() * 2);
-    for (const Function& function : state.functions) entrySet.insert(function.entry);
-    std::vector<std::unordered_set<Address>> cutSets(state.functions.size());
-    for (size_t fi = 0; fi < state.functions.size(); ++fi) {
-        const Function& function = state.functions[fi];
-        std::unordered_set<Address> targets;
-        for (Address address : function.instructions) {
-            const InsnRecord* record = prepared.code_.find(address);
-            if (record == nullptr) continue;
-            if ((record->flow == FlowKind::kJump || record->flow == FlowKind::kCondJump) &&
-                record->hasKnownTarget()) {
-                targets.insert(record->target);
-            }
-        }
-        for (const auto& jump : function.resolvedIndirectJumps) {
-            for (Address target : jump.targets) targets.insert(target);
-        }
-        for (Address address : function.instructions) {
-            if (address == function.entry || targets.count(address) != 0) continue;
-            if (entrySet.count(address) != 0) cutSets[fi].insert(address);
-        }
-    }
     prepared.rememberEntries(state.functions);
     std::unordered_map<Address, Root> automatic;
     for (const Root& root : roots) automatic.emplace(root.address, root);
@@ -368,8 +346,6 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                 return invalidState("empty function is not a bounded incomplete placeholder");
             }
             function.cfg = ControlFlowGraph{};
-            function.exitedTo.clear();
-            function.entryEvidence = EntryEvidence::kCandidate;
             prepared.functions_.push_back(std::move(function));
             continue;
         }
@@ -432,9 +408,9 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             owners[prepared.code_.lowerBound(address)] = 1;
             low = std::min(low, address); high = std::max(high, record->next());
             invalidCount += record->flow == FlowKind::kInvalid;
-            indirectCount += record->flow == FlowKind::kIndirectJump;
+            indirectCount += isIndirectJump(record->flow);
             const auto saved = resolved.find(address);
-            if (record->flow == FlowKind::kIndirectJump) {
+            if (isIndirectJump(record->flow)) {
                 std::vector<Address> targets;
                 const bool found = prepared.recoverBranchTargets(image, function.entry, *record, &targets);
                 if (found != (saved != resolved.end()) || (found && saved->second != targets)) return invalidState("indirect branch recovery differs from current image");
@@ -443,8 +419,34 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         for (const auto& jump : resolved) if (!std::binary_search(function.instructions.begin(), function.instructions.end(), jump.first)) return invalidState("resolved branch is outside its function");
         if (function.lowAddress != low || function.highAddress != high || function.indirectJumps != indirectCount || function.undecodableSites != invalidCount) return invalidState("function extent/statistics mismatch");
 
+        // Re-proof can reattach selector/case labels but preserves branch
+        // addresses and ordered targets. The validated CFG already has every
+        // block, edge and predecessor implied by those inputs.
+        prepared.functions_.push_back(std::move(function));
+    }
+    // The bodies must be what the walks of an analysis find. Those end at a call of a function that never
+    // returns and at a jump that leaves, and all bodies together show which ones these are.
+    prepared.deriveEnds(image);
+    for (const Function& function : prepared.functions_) if (function.noReturn) prepared.noReturn_.insert(function.entry);
+    deriveRemovedArguments(prepared.code_, image.memory(), &prepared.functions_);
+    prepared.leavingJumps_ = prepared.findLeavingJumps(image);
+    std::unordered_set<Address> entries;
+    entries.reserve(prepared.functions_.size() * 2);
+    for (const Function& function : prepared.functions_) entries.insert(function.entry);
+    for (const Function& function : prepared.functions_) {
+        if (cancelled(options)) return Status::error(ErrorCode::kCancelled, "restore cancelled");
+        if (function.instructions.empty()) continue;
         std::unordered_set<Address> reached, callees;
-        const std::unordered_set<Address>& cutSet = cutSets[fi];
+        const auto leaving = prepared.leavingJumps_.find(function.entry);
+        const auto leaves = [&](const InsnRecord& jump) { return leaving != prepared.leavingJumps_.end() && leaving->second.count(jump.address) != 0; };
+        // The cuts of an ordinary analysis: a body stops at the entry of a neighbour, unless a jump that stays leads there.
+        std::unordered_set<Address> targets;
+        for (Address address : function.instructions) {
+            const InsnRecord& record = *prepared.code_.find(address);
+            if ((record.flow == FlowKind::kJump || record.flow == FlowKind::kCondJump) && record.hasKnownTarget() && !leaves(record)) targets.insert(record.target);
+        }
+        for (const ResolvedIndirectJump& jump : function.resolvedIndirectJumps) targets.insert(jump.targets.begin(), jump.targets.end());
+        const auto cut = [&](Address address) { return address != function.entry && entries.count(address) != 0 && targets.count(address) == 0; };
         std::vector<Address> pending{function.entry};
         // Landing pads are reached by the unwinder, not by a branch, so they are
         // walk roots here too. Without them every pad instruction would read as
@@ -452,23 +454,29 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         for (const ExceptionRegion& region : function.exceptionRegions) {
             if (region.landingPad != kNoAddress) pending.push_back(region.landingPad);
         }
+        std::unordered_map<Address, const ResolvedIndirectJump*> resolved;
+        for (const ResolvedIndirectJump& jump : function.resolvedIndirectJumps) resolved.emplace(jump.branch, &jump);
         bool incomplete = false, missing = false;
-        auto follow = [&](Address address) {
+        auto follow = [&](Address address, bool jump = false) {
             if (prepared.excluded(address)) return;
             const auto mode = prepared.branchModeHints_.find(address);
             const bool interworking = (function.decodeArch == Arch::kArm32 || function.decodeArch == Arch::kThumb) &&
                 mode != prepared.branchModeHints_.end() && mode->second != function.decodeArch;
-            if ((address != function.entry && prepared.functionBoundaries_.count(address)) || interworking ||
-                (address != function.entry && cutSet.count(address) != 0)) { callees.insert(address); return; }
+            if ((address != function.entry && prepared.functionBoundaries_.count(address)) || interworking || cut(address)) { callees.insert(address); return; }
             if (!std::binary_search(function.instructions.begin(), function.instructions.end(), address)) {
                 // Decoded but owned elsewhere: a neighbour the body runs into, so
-                // the walk ends here. Its callees belong to the neighbour.
-                if (prepared.code_.find(address) != nullptr) { callees.insert(address); return; }
+                // the walk ends here. Its callees belong to the neighbour. A jump
+                // that does not leave has its target in the body.
+                if (prepared.code_.find(address) != nullptr) { callees.insert(address); missing |= jump; return; }
                 if (!image.memory().isExecutable(address) || image.memory().viewAt(address, 1).empty() || state.reachedInstructionLimit) incomplete = true;
                 else missing = true;
                 return;
             }
             pending.push_back(address);
+        };
+        const auto jumpFrom = [&](const InsnRecord& record) {
+            if (!leaves(record)) follow(record.target, true);
+            else if (!prepared.excluded(record.target)) callees.insert(record.target);
         };
         std::unordered_set<Address> owned(function.instructions.begin(), function.instructions.end());
         while (!pending.empty()) {
@@ -481,10 +489,10 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                 case FlowKind::kNormal: case FlowKind::kCondReturn: follow(record.next()); break;
                 case FlowKind::kCondJump:
                     follow(record.next());
-                    if (record.hasKnownTarget()) follow(record.target); else incomplete = true;
+                    if (record.hasKnownTarget()) jumpFrom(record); else incomplete = true;
                     break;
                 case FlowKind::kJump:
-                    if (record.hasKnownTarget()) follow(record.target); else incomplete = true;
+                    if (record.hasKnownTarget()) jumpFrom(record); else incomplete = true;
                     break;
                 case FlowKind::kCall: case FlowKind::kIndirectCall:
                     if (record.hasKnownTarget() && !prepared.excluded(record.target)) callees.insert(record.target);
@@ -493,12 +501,15 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                             for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
                     if (!prepared.callEndsPath(image, function.entry, record)) follow(record.next());
                     break;
+                case FlowKind::kCondIndirectJump:
+                    follow(record.next());
+                    [[fallthrough]];
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
                     if (jump == resolved.end()) { incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress; break; }
                     if (const auto* site = prepared.provenIndirectSite(function.entry, address, false))
                         incomplete |= site->candidate;
-                    for (Address target : jump->second) follow(target);
+                    for (Address target : jump->second->targets) follow(target);
                     break;
                 }
                 case FlowKind::kInvalid: incomplete = true; break;
@@ -516,12 +527,6 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             (incomplete && !function.incomplete) || (!incomplete && function.incomplete && !state.reachedInstructionLimit)) {
             return invalidState("function reachability/callees/completeness mismatch");
         }
-        function.exitedTo.clear();
-        function.entryEvidence = EntryEvidence::kCandidate;
-        // Re-proof can reattach selector/case labels but preserves branch
-        // addresses and ordered targets. The validated CFG already has every
-        // block, edge and predecessor implied by those inputs.
-        prepared.functions_.push_back(std::move(function));
     }
     if (std::find(owners.begin(), owners.end(), u8(0)) != owners.end()) return invalidState("unowned global code record");
     if (!prepared.settleBranches()) return invalidState("something else leads into the code that decides a jump");
@@ -577,6 +582,9 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     CodeAnalyzer prepared;
     prepared.labels_ = labels_;
     prepared.answersFromRuns_ = answersFromRuns_;
+    prepared.noReturn_ = noReturn_;
+    prepared.leavingJumps_ = leavingJumps_;
+    prepared.followsEnds_ = followsEnds_;
     std::vector<Root> roots;
     Status status = prepared.prepareState(image, options, &roots);
     if (!status.ok()) return status;
@@ -681,7 +689,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (!prepared.settleBranches()) return fallback("another way into the code that decides a jump");
     // The re-descended bodies have to stop at the same neighbours as before, or a
     // correct cut elsewhere would read as a topology change.
-    prepared.detachAbsorbedEntries(image);
+    prepared.detachAbsorbedEntries(image, functions_);
     for (const Function& old : functions_) {
         if (!affected.count(old.entry)) continue;
         const Function* replacement = preparedFunction(old.entry);
@@ -727,11 +735,11 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         for (const auto& jump : function.resolvedIndirectJumps) saved.emplace(jump.branch, jump.targets);
         for (Address address : function.instructions) {
             const InsnRecord* old = code_.find(address);
-            if (old->flow != FlowKind::kIndirectCall && old->flow != FlowKind::kIndirectJump) continue;
+            if (old->flow != FlowKind::kIndirectCall && !isIndirectJump(old->flow)) continue;
             InsnRecord current;
             prepared.decodeRecord(image, address, &current, function.decodeArch);
             if (!sameRecord(*old, current)) return fallback("unaffected indirect pointer dependency changed");
-            if (old->flow == FlowKind::kIndirectJump) {
+            if (isIndirectJump(old->flow)) {
                 std::vector<Address> targets;
                 const bool recovered = prepared.recoverBranchTargets(image, function.entry, current, &targets);
                 const auto previous = saved.find(address);
@@ -772,6 +780,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     prepared.rememberEntries(prepared.functions_);
     prepared.discardedSwitchProposals_ = discardedSwitchProposals_;
     prepared.buildIndexes();
+    if (!prepared.settleEnds(image)) return fallback("the patch changes which functions return");
     prepared.classifyEntries(image);
     // An address in the patched bytes can name a function, or stop naming one.
     std::set<Address> labels;

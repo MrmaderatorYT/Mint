@@ -10,6 +10,11 @@ lifetime, noalias or read-only.
 - Memory analysis takes no type or prototype input. Its evidence is the same for every declaration.
 - `const T*` is display only. A call that receives one keeps its barrier, and loads after it stay.
 - Every load and store keeps its own statement and order; a field name replaces only the address text.
+- The read of a word that the program cannot change is shown as the value of that word: constants of ARM and Thumb code
+  behind a function, and the strings and addresses that it puts together from them. The memory is read-only from the
+  start, and the loader puts nothing there but an address of the image itself. Memory that becomes read-only only once
+  the loader is done stays a read, because code that runs early writes there too, and so does the place of an import.
+  Suite: `string_addresses`.
 - Declared structs and unions are exported with `may_alias`. Without it a C compiler assumes that accesses
   through two different struct types never overlap.
 - A type on a local keeps the machine bits. `bool` is spelled `uint8_t`, because C `bool` stores 0 or 1.
@@ -79,5 +84,4 @@ without results, callers and exception handlers. On other architectures nothing 
 - Fields of an enclosing object and of its base are listed flat: a constructor that cleans up a member shows the
   member, not where it begins.
 - On 32-bit x86 most functions with an unknown callee or a floating-point result have only the strict analysis
-  (BLK-13), and ARM and Thumb functions that stay incomplete show nothing to their callers (BLK-14): see
-  [known issues](known-issues.md).
+  (BLK-13): see [known issues](known-issues.md). A function that stays incomplete shows nothing to its callers.

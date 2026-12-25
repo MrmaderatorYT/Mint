@@ -52,7 +52,8 @@ bool foldConstants(MintOp op, u8 size, u8 operandSize, u64 a, u64 b, u64* result
         case MintOp::kSignExt: *result = signExtend(a, operandSize) & maskFor(size); return true;
         default: break;
     }
-    const bool comparison=op==MintOp::kEqual||op==MintOp::kNotEqual||op==MintOp::kLessU||op==MintOp::kLessS||op==MintOp::kLessEqU||op==MintOp::kLessEqS;
+    const bool flag=op==MintOp::kCarryAdd||op==MintOp::kBorrowSub||op==MintOp::kOverflowAdd||op==MintOp::kOverflowSub;
+    const bool comparison=flag||op==MintOp::kEqual||op==MintOp::kNotEqual||op==MintOp::kLessU||op==MintOp::kLessS||op==MintOp::kLessEqU||op==MintOp::kLessEqS;
     if(comparison && operandSize>8)return false;
     const u64 widthMask = maskFor(comparison?operandSize:size);
     const u64 av = a & widthMask;
@@ -84,6 +85,11 @@ bool foldConstants(MintOp op, u8 size, u8 operandSize, u64 a, u64 b, u64* result
         case MintOp::kLessS: value = static_cast<i64>(signExtend(av, operandSize)) < static_cast<i64>(signExtend(bv, operandSize)); break;
         case MintOp::kLessEqU: value = av <= bv; break;
         case MintOp::kLessEqS: value = static_cast<i64>(signExtend(av, operandSize)) <= static_cast<i64>(signExtend(bv, operandSize)); break;
+        case MintOp::kBorrowSub: value = av < bv; break;
+        case MintOp::kCarryAdd: value = ((av + bv) & widthMask) < av; break;
+        // The operands of a sum have one sign and the sum the other. A difference overflows the other way round.
+        case MintOp::kOverflowAdd: value = signExtend((av ^ (av + bv)) & (bv ^ (av + bv)), operandSize) >> 63; break;
+        case MintOp::kOverflowSub: value = signExtend((av ^ bv) & (av ^ (av - bv)), operandSize) >> 63; break;
         default: return false;
     }
     *result = value & maskFor(size);

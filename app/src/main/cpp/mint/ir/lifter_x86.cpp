@@ -893,8 +893,8 @@ bool unmodelledInRelease09(const cs_insn& insn) {
         case X86_INS_PUNPCKHQDQ: case X86_INS_PUNPCKHWD: case X86_INS_PUNPCKLBW: case X86_INS_PUNPCKLDQ: case X86_INS_PUNPCKLQDQ:
         case X86_INS_PUNPCKLWD: case X86_INS_ROUNDPD: case X86_INS_ROUNDPS: case X86_INS_ROUNDSD: case X86_INS_ROUNDSS:
         case X86_INS_SHLD: case X86_INS_SHRD: case X86_INS_SHUFPD: case X86_INS_SHUFPS: case X86_INS_SQRTPD: case X86_INS_SQRTPS:
-        case X86_INS_SUBPD: case X86_INS_SUBPS: case X86_INS_TZCNT: case X86_INS_UNPCKHPD: case X86_INS_UNPCKHPS:
-        case X86_INS_UNPCKLPD: case X86_INS_UNPCKLPS:
+        case X86_INS_SUBPD: case X86_INS_SUBPS: case X86_INS_TZCNT: case X86_INS_UD0: case X86_INS_UD1: case X86_INS_UNPCKHPD:
+        case X86_INS_UNPCKHPS: case X86_INS_UNPCKLPD: case X86_INS_UNPCKLPS:
             return true;
         default: break;
     }
@@ -1140,7 +1140,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             return;
         }
     }
-    if (insn.id == X86_INS_INT3 || insn.id == X86_INS_UD2 || insn.id == X86_INS_HLT) {
+    if (insn.id == X86_INS_INT3 || insn.id == X86_INS_HLT || insn.id == X86_INS_UD0 || insn.id == X86_INS_UD1 || insn.id == X86_INS_UD2) {
         builder.emit(MintOp::kTrap, Varnode::invalid());
         return;
     }

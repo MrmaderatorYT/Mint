@@ -231,6 +231,8 @@ std::string ExprBuilder::condition(SsaId id, bool negated) {
             default: break;
         }
     }
+    if (at < function_.values.size() && function_.values[at].def == SsaDef::kConstant && !names_.count(at))
+        return (function_.values[at].storage.offset != 0) != negated ? "0x1" : "0x0";
     const std::string text = value(id);
     if (!negated) return bare(text);
     return text == name(id) ? "!" + text : "!(" + bare(text) + ")";

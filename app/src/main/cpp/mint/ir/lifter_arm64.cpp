@@ -356,7 +356,7 @@ private:
                    roundingMode(name, "frint") >= 0 || roundingMode(name, "fcvt") >= 0;
         }
         return oneOf({"extr", "mrs", "rbit", "rev", "rev16", "rev32", "paciaz", "autiaz", "pacibz", "autibz", "pacia1716", "autia1716",
-                      "pacib1716", "autib1716", "xpaclri", "yield", "wfe", "wfi", "sev", "sevl", "csdb"});
+                      "pacib1716", "autib1716", "xpaclri", "yield", "wfe", "wfi", "sev", "sevl", "csdb", "brk", "hlt", "udf"});
     }
 
     bool isFloatingMnemonic() const {
@@ -1734,6 +1734,7 @@ void Arm64Lifter::lift() {
     if (b_.asRelease09() && unmodelledInRelease09()) return b_.emitIntrinsic(u16(insn_.id));
     const std::string atomic(insn_.mnemonic);
     if(atomic=="dmb" || atomic=="dsb" || atomic=="isb") {b_.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
+    if(atomic=="brk" || atomic=="hlt" || atomic=="udf") {b_.emit(MintOp::kTrap,Varnode::invalid());return;}
     if(atomic.rfind("ldxr",0)==0 || atomic.rfind("ldaxr",0)==0 || atomic.rfind("stxr",0)==0 || atomic.rfind("stlxr",0)==0) { liftExclusive(atomic); return; }
     const bool acquire=atomic=="ldar"||atomic=="ldarb"||atomic=="ldarh";
     const bool release=atomic=="stlr"||atomic=="stlrb"||atomic=="stlrh";

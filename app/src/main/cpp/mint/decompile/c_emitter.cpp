@@ -672,7 +672,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if (found != identities.end() && !found->second.stack) pinned[found->second.value] = true;
     }
     SsaFunction function = source;
-    reduceForDisplay(&function, pinned);
+    // Bytes of a text say more than the number they make.
+    const FixedWord fixed = !options.memoryModel.fixedWord ? FixedWord{} : [&](u64 address, u8 size, u64* value) {
+        return (!options.strings || options.strings(address).empty()) && options.memoryModel.fixedWord(address, size, value);
+    };
+    reduceForDisplay(&function, pinned, fixed);
     ExprBuilder expr(function, &pinned);
     {
         const auto generated = valueNames(source);
@@ -1509,12 +1513,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // different value than the first. Getting that wrong changes what the C says
     // the program does, silently. Stated as a layout, it is a hypothesis the reader
     // applies; woven into the expressions, it would be an assertion.
+    // The text shows a word that cannot change as its value, so no local holds this pointer.
+    const auto fixedAddress = [&](SsaId id) {
+        id = copySource(function, id, pinned);
+        return id < function.values.size() && function.values[id].def == SsaDef::kConstant;
+    };
     std::map<SsaId, std::string> holders;  // Pointer value -> identity of the local that holds it.
     if (report && options.typeLayouts && (!types.structs.empty() || !types.conflictingLayouts.empty()))
         for (const auto& candidate : localVariables(source)) if (!candidate.stack) holders.emplace(candidate.value, candidate.identity);
     const auto suggest = [&](SsaId base, const std::vector<RecoveredField>& fields, bool conflict, u64 size = 0) {
         const auto holder = holders.find(base);
-        if (holder == holders.end() || report->layouts.size() >= 256 || pointees.count(base)) return;
+        if (holder == holders.end() || report->layouts.size() >= 256 || pointees.count(base) || fixedAddress(base)) return;
         std::ostringstream name; name << "Layout_" << std::hex << function.entry << '_' << std::dec << report->layouts.size() + 1;
         report->layouts.push_back(suggestLayout(fields, conflict, function.values[base].storage.size, size));
         report->layouts.back().identity = holder->second; report->layouts.back().pointer = expr.name(base); report->layouts.back().name = name.str();
@@ -1525,6 +1534,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if (layout.base < stack.values.size() && stack.values[layout.base].mayBeStack) continue;
         const bool contradicted = std::binary_search(types.conflictingLayouts.begin(), types.conflictingLayouts.end(), layout.base);
         if (!contradicted) suggest(layout.base, layout.fields, false, layout.size);
+        if (fixedAddress(layout.base)) continue;
         out << "    /* layout via " << expr.describe(layout.base);
         if (layout.size) out << ", " << layout.size << " bytes allocated";
         if (contradicted) out << ", in this function only";

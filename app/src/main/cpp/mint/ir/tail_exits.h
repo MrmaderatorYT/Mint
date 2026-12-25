@@ -7,9 +7,9 @@
 namespace mint {
 
 /// Rewrites a direct branch that leaves the body for another function's entry into
-/// the call and return it stands for.
+/// the call and return it stands for, and so the end of a body that runs on into the next function.
 ///
-/// Required: on every path to the branch the stack pointer is back at its entry value,
+/// Required: on every path to that place the stack pointer is back at its entry value,
 /// and the link register, where there is one, is the entry one or was reloaded from this frame.
 /// That is what an ordinary return relies on; the value of the reloaded slot is
 /// trusted to the ABI exactly as it is for `ret`. Any other branch stays a branch, so
@@ -20,8 +20,9 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
                         const std::function<bool(Address)>& keepsTailCall,
                         const std::function<u32(Address)>& removedArguments = {});
 
-/// True when the frame is gone in front of the indirect jump at `site`, so that the jump can be a tail
-/// call. Otherwise it stays inside the function.
+/// Those of the jumps at `sites`, in ascending order, in front of which the frame is gone. Such a jump can
+/// be a tail call. Any other one stays inside the function.
+std::vector<Address> leavingJumps(const IrFunction& function, const std::vector<Address>& sites);
 bool leavesFrame(const IrFunction& function, Address site);
 
 /// Turns calls and jumps that load their target from the slot of an import into direct ones with

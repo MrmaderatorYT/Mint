@@ -120,6 +120,32 @@ and their limits are in the ABI contract, in [jumps inside a function](abi-bindi
 Regressions: `address_entries`, `switch_matrix`, `decided_branches`, `computed_transfers`, `control_flow_ast`,
 `function_results`, `call_signatures`, `release09_names`, `feature_demo`.
 
+**BLK-14, BLK-15, BLK-29 and BLK-35 are fixed in the development tree, and so are BLK-39 to BLK-41, BLK-43 and
+BLK-50 to BLK-52, which were found on the way.** The rules and their limits are in the ABI contract, in
+[jumps inside a function](abi-binding-contract.md#jumps-inside-a-function),
+[transfers that leave a function](abi-binding-contract.md#transfers-that-leave-a-function) and
+[instructions under a condition](abi-binding-contract.md#instructions-under-a-condition).
+
+- **BLK-14.** The search for functions itself stops behind a call that never returns, so constants behind it are not read
+  as code. Tables of distances are read behind the jump that uses them, in ARM and in Thumb code. In stripped Lua 147 of
+  878 functions are incomplete on ARM and 147 of 879 on Thumb, before 236 and 235. 133 of the rest are stubs of imports,
+  whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls show fewer arguments than their
+  declaration and none shows more. Two thirds of them leave out a parameter that the callee never reads; 24 are BLK-47.
+  Tables in read-only data are still open, see BLK-44.
+- **BLK-15.** A word that the program cannot change is shown as its value. In stripped Lua 609 lines show a string on ARM
+  and 601 on Thumb, before 6 on both; on AArch64 it is 707.
+- **BLK-29.** Not only wrappers of variadic functions were concerned. In each stripped ARM and Thumb build of Lua 102 to
+  145 functions owned the code of another one that they end with a jump to, with its arguments and variables. AArch64
+  code without unwind data had it too. Now none does.
+- **BLK-35.** Neighbours with the same or the opposite condition are one test in the text, and a function can end in one.
+- **BLK-43.** The table of GCC is a `switch` with proven cases, whether its rows are addresses or branches.
+- **BLK-50.** A function that runs on into the next one, as hand-written code does, ends with a call of it.
+- **BLK-52.** Of a function behind the linkage table of its own library Mint assumes that it never returns only when one of
+  its callers shows it, because another library can replace it.
+
+Regressions: `no_return`, `open_tables`, `leaving_jumps`, `conditional_code`, `string_addresses`, `call_arguments`,
+`decided_branches`, `switch_matrix`, `import_slots`, `expression_reduction`, `program_cache`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -159,6 +185,20 @@ Regressions: `address_entries`, `switch_matrix`, `decided_branches`, `computed_t
 | BLK-36 | P1 · Results of a function that can end in a call that never returns, ABI-03 / DECOMP-01 | The pseudo-C shows `void` for a function that returns a value on one path and ends in such a call on another. Lua for ARM, `luaL_checktype` and 13 others. The status can be `complete`. | The paths that come back decide. A fixture has such a function on every supported convention. |
 | BLK-37 | P2 · x86 instructions without a model, ISA-02 | Some common instructions end the pseudo-C with `Instruction semantics are unmodeled`: `leave`, `enter`, `xchg` of two registers, the string instructions with and without `rep`, `clc`, `stc`, `cmc`, `cld`, `std`, `lahf`, `sahf`, `pushf`, `popf`, `rcl`, `rcr`, `loop`, `jecxz`, `bts` on memory, BMI1 and BMI2, `movbe`, `crc32`, `cmpxchg8b`, `cmpxchg16b`, `ldmxcsr`, `stmxcsr` and AVX. GCC ends functions that have a frame pointer with `leave`. Reproduced with small assembly files. The status is `partial`. | The instructions that compilers use have a model, checked against the processor. The rest is listed. |
 | BLK-38 | P2 · Remarks above the pseudo-C, DECOMP-01 | The first lines name obfuscation that is not there, as in `OLLVM findings: 3, dispatcher blocks: 0`. An instruction that clears a register, `xor eax, eax`, counts as an opaque predicate and every `switch` as a flattened dispatcher. In stripped Lua for x86-64 422 of 691 functions have such a line, in `libc++` 958 of 2384. | The remark names a place and a shape that is really there, and does not call ordinary code obfuscated. |
+| BLK-39 | P2 · Instructions that stop a program, CFG-01 / ISA-02 | Some instructions always stop a program: `udf`, `brk` and `hlt` on AArch64, `udf` on ARM and Thumb, `unimp` on RISC-V, `ud0` and `ud1` on x86. Mint read on behind them or had no model for them, so the bytes behind became code and the status was `partial`. In the 14 measured libraries 10 functions stop at `brk`. | Each of them ends its path on every architecture, and what follows is read only when something else leads there. |
+| BLK-40 | P1 · Conditional calls that never return, CFG-05 / DECOMP-01 | On ARM and Thumb a call can stand under a condition, as in `cmp r0, #9; blhi abort`. When the callee never returns, Mint took the whole path for ended. The code behind the call was lost, and the text said `Missing conditional successor`. Found while fixing BLK-14, with a small C file. | The path without the call goes on. `no_return` has such calls in both instruction sets. |
+| BLK-41 | P2 · Conditions of an `it` instruction, CFG-01 / ISA-04 | The decoder kept the conditions of a Thumb `it` for the next instruction that it read, also when that one was in another place. An `it` at the end of one piece of code could so put a condition on the first instruction of the next piece. | The conditions hold only for the instructions that follow directly. |
+| BLK-42 | P3 · Code behind a break point, CFG-01 | Mint does not read on behind `int3`, `bkpt`, `brk #0xf000` and `ebreak`, except behind a call. With a debugger a program can go on there. A function with such an instruction ends there in the text. Seen while fixing BLK-39; no program that needs it was found. | Code behind a break point is read when it decodes to the end of the function, and is marked. |
+| BLK-43 | P1 · `switch` of GCC on ARM, CFG-02 / CFG-03 | GCC writes a `switch` in ARM code as `cmp r0, #4; addls pc, pc, r0, lsl #2` in front of a row of branches, or as `ldrls pc, [pc, r0, lsl #2]` in front of a table. The jump itself is the test. Mint did not follow it, so the cases were missing and the function was incomplete. Reproduced with assembly files that have the same form; no program built by GCC was checked. | Both forms are a `switch` with proven cases and their default. Written and random code runs in the interpreter with the same result. |
+| BLK-44 | P2 · Tables of distances in read-only data without a limit, CFG-02 / CFG-03 | A `switch` whose default cannot happen, as in the `match` of Rust or with `__builtin_unreachable()`, has no comparison in front of its table. Right behind the jump Mint reads such a table since BLK-14. In read-only data it does not, because nothing says where the table ends. This is the form of x86-64, position-independent x86-32, RISC-V, Windows x64 and larger tables on AArch64. In Lua for x86-64 5 functions stop there. The text says `Unresolved indirect transfer`. | The table ends where the code names the next one. Its cases are shown and marked as a list that is not proven. `open_tables` covers these architectures. |
+| BLK-45 | P3 · Candidates from corrected words, CFG-01 | In an ELF file every word that the loader corrects and that points into code becomes a function at once. An address behind the last instruction of a code section, or of constants in it, gives a function that is none. It is marked as a candidate. | Such an address passes the same tests as one that code names, unless something calls it. |
+| BLK-46 | P2 · ARM unwind table, CFG-01 / FMT-02 | `.ARM.exidx` names the start of most functions of an ARM library, also in a stripped one. Mint does not read it, so functions that only their address leads to are candidates or are missing. | Each entry gives a function start, and an entry that ends a range gives none. A stripped fixture has a function that only this table names. |
+| BLK-47 | P2 · Floating-point arguments of static functions on ARM, ABI-03 | In a library with the soft-float convention clang still passes `float` and `double` in `d0` to `d7` when the callee is static. Mint applies the convention of the file, so these arguments are missing in the header and at the calls. Both say that there can be more. In eight ARM and Thumb builds of Lua 24 of 32,470 calls are affected. | The convention is chosen for each function whose body reads these registers from its caller. |
+| BLK-48 | P3 · Unnamed arguments on 32-bit ARM, ABI-03 | `printf("%d %d %d", b, a, c)` with `b` left in `r1` by the caller of the function is shown without `b`, and the other two can be joined to one 64-bit value. `printf("%llu", c)` with `c` untouched in `r2` and `r3` is shown without it. The text says that a call can have more arguments. | The literal format gives the sizes, and the arguments follow them. |
+| BLK-49 | P3 · Leaf functions of PE files, CFG-01 | On Windows a function without a frame has no unwind entry. If only a table of pointers names it and another function ends with a jump to it, its code is shown as a part of that function. Seen in `leaving_jumps` for x64 and ARM64. | A pointer in data that no jump of the function uses makes it a function of its own. |
+| BLK-50 | P2 · Functions that run on into the next one, CFG-05 / DECOMP-01 | Hand-written code can end without a jump, right in front of another function. The text ended with `Missing continuation after recovered block` and `__builtin_trap()`. | When the frame is gone, the text calls the next function and returns. Behind a call, or with the frame still there, the remark stays. |
+| BLK-51 | P2 · Conditional `ldm` with `pc`, ISA-04 | `ldmne pc, {…}` in data that is read as ARM code gave an operation that the verifier refuses. The function had the status `error` instead of a text with a gap. Found with functions of random words. | The instruction is a jump only when `pc` is in its list. Random words give no refused function. |
+| BLK-52 | P2 · Functions behind the own linkage table, CFG-05 | A library often calls its own functions through its linkage table. When such a function never returns, or when the callee is `__libc_init`, the call did not end the path. In `libc++` for AArch64 22 functions ended with `Missing continuation after recovered block`, for example `mutex::lock`. | The path ends when a caller shows that nothing comes back. `no_return` calls through the table on seven targets. |
 
 ## Qualification gaps
 

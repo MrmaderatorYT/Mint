@@ -51,6 +51,9 @@ CALLEE u64 collect(const char *kinds, ...) {
     __builtin_va_end(list);
     return sum;
 }
+/* It ends with a jump to a function that saves every register an unnamed argument can be in, and none of that is its own.
+   The second parameter already is where it has to be. */
+CALLEE u64 handed_over(u32 a, u32 b) { return collect("ww;;", b, a ^ 5); }
 /* For a zero source an x86 bit scan leaves its register alone, which reads nothing of the caller. */
 CALLEE u32 scanned(u32 a, u32 b) { return (31 - (u32)__builtin_clz(a | 1)) * 3 + (u32)__builtin_ctz(b | 256) * 5 + (a ^ b); }
 /* Values that are stored next to each other share a vector register on the way. */
@@ -64,6 +67,24 @@ CALLEE u64 kept_wide(u64 a) { return chosen ? a : 7; }
 CALLEE unsigned char low_byte(u32 a) { return (unsigned char)a; }
 CALLEE double kept_real(double a) { return chosen ? a : 7.5; }
 CALLEE u32 relay_kept(u32 a) { return kept(a) + 1; }
+CALLEE void fill(u32 a, u32 *out) { *out = a * 3 + 1; }
+#if defined(__arm__)
+/* A push that keeps a parameter for later, one that only makes room for the word of a callee, one that a pop into another
+   register takes back, one that makes room for the word of an unknown callee, and one whose place another store takes. */
+__attribute__((naked)) CALLEE u32 pushed(u32 a, u32 b, u32 c) {
+    __asm__("push {r4, lr}\n str r2, [sp, #-8]!\n mov r4, r1\n bl take1\n eor r0, r0, r4\n ldr r1, [sp]\n bl take2\n add sp, sp, #8\n pop {r4, pc}");
+}
+__attribute__((naked)) CALLEE u32 room(u32 a) { __asm__("push {r1, lr}\n mov r1, sp\n bl fill\n ldr r0, [sp]\n add sp, sp, #4\n pop {pc}"); }
+__attribute__((naked)) CALLEE u32 popped(u32 a) { __asm__("push {r2, lr}\n bl take1\n add r0, r0, #1\n pop {r1, pc}"); }
+__attribute__((naked)) CALLEE u32 called(u32 a, u32 b) { __asm__("push {r2, lr}\n mov r3, r1\n mov r1, sp\n blx r3\n ldr r0, [sp]\n add sp, sp, #4\n pop {pc}"); }
+__attribute__((naked)) CALLEE u32 spilled(u32 a) { __asm__("push {r3, lr}\n str r0, [sp]\n bl take1\n ldr r1, [sp]\n eor r0, r0, r1\n add sp, sp, #4\n pop {pc}"); }
+#else
+CALLEE u32 pushed(u32 a, u32 b, u32 c) { return take2(take1(a) ^ b, c); }
+CALLEE u32 room(u32 a) { u32 out; fill(a, &out); return out; }
+CALLEE u32 popped(u32 a) { return take1(a) + 1; }
+CALLEE u32 called(u32 a, u32 b) { u32 out; fill(a ^ b, &out); return out; }
+CALLEE u32 spilled(u32 a) { return take1(a) ^ a; }
+#endif
 /* The compiler chooses the convention of a function that only this file calls. */
 static __attribute__((noinline)) u32 local3(u32 a, u32 b, u32 c) { return a * 29 + b * 3 + (c ^ 0x33); }
 static __attribute__((noinline)) u32 local4(u32 a, u32 b, u32 c, u32 d) { return a * 29 + b * 3 + (c ^ 0x33) - d; }
@@ -98,6 +119,7 @@ EXPORT u32 behind_hints(u32 a, u32 b) { HINTS(); return take3(a, b, 19); }
 /* The last argument is read in front of the call too, so its register proves nothing. */
 EXPORT u64 also_read(u64 a, u64 b) { u64 x = b ^ 21; if (x < 4) return a; return collect("%llu:%llu", a, x) + collect("one %w", 22u); }
 EXPORT u64 not_counted(u64 a, u64 b) { return collect("wuwu", (u32)a, b, 18u, b ^ 20) + collect("uuudd", a, b, a ^ 19, 2.5, 0.25); }
+EXPORT u32 unnamed_behind(u32 a, u32 b) { return (u32)handed_over(a, b) ^ (u32)handed_over(27, a); }
 EXPORT u64 real_passed(double a, double b) { return real2(a, b) + 1; }
 EXPORT u64 real_swapped(double a, double b) { return real2(b, a) ^ real1(b); }
 EXPORT u64 real_joined(double a, double b) { double x = a < b ? a : 2.5; return real2(x, b) + 1; }
@@ -110,4 +132,5 @@ EXPORT u32 singles_stored(float a, float b) { float v[4]; store_singles(v, b, a,
 EXPORT u32 result_kept(u32 a, u32 b) { return kept(b) * 3 + low_byte(a) * 5 + relay_kept(b ^ 1); }
 EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
 EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
+EXPORT u32 waits(u32 a, u32 b) { return pushed(a, b, 28) + room(b) * 3 + popped(a ^ b) * 5 + called(b, a) + spilled(b) * 7; }
 EXPORT u32 unknown_target(u32 (*fn)(u32 *, u32), u32 *p, u32 v) { return fn(p, v) + *p; }

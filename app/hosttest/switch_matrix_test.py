@@ -43,6 +43,7 @@ FUNCTIONS = {
     # p[i] is (selector + 3 * i) & 31.
     "in_memory": (16, [(n, (n + 6) & 31 if (n + 6) & 31 < 16 else -1) for n in range(32)]), "in_loop": (16, [(n, n if n < 16 else -1) for n in range(32)]),
     "two_tables": (16, [(n, -1) for n in range(32)]), "unreachable_default": (16, [(n, n) for n in range(16)]),
+    "unreachable_gaps": (13, [(n, n) for n in (0, 2, 3, 6, 7, 9, 10, 12, 14, 15, 17, 18, 19)]),
     "through_thunk": first(4), "two_level": (10, first(10)[1]),
     # The upper half of the register of a 32-bit parameter holds anything.
     **{name: (4, [(n | 0x5a << 32, n if n < 4 else -1) for n in range(8)]) for name in ("extended_byte", "extended_half", "extended_word")},
@@ -59,17 +60,18 @@ def unproved(target, level):
     # The compiler leaves out the frame, and PE does not say where such a function ends. Its jumps can be calls.
     unknown = target.startswith("windows") and level != "O0"
     # In position-independent code a table has distances. Behind its end other numbers follow that lead somewhere, too.
-    absolute = target.endswith("-static") or target == "windows32"
-    listed = (16, "indexed") if absolute and not unknown else (0, "by address")
+    # ARM and Thumb have the table behind the jump, and it ends where the first label starts.
+    listed = (target.endswith("-static") or target in ("windows32", "arm", "thumb")) and not unknown
+    every = (16, "indexed") if listed else (0, "by address")
+    # Without optimization the entries that no value uses lead to a block of their own.
+    some = ((14, "by address") if level == "O0" else (13, "indexed")) if listed else (0, "by address")
     # Without a range test there is no proof. A 64-bit selector is tested by a subtraction chain on 32-bit targets.
-    left = {"unreachable_default": listed, "two_label_tables": (0 if unknown else 6, "by address"),
+    left = {"unreachable_default": every, "unreachable_gaps": some, "two_label_tables": (0 if unknown else 6, "by address"),
             "threaded": (5, "indexed")}
     if target.split("-")[0] in WORD32:
-        left["wide"] = listed
+        left["wide"] = every
     if level != "O0" and target.split("-")[0] not in ("x86_32", "windows32"):
         left["through_handlers"] = (0, "by address")  # Elsewhere it is a call.
-    if target == "thumb" and level != "O0":
-        left["threaded_with_test"] = (5, "indexed")  # The test makes the load conditional, not the jump alone.
     if target == "windows64" and unknown:
         # Only the first index is known to be small: it comes from the first byte of four programs.
         left["threaded"] = left["threaded_by_byte"] = (4, "by address")

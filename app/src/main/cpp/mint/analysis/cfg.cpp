@@ -199,7 +199,8 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 if (next != kNoBlock) cfg.addEdge(from, next, EdgeKind::kFallthrough);
                 break;
             }
-            case FlowKind::kIndirectJump: {
+            case FlowKind::kIndirectJump:
+            case FlowKind::kCondIndirectJump: {
                 for (const ResolvedIndirectJump& recovered : resolvedIndirects) {
                     if (recovered.branch != last->address) continue;
                     for (Address address : recovered.targets) {
@@ -210,6 +211,8 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                     }
                     break;
                 }
+                const u32 next = last->flow == FlowKind::kCondIndirectJump ? cfg.blockAt(last->next()) : kNoBlock;
+                if (next != kNoBlock) cfg.addEdge(from, next, EdgeKind::kNotTaken);
                 break;
             }
             case FlowKind::kCondReturn: {
@@ -365,6 +368,9 @@ std::vector<Address> detachEntryCuts(const CodeMap& code,
             case FlowKind::kJump:
                 if (insn->hasKnownTarget()) work.push_back(insn->target);
                 break;
+            case FlowKind::kCondIndirectJump:
+                work.push_back(insn->next());
+                [[fallthrough]];
             case FlowKind::kIndirectJump:
                 for (const ResolvedIndirectJump& recovered : resolvedIndirects) {
                     if (recovered.branch != addr) continue;

@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "mint/analysis/code_map.h"
@@ -33,9 +34,15 @@ bool endsOwnProcess(const ElfImage& image, const SsaFunction& function, u32 tran
 /// reached without passing a call to a remaining candidate. A PLT stub counts only
 /// for an exact name whose ELF runtime contract is that it does not return. Unwinding
 /// out of a function is not a normal return, and a landing pad is followed.
-/// `endsPath` holds for other transfers of a function that nothing comes back from.
-void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions,
-                    const std::function<bool(const Function&, const InsnRecord&)>& endsPath = {});
+/// What the walk could not read counts only where a path reaches it.
+/// `endsPath` holds for other transfers of a function that nothing comes back from, and `resumes`
+/// for a trap that the program can go on behind. `definitions` has the function that a stub stands for.
+using TransferTest = std::function<bool(const Function&, const InsnRecord&)>;
+void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions, const TransferTest& endsPath = {}, const TransferTest& resumes = {},
+                    const std::unordered_map<Address, Address>& definitions = {});
+
+/// True for a break point: a debugger goes on behind it, and so does the host of a semihosting call.
+bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address);
 
 /// Ends a block at a call `noReturn` accepts, given its target and its own address, and turns a
 /// branch that leaves the body for such a function into that call. Blocks only the removed path

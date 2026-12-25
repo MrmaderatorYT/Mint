@@ -915,7 +915,8 @@ u32 conditionalSuccessor(const SsaFunction& function, const SsaBlock& block,
             if (start == value.storage.offset) return taken ? target : kNoBlock;
         }
     }
-    return !taken && start == block.end ? target : kNoBlock;
+    // What ARM code does under a condition has the address of its first instruction, which stands inside the block.
+    return !taken && start >= block.start && start <= block.end ? target : kNoBlock;
 }
 
 u32 onlySuccessor(const SsaFunction& function, const SsaBlock& block, const SsaInsn& term) {

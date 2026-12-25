@@ -85,6 +85,33 @@ size_t fillerLength(Arch arch, ByteView bytes) {
 
 }  // namespace
 
+std::unordered_map<Address, Address> CodeAnalyzer::definitionsBehindStubs(const ElfImage& image) const {
+    std::unordered_map<Address, Address> own, result;
+    for (const auto& [stub, name] : image.pltStubs())
+        if (const ElfSymbol* symbol = image.findSymbol(name); symbol != nullptr && !symbol->undefined && symbol->value != 0)
+            own.emplace(stub, image.canonicalAddress(symbol->value));
+    if (own.empty()) return result;
+    std::unordered_set<Address> entries;
+    for (const Function& function : functions_) entries.insert(function.entry);
+    for (const Function& function : functions_) {
+        if (std::none_of(function.callees.begin(), function.callees.end(), [&](Address callee) { return own.count(callee) != 0 && result.count(callee) == 0; })) continue;
+        for (Address address : function.instructions) {
+            const InsnRecord* record = code_.find(address);
+            if (record == nullptr || record->flow != FlowKind::kCall || record->conditional || !record->hasKnownTarget()) continue;
+            const auto found = own.find(record->target);
+            if (found == own.end()) continue;
+            Address next = record->next();
+            for (unsigned n = 0; n < 32 && entries.count(next) == 0; ++n) {
+                const size_t length = fillerLength(function.decodeArch, image.memory().viewAt(next, 16));
+                if (length == 0) break;
+                next += length;
+            }
+            if (entries.count(next) != 0) result.insert(*found);
+        }
+    }
+    return result;
+}
+
 bool CodeAnalyzer::knownByAddressOnly(const Function& function) const {
     // A pointer relocation of an ELF file makes its target a boundary before anything is decoded.
     return function.origin == FunctionOrigin::kAddress ||
@@ -284,6 +311,9 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
                 case FlowKind::kReturn: leaves = true; break;
                 case FlowKind::kTrap: break;
                 case FlowKind::kInvalid: return false;
+                case FlowKind::kCondIndirectJump:
+                    enter(record.next(), false);
+                    [[fallthrough]];
                 case FlowKind::kIndirectJump:
                     leaves = true;
                     ++function.indirectJumps;
@@ -300,7 +330,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
                     if (record.flow == FlowKind::kCall && record.hasKnownTarget() && record.target != record.next()) {
                         if (rangeAt(code, record.target) == nullptr || insideInstruction(record.target)) return false;
                         const Function* callee = functionAt(record.target);
-                        ends = ends || (callee != nullptr && callee->noReturn);
+                        ends = ends || (callee != nullptr && callee->noReturn && !record.conditional);
                         body->calls.push_back({at, named, behind});
                     }
                     calls.push_back({behind, false});

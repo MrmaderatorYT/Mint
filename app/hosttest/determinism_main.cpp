@@ -69,7 +69,7 @@ std::string describe(const std::string& path, const CodeAnalyzer& analyzer) {
         out << "fn " << function.entry << ' ' << function.name << ' '
             << unsigned(function.origin) << ' ' << unsigned(function.decodeArch) << ' '
             << unsigned(function.entryEvidence) << ' ' << function.lowAddress << ' '
-            << function.highAddress << ' ' << function.incomplete << ' '
+            << function.highAddress << ' ' << function.incomplete << ' ' << function.noReturn << ' '
             << function.indirectJumps << ' ' << function.undecodableSites << '\n';
         for (Address address : function.instructions) out << " own " << address << '\n';
         for (Address callee : function.callees) out << " callee " << callee << '\n';
@@ -374,11 +374,35 @@ void run(const std::string& path) {
     require(limited != baseline, path + ": a changed instruction budget changes the analysis");
 }
 
+/// A saved analysis is proved again when a project is opened. What the search has found has to pass that proof, or every
+/// opening starts from nothing, and it has to describe the same functions.
+void restored(const std::string& path) {
+    ++files;
+    MappedFile mapping;
+    ElfImage image;
+    require(mapping.open(path).ok() && image.load(mapping.view()).ok(), path + ": fixture loads");
+    CodeAnalyzer fresh, again;
+    require(fresh.analyze(image).ok(), path + ": analysis succeeds");
+    // Such an analysis is never saved.
+    if (fresh.discardedSwitchProposals()) return;
+    const Status status = again.restore(image, {}, fresh.snapshot());
+    require(status.ok(), path + ": the saved analysis is refused: " + status.toString());
+    const std::string expected = describe(path, fresh), actual = describe(path, again);
+    if (expected == actual) return;
+    const size_t at = std::mismatch(expected.begin(), expected.end(), actual.begin(), actual.end()).first - expected.begin();
+    const auto line = [&](const std::string& text) {
+        const size_t begin = at ? text.rfind('\n', at - 1) + 1 : 0;
+        return text.substr(begin, text.find('\n', at) - begin);
+    };
+    require(false, path + ": the saved analysis describes something else: " + line(actual) + " instead of " + line(expected));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc > 1, "usage: mint_determinism_test FIXTURE...");
-    for (int i = 1; i < argc; ++i) run(argv[i]);
+    const bool saved = argc > 2 && !std::strcmp(argv[1], "--restored");
+    require(argc > 1, "usage: mint_determinism_test [--restored] FIXTURE...");
+    for (int i = saved ? 2 : 1; i < argc; ++i) saved ? restored(argv[i]) : run(argv[i]);
     std::printf("determinism: %zu checks over %zu fixtures\n", checks, files);
     return 0;
 }

@@ -1,5 +1,6 @@
 // RV32/RV64 integer, compressed scalar, FP transfers/sign/class and base AMOs.
 // Unsupported rounding modes/vector, reservations and privileged state remain intrinsic.
+#include "mint/disasm/riscv_mode.h"
 #include "mint/ir/lifter_internal.h"
 #include "mint/ir/registers.h"
 
@@ -424,7 +425,7 @@ void RiscVLifter::lift() {
             }
             return fail();
         case 0x73:
-            if (word == 0x00100073) { b_.emit(MintOp::kTrap, {}); return; }
+            if (word == 0x00100073 || (word == kRiscVUnimplemented && !b_.asRelease09())) { b_.emit(MintOp::kTrap, {}); return; }
             if (floatCsr(word >> 20, fn, destination, source)) return;
             return fail(); // ECALL/CSRs/privileged state have external semantics.
         default: return fail();
@@ -452,6 +453,7 @@ void RiscVLifter::compressed(u16 word) {
             return;
         }
         if (fn == 0) {
+            if (word == 0 && !b_.asRelease09()) { b_.emit(MintOp::kTrap, {}); return; }
             const unsigned encoded = (((word >> 7) & 15) << 6) | (((word >> 11) & 3) << 4) |
                 (((word >> 5) & 1) << 3) | (((word >> 6) & 1) << 2);
             write(compactDestination, b_.binary(MintOp::kAdd, reg(2), imm(encoded))); return;

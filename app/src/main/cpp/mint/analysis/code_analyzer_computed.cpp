@@ -65,7 +65,7 @@ bool CodeAnalyzer::hasComputedFlow(const ElfImage& image, const Function& functi
     const bool tails = image.format() == ImageFormat::kElf64 && function.decodeArch == Arch::kX86_64;
     return std::any_of(function.instructions.begin(), function.instructions.end(), [&](Address address) {
         const InsnRecord* record = code_.find(address);
-        return record != nullptr && (record->flow == FlowKind::kIndirectCall || record->flow == FlowKind::kIndirectJump ||
+        return record != nullptr && (record->flow == FlowKind::kIndirectCall || isIndirectJump(record->flow) ||
             (tails && record->flow == FlowKind::kJump && record->target != function.entry && functionBoundaries_.count(record->target) != 0));
     });
 }
@@ -162,7 +162,7 @@ void CodeAnalyzer::withholdAnswers(const ComputedFlow& flow, Address entry, cons
         report->tailCalls.erase(std::remove_if(report->tailCalls.begin(), report->tailCalls.end(),
             [&](const auto& tail) { return tail.branch == at->second; }), report->tailCalls.end());
         const InsnRecord* record = code_.find(at->second);
-        if (record == nullptr || (record->flow != FlowKind::kIndirectCall && record->flow != FlowKind::kIndirectJump)) continue;
+        if (record == nullptr || (record->flow != FlowKind::kIndirectCall && !isIndirectJump(record->flow))) continue;
         // Without a site the walk would look for an answer itself.
         const bool call = record->flow == FlowKind::kIndirectCall;
         auto site = std::find_if(report->sites.begin(), report->sites.end(), [&](const auto& item) { return item.address == at->second; });
@@ -275,10 +275,14 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
         compare(current, used);
         if (changed.empty() && (round != 0 || absent.empty())) {
             indirectFlowReports_ = std::move(current);
-            // Discovery itself does not ask whether a process ends, so that is no change.
-            if (std::any_of(indirectFlowReports_.begin(), indirectFlowReports_.end(), [](const auto& pair) {
-                    return std::any_of(pair.second.sites.begin(), pair.second.sites.end(), [](const auto& site) { return site.endsProcess; }); }))
-                deriveEnds(image);
+            // Only the finished proofs tell whether a call ends the process, and with it which functions never return.
+            const bool ends = std::any_of(indirectFlowReports_.begin(), indirectFlowReports_.end(), [](const auto& pair) {
+                return std::any_of(pair.second.sites.begin(), pair.second.sites.end(), [](const auto& site) { return site.endsProcess; }); });
+            if (ends && !settleEnds(image) && round + 1 < kMostPasses) {
+                flow->proofs = indirectFlowReports_;
+                continue;
+            }
+            if (ends) classifyEntries(image);
             *settled = true;
             return Status::success();
         }
@@ -315,6 +319,8 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
             alone->foundedEntries_ = foundedEntries_;
             alone->openBranches_ = openBranches_;
             alone->decidesBranches_ = decidesBranches_;
+            alone->noReturn_ = noReturn_;
+            alone->leavingJumps_ = leavingJumps_;
             alone->settleAlone(image, options, *function, flow, &report->second);
         }
         flow->proofs = std::move(current);

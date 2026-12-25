@@ -107,6 +107,8 @@ int main(int argc, char** argv) {
         for (Address at = function.entry; at < function.entry + symbol->size;) {
             InsnRecord record;
             if (!disassembler.decode(at, image.memory().viewAt(at, 16), &record)) break;
+            // The low bit of a target says Thumb.
+            if (record.hasKnownTarget()) record.target = image.canonicalAddress(record.target);
             code.insert(record);
             encoded.instructions.push_back(at);
             if (record.flow == FlowKind::kCondJump) {

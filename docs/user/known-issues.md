@@ -5,13 +5,13 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-24`. Nothing
+Status of this page: `restated from the register on 2026-12-25`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-15, BLK-26, BLK-29,
-BLK-31, BLK-35 and BLK-37. BLK-11, BLK-12, BLK-16 to BLK-25, BLK-27, BLK-28, BLK-30,
-BLK-32 to BLK-34, BLK-36 and BLK-38 are fixed in the development tree, and so are the 0.6-era
-findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but
+Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13, BLK-26, BLK-31, BLK-37,
+BLK-42 and BLK-44 to BLK-49. BLK-11, BLK-12, BLK-14 to BLK-25, BLK-27 to BLK-30, BLK-32 to
+BLK-36, BLK-38 to BLK-41, BLK-43 and BLK-50 to BLK-52 are fixed in the development tree, and so
+are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but
 no pipeline guard was verified. BLK-08 was not confirmed.
 
 ## Open
@@ -32,13 +32,16 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
 | BLK-10 | 32-bit Windows: behind a call of a WinAPI function, stack variables in Pseudo-C are off by the size of its arguments. | Check stack offsets in the listing after such a call. |
 | BLK-13 | 32-bit x86: Pseudo-C folds less and suggests fewer structure layouts than for other architectures. | Nothing is wrong in the output; it is only longer. |
-| BLK-14 | ARM and Thumb: some functions stay incomplete, for example behind a call that never returns. Calls of such a function can show fewer arguments than they have. | The incomplete places are marked; continue in the listing. What follows a call that never returns are often constants, not code. |
-| BLK-15 | ARM and Thumb: a string argument appears as a number plus a loaded word. | Add the two values and open that address. |
 | BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
-| BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling one with a variable number of arguments, such as a wrapper of `printf`, shows up to four parameters, and calls of it pass as many. | Leave out the arguments that the caller does not set, or declare the prototype. |
 | BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
-| BLK-35 | 32-bit ARM libraries: a function that ends under a condition is `partial` with `Branch leaves the recovered function`. | The call and the return in the text are right. |
 | BLK-37 | x86: some common instructions have no model, for example `leave`, `rep movs` and `shlx`. Pseudo-C stops there with `__builtin_trap()` and says `Instruction semantics are unmodeled`. | Continue in the listing. |
+| BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
+| BLK-44 | A `switch` without a test in front of its table ends at `Unresolved indirect transfer`. It is typical of the `match` of Rust. ARM and Thumb code is not concerned. | The table is in the read-only data; open its address and add its entries to it. |
+| BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
+| BLK-46 | ARM libraries without symbols: some functions that only their address leads to are missing or are candidates. | Open the address and create the function. |
+| BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
+| BLK-48 | 32-bit ARM: a `printf` can leave out a value that was already in its register. The text says that the call can have more arguments. | Compare with the conversions of the format. |
+| BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -58,18 +61,29 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-23 | Calls of Windows functions had no name, and neither had calls in ELF files built with `-fno-plt`. | They have the name, the declaration and the library contract of the import. |
 | BLK-24 | x86-64: one unusual instruction stopped the Pseudo-C of the whole function. Reads through `fs:` and `gs:` were shown without the base of the segment, so the stack guard looked like a read from address `0x28`. | The address is complete, for example `in_fs_base + 0x28`. |
 | BLK-25 | Callbacks and handlers were missing from the list of functions, mostly in 32-bit Windows programs. | They are listed as candidates, and the details name the instruction or the table that leads to them. |
+| BLK-14 | 32-bit ARM: Pseudo-C went on into the constants behind a call that never returns, and stopped at a `switch` with a table of distances. Calls of such functions could lose arguments. | The path ends at the call, and the cases are there. |
+| BLK-15 | 32-bit ARM: a string argument appeared as a number plus a loaded word. | The string is shown. |
 | BLK-16 | The header of a function could name other parameters than its calls. On 32-bit x86 it always said `(void)`. | The header names the parameters that the calls show; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
 | BLK-17 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library showed wrong instructions. | The listing uses the mode of the function. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result was `op_undefined()`. | The call has a 64-bit result. |
 | BLK-27 | An interpreter loop or another function with a computed `goto` ended at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels was missing. | The labels are cases of a `switch`. The text says that the [list is not proven](unknown-and-fallback.md#a-jump-through-a-table-of-labels). |
 | BLK-28 | 32-bit ARM libraries: a function that ends by calling an import showed a call of `__ThumbV7PILongThunk_…` without arguments, or of an unnamed function. | The call has its arguments, and without symbols the name of the import. |
+| BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling another one showed the parameters and the code of that one too. | It ends with the call. |
 | BLK-30 | Obfuscated programs: Pseudo-C ended at `Unresolved indirect transfer` in many functions, also in simple ones, and callbacks were missing from the list of functions. One function with eight or more computed jumps in a row was enough. | Such jumps are followed and read as straight code. If the targets of a function do not settle, only that function stays open, and the Log [names it](unknown-and-fallback.md#a-computed-jump). |
 | BLK-32 | Obfuscated programs: `if (0x1)` in Pseudo-C, with `__builtin_trap()` in one of the two ways, and the function stayed incomplete. | Only the way that the program takes is shown, and the first lines [name the jump](unknown-and-fallback.md#a-condition-that-never-changes). |
 | BLK-33 | AArch64 programs built with GCC: a `switch` over a parameter ended at `__builtin_trap()` after `Unresolved indirect transfer`. | The cases are there. |
 | BLK-34 | 32-bit ARM: Pseudo-C of an import stub such as `free@plt` read the slot of another import. | It is the slot that the name belongs to. |
+| BLK-35 | 32-bit ARM: a function that ends under a condition was `partial` with `Branch leaves the recovered function`. | It has an `if` with the call and the return in it. |
 | BLK-36 | A function that returns a value on one path and ends in a call that never returns on another, such as `return luaL_error(L)`, was shown as `void`. | It shows its result. |
 | BLK-38 | The line `OLLVM findings: …` stood above ordinary functions, as if the program was obfuscated. | The line describes what is there, for example a condition that never changes, and names the place. |
+| BLK-39 | Pseudo-C had no model for instructions that always stop a program, such as `brk`, or read on behind them. | They end the path. |
+| BLK-40 | 32-bit ARM: the code behind a call under a condition, such as `if (n > 9) abort();`, could be missing after `Missing conditional successor`. | Both ways are there. |
+| BLK-41 | Thumb: an instruction could get a condition that belongs to another place in the program. | It has its own. |
+| BLK-43 | 32-bit ARM programs built with GCC: a `switch` ended at `Unresolved indirect transfer`. | The cases are there. |
+| BLK-50 | A function that runs on into the next one ended at `__builtin_trap()` after `Missing continuation after recovered block`. | It calls the next one and returns. |
+| BLK-51 | 32-bit ARM: one conditional instruction in constants that were read as code stopped the Pseudo-C of the whole function. | Only that place is marked. |
+| BLK-52 | Functions that call an error handler of their own library, such as `mutex::lock` in `libc++`, ended at `__builtin_trap()` after `Missing continuation after recovered block`. | The path ends at the call. |
 
 ## Gaps, not defects
 

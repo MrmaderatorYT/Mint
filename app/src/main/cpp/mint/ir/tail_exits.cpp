@@ -88,10 +88,10 @@ public:
         return true;
     }
 
-    /// True when the frame is gone in front of the last instruction of `block`.
-    bool leavesFrame(const IrBlock& block) const {
-        if (block.insnCount == 0 || !known_[block.id]) return false;
-        const Facts facts = run(block, block.insnCount - 1);
+    /// True when the frame is gone in front of the last instruction of `block`, or behind it.
+    bool leavesFrame(const IrBlock& block, bool behind = false) const {
+        if ((block.insnCount == 0 && !behind) || !known_[block.id]) return false;
+        const Facts facts = run(block, block.insnCount - (behind ? 0 : 1));
         const auto stack = facts.find(machine_.stack);
         if (stack == facts.end() || !(stack->second == Fact{Kind::kStack, 0})) return false;
         if (machine_.link == kNoAddress) return true;
@@ -190,8 +190,14 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
         return insn != nullptr && block.successors.size() == 1 && insn->op == MintOp::kCondBranch && leaves(insn->b) &&
                block.successors[0] < function->blocks.size() && function->blocks[block.successors[0]].start != insn->b.offset;
     };
+    // The code runs on into the next function. Behind a call that is no way: such a call does not come back.
+    const auto runsOn = [&](const IrBlock& block) {
+        const IrInsn* insn = last(block);
+        return block.successors.empty() && leaves(Varnode::constant(static_cast<i64>(block.end), word)) &&
+               (insn == nullptr || !(isTerminator(insn->op) || insn->op == MintOp::kCall || insn->op == MintOp::kCallInd));
+    };
     if (std::none_of(function->blocks.begin(), function->blocks.end(),
-                     [&](const IrBlock& block) { return direct(block) || conditional(block); })) return 0;
+                     [&](const IrBlock& block) { return direct(block) || conditional(block) || runsOn(block); })) return 0;
     Frames frames(*function, machine);
     if (!frames.solve()) return 0;
     unsigned changed = 0;
@@ -232,6 +238,8 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
             const IrInsn branch = insns.back();
             insns.pop_back();
             callAndReturn(branch.address, branch.a);
+        } else if (runsOn(block) && frames.leavesFrame(block, true)) {
+            callAndReturn(block.insnCount == 0 ? block.start : insns.back().address, Varnode::constant(static_cast<i64>(block.end), word));
         }
         block.firstInsn = start;
         block.insnCount = static_cast<u32>(insns.size()) - start;
@@ -252,16 +260,24 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
     return changed;
 }
 
-bool leavesFrame(const IrFunction& function, Address site) {
+std::vector<Address> leavingJumps(const IrFunction& function, const std::vector<Address>& sites) {
+    std::vector<Address> result;
     Machine machine;
-    if (!machineFor(function.arch, &machine)) return false;
+    if (sites.empty() || !machineFor(function.arch, &machine)) return result;
     Frames frames(function, machine);
-    return frames.solve() && std::any_of(function.blocks.begin(), function.blocks.end(), [&](const IrBlock& block) {
-        if (block.insnCount == 0) return false;
+    if (!frames.solve()) return result;
+    for (const IrBlock& block : function.blocks) {
+        if (block.insnCount == 0) continue;
         const IrInsn& last = function.insns[block.firstInsn + block.insnCount - 1];
-        return last.op == MintOp::kBranchInd && last.address == site && frames.leavesFrame(block);
-    });
+        if ((last.op == MintOp::kBranch || last.op == MintOp::kCondBranch || last.op == MintOp::kBranchInd) &&
+            std::find(sites.begin(), sites.end(), last.address) != sites.end() && frames.leavesFrame(block)) result.push_back(last.address);
+    }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
 }
+
+bool leavesFrame(const IrFunction& function, Address site) { return !leavingJumps(function, {site}).empty(); }
 
 void bindImports(IrFunction* function, const std::function<Address(Address)>& importSlot) {
     Machine machine;

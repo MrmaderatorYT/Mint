@@ -958,6 +958,7 @@ void Arm32Lifter::lift() {
             if(d_.op_count<2 || op(1).type!=ARM_OP_IMM)return fail();auto value=read(0);if(!value.valid())return fail();
             b_.emit(MintOp::kCondBranch,{},b_.binary(i_.id==ARM_INS_CBZ?MintOp::kEqual:MintOp::kNotEqual,value,imm(0)),imm(op(1).imm&~i64{1}));return;
         }
+        case ARM_INS_TRAP:if(b_.asRelease09())return fail();[[fallthrough]];
         case ARM_INS_BKPT:case ARM_INS_UDF:b_.emit(MintOp::kTrap,{});return;
         default:if(b_.asRelease09() || !integerExtras())fail();return;
     }
@@ -972,12 +973,26 @@ static bool writesPc(const cs_insn& instruction) {
     }
     return false;
 }
+/// True when a later instruction with the same condition can see another one. A way out ends the block, and so the run.
+static bool changesConditions(const std::vector<IrInsn>& insns) {
+    return std::any_of(insns.begin(),insns.end(),[](const IrInsn& insn) {
+        return insn.op==MintOp::kCall || insn.op==MintOp::kCallInd ||
+            (insn.dest.isRegister() && insn.dest.offset>=arm32::kFlagN && insn.dest.offset<=arm32::kFlagV);
+    });
+}
 void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     builder.setAddress(instruction.address);
     if(!instruction.detail){builder.emitIntrinsic(static_cast<u16>(instruction.id));return;}
     const auto cc=instruction.detail->arm.cc;
     const bool conditional=thumb ? cc!=ARMCC_Invalid && cc!=ARMCC_UNDEF && cc!=ARMCC_AL : (instruction.bytes[3]>>4)<14;
-    if(!conditional || instruction.id==ARM_INS_B) {Arm32Lifter(instruction,builder,thumb).lift();return;}
+    const Address next=instruction.address+instruction.size;
+    // The two conditions of a pair differ in the lowest bit.
+    constexpr unsigned kLongestRun=64;
+    auto& run=builder.conditionalRun();
+    const bool joins=conditional && run && run->next==instruction.address && run->end==builder.insnCount() && (run->condition|1u)==(cc|1u) && run->count<kLongestRun;
+    const auto& operands=instruction.detail->arm;
+    const bool jumpsOn=operands.op_count!=0 && operands.operands[0].type==ARM_OP_IMM && (static_cast<u32>(operands.operands[0].imm)&~1u)==static_cast<u32>(next);
+    if(!conditional || (instruction.id==ARM_INS_B && (!joins || jumpsOn))) {Arm32Lifter(instruction,builder,thumb).lift();return;}
     // Predicated register/flag operations can be modeled without splitting the
     // machine CFG. Do not speculate memory, calls, traps or PC writes: skipping
     // a faulting load is observably different from selecting its result.
@@ -990,22 +1005,54 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     bool safe=fragment.intrinsicCount==0;
     for(const auto& insn:fragment.insns)
         safe &= insn.dest.valid() && !opInfo(insn.op).terminator && insn.op!=MintOp::kLoad && insn.op!=MintOp::kStore && insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd && insn.op!=MintOp::kIntrinsic && insn.op!=MintOp::kTrap;
-    if(!safe && builder.guardsAllowed() && fragment.intrinsicCount==0 && !fragment.insns.empty()) {
-        // Test, then the whole instruction in a block of its own.
-        const auto holds=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
-        const Address next=instruction.address+instruction.size;
-        builder.emit(MintOp::kCondBranch,{},builder.binary(MintOp::kEqual,holds,Varnode::constant(0,1)),Varnode::constant(next,4));
+    const auto taken=[&]{return builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);};
+    // Names of 0.9 stand on the numbers that values had there, so its order stays: first the condition, then the rest.
+    const auto select=[&](const Varnode& predicate,u64 base) {
+        const auto moved=[&](Varnode value){if(value.isTemp())value.offset+=base;return value;};
+        for(const auto& insn:fragment.insns) {
+            const auto dest=moved(insn.dest),a=moved(insn.a),b=moved(insn.b),c=moved(insn.c);
+            if(dest.isRegister()) {
+                const auto computed=builder.newTemp(dest.size);builder.emit(insn.op,computed,a,b,c);builder.function()->insns.back().laneWidth=insn.laneWidth;
+                builder.emit(MintOp::kSelect,dest,predicate,computed,dest);
+            } else {builder.emit(insn.op,dest,a,b,c);builder.function()->insns.back().laneWidth=insn.laneWidth;}
+        }
+    };
+    if(builder.guardsAllowed() && fragment.intrinsicCount==0 && !fragment.insns.empty()) {
+        auto& insns=builder.function()->insns;
+        if(!joins) {
+            run.emplace();
+            run->first=builder.insnCount();run->start=instruction.address;run->condition=cc;
+        }
+        ++run->count;
         const auto base=builder.function()->tempCount;
         builder.function()->tempCount+=fragment.tempCount;
-        IrBuilder::Guard guard;
-        guard.body=builder.insnCount();
-        guard.next=next;
+        auto& part=run->parts[cc==run->condition ? 0 : 1];
         for(IrInsn insn:fragment.insns) {
             for(Varnode* value:{&insn.dest,&insn.a,&insn.b,&insn.c})if(value->isTemp())value->offset+=base;
-            builder.function()->insns.push_back(insn);
+            part.push_back(std::move(insn));
         }
-        guard.end=builder.insnCount();
-        builder.guards().push_back(guard);
+        if(safe && !run->guarded)select(taken(),base);
+        else {
+            // One test for all of them, in front of the first.
+            insns.resize(run->first);
+            if(run->guarded)builder.guards().pop_back();
+            cs_insn first=instruction;cs_detail described=*instruction.detail;
+            described.arm.cc=static_cast<ARMCC_CondCodes>(run->condition);first.detail=&described;
+            builder.setAddress(run->start);
+            const auto holds=builder.unary(MintOp::kCopy,Arm32Lifter(first,builder,thumb).predicate(),1);
+            builder.emit(MintOp::kCondBranch,{},builder.binary(MintOp::kEqual,holds,Varnode::constant(0,1)),
+                         Varnode::constant(run->parts[1].empty() ? next : run->parts[1].front().address,4));
+            IrBuilder::Guard guard;
+            guard.next=next;
+            guard.body=builder.insnCount();insns.insert(insns.end(),run->parts[0].begin(),run->parts[0].end());
+            guard.otherwise=builder.insnCount();insns.insert(insns.end(),run->parts[1].begin(),run->parts[1].end());
+            guard.end=builder.insnCount();
+            builder.guards().push_back(guard);
+            builder.setAddress(instruction.address);
+            run->guarded=true;
+        }
+        run->end=builder.insnCount();run->next=next;
+        if(changesConditions(fragment.insns))run.reset();
         return;
     }
     if(!safe && writesPc(instruction) && !builder.asRelease09()) {
@@ -1018,7 +1065,7 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
             const auto& insn=fragment.insns[n];
             pure=insn.dest.isTemp() && !opInfo(insn.op).terminator && insn.op!=MintOp::kLoad;
         }
-        const auto taken=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
+        const auto holds=taken();
         const auto target=builder.newTemp(4);
         if(pure) {
             const auto base=builder.function()->tempCount;
@@ -1031,20 +1078,13 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
             }
             builder.emit(MintOp::kCopy,target,moved(fragment.insns.back().a));
         } else builder.emit(MintOp::kUndefined,target);
-        builder.emit(MintOp::kCondBranch,{},taken,target);
+        builder.emit(MintOp::kCondBranch,{},holds,target);
         return;
     }
     if(!safe){builder.emitIntrinsic(static_cast<u16>(instruction.id));return;}
-    const auto predicate=builder.unary(MintOp::kCopy,Arm32Lifter(instruction,builder,thumb).predicate(),1);
-    const auto temporaryBase=builder.function()->tempCount;
+    const auto predicate=taken();
+    const auto base=builder.function()->tempCount;
     builder.function()->tempCount+=fragment.tempCount;
-    auto remap=[&](Varnode value){if(value.isTemp())value.offset+=temporaryBase;return value;};
-    for(const auto& insn:fragment.insns) {
-        const auto dest=remap(insn.dest),a=remap(insn.a),b=remap(insn.b),c=remap(insn.c);
-        if(dest.isRegister()) {
-            const auto computed=builder.newTemp(dest.size);builder.emit(insn.op,computed,a,b,c);builder.function()->insns.back().laneWidth=insn.laneWidth;
-            builder.emit(MintOp::kSelect,dest,predicate,computed,dest);
-        } else {builder.emit(insn.op,dest,a,b,c);builder.function()->insns.back().laneWidth=insn.laneWidth;}
-    }
+    select(predicate,base);
 }
 }  // namespace mint

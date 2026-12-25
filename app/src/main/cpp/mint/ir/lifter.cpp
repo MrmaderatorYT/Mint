@@ -157,6 +157,8 @@ u32 Lifter::liftInstruction(Address address, ByteView bytes, IrBuilder* builder)
             thumbItState_=bytes.data()[0];
             thumbItNextAddress_ = address + size;
             builder->setAddress(address);
+            // It does nothing itself, so the same condition can go on behind it.
+            if(auto& run=builder->conditionalRun();run && run->next==address)run->next=address+size;
             if(mask && (thumbItState_>>4)<14) {cs_free(insn,count);return size;}
             thumbItRemaining_=0;thumbItState_=0;
         }
@@ -291,6 +293,17 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         block.start = machineBlock.start;
         block.end = machineBlock.end;
         block.firstInsn = builder.insnCount();
+        builder.conditionalRun().reset();
+        // The part that a guard ends with can stand in front of the other one.
+        const auto transfer = [&]() -> IrInsn* {
+            if (out->insns.empty()) return nullptr;
+            if (!builder.guards().empty()) {
+                const IrBuilder::Guard& guard = builder.guards().back();
+                if (guard.end == builder.insnCount() && guard.otherwise > guard.body && opInfo(out->insns[guard.otherwise - 1].op).terminator)
+                    return &out->insns[guard.otherwise - 1];
+            }
+            return &out->insns.back();
+        };
 
         Address cursor = machineBlock.start;
         while (cursor < machineBlock.end) {
@@ -309,6 +322,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 selectors.emplace(jump->branch,selector);
             }
 
+            if (function.cfg.decidedJumpAt(cursor) != nullptr) builder.conditionalRun().reset();
             const u32 consumed = !current ? liftInstruction(cursor, view, &builder)
                 : builder.insnCount() > block.firstInsn && liftProgramCounterPop(cursor, view, &builder)
                 ? 1 : liftProgramCounterPush(cursor, view, &builder) || liftProgramCounterThunk(cursor, view, memory, &builder)
@@ -331,7 +345,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             const auto resolved=switches.find(cursor);
             const auto selector=selectors.find(cursor);
             if(resolved!=switches.end() && selector!=selectors.end() && !out->insns.empty()) {
-                auto& branch=out->insns.back();
+                auto& branch=*transfer();
                 if(branch.op==MintOp::kBranchInd && branch.address==cursor) {
                     const auto leads=[&](Address target) {
                         return std::any_of(machineBlock.successors.begin(),machineBlock.successors.end(),
@@ -348,10 +362,10 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             }
             // A default is unreachable only when every proved target is an edge here
             // and nothing else about the function's flow is open.
-            if(!function.incomplete && !out->insns.empty() && out->insns.back().op==MintOp::kBranchInd && out->insns.back().address==cursor)
+            if(!function.incomplete && !out->insns.empty() && transfer()->op==MintOp::kBranchInd && transfer()->address==cursor)
                 for(const auto& jump:function.resolvedIndirectJumps) {
                     if(jump.branch!=cursor)continue;
-                    out->insns.back().targetsProven=jump.targetsProven && !jump.targets.empty() &&
+                    transfer()->targetsProven=jump.targetsProven && !jump.targets.empty() &&
                         std::all_of(jump.targets.begin(),jump.targets.end(),[&](Address target) {
                             return std::any_of(machineBlock.successors.begin(),machineBlock.successors.end(),[&](const CfgEdge& edge) {
                                 return function.cfg.blocks()[edge.target].start==target;
@@ -372,38 +386,42 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             ++out->machineInsnCount;
         }
 
-        if (current) closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
+        if (current && !out->insns.empty() && !opInfo(transfer()->op).terminator) closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
         block.insnCount = builder.insnCount() - block.firstInsn;
         firstPiece.push_back(static_cast<u32>(out->blocks.size()));
         for (const IrBuilder::Guard& guard : builder.guards()) {
-            // [test] -> [body] -> [rest]; the test jumps over the body to the rest.
+            // [test] -> [body] -> [rest], and [test] -> [the other part] -> [rest] or [test] -> [rest].
             const u32 test = static_cast<u32>(out->blocks.size());
             const u32 end = block.firstInsn + block.insnCount;
-            const bool last = guard.next >= machineBlock.end;
-            const bool leaves = guard.end > guard.body && opInfo(out->insns[guard.end - 1].op).terminator;
-            IrBlock head = block, body;
+            const bool last = guard.next >= machineBlock.end, both = guard.otherwise < guard.end;
+            IrBlock head = block;
             head.end = guard.next;
             head.insnCount = guard.body - block.firstInsn;
-            body.start = body.end = out->insns[guard.body - 1].address;
-            body.firstInsn = guard.body;
-            body.insnCount = guard.end - guard.body;
             head.successors.clear();  // Taken side first, as in every conditional block.
-            if (last) {
-                // Only the body owns the edges of a computed transfer; the fall-through is the rest.
-                for (const CfgEdge& edge : machineBlock.successors) {
+            const u32 rest = kLocal | (test + (both ? 3 : 2));
+            // Only the part with a transfer owns its edges; the fall-through is the rest.
+            const auto edges = [&](bool leaves, std::vector<u32>* successors) {
+                if (!last && !leaves) successors->push_back(rest);
+                if (last) for (const CfgEdge& edge : machineBlock.successors) {
+                    // The next instruction can be a label of a table, too.
                     const bool next = function.cfg.blocks()[edge.target].start == guard.next;
-                    if (next) head.successors.push_back(edge.target);
-                    if (next != leaves) body.successors.push_back(edge.target);
+                    if (leaves ? !next || edge.kind == EdgeKind::kResolvedIndirect : next) successors->push_back(edge.target);
                 }
-                body.exceptionSuccessors = machineBlock.exceptionSuccessors;
-            } else {
-                head.successors.push_back(kLocal | (test + 2));
-                if (!leaves) body.successors.push_back(kLocal | (test + 2));
-                body.exceptionSuccessors = machineBlock.exceptionSuccessors;
-            }
+            };
+            if (both) head.successors.push_back(kLocal | (test + 2)); else edges(false, &head.successors);
             head.successors.push_back(kLocal | (test + 1));
             out->blocks.push_back(std::move(head));
-            out->blocks.push_back(std::move(body));
+            const auto part = [&](u32 first, u32 behind, Address start) {
+                IrBlock body;
+                body.start = body.end = start;
+                body.firstInsn = first;
+                body.insnCount = behind - first;
+                body.exceptionSuccessors = machineBlock.exceptionSuccessors;
+                edges(opInfo(out->insns[behind - 1].op).terminator, &body.successors);
+                out->blocks.push_back(std::move(body));
+            };
+            part(guard.body, guard.otherwise, out->insns[guard.body - 1].address);
+            if (both) part(guard.otherwise, guard.end, out->insns[guard.otherwise].address);
             block.start = guard.next;
             block.firstInsn = guard.end;
             block.insnCount = end - guard.end;

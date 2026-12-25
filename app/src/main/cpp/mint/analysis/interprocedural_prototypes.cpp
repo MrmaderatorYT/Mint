@@ -588,7 +588,7 @@ void Inference::entryStorage(Context& c) {
         }
         return pending.empty() ? result : nullptr;
     };
-    // A push makes room for something else as often as it stores a value.
+    // A push makes room for something else as often as it stores a value, and a pop gives room back.
     const auto pushes=[&](u32 at) {
         for(const int step:{-1,1})for(i64 n=i64{at}+step;n>=0 && n<static_cast<i64>(f.insns.size()) && f.insns[n].address==f.insns[at].address;n+=step)
             if(f.insns[n].dest<f.values.size() && f.values[f.insns[n].dest].storage.isRegister() && f.values[f.insns[n].dest].storage.offset==stackPointer(f.arch))return true;
@@ -628,8 +628,14 @@ void Inference::entryStorage(Context& c) {
     }
     // An incoming address that is kept or iterated over is an aggregate or an argument list, not scalar slots.
     i64 open=std::numeric_limits<i64>::max();
+    // Behind the lowest address that is kept or that a callee can get, something else can write to the frame.
+    i64 shown=open;
     const auto address=[&](SsaId id){return id<c.memory.values.size() && c.memory.values[id].kind==MemoryBaseKind::kEntryStack ? &c.memory.values[id] : nullptr;};
-    const auto keep=[&](SsaId id){if(const auto* fact=address(id))if(stack && fact->offset>=static_cast<i64>(stack->offset))open=std::min(open,fact->offset);};
+    const auto keep=[&](SsaId id) {
+        const auto* fact=address(id);if(!fact)return;
+        shown=std::min(shown,fact->offset);
+        if(stack && fact->offset>=static_cast<i64>(stack->offset))open=std::min(open,fact->offset);
+    };
     // An instruction without a model leaves nothing of a register, such as the frame pointer. That is no other address.
     std::vector<bool> lost(f.values.size());
     for(const auto& instruction:f.insns)if(instruction.op==MintOp::kIntrinsic)for(SsaId id:instruction.clobbers)lost[id]=true;
@@ -647,6 +653,8 @@ void Inference::entryStorage(Context& c) {
         for(SsaId id:instruction.callInputs)keep(id);
     }
     prototype.stackKept=open!=std::numeric_limits<i64>::max();
+    for(const auto& slot:c.abi.slots)if(const auto found=c.definitions.find(slot.offset);slot.kind==AbiStorageKind::kRegister && found!=c.definitions.end())
+        for(const auto& definition:found->second)if(const auto* fact=address(definition.second))shown=std::min(shown,fact->offset);
     struct Written {i64 begin,end;u32 instruction;};std::vector<Written> written;
     for(const auto& access:c.memory.accesses)if(access.store && access.address.kind==MemoryBaseKind::kEntryStack)
         written.push_back({access.address.offset,access.address.offset+access.width,access.instruction});
@@ -671,7 +679,14 @@ void Inference::entryStorage(Context& c) {
            f.values[access.reachingValue].storage.size==access.width)c.carried[access.instruction]=access.reachingValue;
         if(access.address.kind!=MemoryBaseKind::kEntryStack || access.address.offset>=open)continue;
         const i64 begin=access.address.offset,end=begin+access.width;
-        if(std::any_of(written.begin(),written.end(),[&](const auto& range){return range.begin<end && begin<range.end && precedes(range.instruction,access.instruction);}))continue;
+        const auto over=[&](const Written& range){return range.begin<end && begin<range.end;};
+        if(std::any_of(written.begin(),written.end(),[&](const auto& range){return over(range) && precedes(range.instruction,access.instruction);})) {
+            // What the only store put there is still there behind a call, and reading it back is a use. A push can be that store.
+            const auto store=std::find_if(written.begin(),written.end(),over);
+            if(c.carried[access.instruction]==kNoValue && end<shown && !pushes(access.instruction) && store->begin==begin && store->end==end &&
+               std::none_of(std::next(store),written.end(),over))c.carried[access.instruction]=f.insns[store->instruction].use[1];
+            continue;
+        }
         if(stack && end>static_cast<i64>(stack->offset))prototype.stackWords=std::max(prototype.stackWords,static_cast<u32>((end-static_cast<i64>(stack->offset)+stack->width-1)/stack->width));
         for(size_t n=0;n<c.abi.slots.size();++n) {
             const auto& slot=c.abi.slots[n];const i64 at=static_cast<i64>(slot.offset);

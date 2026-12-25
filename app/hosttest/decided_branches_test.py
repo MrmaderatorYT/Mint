@@ -80,6 +80,23 @@ again:                          # only the way that is always taken at first lea
         {jump} 1b
 3:      SET 10
         {ret}
+behind:                         # in Thumb code conditional instructions stand in front of the first jump, and none behind it
+        {start}
+        {if_x_zero_in_block} 2f
+        {one}
+        {if_zero} 1f
+        ADD 11
+        {ret}
+2:      SET 12
+        {ret}
+1:      {junk}
+beside:                         # in ARM code an instruction with the same condition stands in front of the jump
+        {start}
+        {clear}
+        {if_zero_beside} 1f
+        {junk}
+1:      ADD 13
+        {ret}
 outer:                          # `inner` jumps in between
         {clear}
 .Lmiddle:
@@ -107,11 +124,12 @@ TARGETS = {
                  "if_x_zero": "cmp w0, #0\n        b.eq", "if_x": "b.ne", "if_five_above_seven": "mov w8, #5\n        cmp w8, #7\n        b.hi",
                  "if_odd_product": "add w8, w0, #1\n        mul w8, w8, w0\n        tbnz w8, #0,"}),
     "arm": (["--target=armv7a-linux-androideabi28", "-marm"], "a_r0", "00 30 a0 e1",  # mov r3, r0
-            {**ARM, "syntax": ".syntax unified", "junk": ".word 0xffffffff", "clear": "eor r3, r3, r3", "one": "mov r3, #1",
+            {**ARM, "syntax": ".syntax unified", "if_zero_beside": "cmp r3, #0\n        moveq r2, #1\n        beq", "junk": ".word 0xffffffff", "clear": "eor r3, r3, r3", "one": "mov r3, #1",
              "if_five_above_seven": "mov r3, #5\n        cmp r3, #7\n        bhi", "if_odd_product": "add r3, r0, #1\n        mul r3, r3, r0\n        tst r3, #1\n        bne"}),
     "thumb": (["--target=armv7a-linux-androideabi28", "-mthumb"], "a_r0", "03 00",  # movs r3, r0
               {**ARM, "syntax": ".syntax unified\n.thumb", "junk": ".short 0xffff, 0xffff", "clear": "movs r3, #0", "one": "movs r3, #1",
-               "if_five_above_seven": "movs r3, #5\n        cmp r3, #7\n        bhi", "if_odd_product": "adds r3, r0, #1\n        muls r3, r0, r3\n        lsls r3, r3, #31\n        bne"}),
+               "if_five_above_seven": "movs r3, #5\n        cmp r3, #7\n        bhi",
+               "if_x_zero_in_block": "cmp r0, #0\n        itt ne\n        movne r2, #1\n        cmpne r2, #0\n        beq", "if_odd_product": "adds r3, r0, #1\n        muls r3, r0, r3\n        lsls r3, r3, #31\n        bne"}),
     "riscv64": (["--target=riscv64-unknown-elf", "-march=rv64gc", "-mabi=lp64d", "-mno-relax"], "a_a0", "aa 87",  # mv a5, a0
                 {"syntax": "", "type": "@function", "add": r"addiw a0, a0, \1", "set": r"li a0, \1", "ret": "ret", "jump": "j", "junk": ".word 0xffffffff", "start": "",
                  "clear": "li a5, 0", "one": "li a5, 1", "copy": "mv a5, a0", "if_zero": "beqz a5,", "if_not_zero": "bnez a5,", "if_x_zero": "beqz a0,",
@@ -121,9 +139,13 @@ TARGETS = {
                {**X86, "start": "movl %edi, %eax", "if_odd_product": X86["if_odd_product"].replace("(%eax)", "(%rax)")}),
     "x86_32": (["--target=i686-linux-android28"], "a_stack0", "85 c0", {**X86, "start": "movl 4(%esp), %eax"}),  # testl %eax, %eax
 }
+for _, _, _, words in TARGETS.values():
+    words.setdefault("if_x_zero_in_block", words["if_x_zero"])
+    words.setdefault("if_zero_beside", words["if_zero"])
 RESULTS = {"always": lambda x: x + 1, "pair": lambda x: x + 2, "never": lambda x: x + 3, "number": lambda x: x + 4, "even": lambda x: x + 5,
-           "entered": lambda x: 6 if x else 7, "again": lambda x: 8 if x else 10, "outer": lambda x: 9, "inner": lambda x: 8 if x else 9}
-DECIDED = {"always": "always", "pair": "always", "never": "never", "number": "never"}
+           "entered": lambda x: 6 if x else 7, "again": lambda x: 8 if x else 10, "behind": lambda x: x + 11 if x else 12, "beside": lambda x: x + 13,
+           "outer": lambda x: 9, "inner": lambda x: 8 if x else 9}
+DECIDED = {"always": "always", "pair": "always", "never": "never", "number": "never", "behind": "never", "beside": "always"}
 VALUES = (0, 1, 7, 0x10001)
 REPORT = re.compile(r"(?m)^/\* Jumps whose condition never changes: (0x[0-9a-f]+) (always|never)\. ")
 

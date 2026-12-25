@@ -239,6 +239,8 @@ struct MemoryAnalysisOptions {
     // Says which addresses hold the pointer to an import. Only the loader writes there, so a read
     // that nothing uses has no effect.
     std::function<bool(u64)> importSlot;
+    // The bits of a word that the program cannot change. The text shows them in place of the read.
+    std::function<bool(u64,u8,u64*)> fixedWord;
     bool convention=false;
     // Separate models, each sound without the others.
     bool frame=true;       // Own frame is private until its address is given out.

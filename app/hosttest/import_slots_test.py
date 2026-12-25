@@ -209,8 +209,6 @@ def check(tool, compiler, clang, fixture, target, slots, level, directory):
         wanted = Counter((call, 0 if target in STACK and call not in KNOWN else count) for call, count in CALLS[name])
         if name == "stops_last" and target in ("pe64", "pe64_arm"):
             wanted = Counter([NOTE, ("ExitProcess", 1)])
-        if name == "either_way" and target in ("arm", "thumb") and ("dep_next", 0) in shown:
-            continue  # A conditional instruction sets the argument, and both calls get the register.
         if shown != wanted:
             problems.append(f"{name}: {dict(shown)} instead of {dict(wanted)}\n{reports[name]}")
         for reason in OPEN.findall(reports[name]):

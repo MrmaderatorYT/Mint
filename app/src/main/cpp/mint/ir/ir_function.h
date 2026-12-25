@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -268,12 +269,23 @@ public:
     /// Widens or narrows `value` to `size`, emitting nothing when it already fits.
     Varnode resize(const Varnode& value, u8 size, bool signExtend);
 
-    /// Runs `body` only when `condition` holds. The operations stay in one run, and the
-    /// caller that owns the blocks cuts them at `guards()`: test, body, continuation.
-    struct Guard { u32 body = 0, end = 0; Address next = 0; };
+    /// Runs [body, otherwise) only when a condition holds, and [otherwise, end) only when it does not. The operations stay
+    /// in one row, and the caller that owns the blocks cuts them at `guards()`: test, body, the other part, continuation.
+    struct Guard { u32 body = 0, otherwise = 0, end = 0; Address next = 0; };
     void allowGuards() { guardsAllowed_ = true; }
     bool guardsAllowed() const { return guardsAllowed_; }
     std::vector<Guard>& guards() { return guards_; }
+
+    /// Neighbours in one block that run under the same condition or under the opposite one. The first of them that must
+    /// not run otherwise puts all of them behind one test, which is then the last guard.
+    struct ConditionalRun {
+        u32 first = 0, end = 0;        ///< Its operations.
+        Address start = 0, next = 0;   ///< Its instructions.
+        unsigned condition = 0, count = 0;
+        bool guarded = false;
+        std::vector<IrInsn> parts[2];  ///< Under the condition, and under the opposite one.
+    };
+    std::optional<ConditionalRun>& conditionalRun() { return conditionalRun_; }
 
     u32 insnCount() const { return static_cast<u32>(function_->insns.size()); }
     IrFunction* function() { return function_; }
@@ -283,6 +295,7 @@ private:
     Address address_ = 0;
     bool guardsAllowed_ = false;
     std::vector<Guard> guards_;
+    std::optional<ConditionalRun> conditionalRun_;
 };
 
 }  // namespace mint

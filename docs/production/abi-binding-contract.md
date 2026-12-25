@@ -99,7 +99,7 @@ argument only when one of these proves it:
 
 | Proof | Rule |
 | --- | --- |
-| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. |
+| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
 | A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
 | It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. |
 
@@ -136,13 +136,14 @@ Only announced, never shown:
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
 
-`call_arguments` compiles 27 callees and 31 callers for 9 targets at four levels. The shape of each call and of each
-header is compared with the source. On AArch64 and x86-64 the recovered callers also run against the original callees,
-and then against the recovered ones, so a lost, moved or invented argument changes a result, and so does a header that
-differs from its calls. On 2026-12-23 the signatures were also compared with the debug
-data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed argument list, 82 299
-show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are parameters that the
-callee never uses, or belong to callees whose body is not known.
+`call_arguments` compiles 34 callees and 34 callers for 9 targets at four levels, and looks at each file also without
+its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
+callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
+argument changes a result, and so does a header that differs from its calls. On 2026-12-23 the signatures were also
+compared with the debug data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed
+argument list, 82 299 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are
+parameters that the callee never uses, or belong to callees whose body is not known. The eight ARM and Thumb builds
+were compared again on 2026-12-25: 67 of 32,470 calls show fewer arguments and none shows more.
 
 ## Header of a function without a declaration
 
@@ -269,7 +270,7 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
 ## Jumps inside a function
 
 Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` and `decided_branch.cpp`. Suites:
-`switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`.
+`switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`, `open_tables`, `conditional_code`.
 
 - **Proven targets.** The list of targets is a proof when every way to the jump gives an address out of a finite set, or
   when something limits the index of its table: a comparison in front of it, a mask, the remainder in `byte % 7`, or a
@@ -277,7 +278,8 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   nobody knows, as long as only the table read extends it: `cmp w0, #3; b.hi 9f; ldrb w1, [x1, w0, uxtw]`. The table lies
   in memory that nobody writes, or that the loader makes read-only after it has corrected the words in it. If the
   function has another jump with an unknown target, the list is a possible one, because that jump could lead between the
-  comparison and the table. Its cases are shown and marked.
+  comparison and the table. Its cases are shown and marked. On ARM the jump itself can be the test. GCC writes a `switch`
+  as `ldrls pc, [pc, r0, lsl #2]` in front of a table, or as `addls pc, pc, r0, lsl #2` in front of a row of branches.
 - **Tables of labels without a limit.** `goto *labels[*code++]` tests nothing. Mint reads the table that the jump loads
   its target from, up to the first word that is no code address, the next address that the function names in the data, or
   4096 words. Labels of the function become cases with their index and other words are left out; a table that starts with
@@ -286,6 +288,13 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   `__builtin_trap()`, and the function stays incomplete. A label lies between the ends that a symbol or unwind data gives
   the function. Without them it has to lie in front of the next function, and the code has to have made a frame, because
   a function without one can also jump through a table of other functions.
+- **Tables of distances without a limit.** ARM and Thumb code keeps the table of a `switch` right behind its jump, as
+  distances: `tbb [pc, r0]`, `tbh`, `add pc, r1, r0`. When the compiler knows every value of the index, nothing limits it.
+  Mint reads the table up to the first label that it names, the next address that the function names, code that something
+  else leads to, or an entry that leads out of the function. It takes at least two labels and at most 256 entries, and a
+  table of bytes or half words has to end exactly where code starts, because small numbers find a label too easily. An
+  entry for a value that has no case leads to the end of the function or to its constants, and is left out. This is no
+  proof either, so the cases are marked in the same way.
 - **Conditions that never change.** Obfuscated code jumps over bytes that are no code, as in `xor ecx, ecx; je 1f`. A
   jump gets one way when the up to eleven instructions right in front of it set everything that its condition needs. A
   jump that was not taken in front of it counts too, so `jz 1f; jnz 1f` always ends up at the label. The other way is not
@@ -294,8 +303,20 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   such as an even `x * (x + 1)` decide nothing, and neither does an earlier jump with two ways. The decision belongs to
   the instruction: if one function jumps in between, the jump has two ways in every function that contains it.
 
-Not solved: tables of distances (`tbb`, `add pc, rN, rM` and other offsets) without a limit; a table whose address
-unoptimized 32-bit x86 code keeps in a frame with a rounded stack pointer; conditions inside a Thumb `IT` block.
+Not solved: tables of distances in read-only data without a limit, because nothing shows where they end (BLK-44); a table
+whose address unoptimized 32-bit x86 code keeps in a frame with a rounded stack pointer. A condition that never changes is
+not looked for inside a Thumb `it` block.
+
+## Instructions under a condition
+
+Sources: `ir/lifter_arm32.cpp`, `ir/lifter.cpp`. Suite: `conditional_code`.
+
+Nearly every ARM instruction can have a condition, and in Thumb code `it` gives one to up to four instructions behind it.
+Neighbours with the same condition or with the opposite one are one test in the IR, so that all of them run or none does:
+`itt eq; ldreq r11, [sp], #4; popeq {r4, r5, r7, pc}` is one way out of the function with one stack pointer. A run ends
+where something else jumps to, behind an instruction that sets the condition, and after 64 instructions. When a run only
+writes registers, it stays a choice between two values, as in `r0 = c ? r1 : r2`. A call under a condition ends only the
+path that makes it, also when the callee never returns.
 
 ## Transfers that leave a function
 
@@ -303,14 +324,25 @@ unoptimized 32-bit x86 code keeps in a frame with a rounded stack pointer; condi
   and removes every body that can reach a return, an unknown transfer or the end of its code. Imports
   count only by exact name behind a stub, a thunk or a loader slot (`noReturnImportPrototype`). In a PE file
   `TerminateProcess` counts when it gets the running process: the result of `GetCurrentProcess` or the constant -1.
-  Discovery stops after such an import; for a body the IR block ends at the call. The fact is derived after each
-  analysis, so a patch to the callee changes its callers.
+  Instructions that always stop a program, such as `udf`, `brk`, `unimp` and `ud2`, end a path too. A break point does
+  not, because a debugger can go on behind it. Discovery stops behind a call of such an import or function, since what
+  follows can be constants, padding or another function. Which functions these are follows from the bodies, so Mint
+  repeats the search until the list stays the same, at most eight times. If it does not, the Log says so, and the code
+  behind every call is read. A patch to the callee changes its callers. A library can call its own function through its
+  linkage table, and another library can replace that function. Such a call ends the path only when nothing but filler
+  stands behind one of the calls: then the compiler knew that nothing comes back. Suite: `no_return`.
 - **Tail branches.** `lowerTailExits` rewrites a direct branch to a known entry as call and return on
   AArch64, ARM, Thumb, RISC-V, x86-64 and 32-bit x86. The stack pointer must equal its entry value on every
   path. Where a register holds the return address, it must be the entry value or a word reloaded from this
   frame. The content of that word is trusted to the ABI, as it is for `ret`. A conditional branch gets its own
   block. If both prototypes are declared and the machine state is proved, `kTailCall` keeps its stronger contract.
   In a PE file a direct jump to an import thunk (`jmp [slot]`) ends the function as a jump to a PLT stub does.
+- **Where a function without a symbol ends.** A jump at its end can lead to another function, or to an end that several
+  functions share. It leaves the function when something calls the target, or an address names it, and the frame is gone
+  in front of the jump. Without that proof the code stays in the body, and other functions that lead there have it too. A
+  body that runs on into the next function without a jump calls it and returns, but not behind a call and not with its
+  frame still there. A jump that leaves only because an address names the target does not make the target a proven
+  function. Suite: `leaving_jumps`.
 - **Calls and jumps through an import slot.** Code built with `-fno-plt`, `__declspec(dllimport)` or for Mach-O takes
   the address of an import from the word that the loader fills. `bindImports` turns such a transfer into a direct one
   to the slot when every path loads its target from that slot. The import then gives the name, the declaration, the

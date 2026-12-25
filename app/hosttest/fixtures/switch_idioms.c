@@ -36,6 +36,16 @@ FUNCTION(holes) {
     }
     return 0;
 }
+// The values in between cannot occur. Their entries lead to an empty place: the end of the function or the constants there.
+static volatile int marker;
+FUNCTION(unreachable_gaps) {
+    switch (n) {
+        case 0: return x + 1;  case 2: return x * 7;  case 3: return x - 3;  case 6: return x ^ 9;  case 7: return x / 5;
+        case 9: marker = x; return x | 64;  case 12: return x & 12;  case 14: return x << 4;  case 15: return x * 11;
+        case 10: return x - 1;  case 17: return 7 - x;  case 18: return x % 9;  case 19: return x ^ 1023;
+        default: __builtin_unreachable();
+    }
+}
 FUNCTION(fall_through) {
     switch (n) {
         case 0: x += 3;  case 1: x *= 5;  case 2: x ^= 9; break;

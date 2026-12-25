@@ -320,10 +320,11 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
         SignatureFacts::Passed item = pending.back();
         pending.pop_back();
         // Arguments have no gaps, except for the registers that an unnamed one leaves out.
-        if ((item.between & ~result.read) != 0 && !facts(item.target).own.variadic) {
-            result.read |= item.between;
-            result.keeps = false;
-        }
+        if ((item.between & ~result.read) != 0)
+            if (const u32 between = item.between & ~(facts(item.target).own.variadic ? item.aligned : 0) & ~result.read; between != 0) {
+                result.read |= between;
+                result.keeps = false;
+            }
         auto known = asked.find(item.target);
         if (known != asked.end()) item.registers &= ~known->second;
         if ((item.registers | item.used) == 0) continue;
@@ -347,7 +348,7 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
         handedOn(next, item.registers);
         for (auto passed = next.passed.rbegin(); passed != next.passed.rend(); ++passed)
             if (passed->registers & item.registers)
-                pending.push_back({passed->target, passed->registers & item.registers, passed->used & item.registers, passed->between & item.registers});
+                pending.push_back({passed->target, passed->registers & item.registers, passed->used & item.registers, passed->between & item.registers, passed->aligned});
     }
     result.open &= ~result.read;
     for (u32 n = 0; n < 32; ++n) if (handed & result.read & ~result.vectors & u32{1} << n) {
@@ -466,7 +467,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         IrInsn& insn = function->insns[call.site.instruction];
         const ArgumentLayout& layout = *call.layout;
         const bool declared = call.declared.valid();
-        u32 bound = 0, between = 0;
+        u32 bound = 0, between = 0, aligned = 0;
         if (!declared || (call.declared.variadic && call.callee.source != CalleeSignature::Source::kNone)) {
             const CalleeSignature& callee = call.callee;
             const u32 written = proven[insn.address];
@@ -514,6 +515,9 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             if (facts != nullptr && call.direct && callee.source == CalleeSignature::Source::kNone) {
                 between = bound & call.site.untouched & ~written;
                 bound &= ~between;
+                // shownRegisters() knows a 64-bit value by both of its halves. RISC-V32 often reads one of them for something else too.
+                if (!layout.pairs && layout.word == 4)
+                    for (u32 n = 1; n + 2 < layout.integers; n += 2) aligned |= u32{1} << n;
             }
             for (size_t n = 0; n < layout.units.size(); ++n)
                 if ((bound >> n & 1) && std::find(insn.callInputs.begin(), insn.callInputs.end(), layout.units[n]) == insn.callInputs.end())
@@ -524,7 +528,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         if (facts == nullptr || declared) continue;
         const u32 rest = call.untouched & ~moved(bound, layout, evidence);
         if (rest == 0 || call.callee.source == CalleeSignature::Source::kContract) continue;
-        if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers), rest & moved(between, layout, evidence)});
+        if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers), rest & moved(between, layout, evidence), moved(aligned, layout, evidence)});
         else if (!evidence.local) facts->own.open |= rest;  // A function whose address is taken has the standard convention.
     }
     if (facts != nullptr) for (const IrInsn& insn : function->insns)

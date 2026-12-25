@@ -321,7 +321,7 @@ std::string Session::commentFor(const InsnRecord& record) const {
         return "always taken" + (name.empty() ? name : "; " + name);
     }
     if (!record.hasKnownTarget()) {
-        if (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump) return {};
+        if (record.flow != FlowKind::kIndirectCall && !isIndirectJump(record.flow)) return {};
         const Function* owner = analyzer_.functionContaining(record.address);
         if (owner == nullptr) return {};
         const Address slot = analyzer_.importSlot(image_, owner->entry, record);
@@ -1469,7 +1469,7 @@ std::string Session::xrefsText(Address address) {
         for (const Address at : candidate.instructions) {
             const InsnRecord* record = code.find(at);
             if (record == nullptr) continue;
-            const bool computed = record->flow == FlowKind::kIndirectJump && candidate.leavesFor(at) == target->entry;
+            const bool computed = isIndirectJump(record->flow) && candidate.leavesFor(at) == target->entry;
             if (record->target != target->entry && !computed) continue;
             // Not only kCall. A branch straight to another function's entry is a
             // tail call: the descent counts it as an edge, but its flow is a jump,
@@ -1480,7 +1480,7 @@ std::string Session::xrefsText(Address address) {
             switch (record->flow) {
                 case FlowKind::kCall: kind = "call"; break;
                 case FlowKind::kJump: case FlowKind::kIndirectJump: kind = "tail call"; break;
-                case FlowKind::kCondJump: kind = "conditional tail call"; break;
+                case FlowKind::kCondJump: case FlowKind::kCondIndirectJump: kind = "conditional tail call"; break;
                 default: continue;
             }
             // Built by concatenation, not into a fixed buffer. A mangled C++ name
@@ -1534,7 +1534,7 @@ std::string Session::xrefsText(Address address) {
         const Address slot = record == nullptr ? kNoAddress : analyzer_.importSlot(image_, target->entry, *record);
         if (slot == kNoAddress) continue;
         imports.insert(slot);
-        if (record->flow == FlowKind::kIndirectJump) knownJumps.insert(at);
+        if (isIndirectJump(record->flow)) knownJumps.insert(at);
     }
     for (const Address slot : imports) {
         ++calleeCount;

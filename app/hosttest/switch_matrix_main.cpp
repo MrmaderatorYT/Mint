@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         const auto visits = [&](Address address) {
             return std::any_of(entered.begin(), entered.end(), [&](u32 id) { return body.ir.blocks[id].start == address; });
         };
-        if (index < 0 || !proven) continue;
+        if (index < 0 || !jump) continue;  // A table without a proof still says which value leads to which label.
         const auto arm = std::find_if(jump->switchCases.begin(), jump->switchCases.end(), [&](const auto& item) { return item.value == static_cast<u64>(index); });
         if (arm == jump->switchCases.end() || !visits(arm->target)) { fail("the label of this index names another block"); continue; }
         seen[name].insert(static_cast<u64>(index));

@@ -56,6 +56,8 @@ LabelTable readLabelTable(const ElfImage& image, const SsaFunction& ssa, const S
     LabelTable result;
     const u8 width = image.pointerSize();
     if (image.memory().hasOverlaps() || !isTableWord(ssa, jump.use[0], width)) return result;
+    // The label of a value that cannot occur can be right behind the last code of its section.
+    const auto isCode = [&](Address address) { return image.memory().isExecutable(address) || (address != 0 && image.memory().isExecutable(address - 1)); };
     // A word with the other mode bit leads to code of the other instruction set.
     const bool tagged = ssa.arch == Arch::kArm32 || (ssa.arch == Arch::kThumb && !staysInThumb(image, jump.address));
     size_t read = 0;
@@ -68,7 +70,7 @@ LabelTable readLabelTable(const ElfImage& image, const SsaFunction& ssa, const S
             const ElfRelocation* relocation = image.relocationAt(slot);
             Address pointer = 0;
             const bool code = (relocation == nullptr || placesOwnAddress(image, *relocation)) && image.resolvePointer(slot, &pointer) &&
-                image.memory().isExecutable(image.canonicalAddress(pointer));
+                isCode(image.canonicalAddress(pointer));
             const bool label = code && (!tagged || (pointer & 1) == (ssa.arch == Arch::kThumb)) && isLabel(image.canonicalAddress(pointer));
             if (n == 0 && !label) break;
             if (n == 0 && ++read == 1) result.start = table;

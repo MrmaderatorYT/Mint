@@ -23,6 +23,8 @@
 namespace mint {
 
 struct SsaRegisterRead;
+struct GuardedSwitch;
+class TargetTables;
 
 /// Finds and disassembles the code in a loaded image.
 ///
@@ -199,8 +201,8 @@ private:
     /// neighbour is not absorbed just to make one CFG look complete. Cuts are
     /// entries that are not branch targets of the body: a jumped-to entry is
     /// shared code and stays. Requires a finalized code map and every function
-    /// already discovered.
-    void detachAbsorbedEntries(const ElfImage& image);
+    /// already discovered: `known` are the ones that count as neighbours.
+    void detachAbsorbedEntries(const ElfImage& image, const std::vector<Function>& known);
 
     /// Captures LSDA evidence from the validated unwind frames and decodes each
     /// landing pad into the body that protects it. Pads are entered by the
@@ -222,7 +224,7 @@ private:
     bool plausiblePrologue(const ElfImage& image, Address address) const;
 
     /// Derives Function::entryEvidence for every function from origin, callers,
-    /// exits and sharing. Requires built indexes and detached bodies.
+    /// exits and sharing. Requires built indexes, detached bodies and deriveEnds().
     void classifyEntries(const ElfImage& image);
 
     void buildIndexes();
@@ -231,7 +233,9 @@ private:
     /// the retained set does not depend on which pass emitted first.
     void publishWarnings();
 
-    bool excluded(Address address) const;
+    /// The range of data that holds `address`, or null: a mapping symbol or the user marked it.
+    const AddressRange* dataAround(Address address) const;
+    bool excluded(Address address) const { return dataAround(address) != nullptr; }
     /// What unwind data, or else a symbol with a size, says about the function that `address` lies in, or null.
     const AddressRange* extentAround(Address address) const;
     /// True inside such a function but not at its start: a label of it, unless a call or a symbol says otherwise.
@@ -246,8 +250,8 @@ private:
     void noteImportThunk(const ElfImage& image, Address target);
     /// The name of a function that no symbol, unwind entry or user names.
     static std::string generatedName(const ElfImage& image, Address entry);
-    /// True for a call of an import that never returns: discovery stops there, because what
-    /// follows may be padding, a PLT or another function.
+    /// True for a call of an import or of a function that never returns, unless a condition decides whether it
+    /// happens: discovery stops there, because what follows may be padding, constants, a PLT or another function.
     bool callEndsPath(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
     /// `run` ends with the jump. See BranchWalk::run().
     std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const std::vector<InsnRecord>& run);
@@ -268,6 +272,11 @@ private:
     struct Labels { AddressRange code; bool certain = false; Arch arch = Arch::kUnknown; unsigned alignment = 1; };
     Labels labelsOf(const Function& function) const;
     bool isLabel(const Labels& labels, Address address) const;
+    /// True when the code at `address` only runs into `constants` of the function or out of its end, or is none.
+    bool runsOut(const ElfImage& image, const Labels& labels, Address address, const std::vector<AddressRange>& constants) const;
+    /// The cases of a jump whose table holds distances and lies right behind it, as ARM and Thumb code has them.
+    bool readDistances(const ElfImage& image, const Labels& labels, const SsaFunction& ssa, const std::vector<SsaRegisterRead>& registers,
+                       const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, GuardedSwitch* output) const;
     /// Gives the open jumps of the function the labels that their tables name. No proof stands behind that
     /// list, so the function stays open. The addresses of the jumps that got one.
     std::vector<Address> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
@@ -298,6 +307,8 @@ private:
     Status findCode(const ElfImage& image, const Options& options,
                     const std::map<Address, IndirectFlowReport>& proven,
                     const std::map<Address, AddressEvidence>& named);
+    /// Its second part: cuts the bodies at the entries they only run into and builds their graphs.
+    void buildBodies(const ElfImage& image, const std::map<Address, AddressEvidence>& named);
     /// Gives the jumps that the walks have decided the one way they go. False when something in the code found
     /// leads into the instructions behind such a decision. Those jumps then are in `openBranches_`, and the
     /// code has to be found again. Requires a finalized code map.
@@ -334,6 +345,21 @@ private:
 
     /// Finds the functions that never come back. It depends on the proofs of indirect flow.
     void deriveEnds(const ElfImage& image);
+    /// The functions of this file behind stubs of its own linkage table, for deriveNoReturn(). Another library can
+    /// replace such a function, and the replacement can return. A stub counts when a compiler has put nothing behind
+    /// one of its calls, which says that no replacement may.
+    std::unordered_map<Address, Address> definitionsBehindStubs(const ElfImage& image) const;
+    /// The jumps that do what a call and a return do: something else calls the function where they lead, and
+    /// the frame is gone in front of them. By the entry of the function that holds the jump and the address of
+    /// the jump. The value is false when only an address speaks for the other function.
+    using LeavingJumps = std::map<Address, std::map<Address, bool>>;
+    LeavingJumps findLeavingJumps(const ElfImage& image) const;
+    /// Does both and keeps the result for the walks. False when they have gone by something else: they have
+    /// followed code behind a call that does not return or behind a jump that leaves, or missed some. It has
+    /// to be found again.
+    bool settleEnds(const ElfImage& image);
+    /// Every walk of the function would give the same body with `ends` as the functions that never return.
+    bool bodyKeeps(const Function& function, const std::unordered_set<Address>& ends) const;
     /// True for a function that is here only because of an address somewhere.
     bool knownByAddressOnly(const Function& function) const;
     /// Looks for code addresses that known code computes and hands on or that a relocated word of
@@ -410,6 +436,9 @@ private:
     bool decidesBranches_ = true;
     DecidedBranches decidedBranches_;   ///< What the walks have decided. The code map has it once it is complete.
     std::set<Address> openBranches_;    ///< Conditional jumps that go both ways, whatever is in front of them.
+    std::unordered_set<Address> noReturn_;  ///< Functions behind whose calls the walks do not go on.
+    LeavingJumps leavingJumps_;             ///< Jumps behind which they do not go on either.
+    bool followsEnds_ = true;
     Stats stats_;
 };
 

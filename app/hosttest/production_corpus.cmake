@@ -149,3 +149,6 @@ foreach(_arch IN ITEMS aarch64 x86_64)
             --headless "$<TARGET_FILE:mint_headless>" --verify "${_arch}" ${_upstream_tools})
     set_tests_properties(production_upstream_elf64_${_arch} PROPERTIES TIMEOUT 2460)
 endforeach()
+# What the search finds in real libraries has to pass the proof that opening a project again asks for.
+add_test(NAME saved_analysis_upstream COMMAND mint_determinism_test --restored ${_upstream_binaries})
+set_tests_properties(saved_analysis_upstream PROPERTIES TIMEOUT 900 LABELS prod006)

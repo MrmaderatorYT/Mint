@@ -1,4 +1,5 @@
 #include "mint/session.h"
+#include "mint/analysis/address_entries.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/jump_table_recovery.h"
 #include "mint/analysis/library_contracts.h"
@@ -99,6 +100,7 @@ MemoryAnalysisOptions Session::decompilerMemoryModel(const MemoryFunctionResolve
     MemoryAnalysisOptions options;
     options.functions=functions;options.contracts=importContracts();options.convention=true;
     options.importSlot=[this](u64 address){ImportBinding import;return image_.importBehind(address,&import);};
+    options.fixedWord=[this](u64 address,u8 size,u64* value){return fixedWord(image_,address,size,value);};
     options.globalAddress=[this](u64 address) {
         const auto& segments=image_.memory().segments();
         return std::any_of(segments.begin(),segments.end(),[&](const MemorySegment& segment){return segment.writable()&&segment.contains(address);});

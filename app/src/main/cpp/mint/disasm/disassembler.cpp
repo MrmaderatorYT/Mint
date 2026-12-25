@@ -127,6 +127,7 @@ const char* flowKindName(FlowKind kind) {
         case FlowKind::kCondJump: return "cond-jump";
         case FlowKind::kCall: return "call";
         case FlowKind::kIndirectJump: return "indirect-jump";
+        case FlowKind::kCondIndirectJump: return "cond-indirect-jump";
         case FlowKind::kIndirectCall: return "indirect-call";
         case FlowKind::kReturn: return "return";
         case FlowKind::kCondReturn: return "cond-return";
@@ -204,7 +205,7 @@ Status Disassembler::open(Arch arch, bool asRelease09) {
     scratch_ = scratch;
     arch_ = arch;
     description_ = std::move(description);
-    keepsAlias_ = asRelease09;
+    asRelease09_ = asRelease09;
     return Status::success();
 }
 
@@ -220,6 +221,8 @@ void Disassembler::close() {
     }
     arch_ = Arch::kUnknown;
     description_ = {};
+    itNext_ = kNoAddress;
+    itLeft_ = 0;
 }
 
 u8 Disassembler::minInstructionSize() const {
@@ -243,6 +246,30 @@ bool Disassembler::decodePlugin(Address addr, ByteView code, DecodedInsn* out) c
     return true;
 }
 
+bool Disassembler::read(Address addr, ByteView code, bool keepAlias) {
+    const auto next = [&](ByteView from) {
+        const u8* bytes = from.data();
+        size_t size = from.size();
+        u64 address = addr;
+        return cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address,
+                              keepAlias ? static_cast<cs_insn*>(scratch_) : freshInstruction(scratch_));
+    };
+    if (itLeft_ != 0 && addr != itNext_) {
+        // Capstone gives the conditions of an `it` to whatever is read next, but code elsewhere is not in its block.
+        static constexpr u8 kNop[] = {0x00, 0xbf};
+        for (; itLeft_ != 0; --itLeft_) next(ByteView(kNop, sizeof(kNop)));
+    }
+    if (!next(code)) return false;
+    if (arch_ == Arch::kThumb) {
+        const auto* insn = static_cast<const cs_insn*>(scratch_);
+        if (itLeft_ != 0) --itLeft_;
+        // The lowest bit that is set in the mask ends the block.
+        if (insn->id == ARM_INS_IT) for (unsigned mask = insn->bytes[0] & 15u; mask != 0; mask = (mask << 1) & 15u) ++itLeft_;
+        itNext_ = insn->address + insn->size;
+    }
+    return true;
+}
+
 bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     if (!out) return false;
     if (description_.thumbAddressTag) addr &= ~Address{1};
@@ -259,15 +286,8 @@ bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     }
     if (handle_ == 0 || code.empty() || (addr % description_.instructionAlignment) != 0) return false;
 
-    const u8* bytes = code.data();
-    size_t size = code.size();
-    u64 address = addr;
-    auto* insn = keepsAlias_ ? static_cast<cs_insn*>(scratch_) : freshInstruction(scratch_);
-
-    if (!cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address, insn)) {
-        return false;
-    }
-
+    if (!read(addr, code, asRelease09_)) return false;
+    const auto* insn = static_cast<const cs_insn*>(scratch_);
     out->address = insn->address;
     out->size = static_cast<u8>(insn->size);
     out->id = static_cast<u16>(insn->id);
@@ -290,12 +310,7 @@ bool Disassembler::decodeVerbose(Address addr, ByteView code, DecodedInsn* out) 
     if (description_.decode) return decodePlugin(addr, code, out);
     if (handle_ == 0 || code.empty() || (addr % description_.instructionAlignment) != 0) return false;
 
-    const u8* bytes = code.data();
-    size_t size = code.size();
-    u64 address = addr;
-    auto* insn = freshInstruction(scratch_);
-
-    if (!cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address, insn)) {
+    if (!read(addr, code, false)) {
         // Still hand back the bytes we could not decode so the listing can show
         // them as data rather than a blank line.
         const size_t available = code.size() < sizeof(out->bytes) ? code.size()
@@ -305,6 +320,7 @@ bool Disassembler::decodeVerbose(Address addr, ByteView code, DecodedInsn* out) 
         return false;
     }
 
+    const auto* insn = static_cast<const cs_insn*>(scratch_);
     out->record.address = insn->address;
     out->record.size = static_cast<u8>(insn->size);
     out->record.id = static_cast<u16>(insn->id);
@@ -400,6 +416,9 @@ void Disassembler::classifyAArch64(const void* raw, InsnRecord* out) const {
             out->flow = FlowKind::kReturn;
             return;
 
+        case AARCH64_INS_UDF:
+            if (asRelease09_) return;
+            [[fallthrough]];
         case AARCH64_INS_BRK:
         case AARCH64_INS_HLT:
             out->flow = FlowKind::kTrap;
@@ -516,7 +535,7 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         detail.cc != ARMCC_Invalid && detail.cc != ARMCC_UNDEF && detail.cc != ARMCC_AL;
     // A predicated exit also continues with the next instruction.
     const FlowKind returning = conditional ? FlowKind::kCondReturn : FlowKind::kReturn;
-    const FlowKind leaving = conditional ? FlowKind::kCondJump : FlowKind::kIndirectJump;
+    const FlowKind leaving = !conditional ? FlowKind::kIndirectJump : asRelease09_ ? FlowKind::kCondJump : FlowKind::kCondIndirectJump;
     auto immediate = [&]() -> Address {
         for (u8 i = 0; i < detail.op_count; ++i) if (detail.operands[i].type == ARM_OP_IMM)
             return static_cast<u32>(detail.operands[i].imm);
@@ -546,6 +565,7 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         case ARM_INS_BLX:
             out->target = tagged(immediate(), insn->id == ARM_INS_BLX);
             out->flow = out->target == kNoAddress ? FlowKind::kIndirectCall : FlowKind::kCall;
+            out->conditional = conditional;
             return;
         case ARM_INS_BX:
         case ARM_INS_BXJ:
@@ -556,11 +576,11 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         case ARM_INS_LDMDA:
         case ARM_INS_LDMDB:
         case ARM_INS_LDMIB:
-            if (hasRegister(ARM_REG_PC)) {
-                out->flow = insn->id == ARM_INS_POP || (detail.op_count && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_SP) ? returning : leaving;
-                return;
-            }
-            break;
+            // The first operand is the base, except in a POP. Only a write-back changes it.
+            for (u8 i = insn->id == ARM_INS_POP || insn->detail->writeback ? 0 : 1; i < detail.op_count; ++i)
+                if (detail.operands[i].type == ARM_OP_REG && detail.operands[i].reg == ARM_REG_PC)
+                    out->flow = insn->id == ARM_INS_POP || detail.operands[0].reg == ARM_REG_SP ? returning : leaving;
+            return;
         case ARM_INS_LDR:
             // `ldr pc, [sp], #4` is POP {pc}: compilers use it when only LR was saved.
             if (detail.op_count >= 2 && detail.operands[0].type == ARM_OP_REG && detail.operands[0].reg == ARM_REG_PC &&
@@ -580,6 +600,9 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         case ARM_INS_TBH:
             out->flow = FlowKind::kIndirectJump;
             return;
+        case ARM_INS_TRAP:  // The `udf` that LLVM writes for a trap.
+            if (asRelease09_) return;
+            [[fallthrough]];
         case ARM_INS_BKPT:
         case ARM_INS_UDF:
             out->flow = FlowKind::kTrap;
@@ -587,15 +610,15 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         default: break;
     }
     if (hasGroup(insn, ARM_GRP_RET)) out->flow = returning;
-    else if (hasGroup(insn, ARM_GRP_CALL)) out->flow = FlowKind::kIndirectCall;
-    else if (hasGroup(insn, ARM_GRP_JUMP)) out->flow = conditional ? FlowKind::kCondJump : FlowKind::kIndirectJump;
+    else if (hasGroup(insn, ARM_GRP_CALL)) { out->flow = FlowKind::kIndirectCall; out->conditional = conditional; }
+    else if (hasGroup(insn, ARM_GRP_JUMP)) out->flow = leaving;
     else {
         // ARM permits many data-processing instructions to write PC. Such a
         // write must terminate descent even if Capstone does not group it.
         for (u8 i = 0; i < detail.op_count; ++i) {
             const auto& operand = detail.operands[i];
             if (operand.type == ARM_OP_REG && operand.reg == ARM_REG_PC && (operand.access & CS_AC_WRITE)) {
-                out->flow = conditional ? FlowKind::kCondJump : FlowKind::kIndirectJump;
+                out->flow = leaving;
                 return;
             }
         }
@@ -636,13 +659,14 @@ void Disassembler::classifyRiscV(const void* raw, InsnRecord* out) const {
             out->flow = FlowKind::kCondJump;
             return;
         }
-        if (word == 0x00100073) { out->flow = FlowKind::kTrap; return; } // EBREAK
+        if (word == 0x00100073 || (word == kRiscVUnimplemented && !asRelease09_)) { out->flow = FlowKind::kTrap; return; } // EBREAK, UNIMP
         if (word == 0x30200073 || word == 0x10200073 || word == 0x00200073) {
             out->flow = FlowKind::kReturn; return; // MRET/SRET/URET
         }
     } else if (insn->size == 2) {
         u16 word = 0; std::memcpy(&word, insn->bytes, sizeof(word));
         const unsigned quadrant = word & 3, funct = word >> 13;
+        if (word == 0 && !asRelease09_) { out->flow = FlowKind::kTrap; return; } // C.UNIMP
         if (quadrant == 1 && (funct == 5 || (funct == 1 && arch_ == Arch::kRiscV32))) {
             const u32 immediate = (((word >> 12) & 1) << 11) | (((word >> 11) & 1) << 4) |
                 (((word >> 9) & 3) << 8) | (((word >> 8) & 1) << 10) | (((word >> 7) & 1) << 6) |

@@ -242,6 +242,22 @@ bool placesOwnAddress(const ElfImage& image, const ElfRelocation& relocation) {
     }
 }
 
+bool fixedWord(const ElfImage& image, Address address, u8 size, u64* value) {
+    constexpr Address kWidest = 16;  // Of the places that relocations fill.
+    if ((size != 1 && size != 2 && size != 4 && size != 8) || address > kNoAddress - size) return false;
+    const MemorySegment* segment = image.memory().segmentAt(address);
+    if (segment == nullptr || !(segment->flags & kMemRead) || segment->writable() || image.memory().viewAt(address, size).size() != size) return false;
+    bool pointer = false;
+    for (const ElfRelocation* relocation : image.relocationsIn(address - std::min(address, kWidest - 1), address + size)) {
+        if (!pointer && relocation->offset == address && size == image.pointerSize() && placesOwnAddress(image, *relocation)) { pointer = true; continue; }
+        const Address width = holdsPointer(image, *relocation) ? image.pointerSize() : kWidest;
+        if (relocation->offset >= address || address - relocation->offset < width) return false;
+    }
+    if (!pointer) return image.memory().readUnsigned(address, size, value);
+    // Windows puts its check of indirect calls in the place of a function that does nothing.
+    return image.resolvePointer(address, value) && !(image.format() == ImageFormat::kPe64 && image.memory().isExecutable(*value));
+}
+
 std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ssa) {
     SsaConstants constants(ssa, image);
     SsaConstants::Values values;
