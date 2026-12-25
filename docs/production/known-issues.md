@@ -238,6 +238,21 @@ read by one table with the length and the operands of every instruction. The lis
 
 Regressions: `dalvik_methods`.
 
+**BLK-64 is fixed in the development tree.** The form of 0.9 that Mint rebuilds to find old names (BLK-17) was another
+one for some instructions, so functions with one of them lost all their names. It was found by comparing small pieces
+of code with the release itself: 8,820 of single instructions and 1,460 whole functions from the C fixtures.
+
+- **Results.** 59 of the single instructions and one function gave another fingerprint; now none does. They are
+  `pause`, `cmpxchg` without `lock`, `loop`, shifts by a count in a vector register and short reads into a 32-byte
+  register on x86; `bit`, `bif`, `mov` and `mul` with one element, and `orr` and `bic` with a constant on AArch64;
+  `rrx` and writes to `d0` to `d7` or `s0` to `s15` on ARM and Thumb.
+- **Measured.** In the OpenMP library of the NDK 1,943 of 2,129 functions are recognised on x86-64, before 1,864, and
+  1,919 of 1,989 on AArch64, before 1,907. When 0.9 had named every variable in them, 620,881 names are carried over on
+  x86-64, before 558,327, and 304,649 on AArch64, before 298,772. Nothing changed in Lua and googletest.
+
+Regressions: `release09_forms` reads 3,460 of these pieces. Each place in the lifters that keeps the old form is needed
+by one of them.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -302,6 +317,7 @@ Regressions: `dalvik_methods`.
 | BLK-61 | P2 · Texts in comments, DECOMP-01 | The names of an enumeration and the entries of a table of texts stand in a comment. A text with `*/` in it ended that comment, and the rest of the comment became code that does not compile. Found while fixing BLK-26. | A text with `*/` stays inside of the comment. |
 | BLK-62 | P2 · Dalvik instructions, ISA-01 | The listing had a row for every 16 bits of the code, and the IR took the second unit of many instructions for one of its own. `if-ltz`, `if-gez`, `if-gtz` and `if-lez` ended no block, `const/16 v17` wrote `v1`, shifts of `int` and the arithmetic of `long` became `xor`, and every method was shown without a result. A method that ends inside of a branch made the lifter read up to four bytes behind the code; AddressSanitizer shows it for `if-eqz` as the last unit. Found while fixing BLK-09. | Every opcode has its length and its operands. The operations give the results of Java. Code that is cut is refused or ends there, checked with 20,000 random methods. |
 | BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
+| BLK-64 | P2 · Names of local variables saved by 0.9, STATE-04 | A function that holds `pause`, `cmpxchg` without `lock`, `bit` or one of a dozen other instructions was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found by comparing the form of each instruction with the release. | Every instruction in the fixture has the fingerprint that 0.9 gave it. |
 
 ## Qualification gaps
 

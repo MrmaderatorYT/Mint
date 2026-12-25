@@ -303,7 +303,7 @@ void Builder::computeVariableLiveness() {
                 // dead in the epilogue, pruned placement drops the phi that merges
                 // the values the branches computed, and the function is reported as
                 // returning nothing at all.
-                for(const auto& result:abiResultRegisters(input_.arch)) {
+                for(const auto& result:abiResultRegisters(input_)) {
                     const u32 variable=variableFor(result,false);
                     if(variable!=Dominance::kUnreachable && !marked(killed,variable))mark(upwardExposed,variable);
                 }
@@ -551,10 +551,8 @@ void Builder::renameBlock(u32 block) {
                 output_->returnValues.push_back({instructionIndex, value});
                 ++output_->values[value].uses;
             }
-            for(const auto& alternative:abiResultRegisters(input_.arch)) {
+            for(const auto& alternative:abiResultRegisters(input_)) {
                 if(alternative==result)continue;
-                // 0.9 knew only the result registers r0 and r1 on ARM.
-                if(input_.form==LiftForm::kRelease09 && alternative.size==16 && (input_.arch==Arch::kArm32 || input_.arch==Arch::kThumb))continue;
                 const auto alternativeVariable=variableFor(alternative,false);
                 if(alternativeVariable==Dominance::kUnreachable)continue;
                 const auto value=currentValue(alternativeVariable,false);

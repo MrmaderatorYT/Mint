@@ -581,7 +581,7 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
         Operand right = readOperand(insn, ops[1], builder);
         if (!left.value.valid() || !right.value.valid()) return false;
         // A register count is its low 64 bits.
-        if (right.value.size == 16 && (packed->op == MintOp::kVectorShl || packed->op == MintOp::kVectorShrU ||
+        if (!builder.asRelease09() && right.value.size == 16 && (packed->op == MintOp::kVectorShl || packed->op == MintOp::kVectorShrU ||
                                        packed->op == MintOp::kVectorShrS))
             right.value = builder.resize(right.value, 8, false);
         builder.assign(target, builder.vector(packed->op, packed->lane, left.value,
@@ -1009,7 +1009,7 @@ bool unmodelledInRelease09(const cs_insn& insn, Arch arch) {
         case X86_INS_PREFETCHT0: case X86_INS_PREFETCHT1: case X86_INS_PREFETCHT2: case X86_INS_PREFETCHW: case X86_INS_PREFETCHWT1:
         case X86_INS_PSIGNB: case X86_INS_PSIGND: case X86_INS_PSIGNW: case X86_INS_PSUBSB: case X86_INS_PSUBSW:
         case X86_INS_BLENDPS: case X86_INS_BSWAP: case X86_INS_BT: case X86_INS_BTC: case X86_INS_BTR: case X86_INS_BTS:
-        case X86_INS_CBW: case X86_INS_CDQ: case X86_INS_CDQE: case X86_INS_CQO: case X86_INS_CVTDQ2PD: case X86_INS_CVTDQ2PS:
+        case X86_INS_CBW: case X86_INS_CDQ: case X86_INS_CDQE: case X86_INS_CMPXCHG: case X86_INS_CQO: case X86_INS_CVTDQ2PD: case X86_INS_CVTDQ2PS:
         case X86_INS_CVTPD2DQ: case X86_INS_CVTPD2PS: case X86_INS_CVTPS2DQ: case X86_INS_CVTPS2PD: case X86_INS_CVTSD2SI:
         case X86_INS_CVTSS2SI: case X86_INS_CVTTPD2DQ: case X86_INS_CVTTPS2DQ: case X86_INS_CWD: case X86_INS_CWDE:
         case X86_INS_DIVPD: case X86_INS_DIVPS: case X86_INS_EXTRACTPS: case X86_INS_HADDPD: case X86_INS_HADDPS:
@@ -1056,14 +1056,15 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
 
     const bool unmodelled = builder.asRelease09() && unmodelledInRelease09(insn, builder.function()->arch);
     if (!unmodelled && liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
-    if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
+    if (insn.id == X86_INS_NOP || (!unmodelled && insn.id == X86_INS_PAUSE) || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     // A hint for the cache. It does not even fault.
     if (!unmodelled && (insn.id == X86_INS_PREFETCH || insn.id == X86_INS_PREFETCHNTA || insn.id == X86_INS_PREFETCHT0 || insn.id == X86_INS_PREFETCHT1 ||
                         insn.id == X86_INS_PREFETCHT2 || insn.id == X86_INS_PREFETCHW || insn.id == X86_INS_PREFETCHWT1)) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
-    // No value of the IR is as wide as the state `fldenv` reads or as a 32-byte vector.
+    // No value of the IR is as wide as the state `fldenv` reads or as a 32-byte vector. 0.9 read the
+    // other operand even so.
     for (u8 n = 0; n < count; ++n) {
-        if (ops[n].size > 16) { builder.emitIntrinsic(static_cast<u16>(insn.id)); return; }
+        if (ops[n].size > 16 && !builder.asRelease09()) { builder.emitIntrinsic(static_cast<u16>(insn.id)); return; }
     }
     // Legacy prefixes may follow one another in any order (`66 f0 83 ...` is as
     // valid as `f0 66 83 ...`), so scan all four slots instead of trusting the

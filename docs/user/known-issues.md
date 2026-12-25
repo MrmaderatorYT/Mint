@@ -9,7 +9,7 @@ Status of this page: `restated from the register on 2026-12-25`. Nothing
 here was newly reproduced except where it says so.
 
 Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-49, BLK-55 and BLK-58.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56, BLK-57 and BLK-59 to BLK-63
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56, BLK-57 and BLK-59 to BLK-64
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -67,7 +67,7 @@ open. Compiled code does not read this half.
 | BLK-14 | 32-bit ARM: Pseudo-C went on into the constants behind a call that never returns, and stopped at a `switch` with a table of distances. Calls of such functions could lose arguments. | The path ends at the call, and the cases are there. |
 | BLK-15 | 32-bit ARM: a string argument appeared as a number plus a loaded word. | The string is shown. |
 | BLK-16 | The header of a function could name other parameters than its calls. On 32-bit x86 it always said `(void)`. | The header names the parameters that the calls show; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
-| BLK-17 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
+| BLK-17, BLK-64 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library showed wrong instructions. | The listing uses the mode of the function. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result was `op_undefined()`. | The call has a 64-bit result. |
 | BLK-27 | An interpreter loop or another function with a computed `goto` ended at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels was missing. | The labels are cases of a `switch`. The text says that the [list is not proven](unknown-and-fallback.md#a-jump-through-a-table-of-labels). |

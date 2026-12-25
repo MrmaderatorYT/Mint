@@ -179,6 +179,10 @@ struct IrFunction {
     std::string toText() const;
 };
 
+/// The registers in which `function` can return its result, as its form knows them: Mint 0.9 knew
+/// only r0 and r1 on ARM. What is written to them last is kept, and what they hold gets a value.
+std::vector<Varnode> abiResultRegisters(const IrFunction& function);
+
 /// Puts an empty block in front of block `entry` when it is not block 0 or when
 /// something jumps to it. Call it once successors are set and before predecessors are.
 ///

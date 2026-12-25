@@ -117,6 +117,13 @@ Varnode IrBuilder::resize(const Varnode& value, u8 size, bool signExtend) {
 
 // ----------------------------------------------------------------- IrFunction
 
+std::vector<Varnode> abiResultRegisters(const IrFunction& function) {
+    std::vector<Varnode> result = abiResultRegisters(function.arch);
+    const bool onArm = function.arch == Arch::kArm32 || function.arch == Arch::kThumb;
+    if (onArm && function.form == LiftForm::kRelease09) result.resize(2);
+    return result;
+}
+
 void separateEntryBlock(IrFunction* function, u32 entry) {
     std::vector<IrBlock>& blocks = function->blocks;
     if (entry >= blocks.size()) return;

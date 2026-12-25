@@ -136,9 +136,9 @@ def check(arguments, target, level, directory):
         cut = [problem for problem in problems if re.match(r"ends_with_\w+: its text knows of code that is none\n(?s:.*)Missing continuation", problem)]
         problems = [problem for problem in problems if problem not in cut] + (["a function goes on in the next one"] if len(cut) != 2 else [])
         # The jumps say no more about them than their address does.
-        for name in ("named", "named_by_code"):
-            row = next((line for line in first.splitlines() if line.startswith(f"{code[name][0][0]:#x}\t")), "") if name in code else "\tcandidate"
-            if not row.endswith("\tcandidate"):
+        for name, evidence in (("named", "relocation\tcandidate"), ("named_by_code", "address\tcandidate")):
+            row = next((line for line in first.splitlines() if line.startswith(f"{code[name][0][0]:#x}\t")), "") if name in code else evidence
+            if not row.endswith(evidence):
                 problems.append(f"{name}: listed as {row!r}")
     else:
         image, code = build(arguments.clang, arguments.fixture, target, level, directory)

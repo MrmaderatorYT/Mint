@@ -1914,6 +1914,21 @@ void ownArguments() {
         same<std::string>(mask(found.signature.read), "none", "a push alone proves nothing");
         check(found.pushed.size() == 1 && found.pushed[0].target == kSecond && found.pushed[0].registers == 1 && found.pushed[0].word == 0, "it is a question to the callee");
     }
+    // `push %rcx` keeps the parameter, or only makes room for what a callee writes there. `popped` reads the word again.
+    {
+        const auto popped = [](bool given) {
+            Code code("x86_64");
+            code.push(code.argument(3));
+            if (given) code.op(MintOp::kCopy, code.argument(0), code.sp());
+            code.to(kTarget);
+            code.reads(code.load(code.sp()));
+            code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(8));
+            code.done();
+            return mask(own(code).signature.read);
+        };
+        same<std::string>(popped(false), "3", "a word that nobody else can reach is still there");
+        same<std::string>(popped(true), "none", "a callee that gets its address can write another one");
+    }
     // A variadic function saves its unnamed registers.
     {
         Code code("riscv64");

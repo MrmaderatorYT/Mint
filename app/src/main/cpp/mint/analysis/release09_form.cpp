@@ -241,14 +241,17 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
     std::vector<ResolvedIndirectJump> further;
     // What 0.9 read on ARM depends on the order, so only the reader below may read the code like that.
     Disassembler disassembler, former;
+    const bool onX86 = arch == Arch::kX86_64 || arch == Arch::kX86_32;
     const auto add = [&](InsnRecord record) {
-        if (record.flow == FlowKind::kTrap && (former.isOpen() || former.open(decoded, true).ok())) {
-            record = decodeAt(image, record.address, &former);
-            if (record.flow == FlowKind::kNormal) behind.push_back(record.next());
-        }
         if (record.decided) {
             record = record.undecided();
             behind.insert(behind.end(), {record.next(), record.target});
+        }
+        // Some traps were nothing special for 0.9, and neither was `loop`.
+        const bool another = record.flow == FlowKind::kTrap || (onX86 && record.flow == FlowKind::kCondJump);
+        if (another && (former.isOpen() || former.open(decoded, true).ok())) {
+            record = decodeAt(image, record.address, &former);
+            if (record.flow == FlowKind::kNormal) behind.push_back(record.next());
         }
         if (arch == Arch::kAArch64 && record.flow == FlowKind::kCondJump && testsBit(wordAt(image, record.address)))
             record.target = kNoAddress;

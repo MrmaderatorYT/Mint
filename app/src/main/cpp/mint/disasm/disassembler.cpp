@@ -486,6 +486,8 @@ void Disassembler::classifyX86(const void* raw, InsnRecord* out) const {
         case X86_INS_LOOP:
         case X86_INS_LOOPE:
         case X86_INS_LOOPNE:
+            if (asRelease09_) return;
+            [[fallthrough]];
         case X86_INS_XBEGIN:
             out->flow = FlowKind::kCondJump;
             out->target = immediateTarget();

@@ -66,7 +66,8 @@ public:
 
     /// With `asRelease09` instructions are read as by Mint 0.9, for release09Shapes(): on RISC-V the
     /// bit-manipulation extensions do not decode, and on ARM decode() lets the alias of an earlier
-    /// instruction reach the next one. `udf`, the `trap` of ARM and `unimp` stop nothing there.
+    /// instruction reach the next one. `udf`, the `trap` of ARM and `unimp` stop nothing there, and
+    /// `loop` does not jump.
     Status open(Arch arch, bool asRelease09 = false);
     void close();
     bool isOpen() const { return handle_ != 0 || description_.decode != nullptr; }

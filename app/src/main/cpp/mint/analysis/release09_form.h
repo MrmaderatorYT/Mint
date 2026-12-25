@@ -22,6 +22,7 @@ namespace mint {
 /// - Every pointer into code began a function, also one from a table of labels. On AArch64 an
 ///   instruction that sets up a frame did too, unless a branch led to it or a symbol covered it.
 /// - `call next; pop` ended a function on 32-bit x86.
+/// - `loop` of x86 did not jump.
 /// - No call was known not to return, and neither were `udf` on AArch64, `trap` on ARM and `unimp` on RISC-V.
 ///   A function went on behind them, through padding, constants and code, up to the next address where a
 ///   function certainly begins.
