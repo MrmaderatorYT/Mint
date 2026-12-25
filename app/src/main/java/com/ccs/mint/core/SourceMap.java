@@ -120,6 +120,25 @@ public final class SourceMap {
         return exact.isEmpty() ? new Lines(block, false) : new Lines(exact, true);
     }
 
+    /** For every line of an IR listing, the instruction that it belongs to, or -1. */
+    @NonNull
+    public static long[] irAddresses(@NonNull String ir) {
+        final String[] lines = ir.split("\n", -1);
+        final long[] result = new long[lines.length];
+        long address = -1;
+        for (int at = 0; at < lines.length; ++at) {
+            final Matcher header = IR_BLOCK.matcher(lines[at]), instruction = IR_INSTRUCTION.matcher(lines[at]);
+            try {
+                if (header.find()) address = Long.parseUnsignedLong(header.group(1), 16);
+                else if (instruction.matches()) address = Long.parseUnsignedLong(instruction.group(1), 16);
+            } catch (NumberFormatException e) {
+                address = -1;
+            }
+            result[at] = lines[at].trim().isEmpty() ? -1 : address;
+        }
+        return result;
+    }
+
     /** For every line, the row a tap opens: its own statement first, then its block, or null. */
     @NonNull
     public Row[] rowsByLine(int count) {

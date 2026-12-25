@@ -717,6 +717,12 @@ Java_com_ccs_mint_core_MintSession_nativeCanonicalAddress(JNIEnv*, jclass, jlong
 }
 
 JNIEXPORT jlong JNICALL
+Java_com_ccs_mint_core_MintSession_nativeListingStartBefore(JNIEnv*, jclass, jlong handle, jlong address, jint rows) {
+    const auto* session = asSession(handle);
+    return session && rows > 0 ? static_cast<jlong>(session->listingStartBefore(static_cast<Address>(address), static_cast<size_t>(rows))) : address;
+}
+
+JNIEXPORT jlong JNICALL
 Java_com_ccs_mint_core_MintSession_nativeProgramRevision(JNIEnv*, jclass, jlong handle) {
     const auto* session = asSession(handle);
     return session ? static_cast<jlong>(session->program().revision()) : -1;
@@ -756,7 +762,7 @@ Java_com_ccs_mint_core_MintSession_nativeReferences(JNIEnv* env,jclass,jlong han
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeProgramInfo(JNIEnv* env,jclass,jlong handle,jint kind,jlong address) {
     auto* session=asSession(handle);if(!session)return mint::jni::toJava(env,"");
-    return mint::jni::toJava(env,kind==0?session->typesText():kind==1?session->memoryBlocksText():kind==2?session->provenanceText(static_cast<Address>(address)):kind==4?session->debugInfoText():kind==5?session->sourceLocationText(static_cast<Address>(address)):kind==6?session->typesCHeaderText():kind==7?session->interproceduralText():kind==8?session->sourceNavigationText(static_cast<Address>(address)):mint::cxxMetadataText(session->image()));
+    return mint::jni::toJava(env,kind==0?session->typesText():kind==1?session->memoryBlocksText():kind==2?session->provenanceText(static_cast<Address>(address)):kind==4?session->debugInfoText():kind==5?session->sourceLocationText(static_cast<Address>(address)):kind==6?session->typesCHeaderText():kind==7?session->interproceduralText():kind==8?session->sourceNavigationText(static_cast<Address>(address)):kind==9?session->outlineText():kind==10?session->entryReferencesText():mint::cxxMetadataText(session->image()));
 }
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeSetSourceRoot(JNIEnv* env,jclass,jlong handle,jstring from,jstring folder) {

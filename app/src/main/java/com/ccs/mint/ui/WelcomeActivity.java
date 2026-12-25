@@ -108,7 +108,14 @@ public final class WelcomeActivity extends MintActivity {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show());
-        findViewById(R.id.learn_workspace_reference).setOnClickListener(view -> WorkspaceHelp.showViews(this));
+        final WorkspaceLook look = WorkspaceLook.of(this);
+        MaterialButton lookButton = findViewById(R.id.welcome_look);
+        lookButton.setText(getString(R.string.look_current, getString(look.label)));
+        // The lessons and the help follow the look, so the page is made anew.
+        lookButton.setOnClickListener(view -> WorkspaceLook.choose(this, this::recreate));
+        MaterialButton views = findViewById(R.id.learn_workspace_reference);
+        views.setText(look.text(R.string.lesson_workspace_reference));
+        views.setOnClickListener(view -> WorkspaceHelp.showViews(this));
         findViewById(R.id.welcome_import_options).setOnClickListener(view ->
                 startActivity(WorkspaceActivity.importOptionsIntent(this)));
         findViewById(R.id.learn_back).setOnClickListener(view -> showLearn(false));

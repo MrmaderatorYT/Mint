@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Several windows share this screen, so each of them is denser. -->
+<resources>
+    <dimen name="window_header">34dp</dimen>
+    <dimen name="window_button">36dp</dimen>
+    <dimen name="tree_row">34dp</dimen>
+    <dimen name="tree_indent">14dp</dimen>
+    <dimen name="window_tabs">38dp</dimen>
+</resources>

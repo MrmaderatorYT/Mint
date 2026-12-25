@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="window_header">40dp</dimen>
+    <dimen name="window_button">44dp</dimen>
+    <dimen name="tree_row">44dp</dimen>
+    <dimen name="tree_indent">16dp</dimen>
+    <dimen name="menu_row">48dp</dimen>
+    <dimen name="window_tabs">48dp</dimen>
+</resources>

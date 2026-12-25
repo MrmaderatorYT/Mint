@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A window with a tree or a list. The filter is below it, as in Ghidra. -->
+<com.ccs.mint.ui.components.ToolWindow xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1">
+
+    <include layout="@layout/window_placeholder" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/tree"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="vertical" />
+
+    <EditText
+        android:id="@+id/filter"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:hint="@string/filter_hint"
+        android:imeOptions="actionDone|flagNoExtractUi"
+        android:importantForAutofill="no"
+        android:inputType="text|textNoSuggestions"
+        android:maxLines="1"
+        android:minHeight="@dimen/tree_row"
+        android:paddingHorizontal="12dp"
+        android:saveEnabled="false"
+        android:textSize="13sp" />
+</com.ccs.mint.ui.components.ToolWindow>

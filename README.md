@@ -50,7 +50,9 @@ The assembly editor and patch preview highlight instruction syntax. The patch co
 
 The **?** button in the workspace opens a built-in Ukrainian/English guide with questions, explanations and illustrative screen examples. The guide works before opening a binary and does not use project data.
 
-`WorkspaceActivity` provides these panels:
+**Workspace look** on Welcome and in the workspace tools chooses between two looks. **Mint tabs**, the default, shows one panel at a time. **Ghidra-style windows** is for people who know Ghidra: a tablet shows Program Trees, Symbol Tree, Listing, Decompile, Function Graph, Console and the other windows side by side with one shared selection, and the menus, context menus and keys have the names and places of Ghidra's CodeBrowser wherever Mint has the same function. A phone shows one window at a time with the same menus. [Coming from Ghidra](docs/user/from-ghidra.md) lists the names, the keys and the differences.
+
+In the tabs, `WorkspaceActivity` provides these panels:
 
 - **Functions** — discovered functions and symbols.
 - **Disasm** — paged disassembly with tappable branch targets and back navigation.

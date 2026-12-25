@@ -91,8 +91,8 @@ Limits you should know:
 
 `program.mint.analysis` is derived. Delete it, or let reopen reject it, and Mint
 runs full discovery while keeping every user edit. A missing, stale, truncated
-or corrupt snapshot is a diagnostic, never data loss. The Log shows
-`mode=full|restored|incremental` and the reason.
+or corrupt snapshot is a diagnostic, never data loss. The Log (Console in the
+Ghidra-style windows) shows `mode=full|restored|incremental` and the reason.
 
 If reopen still fails, the overlay is suspect rather than the cache: restore the
 backup instead of hand-editing `program.mint`.

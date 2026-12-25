@@ -5,6 +5,9 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.GestureDetector;
@@ -47,9 +50,15 @@ public final class GraphView extends View {
         public final String label;
         public final List<Integer> successors = new ArrayList<>();
         public long address = -1;
+        /** The instructions of a block, one on each line, and their addresses. Without them the label stands alone. */
+        @Nullable public CharSequence code;
+        @Nullable public long[] addresses;
 
         float x, y, width, height;
         int layer = -1;
+        /** The label, shortened when it is too long for the node. */
+        private CharSequence title = "";
+        @Nullable private StaticLayout text;
 
         public Node(int id, String label) {
             this.id = id;
@@ -62,12 +71,24 @@ public final class GraphView extends View {
         void onNodeClick(@NonNull Node node);
     }
 
+    /** Touches on a detailed graph. The address is that of the touched instruction, or that of the node. */
+    public interface OnDetailListener {
+        void onClick(@NonNull Node node, long address);
+        /** A long touch or a right click at a place on the screen. */
+        void onMenu(@NonNull Node node, long address, float x, float y);
+    }
+
+    /** The straight part of an edge that goes past the nodes between its ends. */
+    private record Lane(Node target, float x, float top, float bottom) {}
+
     /**
      * Zoom low enough that labels are unreadable anyway. Below it the text is
      * skipped, which is what keeps a few thousand nodes drawable at 60fps: measuring
      * and rasterising glyphs dominates everything else in this view.
      */
     private static final float LABEL_ZOOM = 0.55f;
+    /** From this zoom on a graph that fits into the window is also comfortable to read. */
+    private static final float READABLE_ZOOM = 0.75f;
 
     /**
      * A very wide layer is wrapped into several rows rather than drawn as one line.
@@ -76,6 +97,12 @@ public final class GraphView extends View {
      */
     private static final int LAYER_ASPECT = 3;
 
+    /** In a larger graph nobody follows a single edge, and to look for a free way for each one takes too long. */
+    private static final int MOST_ROUTED = 800;
+
+    /** Wider than any row, because a row that wraps would shift the ones after it. */
+    private static final int NO_WRAP = 1 << 16;
+
     private static final float MIN_ZOOM = 0.02f;
     private static final float MAX_ZOOM = 6f;
 
@@ -83,7 +110,8 @@ public final class GraphView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint backEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint here = new Paint();
+    private final TextPaint label = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     private final List<Node> nodes = new ArrayList<>();
     private final Map<Integer, Node> byId = new HashMap<>();
@@ -94,6 +122,8 @@ public final class GraphView extends View {
      */
     private final java.util.Set<Long> backEdges = new java.util.HashSet<>();
     private final List<List<Node>> layers = new ArrayList<>();
+    /** The edges that do not go straight to their target, with the same keys. */
+    private final Map<Long, Lane> lanes = new HashMap<>();
 
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector tapDetector;
@@ -107,9 +137,12 @@ public final class GraphView extends View {
     private float lastY;
     private boolean dragging;
     private boolean fitPending;
-    /** The node that was asked for, or null. */
+    /** The current node, or null, and the current instruction in it. */
     @Nullable
     private Node focused;
+    private long focusedAddress = -1;
+    /** The current node was asked for, so it goes to the middle also when the whole graph is readable. */
+    private boolean asked;
 
     private float graphWidth;
     private float graphHeight;
@@ -121,6 +154,7 @@ public final class GraphView extends View {
     private final float padding;
     private final float minNodeWidth;
     private final float maxNodeWidth;
+    private final float lineHeight;
 
     private int surface;
     private int nodeFill;
@@ -131,6 +165,13 @@ public final class GraphView extends View {
 
     @Nullable
     private OnNodeClickListener nodeClickListener;
+    /**
+     * With this listener the graph is detailed: arrows, a free way for every edge, the
+     * code in its blocks, and the current instruction marked. Without it the nodes are
+     * plain boxes, as the tabs show them.
+     */
+    @Nullable
+    private OnDetailListener details;
 
     public GraphView(Context context) {
         this(context, null);
@@ -152,6 +193,8 @@ public final class GraphView extends View {
 
         label.setTextSize(12 * getResources().getDisplayMetrics().scaledDensity);
         label.setTypeface(android.graphics.Typeface.MONOSPACE);
+        final Paint.FontMetricsInt metrics = label.getFontMetricsInt();
+        lineHeight = metrics.descent - metrics.ascent;
         fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Math.max(1f, density));
@@ -172,12 +215,19 @@ public final class GraphView extends View {
         nodeClickListener = listener;
     }
 
+    public void setDetailed(@NonNull OnDetailListener listener) {
+        details = listener;
+        setContextClickable(true);
+    }
+
     /** Replaces the graph and lays it out. Safe to call with an empty list. */
     public void setNodes(@Nullable List<Node> input) {
         nodes.clear();
         byId.clear();
         backEdges.clear();
+        lanes.clear();
         focused = null;
+        asked = false;
         if (input != null) nodes.addAll(input);
         for (Node node : nodes) byId.put(node.id, node);
         layout();
@@ -186,10 +236,49 @@ public final class GraphView extends View {
     }
 
     /** Marks one node and brings it to the middle at a readable size. */
-    public void focus(int id) {
+    public void focus(int id) { focus(id, -1); }
+
+    public void focus(int id, long address) {
         focused = byId.get(id);
+        focusedAddress = address;
+        asked = true;
         fitPending = true;
         invalidate();
+    }
+
+    /** Marks one node, or none for -1. The picture moves only when the node is not on the screen. */
+    public void mark(int id, long address) {
+        final Node next = byId.get(id);
+        final boolean other = next != focused;
+        if (!other && address == focusedAddress) return;
+        focused = next;
+        focusedAddress = address;
+        if (next != null && !fitPending) {
+            if (other && !isOnScreen(next)) centre(next);
+            showLine(next);
+        }
+        invalidate();
+    }
+
+    /** Moves the picture up or down until the current instruction is on the screen. */
+    private void showLine(Node node) {
+        final int line = zoom < LABEL_ZOOM ? -1 : lineOf(node, focusedAddress);
+        if (line < 0) return;
+        final float top = (node.y + codeTop() + line * lineHeight) * zoom + panY, bottom = top + lineHeight * zoom;
+        if (top < 0) panY -= top;
+        else if (bottom > getHeight()) panY += getHeight() - bottom;
+    }
+
+    private boolean isOnScreen(Node node) {
+        final float left = node.x * zoom + panX, top = node.y * zoom + panY;
+        return left + node.width * zoom > 0 && left < getWidth() && top + node.height * zoom > 0 && top < getHeight();
+    }
+
+    /** Brings a node to the middle, or its first lines below the upper edge when it is too tall for that. */
+    private void centre(Node node) {
+        panX = getWidth() / 2f - (node.x + node.width / 2) * zoom;
+        panY = getHeight() / 2f - (node.y + node.height / 2) * zoom;
+        if (details != null) panY = Math.max(panY, padding - node.y * zoom);
     }
 
     @NonNull
@@ -208,16 +297,36 @@ public final class GraphView extends View {
         assignLayers();
         orderWithinLayers();
         placeNodes();
+        if (details != null) routeEdges();
     }
 
     private void measureNodes() {
+        final float column = label.measureText("0"), margins = 20 * density;
+        // A detailed graph gives a long name more room, and says when the name still does not fit.
+        final float widest = details == null ? maxNodeWidth : 2 * maxNodeWidth;
         for (Node node : nodes) {
-            float text = label.measureText(node.label == null ? "" : node.label);
-            node.width = Math.max(minNodeWidth,
-                    Math.min(maxNodeWidth, text + 20 * density));
+            node.title = node.label == null ? "" : node.label;
+            float text = label.measureText(node.title, 0, node.title.length());
+            if (details != null && text + margins > widest)
+                node.title = TextUtils.ellipsize(node.title, label, widest - margins, TextUtils.TruncateAt.END);
+            node.width = Math.max(minNodeWidth, Math.min(widest, text + margins));
             node.height = nodeHeight;
+            if (node.code == null) continue;
+            int lines = 1, longest = 0, start = 0;
+            for (int i = 0; i < node.code.length(); i++) {
+                if (node.code.charAt(i) != '\n') continue;
+                longest = Math.max(longest, i - start);
+                start = i + 1;
+                lines++;
+            }
+            longest = Math.max(longest, node.code.length() - start);
+            node.width = Math.max(node.width, longest * column + margins);
+            node.height = codeTop() + lines * lineHeight + 6 * density;
         }
     }
+
+    /** How far below the upper edge of a node its first instruction is. */
+    private float codeTop() { return lineHeight + 10 * density; }
 
     /**
      * Longest-path layering over the graph with its back edges removed.
@@ -353,15 +462,17 @@ public final class GraphView extends View {
         // the entire graph, which made it several times wider than its content and
         // pushed fit-to-view below the zoom where labels are drawn — the graph
         // arrived unreadable, and it looked like a layout bug rather than spacing.
-        final float rowHeight = nodeHeight + gapY * 0.35f;
-
         float y = padding;
         float widest = 0;
         for (List<Node> layer : layers) {
             if (layer.isEmpty()) continue;
 
-            float total = 0;
-            for (Node node : layer) total += node.width + gapX;
+            float total = 0, tallest = nodeHeight;
+            for (Node node : layer) {
+                total += node.width + gapX;
+                tallest = Math.max(tallest, node.height);
+            }
+            final float rowHeight = tallest + gapY * 0.35f;
 
             // Wrap wide layers into rows so a library whose functions all sit at one
             // depth stays roughly rectangular instead of becoming one endless line.
@@ -383,8 +494,102 @@ public final class GraphView extends View {
             }
             y += (row + 1) * rowHeight + gapY;
         }
+        if (details != null) centreRows(widest);
         graphWidth = widest + padding;
         graphHeight = y + padding;
+    }
+
+    /** Gives all rows the same middle, so that a branch leads to both sides. */
+    private void centreRows(float right) {
+        for (List<Node> layer : layers) {
+            for (int from = 0, to; from < layer.size(); from = to) {
+                to = from;
+                while (to < layer.size() && layer.get(to).y == layer.get(from).y) ++to;
+                final Node last = layer.get(to - 1);
+                final float shift = (right - last.x - last.width) / 2;
+                for (Node node : layer.subList(from, to)) node.x += shift;
+            }
+        }
+    }
+
+    /**
+     * Finds a free way for every edge that would run behind a node on its way. A branch
+     * over the next block would otherwise disappear behind that block, and the reader
+     * would take the graph for a straight line.
+     */
+    private void routeEdges() {
+        final boolean careful = nodes.size() <= MOST_ROUTED;
+        final float bend = 20 * density;
+        for (Node node : nodes) {
+            for (Integer targetId : node.successors) {
+                final Node target = byId.get(targetId);
+                if (target == null) continue;
+                final long key = key(node.id, targetId);
+                if (backEdges.contains(key)) {
+                    // An edge that closes a loop goes up on the right side.
+                    final float low = node.y + node.height - 10 * density, high = target.y + 10 * density;
+                    final float turn = Math.min(bend, Math.abs(low - high) / 2);
+                    final List<Node> between = careful ? between(node, target, high, low) : Collections.emptyList();
+                    final float x = freeLane(Math.max(node.x + node.width, target.x + target.width) + bend, 1, high, low, target, between);
+                    lanes.put(key, new Lane(target, x, Math.min(high, low) + turn, Math.max(high, low) - turn));
+                } else if (careful && target.layer > node.layer + 1) {
+                    final float fromX = node.x + node.width / 2, toX = target.x + target.width / 2;
+                    final List<Node> between = between(node, target, node.y + node.height, target.y);
+                    if (isFree(fromX, node.y + node.height, toX, target.y, between)) continue;
+                    float top = target.y, bottom = node.y + node.height;
+                    for (Node other : between) {
+                        top = Math.min(top, other.y);
+                        bottom = Math.max(bottom, other.y + other.height);
+                    }
+                    final float left = freeLane(Math.min(fromX, toX), -1, top, bottom, target, between);
+                    final float right = freeLane(Math.max(fromX, toX), 1, top, bottom, target, between);
+                    final boolean nearer = Math.abs(fromX - left) + Math.abs(toX - left) <= Math.abs(right - fromX) + Math.abs(right - toX);
+                    lanes.put(key, new Lane(target, nearer ? left : right, top, bottom));
+                }
+            }
+        }
+    }
+
+    /** The nodes other than the ends of an edge that reach into its height. */
+    private List<Node> between(Node node, Node target, float top, float bottom) {
+        final List<Node> found = new ArrayList<>();
+        for (Node other : nodes) {
+            if (other != node && other != target && other.y < bottom && other.y + other.height > top) found.add(other);
+        }
+        return found;
+    }
+
+    /** True when the direct curve between two points touches none of the nodes. */
+    private static boolean isFree(float x1, float y1, float x2, float y2, List<Node> between) {
+        for (int step = 1; step < 32; step++) {
+            final float t = step / 32f, u = 1 - t, middle = (y1 + y2) / 2;
+            final float x = u * u * (1 + 2 * t) * x1 + t * t * (3 - 2 * t) * x2;
+            final float y = u * u * u * y1 + 3 * u * t * middle + t * t * t * y2;
+            for (Node other : between) {
+                if (x > other.x && x < other.x + other.width && y > other.y && y < other.y + other.height) return false;
+            }
+        }
+        return true;
+    }
+
+    /** The nearest x on one side where a vertical line meets neither a node nor the line to another target. */
+    private float freeLane(float x, int side, float top, float bottom, Node target, List<Node> between) {
+        final float clear = 10 * density, apart = 6 * density;
+        boolean moved = true;
+        while (moved) {
+            moved = false;
+            for (Node other : between) {
+                if (x <= other.x - clear || x >= other.x + other.width + clear) continue;
+                x = side < 0 ? other.x - clear : other.x + other.width + clear;
+                moved = true;
+            }
+            for (Lane lane : lanes.values()) {
+                if (lane.target == target || lane.top >= bottom || lane.bottom <= top || Math.abs(lane.x - x) >= apart) continue;
+                x = lane.x + side * apart;
+                moved = true;
+            }
+        }
+        return x;
     }
 
     // -------------------------------------------------------------------- paint
@@ -406,6 +611,8 @@ public final class GraphView extends View {
         label.setColor(nodeText);
         edge.setColor(edgeColour);
         backEdge.setColor(backEdgeColour);
+        here.setColor(themeColour(
+                com.google.android.material.R.attr.colorSecondaryContainer, 0xff2f4a3d));
     }
 
     private int themeColour(int attribute, int fallback) {
@@ -434,10 +641,12 @@ public final class GraphView extends View {
         if (nodes.isEmpty()) return;
         if (fitPending && getWidth() > 0 && getHeight() > 0) {
             fitToView();
-            if (focused != null) {
-                zoom = Math.max(zoom, 1f);
-                panX = getWidth() / 2f - (focused.x + focused.width / 2) * zoom;
-                panY = getHeight() / 2f - (focused.y + focused.height / 2) * zoom;
+            // A graph that is too large to read as a whole starts at the current node.
+            if (focused != null && (asked || zoom < READABLE_ZOOM)) {
+                final float readable = details == null ? 1f : Math.max(LABEL_ZOOM, Math.min(1f, getWidth() / (focused.width + padding)));
+                zoom = Math.max(zoom, readable);
+                centre(focused);
+                showLine(focused);
             }
             fitPending = false;
         }
@@ -460,25 +669,56 @@ public final class GraphView extends View {
     }
 
     private void drawEdges(Canvas canvas, float left, float top, float right, float bottom) {
+        final float inset = 10 * density;
+        final boolean arrows = details != null && zoom >= LABEL_ZOOM;
         for (Node node : nodes) {
             for (Integer targetId : node.successors) {
                 final Node target = byId.get(targetId);
                 if (target == null) continue;
-                final float x1 = node.x + node.width / 2;
-                final float y1 = node.y + node.height;
-                final float x2 = target.x + target.width / 2;
-                final float y2 = target.y;
+                final long key = key(node.id, targetId);
+                final Lane lane = lanes.get(key);
+                final boolean loop = backEdges.contains(key), back = lane != null && loop;
+                final float x1 = back ? node.x + node.width : node.x + node.width / 2;
+                final float y1 = back ? node.y + node.height - inset : node.y + node.height;
+                final float x2 = back ? target.x + target.width : target.x + target.width / 2;
+                final float y2 = back ? target.y + inset : target.y;
+                final float side = lane == null ? x1 : lane.x;
                 if (Math.max(y1, y2) < top || Math.min(y1, y2) > bottom) continue;
-                if (Math.max(x1, x2) < left || Math.min(x1, x2) > right) continue;
+                if (Math.max(side, Math.max(x1, x2)) < left || Math.min(side, Math.min(x1, x2)) > right) continue;
 
                 path.reset();
                 path.moveTo(x1, y1);
-                final float midY = (y1 + y2) / 2;
-                path.cubicTo(x1, midY, x2, midY, x2, y2);
-                canvas.drawPath(path,
-                        backEdges.contains(key(node.id, targetId)) ? backEdge : edge);
+                if (lane == null) {
+                    final float midY = (y1 + y2) / 2;
+                    path.cubicTo(x1, midY, x2, midY, x2, y2);
+                } else if (back) {
+                    path.quadTo(lane.x, y1, lane.x, lane.bottom);
+                    path.lineTo(lane.x, lane.top);
+                    path.quadTo(lane.x, y2, x2, y2);
+                } else {
+                    final float out = (y1 + lane.top) / 2, in = (lane.bottom + y2) / 2;
+                    path.cubicTo(x1, out, lane.x, out, lane.x, lane.top);
+                    path.lineTo(lane.x, lane.bottom);
+                    path.cubicTo(lane.x, in, x2, in, x2, y2);
+                }
+                final Paint line = loop ? backEdge : edge;
+                canvas.drawPath(path, line);
+                if (arrows) drawArrow(canvas, x2, y2, back, line);
             }
         }
+    }
+
+    /** The point of an edge: down into the upper side of a node, or from the right for an edge that goes back. */
+    private void drawArrow(Canvas canvas, float x, float y, boolean back, Paint line) {
+        final float length = 7 * density, half = 3.5f * density;
+        path.reset();
+        path.moveTo(x, y);
+        path.lineTo(back ? x + length : x - half, back ? y - half : y - length);
+        path.lineTo(back ? x + length : x + half, back ? y + half : y - length);
+        path.close();
+        line.setStyle(Paint.Style.FILL_AND_STROKE);
+        canvas.drawPath(path, line);
+        line.setStyle(Paint.Style.STROKE);
     }
 
     private void drawNodes(Canvas canvas, float left, float top, float right, float bottom) {
@@ -490,14 +730,40 @@ public final class GraphView extends View {
             box.set(node.x, node.y, node.x + node.width, node.y + node.height);
             canvas.drawRoundRect(box, radius, radius, fill);
             canvas.drawRoundRect(box, radius, radius, node == focused ? backEdge : stroke);
-            if (labels && node.label != null) {
-                canvas.save();
-                canvas.clipRect(box);
-                canvas.drawText(node.label, node.x + 10 * density,
+            if (!labels || node.title.length() == 0) continue;
+            canvas.save();
+            canvas.clipRect(box);
+            if (node.code == null) {
+                canvas.drawText(node.title, 0, node.title.length(), node.x + 10 * density,
                         node.y + node.height / 2 + label.getTextSize() / 3, label);
-                canvas.restore();
+            } else {
+                drawCode(canvas, node);
             }
+            canvas.restore();
         }
+    }
+
+    private void drawCode(Canvas canvas, Node node) {
+        canvas.drawText(node.title, 0, node.title.length(), node.x + 10 * density, node.y + lineHeight, label);
+        final float first = node.y + codeTop();
+        canvas.drawLine(node.x, first - 4 * density, node.x + node.width, first - 4 * density, stroke);
+        final int line = node == focused ? lineOf(node, focusedAddress) : -1;
+        if (line >= 0) canvas.drawRect(node.x + density, first + line * lineHeight,
+                node.x + node.width - density, first + (line + 1) * lineHeight, here);
+        if (node.text == null) {
+            // Only what has been on the screen gets a layout: a large function has thousands of rows.
+            node.text = StaticLayout.Builder.obtain(node.code, 0, node.code.length(), label, NO_WRAP)
+                    .setIncludePad(false).build();
+        }
+        canvas.translate(node.x + 10 * density, first);
+        node.text.draw(canvas);
+    }
+
+    private static int lineOf(Node node, long address) {
+        for (int i = 0; node.addresses != null && i < node.addresses.length; i++) {
+            if (node.addresses[i] == address) return i;
+        }
+        return -1;
     }
 
     /** Scales and centres so the whole graph is visible when it first appears. */
@@ -516,6 +782,8 @@ public final class GraphView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        // The menu of the right button is not a touch on the node under it.
+        if (details != null && event.getActionMasked() == MotionEvent.ACTION_DOWN && event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) return false;
         scaleDetector.onTouchEvent(event);
         tapDetector.onTouchEvent(event);
         if (event.getPointerCount() == 1 && !scaleDetector.isInProgress()) {
@@ -566,6 +834,28 @@ public final class GraphView extends View {
         return null;
     }
 
+    /** The address of the instruction at a height of the view, or that of the node itself. */
+    private long addressAt(Node node, float screenY) {
+        if (node.addresses == null || zoom < LABEL_ZOOM) return node.address;
+        final int line = (int) Math.floor(((screenY - panY) / zoom - node.y - codeTop()) / lineHeight);
+        return line >= 0 && line < node.addresses.length ? node.addresses[line] : node.address;
+    }
+
+    private boolean openMenu(float x, float y) {
+        final Node node = nodeAt(x, y);
+        if (node == null || details == null) return false;
+        final int[] corner = new int[2];
+        getLocationOnScreen(corner);
+        details.onMenu(node, addressAt(node, y), corner[0] + x, corner[1] + y);
+        return true;
+    }
+
+    /** A right click. */
+    @Override
+    public boolean performContextClick(float x, float y) {
+        return openMenu(x, y) || super.performContextClick(x, y);
+    }
+
     private final class TapListener extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onSingleTapConfirmed(@NonNull MotionEvent event) {
@@ -575,7 +865,17 @@ public final class GraphView extends View {
                 nodeClickListener.onNodeClick(node);
                 return true;
             }
+            if (node != null && details != null) {
+                performClick();
+                details.onClick(node, addressAt(node, event.getY()));
+                return true;
+            }
             return false;
+        }
+
+        @Override
+        public void onLongPress(@NonNull MotionEvent event) {
+            if (openMenu(event.getX(), event.getY())) dragging = false;
         }
 
         @Override

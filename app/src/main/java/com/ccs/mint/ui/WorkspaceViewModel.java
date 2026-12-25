@@ -151,6 +151,7 @@ public final class WorkspaceViewModel extends ViewModel {
     private int pane = Pane.FUNCTIONS;
     private boolean initialLaunchHandled;
     private final NavigationHistory navigationHistory = new NavigationHistory();
+    private final LocationHistory locationHistory = new LocationHistory();
 
     @NonNull
     public LiveData<State> state() { return state; }
@@ -182,6 +183,16 @@ public final class WorkspaceViewModel extends ViewModel {
 
     @NonNull
     public NavigationHistory navigationHistory() { return navigationHistory; }
+
+    /** The same for the look that has several windows. */
+    @NonNull
+    LocationHistory locationHistory() { return locationHistory; }
+
+    /** A look knows nothing of the places that were visited in the other one. */
+    void clearHistory() {
+        navigationHistory.clear();
+        locationHistory.clear();
+    }
 
     public void rememberSelection(long functionAddress, long listing) {
         synchronized (workspaceLock) {
@@ -464,7 +475,7 @@ public final class WorkspaceViewModel extends ViewModel {
                 listingAddress = 0;
                 pane = Pane.FUNCTIONS;
             }
-            navigationHistory.clear();
+            clearHistory();
         }
         // A recency timestamp is optional when the saved mapping already exists.
         if (input.savedProject) preferences.edit().putLong("last_opened", System.currentTimeMillis()).apply();

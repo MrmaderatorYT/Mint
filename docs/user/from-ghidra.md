@@ -1,0 +1,146 @@
+# Coming from Ghidra
+
+Mint can show an open program in windows like those of Ghidra's CodeBrowser.
+The windows, menus, actions and keys have the same names and places wherever
+Mint has the same function. The menus offer nothing that Mint cannot do.
+
+This look is a choice. The default is **Mint tabs**, which shows one view at a
+time; the other pages of this tree name both.
+
+Mint is an independent program. The authors of Ghidra did not make, review or
+endorse it.
+
+Status of this page: `mixed`. The table of keys is `verified here`: a unit test
+compares it with the actions of the app. The names and keys of Ghidra come from
+the files of its `stable` branch as of 2026-12-24.
+
+## Choose the look
+
+- On the start screen: **Workspace look**, then **Ghidra-style windows**.
+- In an open program: **Workspace tools**, then **Workspace look**.
+- Back to the tabs: **Edit → Workspace Look…**, then **Mint tabs**.
+
+Mint remembers the choice for every program. The program stays open at the same
+address, and nothing in the project changes.
+
+A tablet shows the windows side by side with the menus on top. A phone shows one
+window at a time: the tabs at the bottom switch between them, and the button in
+the upper right corner opens the same menus.
+
+## Windows
+
+| In Ghidra | In the Ghidra-style windows | In the tabs |
+| --- | --- | --- |
+| Program Trees | **Program Trees** | **Workspace tools → Memory blocks** |
+| Symbol Tree | **Symbol Tree** with Imports, Exports, Functions, Labels and Namespaces | **Functions** |
+| Data Type Manager | **Data Type Manager** | **Workspace tools → Data Type Manager** |
+| Listing | **Listing** | **Disasm** |
+| Decompile | **Decompile** | **Pseudo-C** |
+| Function Graph | **Function Graph** | **CFG** |
+| Function Call Graph | **Graph → Calls**, drawn in Function Graph | **CFG** of the whole program |
+| Function Call Trees | **Function Call Trees** | **Xrefs** |
+| Defined Strings | **Defined Strings** | **Strings** |
+| Bookmarks | **Bookmarks** | none; the listing marks them |
+| Console | **Console** | **Log** |
+| Memory Map | **Memory Map**, a dialog | **Workspace tools → Memory blocks** |
+| Script Manager | **Script Manager**, a dialog for Lua scripts | **Workspace tools → Lua script editor** |
+| P-Code | **IR**, the representation of Mint | **IR** |
+| none | **Memory Writes** | **Writes** |
+
+The menu **Window** opens a window that you closed, and **Reset Window Layout**
+returns all of them to their first places.
+
+## Selecting, following and menus
+
+All windows show the same place. When you select a row in Listing, Decompile
+marks its statement, and the other way round.
+
+| In Ghidra | With a finger | With a keyboard |
+| --- | --- | --- |
+| Click: select a place | Touch | Arrow keys, in the window in use |
+| Double click: follow a name or an address | Double touch | Enter |
+| Right click: the menu of the place | Long touch | |
+| Drag the line between two windows | Drag it | |
+
+A mouse works as in Ghidra. Previous and next location return to exactly the
+place where you were, in the same function.
+
+## Keys
+
+These are the default keys of Ghidra. They need a connected keyboard and do the
+same with a Ukrainian layout.
+
+| Action | Menu | Key |
+| --- | --- | --- |
+| Import File… | File | `I` |
+| Export Program… | File | `O` |
+| Undo | Edit | `Ctrl+Z` |
+| Redo | Edit | `Ctrl+Shift+Z` |
+| Edit Label… | Edit | `L` |
+| Set Comment… | Edit | `;` |
+| Bookmark… | Edit | `Ctrl+D` |
+| Create Function | Edit | `F` |
+| Choose Data Type… | Edit | `T` |
+| Patch Instruction… | Edit | `Ctrl+Shift+G` |
+| Rename Variable… | Edit | `L` in Decompile |
+| Retype Variable… | Edit | `Ctrl+L` in Decompile |
+| Auto Create Structure… | Edit | `Shift+[` |
+| Auto Analyze | Analysis | `A` |
+| Go To… | Navigation | `G` |
+| Previous Location in History | Navigation | `Alt+Left` |
+| Next Location in History | Navigation | `Alt+Right` |
+| Go To Previous Function | Navigation | `Ctrl+Up` |
+| Go To Next Function | Navigation | `Ctrl+Down` |
+| Search Program Text… | Search | `Ctrl+Shift+E` |
+| Search Memory… | Search | `S` |
+| Bookmarks | Window | `Ctrl+B` |
+| Decompile | Window | `Ctrl+E` |
+| Contents | Help | `F1` |
+
+**Help → Keyboard Shortcuts** shows the same list in the app. **Search → Show
+References to Address** has no key, because Ghidra sets none either.
+
+Ghidra keeps many of these actions only in the menu of a place. In Mint they are
+in that menu and in **Edit**.
+
+## The first minutes
+
+Open `libmintdemo.so` with **Try example** on the start screen.
+
+1. Press `G` or choose **Navigation → Go To…** and enter `header_is_valid`.
+   Listing and Decompile show the function.
+2. Touch the line with `if` in Decompile. Listing selects the instruction that
+   it came from.
+3. Double-touch the target of a branch in Listing to go there. **Previous
+   Location in History** returns to the row that you left.
+4. Touch a variable in Decompile and press `L`, or touch it long and choose
+   **Rename Variable…**. The new name appears in the whole function.
+5. **Undo** takes it back.
+
+## What works differently
+
+- There is no Save. Mint stores every change at once, and Undo and Redo go
+  through the changes since the program was opened.
+- Mint analyzes a program as soon as you open it. **Auto Analyze** looks for code
+  again and has no options.
+- **Create Function** removes a function that you created, after a question.
+- **Edit Function Signature…** and **Choose Data Type…** take text, for example
+  `uint64_t(int32_t count, void* buffer)`, `Packet*`, `u8[16]` or `cstring`.
+- **Patch Instruction…** and **Patch Bytes…** change the project only.
+  **Export Program…** writes a new file with the patches. See
+  [Patch limitations](patch-limitations.md).
+- **Archive Current Project…** writes a `.mintproj` file. See
+  [Backup and recovery](backup-and-recovery.md).
+- The first line of Decompile says whether the result is complete, and a button
+  above the code explains why it is partial. See
+  [Unknown and fallback behaviour](unknown-and-fallback.md).
+
+## What Mint does not have
+
+- the menu Select, Disassemble and Clear Code Bytes, and the keys that cycle
+  through data types;
+- the windows Bytes, Entropy, Overview, Data Type Preview, Disassembled View,
+  Symbol Table, Register Manager, Equates Table, Relocation Table, Function Tags
+  and Checksum Generator, and copies of a window;
+- Ghidra projects, extensions and scripts. The scripts of Mint are written in
+  Lua, see [Headless and SDK contracts](headless-and-sdk.md).

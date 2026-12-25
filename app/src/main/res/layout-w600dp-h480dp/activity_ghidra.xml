@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The windows side by side, where Ghidra's CodeBrowser has them: the trees on the left, the
+  Listing in the middle, the Decompile window to the right of it and the Console below. On an
+  upright screen the Decompile window is under the Listing; GhidraWindows turns the divider.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <include layout="@layout/workspace_header" />
+
+        <LinearLayout
+            android:id="@+id/tool_row"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:background="?attr/colorSurfaceContainerLow"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/tool_bar"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal" />
+
+            <!--
+              One chip per open function, not one for the selection. A reverse-engineering
+              session is several functions at once — a caller, its callee, the helper both
+              use — and holding only the latest means every comparison is a round trip
+              through the function list. The row scrolls because names are long and a phone
+              is narrow.
+            -->
+            <HorizontalScrollView
+                android:id="@+id/open_scroll"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/open_functions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="12dp"
+                    app:singleLine="true"
+                    app:singleSelection="true" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <include layout="@layout/workspace_progress" />
+
+        <com.ccs.mint.ui.components.SplitLayout
+            android:id="@+id/content"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+                <com.ccs.mint.ui.components.SplitLayout
+                    android:id="@+id/split_left"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <com.ccs.mint.ui.components.SplitLayout
+                        android:id="@+id/split_programs"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:orientation="vertical">
+
+                        <com.ccs.mint.ui.components.DockLayout
+                            android:id="@+id/dock_programs"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <include
+                                android:id="@+id/window_program_trees"
+                                layout="@layout/window_tree" />
+                        </com.ccs.mint.ui.components.DockLayout>
+
+                        <com.ccs.mint.ui.components.SplitLayout
+                            android:id="@+id/split_types"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:orientation="vertical">
+
+                            <com.ccs.mint.ui.components.DockLayout
+                                android:id="@+id/dock_symbols"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent">
+
+                                <include
+                                    android:id="@+id/window_symbol_tree"
+                                    layout="@layout/window_tree" />
+                            </com.ccs.mint.ui.components.DockLayout>
+
+                            <com.ccs.mint.ui.components.DockLayout
+                                android:id="@+id/dock_types"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent">
+
+                                <include
+                                    android:id="@+id/window_types"
+                                    layout="@layout/window_tree" />
+                            </com.ccs.mint.ui.components.DockLayout>
+                        </com.ccs.mint.ui.components.SplitLayout>
+                    </com.ccs.mint.ui.components.SplitLayout>
+
+                    <com.ccs.mint.ui.components.SplitLayout
+                        android:id="@+id/split_code"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+
+                        <com.ccs.mint.ui.components.DockLayout
+                            android:id="@+id/dock_listing"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <include
+                                android:id="@+id/window_listing"
+                                layout="@layout/window_listing" />
+                        </com.ccs.mint.ui.components.DockLayout>
+
+                        <com.ccs.mint.ui.components.DockLayout
+                            android:id="@+id/dock_right"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <include
+                                android:id="@+id/window_decompile"
+                                layout="@layout/window_code" />
+
+                            <include
+                                android:id="@+id/window_graph"
+                                layout="@layout/window_graph" />
+
+                            <include
+                                android:id="@+id/window_ir"
+                                layout="@layout/window_code" />
+
+                            <include
+                                android:id="@+id/window_writes"
+                                layout="@layout/window_code" />
+
+                            <com.google.android.material.tabs.TabLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="@dimen/window_tabs"
+                                android:background="?attr/colorSurfaceContainer"
+                                app:tabGravity="start"
+                                app:tabIndicatorGravity="top"
+                                app:tabMode="scrollable"
+                                app:tabPaddingEnd="14dp"
+                                app:tabPaddingStart="14dp" />
+                        </com.ccs.mint.ui.components.DockLayout>
+                    </com.ccs.mint.ui.components.SplitLayout>
+                </com.ccs.mint.ui.components.SplitLayout>
+
+                <com.ccs.mint.ui.components.DockLayout
+                    android:id="@+id/dock_bottom"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <include
+                        android:id="@+id/window_console"
+                        layout="@layout/window_code" />
+
+                    <include
+                        android:id="@+id/window_strings"
+                        layout="@layout/window_tree" />
+
+                    <include
+                        android:id="@+id/window_call_trees"
+                        layout="@layout/window_tree" />
+
+                    <include
+                        android:id="@+id/window_bookmarks"
+                        layout="@layout/window_tree" />
+
+                    <com.google.android.material.tabs.TabLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="@dimen/window_tabs"
+                        android:background="?attr/colorSurfaceContainer"
+                        app:tabGravity="start"
+                        app:tabIndicatorGravity="top"
+                        app:tabMode="scrollable"
+                        app:tabPaddingEnd="14dp"
+                        app:tabPaddingStart="14dp" />
+                </com.ccs.mint.ui.components.DockLayout>
+        </com.ccs.mint.ui.components.SplitLayout>
+
+        <include layout="@layout/workspace_status" />
+    </LinearLayout>
+
+    <!-- A context menu opens next to this point. -->
+    <View
+        android:id="@+id/menu_anchor"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:importantForAccessibility="no" />
+</FrameLayout>
