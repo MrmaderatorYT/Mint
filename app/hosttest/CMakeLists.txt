@@ -190,6 +190,7 @@ mint_tool(mint_library_contracts library_contracts_main.cpp)
 mint_tool(mint_memory_trace memory_trace_main.cpp)
 mint_tool(mint_compiled_layouts compiled_layouts_main.cpp)
 mint_tool(mint_callee_cleanup_test callee_cleanup_main.cpp)
+mint_tool(mint_dalvik_test dalvik_main.cpp)
 mint_tool(mint_loader_depth_test loader_depth_main.cpp)
 mint_tool(mint_container_facts container_facts_main.cpp)
 mint_tool(mint_optional_metadata_test optional_metadata_main.cpp)
@@ -378,6 +379,8 @@ add_test(NAME type_memory_contract COMMAND mint_type_memory_test)
 add_test(NAME memory_dependencies COMMAND mint_memory_dependency_test)
 add_test(NAME memory_effect_rules COMMAND mint_memory_effects_test)
 add_test(NAME callee_cleanup COMMAND mint_callee_cleanup_test)
+# Every instruction of a DEX method: its length, its text and what it computes.
+add_test(NAME dalvik_methods COMMAND mint_dalvik_test)
 # Random programs that follow a calling convention: every published fact against an interpreter.
 add_test(NAME memory_effect_oracle COMMAND mint_memory_effects_oracle 300)
 add_test(NAME type_memory_generated_c COMMAND ${CMAKE_COMMAND}

@@ -32,6 +32,7 @@ public:
     /// Overrides the printed name of a value — used to call the entry value of the
     /// first argument register `a0` rather than `arg_0`, which reads as an offset.
     void setName(SsaId id, const std::string& name) { names_[id] = name; }
+    void clearName(SsaId id) { names_.erase(id); }
     void setNumericPointer(SsaId id) { numericPointers_.insert(id); }
     void materialize(SsaId id) { materialized_.insert(id); }
     /// `id` is a kUndefined value that the unwinder hands to a landing pad: `text` names

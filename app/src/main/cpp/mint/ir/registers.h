@@ -126,6 +126,10 @@ namespace riscv {
 constexpr u64 kXn(unsigned n){return u64(n)*8;}
 constexpr u64 kSp=kXn(2),kPc=256,kF0=264,kFflags=520,kFrm=528,kFileSize=536;
 }
+namespace dalvik {
+// A method has up to 65,536 registers of its own. Behind them is the result of the last call.
+constexpr u64 kResult=65536*8,kFileSize=kResult+8;
+}
 
 /// True for a register that decides how later instructions work, those of the caller included. Setting it is an
 /// effect, also where nothing in the function reads it.

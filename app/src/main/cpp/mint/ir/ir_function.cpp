@@ -413,6 +413,8 @@ std::vector<std::string> IrFunction::verify() const {
         }
         for (unsigned slot = 0; slot < 3; ++slot) {
             const bool wanted = slot < info.sources || (slot == 1 && insn.op == MintOp::kBranchInd && !insn.switchCases.empty());
+            // A method of Dalvik that gives nothing back has no operand at its end.
+            if (insn.op == MintOp::kReturn && arch == Arch::kDalvik && !insn.source(slot).valid()) continue;
             if (insn.source(slot).valid() != wanted) {
                 report(i, "source slot " + std::to_string(slot) +
                               (wanted ? " is missing" : " should be unused"));

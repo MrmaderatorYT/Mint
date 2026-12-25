@@ -10,6 +10,7 @@ std::vector<Varnode> abiResultRegisters(Arch arch) {
     else if(arch==Arch::kX86_64 || arch==Arch::kX86_32) {const u8 word=arch==Arch::kX86_32?4:8;result={Varnode::reg(x86::kRax,word),Varnode::reg(x86::kRdx,word),Varnode::reg(x86::kXmmN(0),16),Varnode::reg(x86::kXmmN(1),16),Varnode::reg(x86::kSt0,x86::kStSize)};}
     else if(arch==Arch::kArm32 || arch==Arch::kThumb){result={Varnode::reg(arm32::kRn(0),4),Varnode::reg(arm32::kRn(1),4)};for(unsigned n=0;n<4;++n)result.push_back(Varnode::reg(arm32::kV0+n*16,16));}
     else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64){const u8 word=arch==Arch::kRiscV32?4:8;result={Varnode::reg(riscv::kXn(10),word),Varnode::reg(riscv::kXn(11),word),Varnode::reg(riscv::kF0+80,8),Varnode::reg(riscv::kF0+88,8)};}
+    else if(arch==Arch::kDalvik)result={Varnode::reg(dalvik::kResult,8)};
     else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)&&custom.return_register_offset!=UINT32_MAX)result.push_back(Varnode::reg(custom.return_register_offset,custom.pointer_size));}
     return result;
 }
@@ -92,7 +93,7 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi, bool ev
         for(unsigned n=0;n<32;++n)if(everyVector || !(n==8 || n==9 || (n>=18 && n<=27)))units.push_back(Varnode::reg(riscv::kF0+n*8,8));
         units.push_back(Varnode::reg(riscv::kFflags,8));
         units.push_back(Varnode::reg(riscv::kFrm,8));
-    }
+    } else if(arch==Arch::kDalvik) units.push_back(Varnode::reg(dalvik::kResult,8));  // The registers of a method are its own.
     return units;
 }
 
@@ -223,7 +224,7 @@ u64 registerFileSize(Arch arch) {
         case Arch::kX86_32:return x86::kFileSize;
         case Arch::kArm32:case Arch::kThumb:return arm32::kFileSize;
         case Arch::kRiscV32:case Arch::kRiscV64:return riscv::kFileSize;
-        case Arch::kDalvik: return 4096;
+        case Arch::kDalvik: return dalvik::kFileSize;
         default:{MintArchitectureSemanticsV2 custom{};return architecturePluginAbi(arch,&custom)?custom.register_file_bytes:0;}
     }
 }
@@ -263,6 +264,7 @@ std::string registerName(Arch arch, u64 offset, u8 size) {
             if(offset==riscv::kFrm)return "frm";
             if(offset>=riscv::kF0 && offset<riscv::kFflags && (offset-riscv::kF0)%8==0)return numbered("f",(offset-riscv::kF0)/8);
             return synthetic(offset,size);
+        case Arch::kDalvik: return offset == dalvik::kResult ? "result" : numbered("v", static_cast<unsigned>(offset / 8));
         default: return synthetic(offset, size);
     }
 }

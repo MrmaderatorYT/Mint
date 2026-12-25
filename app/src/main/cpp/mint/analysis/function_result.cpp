@@ -578,6 +578,10 @@ ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floati
     ResultEvidence none;
     none.returns = true;
     if (registers.empty() || function.blocks.empty()) return none;
+    if (function.arch == Arch::kDalvik) {  // The instruction itself names the result there.
+        none.computed = !function.returnValues.empty();
+        return none;
+    }
     return Evidence(function, registers.front(), floating).collect();
 }
 

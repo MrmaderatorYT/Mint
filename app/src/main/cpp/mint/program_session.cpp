@@ -26,6 +26,7 @@
 #endif
 #include "mint/analysis/demangle.h"
 #include "mint/analysis/reference_analysis.h"
+#include "mint/loader/image_text.h"
 #include "mint/ssa/ssa_builder.h"
 #include "mint/ir/normalize.h"
 #include "mint/analysis/abi_model.h"
@@ -688,10 +689,46 @@ UserPrototype Session::prototypeAt(Address address, bool* named) const {
     }
     return result;
 }
+std::vector<Session::ListingRow> Session::dexListing(Address start, size_t limit) const {
+    std::vector<ListingRow> rows;
+    const u32 index = dexMethodIndex(start);
+    if (index >= dex_.methods().size()) return rows;
+    const std::vector<u16>& code = dex_.methods()[index].code;
+    // An instruction can be found only by going through the ones in front of it.
+    for (u32 unit = 0; unit < std::min<size_t>(code.size(), kDexMethodUnits) && rows.size() < limit;) {
+        DexInstruction instruction;
+        const bool known = dexInstructionAt(code, unit, &instruction);
+        ListingRow row;
+        row.address = dexCodeAddress(index, unit);
+        row.size = (known ? instruction.units : 1) * 2;
+        unit += row.size / 2;
+        if (row.address + row.size <= start) continue;
+        row.text = known ? dexInstructionText(instruction, index) : ".short 0x" + hex(code[unit - 1]);
+        if (known && instruction.target >= 0 && instruction.target < static_cast<i64>(code.size())) row.target = dexCodeAddress(index, static_cast<u32>(instruction.target));
+        if (!known) row.flow = FlowKind::kInvalid;
+        else if (instruction.isGoto()) row.flow = FlowKind::kJump;
+        else if (instruction.isTest()) row.flow = FlowKind::kCondJump;
+        else if (instruction.isSwitch()) row.flow = FlowKind::kCondIndirectJump;
+        else if (instruction.ends()) row.flow = instruction.isReturn() ? FlowKind::kReturn : FlowKind::kTrap;
+        else if (instruction.kind == DexIndex::kMethod && instruction.index < dex_.methods().size()) {
+            row.flow = FlowKind::kCall;
+            row.comment = nameOfDexMethod(dexMethodAddress(instruction.index));
+            if (!dex_.methods()[instruction.index].code.empty()) row.target = dexMethodAddress(instruction.index);  // Others are not in the file.
+        } else if (instruction.kind == DexIndex::kString && instruction.index < dex_.strings().size()) row.comment = quotedText(dex_.strings()[instruction.index]);
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+std::string Session::nameOfDexMethod(Address address) const {
+    const u32 index = dexMethodIndex(address);
+    if (index >= dex_.methods().size() || address != dexMethodAddress(index)) return {};
+    return dex_.methods()[index].classDescriptor + "->" + dex_.methods()[index].name;
+}
 std::vector<Session::ListingRow> Session::programListing(Address start, size_t limit) {
     std::vector<ListingRow> rows;
-    if (!analyzed_ || isDexLike()) return rows;
+    if (!analyzed_) return rows;
     limit = std::min<size_t>(limit,4096);
+    if (isDexLike()) return dexListing(start, limit);
     const auto& memory = image_.memory(); Address cursor = start;
     for (const auto& segment : memory.segments()) {
         if (cursor >= segment.end()) continue;

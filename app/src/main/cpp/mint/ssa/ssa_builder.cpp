@@ -244,7 +244,8 @@ Status Builder::collectClobbers() {
         callerSaved_.push_back(found->second);
         callerSavedBits_.push_back(bit < 64 ? u64{1} << bit : 0);
     }
-    if (std::any_of(input_.insns.begin(), input_.insns.end(),
+    // An instruction of Dalvik changes no other register than the one it names, and the lifter says so.
+    if (input_.arch != Arch::kDalvik && std::any_of(input_.insns.begin(), input_.insns.end(),
             [](const auto& insn) { return insn.op == MintOp::kIntrinsic; })) {
         for (u32 id = 0; id < variables_.size(); ++id) {
             if (variables_[id].space == Space::kRegister) intrinsicClobbers_.push_back(id);
@@ -539,7 +540,9 @@ void Builder::renameBlock(u32 block) {
             insn.dest = dest;
             define(variable, dest);
         }
-        if (insn.op == MintOp::kReturn) {
+        if (insn.op == MintOp::kReturn && input_.arch == Arch::kDalvik) {
+            if (insn.use[0] != kNoValue) { output_->returnValues.push_back({instructionIndex, insn.use[0]}); ++output_->values[insn.use[0]].uses; }
+        } else if (insn.op == MintOp::kReturn) {
             const Varnode result = resultRegister(input_.arch);
             const u32 variable =
                 result.valid() ? variableFor(result, false) : Dominance::kUnreachable;

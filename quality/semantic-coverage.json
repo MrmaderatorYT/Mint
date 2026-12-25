@@ -245,6 +245,10 @@
   "stack_room": {
    "kind": "recovered-c",
    "proof": "builds functions with large and variable frames for 32-bit Windows, with six variants of the helper that makes room for them, and functions that align their stack pointer as GCC does. It runs the recovered functions beside the source"
+  },
+  "dalvik_methods": {
+   "kind": "executed-ir",
+   "proof": "executes the lifted instructions of DEX methods against the arithmetic of Java, with loops, branches and both kinds of switch"
   }
  },
  "classes": [
@@ -609,6 +613,9 @@
    "floating_atomic_semantics",
    "elf64_production_semantics_aarch64"
   ],
+  "app/src/main/cpp/mint/ir/lifter_dalvik.cpp": [
+   "dalvik_methods"
+  ],
   "app/src/main/cpp/mint/ir/lifter_riscv.cpp": [
    "riscv_calling_conventions",
    "floating_atomic_semantics"
@@ -703,7 +710,6 @@
   "app/src/main/cpp/mint/ir/dataflow.cpp": "generic solver; its clients are listed",
   "app/src/main/cpp/mint/ir/ir_function.cpp": "verifier and printer; changes no code",
   "app/src/main/cpp/mint/ir/ir_op.cpp": "opcode names and arity; no transformation",
-  "app/src/main/cpp/mint/ir/lifter_dalvik.cpp": "Dalvik is outside the ELF64 contract and has no executing test",
   "app/src/main/cpp/mint/ir/registers.cpp": "register tables",
   "app/src/main/cpp/mint/ir/registers_capstone.cpp": "register tables",
   "app/src/main/cpp/mint/ir/varnode.cpp": "value type"

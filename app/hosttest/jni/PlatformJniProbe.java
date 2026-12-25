@@ -143,6 +143,28 @@ public final class PlatformJniProbe {
         return -1;
     }
 
+    /** A file can hold any bytes where a name should be, and Java takes only its own form of UTF-8. */
+    private static void foreignNames(Path directory) throws Exception {
+        byte[] bytes = symbolicElf64();
+        int name = 0x180 + "\0fixture_entry\0".length();
+        byte[] broken = {'c', (byte) 0xff, (byte) 0xc3, '(', (byte) 0xf0, (byte) 0x9f, (byte) 0x90, (byte) 0x88, 'e', 'n', 'd', (byte) 0xe2, (byte) 0x82};
+        System.arraycopy(broken, 0, bytes, name, broken.length);
+        Path source = directory.resolve("names.elf"), project = directory.resolve("names.mint");
+        Files.write(source, bytes);
+        String cat = "\ud83d\udc08", comment = "Гра " + cat + " €";
+        try (MintSession session = MintSession.open(source.toString())) {
+            session.attachProject(project.toString()); session.analyze();
+            check(functionNamed(session, "c\ufffd\ufffd(" + cat + "end\ufffd\ufffd") == 0x1010, "bytes that are no character do not reach Java");
+            session.edit(0x1000, "comment", comment);
+            check(session.annotation(0x1000, "comment").equals(comment), "a comment with a character of two halves comes back");
+            check(session.decompiledC(0x1000).contains("User comment: " + comment), "the text shows the comment as it is");
+        }
+        try (MintSession session = MintSession.open(source.toString())) {
+            session.attachProject(project.toString()); session.analyze();
+            check(session.annotation(0x1000, "comment").equals(comment), "the project keeps the comment");
+        }
+    }
+
     private static void rawArchitectures(Path directory) throws Exception {
         String[] architectures = {"aarch64", "x86-64", "arm", "thumb", "x86-32", "riscv32", "riscv64"};
         String[] summaries = {"arm64", "x86-64", "arm", "thumb", "x86-32", "riscv32", "riscv64"};
@@ -759,6 +781,7 @@ public final class PlatformJniProbe {
             completenessTokens(directory);
             rawProgram(directory);
             rawArchitectures(directory);
+            foreignNames(directory);
             powerWorkflow(directory);
             localAndAbiWorkflow(directory);
             batchHistoryWorkflow(directory);
