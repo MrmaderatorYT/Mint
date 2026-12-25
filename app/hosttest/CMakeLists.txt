@@ -248,6 +248,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME headless_batch COMMAND ${CMAKE_COMMAND} -E env
         MINT_BATCH_TOOL=$<TARGET_FILE:mint_headless>
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/batch_test.py)
+    # Projects that release 0.9 wrote: their variable names stand on the same variables.
+    add_test(NAME release09_names COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/release09_names_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_CURRENT_LIST_DIR}/fixtures/release09")
+    set_tests_properties(release09_names PROPERTIES TIMEOUT 600 LABELS prod003)
 endif()
 add_test(NAME types COMMAND mint_types_test)
 add_test(NAME ssa_opaque_join COMMAND mint_ssa_test)

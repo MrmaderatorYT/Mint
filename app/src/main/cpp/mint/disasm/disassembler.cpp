@@ -138,7 +138,7 @@ const char* flowKindName(FlowKind kind) {
 
 Disassembler::~Disassembler() { close(); }
 
-Status Disassembler::open(Arch arch) {
+Status Disassembler::open(Arch arch, bool asRelease09) {
     close();
     ArchitectureDescription description;
     if (!architectureDescription(arch, &description))
@@ -169,7 +169,7 @@ Status Disassembler::open(Arch arch) {
         case Arch::kRiscV64:
             csArch = CS_ARCH_RISCV;
             csMode = static_cast<cs_mode>((arch == Arch::kRiscV32 ? CS_MODE_RISCV32 : CS_MODE_RISCV64) |
-                                         kRiscVExtensions | CS_MODE_LITTLE_ENDIAN);
+                                         (asRelease09 ? kRelease09RiscVExtensions : kRiscVExtensions) | CS_MODE_LITTLE_ENDIAN);
             break;
         default:
             return Status::error(ErrorCode::kUnsupported,
@@ -204,6 +204,7 @@ Status Disassembler::open(Arch arch) {
     scratch_ = scratch;
     arch_ = arch;
     description_ = std::move(description);
+    keepsAlias_ = asRelease09;
     return Status::success();
 }
 
@@ -261,7 +262,7 @@ bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     const u8* bytes = code.data();
     size_t size = code.size();
     u64 address = addr;
-    auto* insn = freshInstruction(scratch_);
+    auto* insn = keepsAlias_ ? static_cast<cs_insn*>(scratch_) : freshInstruction(scratch_);
 
     if (!cs_disasm_iter(static_cast<csh>(handle_), &bytes, &size, &address, insn)) {
         return false;

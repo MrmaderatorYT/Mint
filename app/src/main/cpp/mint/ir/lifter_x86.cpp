@@ -75,7 +75,7 @@ Varnode effectiveAddress(const cs_insn& insn, const cs_x86_op& operand,
     if (address.size < word) {
         address = address.isConstant() ? Varnode::constant(address.offset, word) : builder.resize(address, word, false);
     }
-    if (segmentBase && (mem.segment == X86_REG_FS || mem.segment == X86_REG_GS)) {
+    if (segmentBase && !builder.asRelease09() && (mem.segment == X86_REG_FS || mem.segment == X86_REG_GS)) {
         const Varnode base = Varnode::reg(mem.segment == X86_REG_FS ? x86::kFsBase : x86::kGsBase, word);
         address = address.isConstant() && address.offset == 0 ? base : builder.binary(MintOp::kAdd, base, address);
     }
@@ -138,7 +138,7 @@ void writeOperand(const cs_x86_op& operand, const Operand& destination,
 
 /// Writes an implicit general-purpose destination with the same upper-half rule.
 void writeGpr(u64 offset, const Varnode& value, IrBuilder& builder) {
-    if (wordSize(builder) == 8 && value.size == 4) {
+    if (wordSize(builder) == 8 && value.size == 4 && !builder.asRelease09()) {
         builder.assign(Varnode::reg(offset, 8), builder.resize(value, 8, false));
     } else {
         builder.assign(Varnode::reg(offset, value.size), value);
@@ -558,8 +558,8 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
         if (extend.id != insn.id) continue;
         Varnode value = readOperand(insn, ops[1], builder).value;
         if (!value.valid()) return false;
-        value = builder.resize(value, 16, false);
-        for (u8 lane = extend.lane, n = 0; n < extend.doublings; ++n, lane *= 2)
+        if (!builder.asRelease09()) value = builder.resize(value, 16, false);
+        for (u8 lane = extend.lane, n = 0; n < (builder.asRelease09() ? 1 : extend.doublings); ++n, lane *= 2)
             value = builder.vector(extend.op, lane, value, Varnode::invalid(), Varnode::invalid(), 16);
         builder.assign(target, value);
         return true;
@@ -868,6 +868,43 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
     return false;
 }
 
+/// The instructions that 0.9 had no model for.
+bool unmodelledInRelease09(const cs_insn& insn) {
+    switch (insn.id) {
+        case X86_INS_ADDPD: case X86_INS_ADDPS: case X86_INS_ANDNPD: case X86_INS_ANDNPS: case X86_INS_BLENDPD:
+        case X86_INS_BLENDPS: case X86_INS_BSWAP: case X86_INS_BT: case X86_INS_BTC: case X86_INS_BTR: case X86_INS_BTS:
+        case X86_INS_CBW: case X86_INS_CDQ: case X86_INS_CDQE: case X86_INS_CQO: case X86_INS_CVTDQ2PD: case X86_INS_CVTDQ2PS:
+        case X86_INS_CVTPD2DQ: case X86_INS_CVTPD2PS: case X86_INS_CVTPS2DQ: case X86_INS_CVTPS2PD: case X86_INS_CVTSD2SI:
+        case X86_INS_CVTSS2SI: case X86_INS_CVTTPD2DQ: case X86_INS_CVTTPS2DQ: case X86_INS_CWD: case X86_INS_CWDE:
+        case X86_INS_DIVPD: case X86_INS_DIVPS: case X86_INS_EXTRACTPS: case X86_INS_HADDPD: case X86_INS_HADDPS:
+        case X86_INS_LZCNT: case X86_INS_MAXPD: case X86_INS_MAXPS: case X86_INS_MAXSD: case X86_INS_MAXSS: case X86_INS_MINPD:
+        case X86_INS_MINPS: case X86_INS_MINSD: case X86_INS_MINSS: case X86_INS_MOVDDUP: case X86_INS_MOVHLPS: case X86_INS_MOVHPD:
+        case X86_INS_MOVHPS: case X86_INS_MOVLHPS: case X86_INS_MOVLPD: case X86_INS_MOVLPS: case X86_INS_MOVMSKPD:
+        case X86_INS_MOVMSKPS: case X86_INS_MOVSHDUP: case X86_INS_MOVSLDUP: case X86_INS_MULPD: case X86_INS_MULPS:
+        case X86_INS_PABSB: case X86_INS_PABSD: case X86_INS_PABSW: case X86_INS_PADDUSB: case X86_INS_PADDUSW:
+        case X86_INS_PALIGNR: case X86_INS_PANDN: case X86_INS_PAUSE: case X86_INS_PAVGB: case X86_INS_PAVGW: case X86_INS_PBLENDW:
+        case X86_INS_PCMPEQQ: case X86_INS_PCMPGTQ: case X86_INS_PEXTRB: case X86_INS_PEXTRD: case X86_INS_PEXTRQ:
+        case X86_INS_PEXTRW: case X86_INS_PHADDD: case X86_INS_PHADDW: case X86_INS_PINSRQ: case X86_INS_PINSRW:
+        case X86_INS_PMADDWD: case X86_INS_PMAXSB: case X86_INS_PMAXSD: case X86_INS_PMAXUW: case X86_INS_PMOVMSKB:
+        case X86_INS_PMOVSXBQ: case X86_INS_PMOVSXDQ: case X86_INS_PMOVSXWQ: case X86_INS_PMOVZXBQ: case X86_INS_PMOVZXDQ:
+        case X86_INS_PMOVZXWQ: case X86_INS_PMULHUW: case X86_INS_PMULHW: case X86_INS_POPCNT: case X86_INS_PSADBW:
+        case X86_INS_PSHUFB: case X86_INS_PSHUFHW: case X86_INS_PSHUFLW: case X86_INS_PSLLDQ: case X86_INS_PSRLDQ:
+        case X86_INS_PSUBUSB: case X86_INS_PSUBUSW: case X86_INS_PTEST: case X86_INS_PUNPCKHBW: case X86_INS_PUNPCKHDQ:
+        case X86_INS_PUNPCKHQDQ: case X86_INS_PUNPCKHWD: case X86_INS_PUNPCKLBW: case X86_INS_PUNPCKLDQ: case X86_INS_PUNPCKLQDQ:
+        case X86_INS_PUNPCKLWD: case X86_INS_ROUNDPD: case X86_INS_ROUNDPS: case X86_INS_ROUNDSD: case X86_INS_ROUNDSS:
+        case X86_INS_SHLD: case X86_INS_SHRD: case X86_INS_SHUFPD: case X86_INS_SHUFPS: case X86_INS_SQRTPD: case X86_INS_SQRTPS:
+        case X86_INS_SUBPD: case X86_INS_SUBPS: case X86_INS_TZCNT: case X86_INS_UNPCKHPD: case X86_INS_UNPCKHPS:
+        case X86_INS_UNPCKLPD: case X86_INS_UNPCKLPS:
+            return true;
+        default: break;
+    }
+    // Compares that leave a mask share the id of the string instruction.
+    const std::string name(insn.mnemonic);
+    return name.size() > 5 && name.compare(0, 3, "cmp") == 0 &&
+           (name.compare(name.size() - 2, 2, "ss") == 0 || name.compare(name.size() - 2, 2, "sd") == 0 ||
+            name.compare(name.size() - 2, 2, "ps") == 0 || name.compare(name.size() - 2, 2, "pd") == 0);
+}
+
 }  // namespace
 
 void liftX86(const cs_insn& insn, IrBuilder& builder) {
@@ -880,7 +917,8 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
     const auto& ops = x86Insn.operands;
     const u8 count = x86Insn.op_count;
 
-    if (liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
+    const bool unmodelled = builder.asRelease09() && unmodelledInRelease09(insn);
+    if (!unmodelled && liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
     if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
     // No value of the IR is as wide as the state `fldenv` reads or as a 32-byte vector.
@@ -959,6 +997,13 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
         const bool accumulatorPair=insn.id==X86_INS_CMPXCHG8B||insn.id==X86_INS_CMPXCHG16B;
         for(auto offset:{x86::kFlagCf,x86::kFlagOf,x86::kFlagSf,x86::kFlagZf,x86::kFlagAf,x86::kFlagPf})builder.emit(MintOp::kUndefined,flag(offset));
         if(accumulatorPair)for(const auto reg:{X86_REG_RAX,X86_REG_RDX,X86_REG_RBX,X86_REG_RCX})builder.emit(MintOp::kUndefined,registerView(reg,builder.function()->arch==Arch::kX86_32?4:8,builder));
+        return;
+    }
+    if (unmodelled) {
+        // 0.9 looked for it among the instructions with two operands and then among those with one.
+        for (u8 operand = 0; count > 1 && operand < 2; ++operand) (void)readOperand(insn, ops[operand], builder);
+        if (count > 0) (void)readOperand(insn, ops[0], builder);
+        builder.emitIntrinsic(static_cast<u16>(insn.id));
         return;
     }
     // String MOVSD shares its Capstone id with scalar SSE MOVSD. It updates
@@ -1254,7 +1299,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 if (a.size != dst.value.size) a = builder.resize(a, dst.value.size, true);
                 if (b.size != dst.value.size) b = builder.resize(b, dst.value.size, true);
                 const Varnode product = builder.binary(MintOp::kMul, a, b);
-                setMultiplyFlags(builder, signedProductOverflows(builder, a, b, product));
+                if (!builder.asRelease09()) setMultiplyFlags(builder, signedProductOverflows(builder, a, b, product));
                 writeOperand(ops[0], dst, product, builder);
                 return;
             }
@@ -1344,7 +1389,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             // there is no reason for these to stay unmodelled. The zero flag is set
             // from the source.
             const unsigned bits = unsigned(src.value.size) * 8;
-            const Varnode empty = builder.binary(MintOp::kEqual, src.value, zero(src.value.size));
+            const Varnode empty = builder.asRelease09() ? Varnode::invalid() : builder.binary(MintOp::kEqual, src.value, zero(src.value.size));
             Varnode result;
             if (insn.id == X86_INS_BSF) {
                 result = builder.unary(MintOp::kCtz, src.value, src.value.size);
@@ -1354,6 +1399,11 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 result = builder.binary(MintOp::kSub,
                                         Varnode::constant(bits - 1, src.value.size),
                                         leading);
+            }
+            if (builder.asRelease09()) {
+                writeOperand(ops[0], dst, result, builder);
+                builder.assign(flag(x86::kFlagZf), builder.binary(MintOp::kEqual, src.value, zero(src.value.size)));
+                return;
             }
             // Processors leave the destination alone for a zero source.
             const Varnode kept = builder.newTemp(result.size);
@@ -1477,19 +1527,21 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 };
                 const u64 limit = u64(dst.value.size) * 8 + (op == MintOp::kShrS ? 32 : 0);
                 Varnode carry, overflow;
-                if (!source.isConstant() || (source.offset != 0 && source.offset <= limit)) {
+                if (builder.asRelease09()) {
+                    // Both flags were unknown then.
+                } else if (!source.isConstant() || (source.offset != 0 && source.offset <= limit)) {
                     if (op != MintOp::kShl) carry = bitAt(builder, operand, minus(source, one));
                     else if (dst.value.size < 4)
                         carry = bitAt(builder, builder.binary(op, operand, source), width8);
                     else carry = bitAt(builder, operand, minus(width8, source));
                 }
-                if (source.isConstant() && source.offset == 1) {
+                if (source.isConstant() && source.offset == 1 && !builder.asRelease09()) {
                     overflow = op == MintOp::kShrS ? zero(1)
                         : op == MintOp::kShrU ? topBit(builder, dst.value)
                         : builder.binary(MintOp::kXor, topBit(builder, result), carry);
                 }
                 setShiftFlags(builder, result, source, carry, overflow);
-            } else if (op == MintOp::kRotL || op == MintOp::kRotR) {
+            } else if ((op == MintOp::kRotL || op == MintOp::kRotR) && !builder.asRelease09()) {
                 // Rotates change CF and OF only, and nothing for a zero masked count.
                 const Varnode masked = source.isConstant()
                     ? Varnode::constant(source.offset & (dst.value.size == 8 ? 63 : 31), source.size)
@@ -1546,8 +1598,9 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 const Varnode left = builder.resize(accumulator, 2, signedMultiply);
                 const Varnode right = builder.resize(dst.value, 2, signedMultiply);
                 const Varnode product = builder.binary(MintOp::kMul, left, right);
-                setMultiplyFlags(builder, builder.binary(MintOp::kNotEqual, product,
-                    builder.resize(builder.resize(product, 1, false), 2, signedMultiply)));
+                if (!builder.asRelease09())
+                    setMultiplyFlags(builder, builder.binary(MintOp::kNotEqual, product,
+                        builder.resize(builder.resize(product, 1, false), 2, signedMultiply)));
                 builder.assign(Varnode::reg(x86::kRax, 2), product);
             } else {
                 const Varnode accumulator = Varnode::reg(x86::kRax, width);
@@ -1556,12 +1609,15 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 const Varnode high = builder.binary(
                     signedMultiply ? MintOp::kMulHiS : MintOp::kMulHiU,
                     accumulator, dst.value);
-                setMultiplyFlags(builder, signedMultiply
-                    ? signedProductOverflows(builder, accumulator, dst.value, low)
-                    : builder.binary(MintOp::kNotEqual, high, zero(width)));
+                if (!builder.asRelease09())
+                    setMultiplyFlags(builder, signedMultiply
+                        ? signedProductOverflows(builder, accumulator, dst.value, low)
+                        : builder.binary(MintOp::kNotEqual, high, zero(width)));
                 writeGpr(x86::kRax, low, builder);
                 writeGpr(x86::kRdx, high, builder);
             }
+            if (builder.asRelease09())
+                for (u64 offset : {x86::kFlagCf, x86::kFlagOf}) builder.emit(MintOp::kUndefined, flag(offset));
             return;
         }
         if ((insn.id == X86_INS_DIV || insn.id == X86_INS_IDIV) &&

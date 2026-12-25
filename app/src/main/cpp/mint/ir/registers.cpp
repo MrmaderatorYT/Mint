@@ -31,7 +31,7 @@ Varnode secondResultRegister(Arch arch, bool windowsAbi) {
 /// destroyed it produces a silently wrong dependency; believing it was destroyed
 /// when it survived costs one redundant value and nothing else. Only the direction
 /// that cannot produce a wrong answer is acceptable as a default.
-std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi) {
+std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi, bool everyVector) {
     std::vector<Varnode> units;
     if(static_cast<u8>(arch)>=128) {
         MintArchitectureSemanticsV2 custom{};
@@ -73,12 +73,12 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi) {
         for(u64 flag=arm32::kFlagN;flag<=arm32::kFlagV;++flag)units.push_back(Varnode::reg(flag,1));
         units.push_back(Varnode::reg(arm32::kFpscr,4));
         // Whole Q units. Every AAPCS32 variant preserves d8 to d15, which are q4 to q7.
-        for(unsigned n=0;n<16;++n)if(n<4||n>7)units.push_back(Varnode::reg(arm32::kV0+n*16,16));
+        for(unsigned n=0;n<16;++n)if(everyVector||n<4||n>7)units.push_back(Varnode::reg(arm32::kV0+n*16,16));
     } else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64) {
         const u8 word=arch==Arch::kRiscV32?4:8;
         for(unsigned n:{1,5,6,7,10,11,12,13,14,15,16,17,28,29,30,31})units.push_back(Varnode::reg(riscv::kXn(n),word));
         // fs0 to fs11 survive with the D extension. Code for the other ABIs does not read them after a call.
-        for(unsigned n=0;n<32;++n)if(!(n==8 || n==9 || (n>=18 && n<=27)))units.push_back(Varnode::reg(riscv::kF0+n*8,8));
+        for(unsigned n=0;n<32;++n)if(everyVector || !(n==8 || n==9 || (n>=18 && n<=27)))units.push_back(Varnode::reg(riscv::kF0+n*8,8));
         units.push_back(Varnode::reg(riscv::kFflags,8));
         units.push_back(Varnode::reg(riscv::kFrm,8));
     }

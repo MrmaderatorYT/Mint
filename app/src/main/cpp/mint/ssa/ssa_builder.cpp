@@ -230,11 +230,12 @@ Status Builder::collectClobbers() {
     // Only registers the function already mentions are worth clobbering: a register
     // never read or written anywhere has no variable, and inventing one would place
     // phis for a value nothing can observe.
-    const std::vector<Varnode> units = abiCallerSavedRegisters(input_.arch, input_.windowsAbi);
+    const bool release09 = input_.form == LiftForm::kRelease09;  // Every vector register was lost then.
+    const std::vector<Varnode> units = abiCallerSavedRegisters(input_.arch, input_.windowsAbi, release09);
     for (const Varnode& unit : units) {
         // AAPCS64 keeps the low 64 bits of v8 to v15. A caller that follows it never
         // reads the upper halves after a call, so the register survives as a whole.
-        if (input_.arch == Arch::kAArch64 && unit.size == 16 &&
+        if (!release09 && input_.arch == Arch::kAArch64 && unit.size == 16 &&
             unit.offset >= arm64::kVn(8) && unit.offset <= arm64::kVn(15)) continue;
         const VarKey key{unit.space, unit.offset, unit.size};
         const auto found = variableIds_.find(key);
@@ -548,6 +549,8 @@ void Builder::renameBlock(u32 block) {
             }
             for(const auto& alternative:abiResultRegisters(input_.arch)) {
                 if(alternative==result)continue;
+                // 0.9 knew only the result registers r0 and r1 on ARM.
+                if(input_.form==LiftForm::kRelease09 && alternative.size==16 && (input_.arch==Arch::kArm32 || input_.arch==Arch::kThumb))continue;
                 const auto alternativeVariable=variableFor(alternative,false);
                 if(alternativeVariable==Dominance::kUnreachable)continue;
                 const auto value=currentValue(alternativeVariable,false);
@@ -703,6 +706,7 @@ Status Builder::run() {
     output_->byteOrder = input_.byteOrder;
     output_->windowsAbi = input_.windowsAbi;
     output_->machineInsnCount = input_.machineInsnCount;
+    output_->machineCode = input_.machineCode;
     output_->intrinsicCount = input_.intrinsicCount;
     output_->intrinsicNames = input_.intrinsicNames;
     output_->exceptionSupport = input_.exceptionSupport;

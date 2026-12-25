@@ -31,7 +31,7 @@ public:
     /// Lifts a whole function, producing IR blocks that mirror the machine CFG
     /// one-to-one.
     Status liftFunction(const Function& function, const MemoryMap& memory,
-                        IrFunction* out);
+                        IrFunction* out, LiftForm form = LiftForm::kCurrent);
 
     /// Lifts one machine instruction into an open builder, for the UI's
     /// instruction-level IR view. Returns the instruction's length, or 0 when the

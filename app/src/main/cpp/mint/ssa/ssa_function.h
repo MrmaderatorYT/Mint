@@ -125,6 +125,7 @@ struct SsaFunction {
     std::vector<SsaBlock> blocks;
 
     u32 machineInsnCount = 0;
+    std::vector<IrFunction::MachineCode> machineCode;  // See IrFunction.
     u32 intrinsicCount = 0;
     std::map<u16, std::string> intrinsicNames;
 

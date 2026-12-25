@@ -1978,13 +1978,16 @@ void savedNames() {
     check(session.decompiledCFor(0x1000).find("v8_x0 = " + call) != std::string::npos, "the call shows its arguments");
     // Written by version 0.9 for this image. The new use of x1 changes every number behind it.
     check(session.editAnnotation(0x1000, "locals", "MINTLOC1\nssa:ebbcea57910d67ec:a\tanswer\tuint64_t\n").ok(), "names saved by version 0.9 are read");
-    check(session.decompiledCFor(0x1000).find("answer = " + call) != std::string::npos, "the old name is still the result of the call");
-    check(session.localVariablesText(0x1000).find("stale") == std::string::npos, "and nothing is called stale");
+    Session later;
+    check(later.openPath(image.source()).ok() && later.attachProject(image.project()).ok() && later.analyze().ok(), "the project is opened again");
+    check(later.recoveryText().find("names: 1 variable name saved by Mint 0.9, 1 carried over\n") == 0, "the report counts the name");
+    check(later.decompiledCFor(0x1000).find("answer = " + call) != std::string::npos, "the old name is still the result of the call");
+    check(later.localVariablesText(0x1000).find("stale") == std::string::npos, "and nothing is called stale");
     // The same variable under its present identity is one record, not two.
-    const std::string list = session.localVariablesText(0x1000);
+    const std::string list = later.localVariablesText(0x1000);
     const size_t row = list.find("\tanswer\t"), start = row == std::string::npos ? 0 : list.rfind('\n', row) + 1;
-    check(row != std::string::npos && session.editLocalVariable(0x1000, list.substr(start, row - start), "product", "uint64_t").ok(), "the variable is renamed");
-    const std::string renamed = session.decompiledCFor(0x1000);
+    check(row != std::string::npos && later.editLocalVariable(0x1000, list.substr(start, row - start), "product", "uint64_t").ok(), "the variable is renamed");
+    const std::string renamed = later.decompiledCFor(0x1000);
     check(renamed.find("product = " + call) != std::string::npos && renamed.find("answer") == std::string::npos, "and has only the new name");
 }
 

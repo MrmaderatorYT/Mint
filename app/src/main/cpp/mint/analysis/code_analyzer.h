@@ -109,6 +109,8 @@ public:
                             const std::vector<AddressRange>& dirtyRanges,
                             IncrementalResult* result);
 
+    /// Where a function certainly begins, in address order: known before any code was read.
+    const std::vector<Address>& functionBoundaries() const { return sortedFunctionBoundaries_; }
     const CodeMap& code() const { return code_; }
     const std::vector<Function>& functions() const { return functions_; }
 

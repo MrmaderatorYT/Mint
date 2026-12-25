@@ -170,7 +170,7 @@ u32 Lifter::liftInstruction(Address address, ByteView bytes, IrBuilder* builder)
             liftX86(*insn, *builder);
             break;
         case Arch::kArm32:
-            joinRotatedConstant(insn);
+            if (!builder->asRelease09()) joinRotatedConstant(insn);
             [[fallthrough]];
         case Arch::kThumb:
             liftArm32(*insn, *builder, arch_ == Arch::kThumb);
@@ -238,7 +238,7 @@ bool Lifter::liftProgramCounterThunk(Address address, ByteView bytes, const Memo
 }
 
 Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
-                            IrFunction* out) {
+                            IrFunction* out, LiftForm form) {
     if(function.decodeArch!=Arch::kUnknown && function.decodeArch!=arch_) {
         const auto status=open(function.decodeArch);if(!status.ok())return status;
     }
@@ -254,7 +254,9 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
     out->name = function.name;
     out->arch = arch_;
     out->byteOrder = memory.byteOrder();
-    out->windowsAbi = memory.windowsAbi() && out->arch == Arch::kX86_64;
+    out->form = form;
+    const bool current = form == LiftForm::kCurrent;
+    out->windowsAbi = current && memory.windowsAbi() && out->arch == Arch::kX86_64;
     out->exceptionSupport = function.exceptionSupport;
     out->exceptionDiagnostic = function.exceptionDiagnostic;
 
@@ -272,7 +274,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
     }
 
     IrBuilder builder(out);
-    builder.allowGuards();
+    if (current) builder.allowGuards();
     thumbItRemaining_ = 0;
     thumbItState_ = 0;
     thumbItNextAddress_ = kNoAddress;
@@ -307,7 +309,8 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 selectors.emplace(jump->branch,selector);
             }
 
-            const u32 consumed = builder.insnCount() > block.firstInsn && liftProgramCounterPop(cursor, view, &builder)
+            const u32 consumed = !current ? liftInstruction(cursor, view, &builder)
+                : builder.insnCount() > block.firstInsn && liftProgramCounterPop(cursor, view, &builder)
                 ? 1 : liftProgramCounterPush(cursor, view, &builder) || liftProgramCounterThunk(cursor, view, memory, &builder)
                 ? 5 : liftInstruction(cursor, view, &builder);
             if (consumed == 0) {
@@ -346,11 +349,14 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 if(branch.op==MintOp::kBranch && branch.address==cursor && branch.a.isConstant() && branch.a.offset==tail->second)
                     branch.op=MintOp::kTailCall;
             }
+            u32 hash = 2166136261u;  // FNV-1a.
+            for (u32 n = 0; n < consumed && n < view.size(); ++n) hash = (hash ^ view.data()[n]) * 16777619u;
+            out->machineCode.push_back({cursor, hash});
             cursor += consumed;
             ++out->machineInsnCount;
         }
 
-        closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
+        if (current) closeUnmodelledTransfer(function.cfg, machineBlock, block.firstInsn, &builder);
         block.insnCount = builder.insnCount() - block.firstInsn;
         firstPiece.push_back(static_cast<u32>(out->blocks.size()));
         for (const IrBuilder::Guard& guard : builder.guards()) {
@@ -405,7 +411,10 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         for (u32& successor : block.successors) successor = renumber(successor);
         for (ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target != kNoBlock) edge.target = renumber(edge.target);
     }
-    separateEntryBlock(out, separateProtectedCalls(out, renumber(function.cfg.entry())));
+    // Instructions of overlapping x86 blocks interleave.
+    std::sort(out->machineCode.begin(), out->machineCode.end(),
+              [](const IrFunction::MachineCode& a, const IrFunction::MachineCode& b) { return a.address < b.address; });
+    if (current) separateEntryBlock(out, separateProtectedCalls(out, renumber(function.cfg.entry())));
     for (IrBlock& block : out->blocks) {
         for (u32 successor : block.successors) {
             if (successor < out->blocks.size()) {

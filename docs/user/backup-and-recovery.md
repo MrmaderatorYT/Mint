@@ -73,6 +73,24 @@ Select an entry, then choose **Delete project** and confirm to remove its local
 copy and edits. Close every workspace using that project first. Exported
 backups and original source files are separate from the project.
 
+## Names from 0.9
+
+Mint now reads many functions better than 0.9 did, so it has to find the local variables that you named there. It does this
+when you open the project. The Log says how many names it carried over and in which functions some are missing:
+
+```
+names: 38 variable names saved by Mint 0.9, 37 carried over, 1 kept in the project but not shown,
+because the variable was not found again: 0x3cbc0 (1)
+```
+
+A missing name belongs to a variable that Pseudo-C no longer has, or to a function that you patched after naming it. The list
+of local variables still shows it, marked as stale; remove it there or name another variable.
+
+Opening does not change the project file. Your next edit saves the names in the new form. 0.9 can still open the project
+after that, but it lists the names as stale. Export a backup first if you want to go back.
+
+A name, declaration or comment on a function that 0.9 began a few instructions too late moves to the start of the function.
+
 ## Recover after an interrupted session
 
 Committed edits survive a crash because the overlay is written to a temporary

@@ -134,6 +134,6 @@ std::vector<Varnode> abiResultRegisters(Arch arch);
 /// convention has none.
 Varnode secondResultRegister(Arch arch, bool windowsAbi);
 /// Conservative platform-independent call clobbers shared by SSA and emulation.
-std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi = false);
+std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi = false, bool everyVector = false);
 
 }  // namespace mint

@@ -211,7 +211,7 @@ on in the function that begins there. One that ends with a call or with an instr
 nothing comes back from those. Mint assumes nothing for a call through the linkage table, an import, an indirect call, a
 call with a landing pad, an incomplete callee or one that leads to more than 64 functions.
 
-`function_results` compiles 52 functions for 12 targets at four levels, and 13 functions with a stack check for the
+`function_results` compiles 53 functions for 12 targets at four levels, and 13 functions with a stack check for the
 three Windows targets. It compares the header and the `prototypes` line with the source. On AArch64, x86-64 and
 Windows x64 the recovered functions also run beside the original ones.
 

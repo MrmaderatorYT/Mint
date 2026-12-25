@@ -232,7 +232,7 @@ Status Session::rollbackImport(const std::string& previousPath,Status cause) {
 std::string Session::recoveryText() const {
     // The policy, not only the state: the committed Project is authoritative, the
     // leftovers of a killed process are ignored, and history is session-only.
-    std::string out="recovery: ";
+    std::string out=namesNote_+"recovery: ";
     if(program_.path().empty())out+="no project bound";
     else if(interrupted_.empty())out+="no unfinished save or cache write";
     else {

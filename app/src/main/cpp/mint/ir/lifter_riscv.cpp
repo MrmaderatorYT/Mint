@@ -274,7 +274,7 @@ void RiscVLifter::lift() {
                 flagsUnknown();write(destination,value);return;
             }
             if ((extended == 0x60 || extended == 0x61) && second <= 3 && (second < 2 || width_ == 8)) {
-                if (fn != 7 && fn > 4) return fail();
+                if ((fn != 7 && fn > 4) || (b_.asRelease09() && fn != 1 && fn != 7)) return fail();
                 const u8 integerSize = second < 2 ? 4 : 8;
                 // FloatToInt truncates; any other static mode rounds in the FP format first.
                 auto operand = fpValue(source, size);
@@ -287,7 +287,7 @@ void RiscVLifter::lift() {
             }
             if ((extended == 0x68 || extended == 0x69) && second <= 3 && (second < 2 || width_ == 8)) {
                 // A 32-bit integer is exact in a double, so its rounding mode does not matter.
-                const bool exact = size == 8 && second < 2;
+                const bool exact = size == 8 && second < 2 && !b_.asRelease09();
                 if (!exact && fn != 0 && fn != 7) return fail();
                 auto value = b_.unary(second & 1 ? MintOp::kIntToFloatU : MintOp::kIntToFloat, reg(source,second < 2 ? 4 : 8), size);
                 if (!exact) value = rounded(value,fn);
@@ -332,7 +332,7 @@ void RiscVLifter::lift() {
         case 0x1b: {
             const bool narrow = opcode == 0x1b;
             if (narrow && width_ != 8) return fail();
-            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
+            if (!b_.asRelease09() && bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size);
             auto right = imm(immediate, size);
@@ -359,7 +359,7 @@ void RiscVLifter::lift() {
         case 0x3b: {
             const bool narrow = opcode == 0x3b;
             if (narrow && width_ != 8) return fail();
-            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
+            if (!b_.asRelease09() && bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size), right = reg(second, size);
             MintOp operation = MintOp::kInvalid;

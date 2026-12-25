@@ -17,10 +17,6 @@ struct LocalVariableEdit {
 };
 struct LocalVariable {
     std::string identity;
-    /// The identity of this variable in projects written before `identity` stopped using
-    /// SSA numbers. Edits saved under it still apply while the SSA is unchanged.
-    std::string former;
-    bool is(const std::string& saved) const { return saved == identity || saved == former; }
     std::string name;
     u8 width = 0;
     SsaId value = kNoValue;
@@ -28,10 +24,12 @@ struct LocalVariable {
     i64 stackOffset = 0;
 };
 
-// An identity names the machine definition of a value (instruction, block or entry, and
-// storage) and is guarded by a hash of the lifted code. A patch, different lifter, or
-// changed control flow invalidates bindings instead of silently applying an old edit to
-// an unrelated value. Declaring another function does not.
+// An identity says where the machine code defines a value: the address and the bytes of the
+// instruction, and the register or the operation that receives it. A patch of that instruction
+// invalidates the binding instead of silently applying an old edit to an unrelated value.
+// Nothing in it depends on what the analysis found elsewhere or on how it numbers values, so a
+// declaration, a patch in another place or a later version of Mint keeps it.
+// Projects of Mint 0.9 hold other identities, see release09Identities().
 /// A source variable that debug data places at one address for the whole function.
 struct DebugLocal {
     std::string name;

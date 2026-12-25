@@ -63,6 +63,10 @@ public:
     /// together. One undo reverses all of it, one redo reapplies all of it, and a
     /// failure anywhere leaves neither a partial state nor a history entry.
     Status editMany(const std::vector<Edit>& edits);
+    /// Replaces records that an earlier version of Mint wrote by their present form. The user has
+    /// changed nothing, so this is no step of the history and the file stays as it is. The next edit
+    /// writes the present form.
+    Status upgrade(const std::vector<Edit>& edits);
     Status editLocal(Address functionEntry, const std::string& identity,
                      const std::string& name, const std::string& type);
     // A user edit is only half a transaction. The overlay above is authoritative,

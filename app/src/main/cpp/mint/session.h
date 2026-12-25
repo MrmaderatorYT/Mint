@@ -5,10 +5,10 @@
 #include <map>
 #include <memory>
 #include <atomic>
+#include <functional>
 #include <string>
 #include <vector>
 #include <unordered_map>
-#include <vector>
 
 #include "mint/analysis/call_signatures.h"
 #include "mint/analysis/code_analyzer.h"
@@ -471,12 +471,20 @@ private:
     /// The library contracts of this image for calls lowered by lowerExits(): the address of a slot
     /// is a call target there.
     MemoryContractResolver importContracts() const;
-    /// With `inferred` false the calls without a declaration do not name their inputs, as in
-    /// earlier versions.
-    Status prepareLocalSsa(Address function,SsaFunction* output,bool inferred=true);
-    /// The saved edits under the identities of the current analysis. `identity`, when given, is
-    /// brought up to date in the same way.
-    std::vector<LocalVariableEdit> localEdits(Address entry,std::string* identity=nullptr);
+    Status prepareLocalSsa(Address function,SsaFunction* output);
+    /// Calls `visit` with the SSA form in which Mint 0.9 numbered the variables of the function at
+    /// `entry`, once for each shape that function can have had, until it returns true.
+    void release09Ssa(const Function& function,Address entry,const std::function<bool(const SsaFunction&)>& visit);
+    /// The present identities of the variables that 0.9 named in `edits` for its function at `at`.
+    /// `function` holds this address now, and `present` is its form.
+    std::map<std::string,std::string> release09Names(const Function& function,Address at,const std::vector<LocalVariableEdit>& edits,
+                                                     const SsaFunction& present);
+    /// Brings what the user named in 0.9 to where it is now, in memory. A variable name that finds no
+    /// variable stays in the project as it is, and recoveryText() tells about it.
+    void carryOverNames();
+    /// Moves the name, the prototype and the comment of a function that 0.9 began too late to its start.
+    size_t carryOverFunctions();
+    std::string namesNote_;
     std::vector<DebugLocal> debugLocals(Address function) const;
     Program program_;
     PluginManager plugins_;

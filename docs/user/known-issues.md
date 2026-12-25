@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-24`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-15, BLK-17, BLK-26,
-BLK-27, BLK-29, BLK-31 to BLK-33, BLK-35 and BLK-37. BLK-11, BLK-12, BLK-16, BLK-18 to BLK-25,
+Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13 to BLK-15, BLK-26, BLK-27,
+BLK-29, BLK-31 to BLK-33, BLK-35 and BLK-37. BLK-11, BLK-12, BLK-16 to BLK-25,
 BLK-28, BLK-30, BLK-34 and BLK-36 are fixed in the development tree, and so are the 0.6-era
 findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but
 no pipeline guard was verified. BLK-08 was not confirmed.
@@ -34,7 +34,6 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-13 | 32-bit x86: Pseudo-C folds less and suggests fewer structure layouts than for other architectures. | Nothing is wrong in the output; it is only longer. |
 | BLK-14 | ARM and Thumb: some functions stay incomplete, for example behind a call that never returns. Calls of such a function can show fewer arguments than they have. | The incomplete places are marked; continue in the listing. What follows a call that never returns are often constants, not code. |
 | BLK-15 | ARM and Thumb: a string argument appears as a number plus a loaded word. | Add the two values and open that address. |
-| BLK-17 | A name given to a local variable in 0.9 is missing from Pseudo-C. It is kept and marked as stale in the list of local variables. | Name the variable again. |
 | BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
 | BLK-27 | An interpreter loop or another function with a computed `goto` ends at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels is missing. | Continue in the listing. |
 | BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling one with a variable number of arguments, such as a wrapper of `printf`, shows up to four parameters, and calls of it pass as many. | Leave out the arguments that the caller does not set, or declare the prototype. |
@@ -63,6 +62,7 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-24 | x86-64: one unusual instruction stopped the Pseudo-C of the whole function. Reads through `fs:` and `gs:` were shown without the base of the segment, so the stack guard looked like a read from address `0x28`. | The address is complete, for example `in_fs_base + 0x28`. |
 | BLK-25 | Callbacks and handlers were missing from the list of functions, mostly in 32-bit Windows programs. | They are listed as candidates, and the details name the instruction or the table that leads to them. |
 | BLK-16 | The header of a function could name other parameters than its calls. On 32-bit x86 it always said `(void)`. | The header names the parameters that the calls show; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
+| BLK-17 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library showed wrong instructions. | The listing uses the mode of the function. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result was `op_undefined()`. | The call has a 64-bit result. |
 | BLK-28 | 32-bit ARM libraries: a function that ends by calling an import showed a call of `__ThumbV7PILongThunk_…` without arguments, or of an unnamed function. | The call has its arguments, and without symbols the name of the import. |

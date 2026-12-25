@@ -97,6 +97,11 @@ struct IrBlock {
     std::vector<ExceptionCfgEdge> exceptionSuccessors;
 };
 
+/// Which operations a function is lifted to. kRelease09 repeats those of Mint 0.9 for common
+/// code: a name saved by 0.9 refers to its variable by the number it had in that form. The
+/// form serves to find such variables again and is never shown.
+enum class LiftForm : u8 { kCurrent, kRelease09 };
+
 /// The lifted form of one function.
 ///
 /// **Lifting is per function and on demand, never program-wide.** A large
@@ -106,6 +111,7 @@ struct IrBlock {
 /// the function currently being decompiled. So this is the unit of work, and
 /// whoever holds these is expected to bound how many it keeps.
 struct IrFunction {
+    LiftForm form = LiftForm::kCurrent;
     Address entry = 0;
     std::string name;
     Arch arch = Arch::kUnknown;
@@ -135,6 +141,11 @@ struct IrFunction {
     std::map<u16, std::string> intrinsicNames;
     /// Machine instructions covered, for the same reason.
     u32 machineInsnCount = 0;
+    /// A hash of the bytes of each machine instruction, in address order. A name that the user
+    /// gave to a variable carries it, so the name does not stay on an instruction that a patch
+    /// has replaced.
+    struct MachineCode { Address address; u32 hash; };
+    std::vector<MachineCode> machineCode;
 
     /// Exception support inherited from analysis: whether a landing-pad edge
     /// exists here, and why one is missing when an LSDA could not be read.
@@ -201,6 +212,8 @@ u32 unwindPosition(const Insn* insns, u32 count, const ExceptionCfgEdge& edge) {
 class IrBuilder {
 public:
     explicit IrBuilder(IrFunction* function) : function_(function) {}
+
+    bool asRelease09() const { return function_->form == LiftForm::kRelease09; }
 
     /// Sets the machine instruction subsequent ops are attributed to.
     void setAddress(Address address) { address_ = address; }

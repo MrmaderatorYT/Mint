@@ -74,6 +74,26 @@ their limits are in the ABI contract: [headers](abi-binding-contract.md#header-o
 Regressions: `call_arguments`, `call_signatures`, `function_results`, `library_contracts`, `local_variables`. BLK-37 was
 found on the way.
 
+**BLK-17 is fixed in the development tree.** When a project of 0.9 is opened, each function with saved names is rebuilt
+as 0.9 saw it. The fingerprint in the project proves that the result is right, and every name goes to the variable that
+the same instruction defines now. The rules are in the
+[migration policy](migration-policy.md#names-of-local-variables).
+
+- **Measured.** Of the functions that 0.9 could show and that still exist, these are recognised: in stripped Lua all 916
+  on AArch64, 771 on x86-64, 1503 on 32-bit x86 and 882 on RISC-V, 465 of 467 on ARM and 450 of 454 on Thumb; in
+  googletest 1063 of 1065 on AArch64 and all 977 on x86-64. A project with one name in each of 313 functions of the
+  AArch64 `libc++_shared.so` was made after that: 312 are recognised and 292 names are carried over, which adds 1.1 s to
+  the opening on the host.
+- **What is lost.** In a recognised function 83 to 98 % of all variables still exist. Most of the others are registers
+  that a call may change and nobody reads, and steps of expressions that are written in a shorter way now. Labels of a
+  computed `goto`, which 0.9 listed as functions, are lost too (85 in each Lua file, see BLK-27). The Log counts the names
+  that were not found and lists the functions; they stay in the project.
+- **Functions that began too late.** On AArch64 0.9 began some functions at the instruction that makes the frame, and on
+  32-bit x86 behind `call next`: 126 of 1019 functions in Lua for AArch64, more than 500 of 1594 for 32-bit x86. A name,
+  prototype or comment given there was attached to an address inside the function. It moves to the start now.
+
+Regressions: `release09_names`, `analysis_depth`, `call_signatures`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |

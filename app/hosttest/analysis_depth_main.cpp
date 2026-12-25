@@ -58,10 +58,11 @@ void localTests() {
     require(result.cSource.find("buffer_word =")!=std::string::npos,"materialized local has defining statement");
     require(program.undo().ok()&&program.locals(function.entry).empty(),"local undo");require(program.redo().ok()&&program.locals(function.entry).size()==1,"local redo");
     function.name="user_rename";require(localVariables(function)[0].identity==variables[0].identity,"symbol rename does not invalidate identities");
-    require(loaded->former.compare(0,4,"ssa:")==0&&loaded->former!=loaded->identity&&program.editLocal(function.entry,loaded->identity,"","").ok()&&program.editLocal(function.entry,loaded->former,"older_name","uint64_t").ok()&&
-        decompileSsa(function,&result,{},{},{},{},[&](const auto& t,auto* out){return types.resolve(t,out);},[&](Address a){return program.locals(a);}).ok()&&result.cSource.find("older_name =")!=std::string::npos,"an edit saved under the former identity still applies");
-    require(program.undo().ok()&&program.undo().ok()&&program.locals(function.entry).size()==1,"former identity edit undone");
-    function.insns[0].address+=1;require(!validateLocalVariableEdit(function,*loaded,types,"buffer_word","uint64_t").ok(),"changed analysis invalidates guarded identity");
+    auto& defining=function.insns[function.values[loaded->value].defIndex];
+    function.machineCode={{defining.address+0x100,7}};require(validateLocalVariableEdit(function,*loaded,types,"buffer_word","uint64_t").ok(),"other machine code keeps the identity");
+    function.machineCode={{defining.address,7}};require(!validateLocalVariableEdit(function,*loaded,types,"buffer_word","uint64_t").ok(),"a patch of the defining instruction invalidates it");
+    function.machineCode.clear();
+    defining.address+=1;require(!validateLocalVariableEdit(function,*loaded,types,"buffer_word","uint64_t").ok(),"changed analysis invalidates guarded identity");
     require(decompileSsa(function,&result,{},{},{},{},[&](const auto& t,auto* out){return types.resolve(t,out);},[&](Address a){return program.locals(a);}).ok()&&result.cSource.find("not match the current analysis")!=std::string::npos,"stale bindings are explicit and never rebound");
     const auto before=program.locals(0x1000);require(!program.editLocal(0x1000,"ssa:bad","for","u64").ok()&&program.locals(0x1000).size()==before.size(),"invalid local transaction preserves state");
     unlink(path.c_str());

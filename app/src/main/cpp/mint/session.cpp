@@ -298,6 +298,7 @@ Status Session::analyze() {
         }
         saveAnalysisCache();
     }
+    carryOverNames();
     notifyPluginEvent(MINT_EVENT_ANALYSIS_COMPLETED,image_.entryPoint(),restored?"restored analysis":"native discovery");
     analysisPhase_.store(AnalysisPhase::kReady, std::memory_order_relaxed);
     return Status::success();
@@ -507,7 +508,7 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address base) { return offsetTableText(base); },
         [this](Address target) { return prototypeAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
-        [this](Address entry) {return localEdits(entry);},
+        [this](Address entry) {return program_.locals(entry);},
         memoryFunctions,
         [this](Address entry) {return debugLocals(entry);},
         decompilerMemoryModel(memoryFunctions),

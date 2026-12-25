@@ -76,6 +76,7 @@ Towards 1.0, in progress — nothing here is released:
 - A tap on a Pseudo-C line opens the instructions of that line. Where only the basic block is
   known, Mint says so.
 - Names given to local variables survive edits elsewhere in the function.
+- Names and types that 0.9 gave to local variables are found again when a project is opened. The Log says which ones are not.
 - Local variables take their names from DWARF when their place is known.
 - Mint lists the structure layouts that a function uses through a pointer. An accepted one
   becomes a type, and its fields appear in Pseudo-C.

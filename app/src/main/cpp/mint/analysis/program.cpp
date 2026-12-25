@@ -251,6 +251,17 @@ Status Program::editMany(const std::vector<Edit>& edits) {
     if (structural) invalidateReferences(patches);
     return Status::success();
 }
+Status Program::upgrade(const std::vector<Edit>& edits) {
+    State next = state_;
+    for (const auto& edit : edits) {
+        if (edit.value.empty()) next.erase({edit.address, edit.kind});
+        else next[{edit.address, edit.kind}] = edit.value;
+    }
+    if (next == state_) return Status::success();
+    DataTypeManager types(types_.pointerSize()); auto validity=validate(next,&types); if (!validity.ok()) return validity;
+    state_ = std::move(next); types_=std::move(types); ++revision_;
+    return Status::success();
+}
 Status Program::validate(const State& state, DataTypeManager* types) const {
     *types=importedTypes_;
     const auto library=state.find({0,"type-library"});

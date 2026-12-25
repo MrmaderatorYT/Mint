@@ -17,65 +17,58 @@ void mix(u64* hash, u64 value) {
     for(unsigned i=0;i<8;++i) { *hash ^= static_cast<u8>(value >> (i*8)); *hash *= 1099511628211ULL; }
 }
 std::string hex(u64 value) { char bytes[24];std::snprintf(bytes,sizeof(bytes),"%llx",static_cast<unsigned long long>(value));return bytes; }
-/// The code that defines the values: operations, storage and constants, without SSA numbers,
-/// uses or phis, which change when a callee is declared.
-u64 codeFingerprint(const SsaFunction& function) {
-    u64 hash=1469598103934665603ULL;
-    mix(&hash,2);mix(&hash,function.entry);mix(&hash,static_cast<u8>(function.arch));
-    const auto place=[&](SsaId id,bool constant) {
-        if(id>=function.values.size()){mix(&hash,~u64{0});return;}
-        const auto& at=function.values[id].storage;
-        if(constant && !at.isConstant())return;
-        mix(&hash,static_cast<u8>(at.space));mix(&hash,at.size);if(!at.isTemp())mix(&hash,at.offset);
-    };
-    for(const auto& insn:function.insns) {
-        mix(&hash,static_cast<u8>(insn.op));mix(&hash,insn.address);mix(&hash,insn.block);mix(&hash,insn.laneWidth);
-        place(insn.dest,false);for(auto use:insn.use)if(use!=kNoValue)place(use,true);
-        mix(&hash,insn.switchCases.size());for(const auto& arm:insn.switchCases){mix(&hash,arm.value);mix(&hash,arm.target);}
-    }
-    for(const auto& block:function.blocks) {mix(&hash,block.start);mix(&hash,block.end);for(auto next:block.successors)mix(&hash,next);}
-    return hash;
+/// True when the operand reaches the result of `op` with its bits in place.
+bool carries(MintOp op) {
+    return op==MintOp::kCopy || op==MintOp::kZeroExt || op==MintOp::kSignExt || op==MintOp::kTrunc || op==MintOp::kVectorInsert;
 }
-/// Where the machine code defines each value. Empty for constants.
+/// The guard of what belongs to the whole call: values on entry and slots of the frame.
+std::string frameGuard(const SsaFunction& function) {
+    u64 hash=1469598103934665603ULL;mix(&hash,function.entry);mix(&hash,static_cast<u8>(function.arch));
+    return hex(static_cast<u32>(hash^hash>>32));
+}
+/// Where the machine code defines each value, with the hash of that instruction. Empty for constants.
 std::vector<std::string> definitions(const SsaFunction& function) {
-    std::vector<std::string> result(function.values.size());
-    std::map<std::string,u32> seen;
-    const auto name=[&](SsaId id,std::string place) {
-        if(id>=result.size() || !result[id].empty())return;
-        const auto& at=function.values[id].storage;
-        place+=(at.isTemp() ? "-t" : "-"+hex(at.offset))+"-"+hex(at.size);
-        const u32 repeated=seen[place]++;
-        result[id]=repeated ? place+"-"+hex(repeated) : place;
+    constexpr u64 kNowhere=~u64{0};
+    const auto& values=function.values;const auto& insns=function.insns;
+    // A temporary is called after the register that the instruction moves it to. Only one that stays
+    // inside the instruction is called after its operation.
+    std::vector<u64> into(values.size(),kNowhere);
+    for(size_t n=insns.size();n-->0;) {
+        const auto& insn=insns[n];
+        if(!carries(insn.op) || insn.dest>=values.size())continue;
+        const auto& to=values[insn.dest].storage;
+        const u64 place=to.isRegister() ? to.offset : to.isTemp() ? into[insn.dest] : kNowhere;
+        for(const SsaId id:insn.use)if(place!=kNowhere && id<values.size() && values[id].def==SsaDef::kInsn && values[id].storage.isTemp() &&
+            values[id].defIndex<n && insns[values[id].defIndex].address==insn.address)into[id]=place;
+    }
+    const auto code=[&](Address at) {
+        const auto found=std::lower_bound(function.machineCode.begin(),function.machineCode.end(),at,
+            [](const IrFunction::MachineCode& item,Address address){return item.address<address;});
+        return found!=function.machineCode.end() && found->address==at ? hex(found->hash) : std::string("0");
     };
-    for(SsaId id=0;id<function.values.size();++id)if(function.values[id].def==SsaDef::kEntry)name(id,"entry");
-    for(const auto& phi:function.phis)if(phi.block<function.blocks.size())name(phi.dest,"join"+hex(phi.block));
-    for(const auto& insn:function.insns) {name(insn.dest,"at"+hex(insn.address));for(auto id:insn.clobbers)name(id,"after"+hex(insn.address));}
+    const std::string frame=frameGuard(function);
+    std::vector<std::string> result(values.size());
+    std::map<std::string,std::pair<u32,u32>> shared;  // How many values have this place, and how many were seen.
+    const auto name=[&](SsaId id,const std::string& place) {
+        if(id>=result.size() || !result[id].empty())return;
+        const auto& at=values[id].storage;
+        result[id]=place+(!at.isTemp() ? "-"+hex(at.offset) : into[id]!=kNowhere ? "-t"+hex(into[id]) :
+            values[id].def==SsaDef::kInsn && values[id].defIndex<insns.size() ? std::string("-")+opName(insns[values[id].defIndex].op) : "-t")+"-"+hex(at.size);
+        ++shared[result[id]].first;
+    };
+    for(SsaId id=0;id<values.size();++id)if(values[id].def==SsaDef::kEntry)name(id,frame+":entry");
+    for(const auto& phi:function.phis)if(phi.block<function.blocks.size()) {
+        const Address at=function.blocks[phi.block].start;
+        name(phi.dest,code(at)+":join"+hex(at));
+    }
+    for(const auto& insn:insns) {
+        const auto at=code(insn.address);
+        name(insn.dest,at+":at"+hex(insn.address));
+        for(auto id:insn.clobbers)name(id,at+":after"+hex(insn.address));
+    }
+    for(auto& place:result)if(!place.empty())
+        if(auto& [all,seen]=shared[place];all>1)place+="-"+std::to_string(++seen)+"of"+std::to_string(all);
     return result;
-}
-/// The guard of identities written by earlier versions.
-u64 formerFingerprint(const SsaFunction& function) {
-    u64 hash=1469598103934665603ULL;
-    mix(&hash,1);mix(&hash,function.entry);mix(&hash,static_cast<u8>(function.arch));
-    for(const auto& v:function.values) {
-        mix(&hash,static_cast<u8>(v.def));mix(&hash,v.defIndex);mix(&hash,static_cast<u8>(v.storage.space));mix(&hash,v.storage.offset);mix(&hash,v.storage.size);
-    }
-    for(const auto& insn:function.insns) {
-        mix(&hash,static_cast<u8>(insn.op));mix(&hash,insn.address);mix(&hash,insn.dest);mix(&hash,insn.block);mix(&hash,insn.dead);mix(&hash,insn.laneWidth);
-        for(auto use:insn.use)mix(&hash,use);
-        for(auto def:insn.clobbers)mix(&hash,def);
-        if(insn.op==MintOp::kTailCall && !insn.callInputs.empty()) {
-            mix(&hash,0x7461696cULL);mix(&hash,insn.callInputs.size());
-            for(auto input:insn.callInputs)mix(&hash,input);
-        }
-        if(!insn.switchCases.empty()) {
-            mix(&hash,0x737769746368ULL);mix(&hash,insn.switchCases.size());
-            for(const auto& arm:insn.switchCases){mix(&hash,arm.value);mix(&hash,arm.target);}
-        }
-    }
-    for(const auto& phi:function.phis) {mix(&hash,phi.dest);mix(&hash,phi.block);mix(&hash,phi.dead);for(auto arg:phi.args)mix(&hash,arg);}
-    for(const auto& block:function.blocks) {mix(&hash,block.start);mix(&hash,block.end);for(auto next:block.successors)mix(&hash,next);}
-    for(const auto& returned:function.abiReturnValues){mix(&hash,returned.instruction);mix(&hash,returned.storage.offset);mix(&hash,returned.storage.size);mix(&hash,returned.value);}
-    return hash;
 }
 bool validIdentity(const std::string& text) {
     if(text.empty() || text.size()>160 || (text.compare(0,4,"ssa:") && text.compare(0,6,"stack:")))return false;
@@ -158,14 +151,13 @@ void nameDebugSlots(const SsaFunction& function,const std::vector<DebugLocal>& d
 std::vector<LocalVariable> localVariables(const SsaFunction& function,const std::vector<DebugLocal>& debug) {
     std::vector<LocalVariable> result;
     if(function.values.size()>2000000 || function.insns.size()>2000000)return result;
-    const std::string guard=hex(codeFingerprint(function)),former=hex(formerFingerprint(function));
     const auto places=definitions(function),names=valueNames(function);
     for(SsaId id=0;id<function.values.size();++id) {
         const auto& value=function.values[id];
         if(!value.uses || value.def==SsaDef::kConstant)continue;
         if(value.def==SsaDef::kInsn && (value.defIndex>=function.insns.size() || function.insns[value.defIndex].dead))continue;
         if(value.def==SsaDef::kPhi && (value.defIndex>=function.phis.size() || function.phis[value.defIndex].dead))continue;
-        result.push_back({"ssa:"+guard+":"+places[id],"ssa:"+former+":"+hex(id),value.def==SsaDef::kEntry ? "in_"+registerName(function.arch,value.storage.offset,value.storage.size) : names[id],value.storage.size,id,false,0});
+        result.push_back({"ssa:"+places[id],value.def==SsaDef::kEntry ? "in_"+registerName(function.arch,value.storage.offset,value.storage.size) : names[id],value.storage.size,id,false,0});
     }
     StackAnalysis stack;
     const bool analyzed=analyzeStackMemory(function,&stack).ok();
@@ -174,7 +166,7 @@ std::vector<LocalVariable> localVariables(const SsaFunction& function,const std:
         if(slot.overlaps)continue;
         const u64 magnitude=slot.offset<0 ? static_cast<u64>(-(slot.offset+1))+1 : static_cast<u64>(slot.offset);
         const std::string place=(slot.offset<0 ? ":m" : ":p")+hex(magnitude)+":"+hex(slot.width);
-        result.push_back({"stack:"+guard+place,"stack:"+former+place,slot.name,slot.width,kNoValue,true,slot.offset});
+        result.push_back({"stack:"+frameGuard(function)+place,slot.name,slot.width,kNoValue,true,slot.offset});
     }
     return result;
 }
@@ -220,7 +212,7 @@ std::string localStorageCType(const std::string& type) {
 }
 Status validateLocalVariableEdit(const SsaFunction& function,const LocalVariable& variable,const DataTypeManager& types,const std::string& name,const std::string& type,bool inferredParameter) {
     const auto candidates=localVariables(function);
-    if(std::none_of(candidates.begin(),candidates.end(),[&](const auto& local){return local.is(variable.identity);}))
+    if(std::none_of(candidates.begin(),candidates.end(),[&](const auto& local){return local.identity==variable.identity;}))
         return Status::error(ErrorCode::kNotFound,"local identity is stale; rediscover current function variables");
     if(!name.empty()&&!userIdentifier(name))return Status::error(ErrorCode::kBadFormat,"local name must be a non-keyword C identifier");
     TypeRecovery recovered;auto status=recoverTypes(function,&recovered);if(!status.ok())return status;

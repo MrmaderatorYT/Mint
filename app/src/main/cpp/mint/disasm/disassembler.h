@@ -64,7 +64,10 @@ public:
     Disassembler(const Disassembler&) = delete;
     Disassembler& operator=(const Disassembler&) = delete;
 
-    Status open(Arch arch);
+    /// With `asRelease09` instructions are read as by Mint 0.9, for release09Shapes(): on RISC-V the
+    /// bit-manipulation extensions do not decode, and on ARM decode() lets the alias of an earlier
+    /// instruction reach the next one.
+    Status open(Arch arch, bool asRelease09 = false);
     void close();
     bool isOpen() const { return handle_ != 0 || description_.decode != nullptr; }
     Arch arch() const { return arch_; }
@@ -102,6 +105,7 @@ private:
     /// Capstone headers into every translation unit that analyses code.
     size_t handle_ = 0;
     Arch arch_ = Arch::kUnknown;
+    bool keepsAlias_ = false;
     ArchitectureDescription description_;
 
     /// Reused across decodes; allocating a cs_insn per instruction would dominate

@@ -665,7 +665,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     std::vector<LocalVariableEdit> localEdits;
     if (options.locals) localEdits = options.locals(source.entry);
     if (!localEdits.empty())
-        for (const auto& candidate : localVariables(source)) { identities.emplace(candidate.identity, candidate); identities.emplace(candidate.former, candidate); }
+        for (const auto& candidate : localVariables(source)) identities.emplace(candidate.identity, candidate);
     std::vector<bool> pinned(source.values.size());
     for (const auto& edit : localEdits) {
         const auto found = identities.find(edit.identity);

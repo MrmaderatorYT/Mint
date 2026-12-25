@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <unordered_map>
 
@@ -62,7 +63,7 @@ private:
         if (opCount() == 0) return 8;
         // The zero registers are not storage, but their name still states the width:
         // `str wzr, [x0]` writes four bytes.
-        for (unsigned i = 0; i < opCount() && i < 2 && op(i).type == AARCH64_OP_REG; ++i) {
+        for (unsigned i = 0; i < opCount() && i < 2 && op(i).type == AARCH64_OP_REG && !b_.asRelease09(); ++i) {
             if (op(i).reg == AARCH64_REG_WZR) return 4;
             if (op(i).reg == AARCH64_REG_XZR) return 8;
             if (registerFromCapstone(Arch::kAArch64, op(i).reg).valid()) break;
@@ -330,6 +331,32 @@ private:
             }
         }
         return false;
+    }
+
+    /// The instructions that 0.9 had no model for.
+    bool unmodelledInRelease09() const {
+        const std::string name(insn_.mnemonic);
+        const auto oneOf = [&](std::initializer_list<const char*> names) {
+            return std::any_of(names.begin(), names.end(), [&](const char* other) { return name == other; });
+        };
+        if (hasVectorOperand()) {
+            if (oneOf({"ldr", "ldur", "str", "stur", "ldp", "stp"})) return insn_.detail->writeback;
+            // Whole registers only: a 64-bit arrangement was not modelled.
+            const unsigned bytes = laneBytesFrom(op(0).vas) * laneCount(0);
+            if (oneOf({"dup", "movi"})) return bytes != 16 || op(0).vector_index >= 0;
+            return (bytes != 16 && op(0).vas != AARCH64LAYOUT_INVALID) ||
+                   !oneOf({"add", "sub", "mul", "bit", "bif", "and", "orr", "eor", "bic", "mov"});
+        }
+        if (isFloatingMnemonic() || hasScalarFpOperand()) {
+            for (unsigned n = 0; n < opCount(); ++n)
+                if (op(n).type == AARCH64_OP_REG && op(n).vector_index >= 0) return true;
+            if (oneOf({"scvtf", "ucvtf", "fcvtzs", "fcvtzu"})) return opCount() != 2;
+            return oneOf({"fccmp", "fccmpe", "fmla", "fmls", "fnmul", "fmadd", "fmsub", "fnmadd", "fnmsub", "fmin", "fmax",
+                          "fminnm", "fmaxnm", "fcsel", "add", "sub"}) ||
+                   roundingMode(name, "frint") >= 0 || roundingMode(name, "fcvt") >= 0;
+        }
+        return oneOf({"extr", "mrs", "rbit", "rev", "rev16", "rev32", "paciaz", "autiaz", "pacibz", "autibz", "pacia1716", "autia1716",
+                      "pacib1716", "autib1716", "xpaclri", "yield", "wfe", "wfi", "sev", "sevl", "csdb"});
     }
 
     bool isFloatingMnemonic() const {
@@ -1287,7 +1314,7 @@ private:
         }
 
         // sbfiz has already moved the field, so its sign bit sits above `position`.
-        const unsigned signedBits = fieldWidth + (insertForm ? position : 0);
+        const unsigned signedBits = fieldWidth + (insertForm && !b_.asRelease09() ? position : 0);
         if (signExtend && signedBits < registerBits) {
             // Sign-extending an arbitrary bit width means shifting the field's top
             // bit up to the register's top bit and back down arithmetically; there
@@ -1406,13 +1433,14 @@ private:
                 const Varnode loaded = b_.newTemp(accessBytes);
                 b_.emit(MintOp::kLoad, loaded, slotAddress);
                 loadedValues.push_back(b_.resize(loaded, registerWidth, signExtend));
+                if (b_.asRelease09()) writeReg(op(i).reg, loadedValues.back());
             } else {
                 Varnode value = readReg(op(i).reg, accessBytes);
                 value = b_.resize(value, accessBytes, false);
                 b_.emit(MintOp::kStore, Varnode::invalid(), slotAddress, value);
             }
         }
-        for (unsigned i = 0; i < loadedValues.size(); ++i) writeReg(op(i).reg, loadedValues[i]);
+        for (unsigned i = 0; i < loadedValues.size() && !b_.asRelease09(); ++i) writeReg(op(i).reg, loadedValues[i]);
 
         if (writeback) updateBase(memOperand, postIndex, address);
     }
@@ -1703,6 +1731,7 @@ A64Mnemonic lookupMnemonic(const char* text) {
 
 void Arm64Lifter::lift() {
     b_.setAddress(insn_.address);
+    if (b_.asRelease09() && unmodelledInRelease09()) return b_.emitIntrinsic(u16(insn_.id));
     const std::string atomic(insn_.mnemonic);
     if(atomic=="dmb" || atomic=="dsb" || atomic=="isb") {b_.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
     if(atomic.rfind("ldxr",0)==0 || atomic.rfind("ldaxr",0)==0 || atomic.rfind("stxr",0)==0 || atomic.rfind("stlxr",0)==0) { liftExclusive(atomic); return; }
