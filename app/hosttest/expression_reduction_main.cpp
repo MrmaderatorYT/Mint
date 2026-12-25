@@ -87,8 +87,14 @@ bool evaluate(MintOp op, unsigned size, unsigned from, u64 a, u64 b, u64 c, u64*
     return true;
 }
 
-/// Bits of every value for one input, or an empty vector when a use precedes its definition.
-std::vector<u64> run(const SsaFunction& f, u64 x, u64 y) {
+/// One run through the blocks: every value in the order in which it is computed, and the result.
+struct Run {
+    std::vector<std::pair<SsaId, u64>> values;
+    u64 result = 0;
+    bool complete = false;  // Without it a use precedes its definition, or there is no end.
+};
+Run run(const SsaFunction& f, u64 x, u64 y) {
+    Run out;
     std::vector<u64> value(f.values.size());
     std::vector<bool> known(f.values.size());
     for (SsaId id = 0; id < f.values.size(); ++id) {
@@ -98,19 +104,45 @@ std::vector<u64> run(const SsaFunction& f, u64 x, u64 y) {
         else continue;
         known[id] = true;
     }
-    for (const auto& insn : f.insns) {
-        if (insn.dest == kNoValue) continue;
-        u64 operand[3] = {};
-        for (unsigned slot = 0; slot < 3; ++slot) {
-            if (insn.use[slot] == kNoValue) continue;
-            if (insn.use[slot] >= value.size() || !known[insn.use[slot]]) return {};
-            operand[slot] = value[insn.use[slot]];
+    const auto readable = [&](SsaId id) { return id < value.size() && known[id]; };
+    const auto define = [&](SsaId id, u64 bits) { value[id] = bits; known[id] = true; out.values.push_back({id, bits}); };
+    for (u32 at = 0, from = kNoValue, steps = 0; steps < 2000; ++steps) {
+        const SsaBlock& block = f.blocks[at];
+        std::vector<std::pair<SsaId, u64>> joined;  // All phis read before any of them is written.
+        for (u32 index : block.phis) {
+            const SsaPhi& phi = f.phis[index];
+            const size_t edge = std::find(block.predecessors.begin(), block.predecessors.end(), from) - block.predecessors.begin();
+            if (phi.dead) continue;
+            if (edge >= phi.args.size() || !readable(phi.args[edge])) return out;
+            joined.push_back({phi.dest, value[phi.args[edge]]});
         }
-        const unsigned from = insn.use[0] == kNoValue ? 8 : f.values[insn.use[0]].storage.size;
-        if (!evaluate(insn.op, f.values[insn.dest].storage.size, from, operand[0], operand[1], operand[2], &value[insn.dest])) return {};
-        known[insn.dest] = true;
+        for (const auto& [id, bits] : joined) define(id, bits);
+        from = at;
+        if (!block.successors.empty()) at = block.successors[0];
+        for (u32 index = block.firstInsn; index < block.firstInsn + block.insnCount; ++index) {
+            const SsaInsn& insn = f.insns[index];
+            if (insn.op == MintOp::kReturn) {
+                const auto returned = std::find_if(f.returnValues.begin(), f.returnValues.end(), [&](const auto& entry) { return entry.first == index; });
+                if (returned == f.returnValues.end() || !readable(returned->second)) return out;
+                out.result = value[returned->second];
+                out.complete = true;
+                return out;
+            }
+            u64 operand[3] = {};
+            for (unsigned slot = 0; slot < 3; ++slot) {
+                if (insn.use[slot] == kNoValue) continue;
+                if (!readable(insn.use[slot])) return out;
+                operand[slot] = value[insn.use[slot]];
+            }
+            if (insn.op == MintOp::kCondBranch) at = block.successors.at(operand[0] || block.successors.size() == 1 ? 0 : 1);
+            if (insn.dest == kNoValue) continue;
+            const unsigned size = insn.use[0] == kNoValue ? 8 : f.values[insn.use[0]].storage.size;
+            u64 bits = 0;
+            if (!evaluate(insn.op, f.values[insn.dest].storage.size, size, operand[0], operand[1], operand[2], &bits)) return out;
+            define(insn.dest, bits);
+        }
     }
-    return value;
+    return out;
 }
 
 struct Generator {
@@ -127,8 +159,8 @@ struct Generator {
     unsigned pick(unsigned count) { return static_cast<unsigned>(random() % count); }
     Varnode emit(MintOp op, unsigned size, Varnode a, Varnode b = Varnode::invalid(), Varnode c = Varnode::invalid(), bool keep = true) {
         IrInsn insn; insn.op = op; insn.dest = Varnode::temp(ir.tempCount++, static_cast<u8>(size)); insn.a = a; insn.b = b; insn.c = c;
-        insn.address = 0x1000 + ir.insns.size() * 4;
-        ir.insns.push_back(insn); ++ir.blocks[0].insnCount;
+        insn.address = ir.blocks.back().start + ir.blocks.back().insnCount * 4;
+        ir.insns.push_back(insn); ++ir.blocks.back().insnCount;
         if (keep) values[size].push_back(insn.dest);
         return insn.dest;
     }
@@ -234,17 +266,140 @@ struct Generator {
         else if (kind > 16) numbers();
         else emit(MintOp::kSelect, size, any(1), any(size), any(size));
     }
+    /// Returns something that depends on the last values of every width.
     IrFunction finish(unsigned steps) {
         for (unsigned n = 0; n < steps; ++n) step();
-        // The result depends on the last values of every width.
         Varnode total = any(8, false);
         for (unsigned size : {1u, 2u, 4u, 8u}) for (unsigned n = 0; n < 2 && !values[size].empty(); ++n) {
             const Varnode at = any(size, false);
             total = emit(MintOp::kAdd, 8, emit(MintOp::kMul, 8, total, Varnode::constant(31, 8)), size == 8 ? at : emit(MintOp::kZeroExt, 8, at));
         }
-        IrInsn insn; insn.op = MintOp::kCopy; insn.dest = Varnode::reg(arm64::kXn(0), 8); insn.a = total; insn.address = 0x3ff8; ir.insns.push_back(insn);
-        insn = {}; insn.op = MintOp::kReturn; insn.a = Varnode::reg(arm64::kXn(30), 8); insn.address = 0x3ffc; ir.insns.push_back(insn);
-        ir.blocks[0].insnCount += 2;
+        finish(total);
+        return ir;
+    }
+    void append(MintOp op, Varnode dest, Varnode a, Varnode b = Varnode::invalid()) {
+        IrInsn insn; insn.op = op; insn.dest = dest; insn.a = a; insn.b = b; insn.address = ir.blocks.back().start + ir.blocks.back().insnCount * 4;
+        ir.insns.push_back(insn); ++ir.blocks.back().insnCount;
+    }
+    void finish(Varnode result) {
+        append(MintOp::kCopy, Varnode::reg(arm64::kXn(0), 8), result);
+        append(MintOp::kReturn, Varnode::invalid(), Varnode::reg(arm64::kXn(30), 8));
+    }
+};
+
+/// The same with branches and loops. Its variables are registers, so that they meet in phis.
+struct Flow : Generator {
+    static constexpr Address kBlock = 0x400;
+    std::vector<Varnode> variables;
+    std::map<u32, u32> taken;  // Where the branch at the end of a block goes. Otherwise it is the next block.
+    std::set<u32> always;      // Blocks without a condition at the end.
+    unsigned loops = 0;
+
+    Flow(u64 seed, bool executed) : Generator(seed, executed) {
+        ir.name = "flow_" + std::to_string(seed);
+        ir.blocks.clear();
+        for (unsigned n = 0; n < 4; ++n) variables.push_back(Varnode::reg(arm64::kXn(n), 8));
+        open();
+        for (unsigned n : {2, 3}) assign(n, constant(8));
+        assign(3, emit(MintOp::kZeroExt, 8, any(4)));
+    }
+    void open() {
+        IrBlock block;
+        block.id = static_cast<u32>(ir.blocks.size());
+        block.start = 0x1000 + block.id * kBlock;
+        block.end = block.start + kBlock;
+        block.firstInsn = static_cast<u32>(ir.insns.size());
+        ir.blocks.push_back(block);
+        values.clear();
+        values[8] = variables;
+    }
+    u32 here() const { return ir.blocks.back().id; }
+    void assign(unsigned variable, Varnode value) { append(MintOp::kCopy, variables[variable], value); }
+    /// Ends the block. Where the branch goes can be told later.
+    u32 leave(Varnode condition = Varnode::invalid()) {
+        const u32 from = here();
+        append(condition.valid() ? MintOp::kCondBranch : MintOp::kBranch, Varnode::invalid(), condition.valid() ? condition : Varnode::constant(0, 8),
+               condition.valid() ? Varnode::constant(0, 8) : Varnode::invalid());
+        if (!condition.valid()) always.insert(from);
+        open();
+        return from;
+    }
+    void aim(u32 from, u32 to) {
+        taken[from] = to;
+        IrInsn& branch = ir.insns[ir.blocks[from].firstInsn + ir.blocks[from].insnCount - 1];
+        (branch.op == MintOp::kBranch ? branch.a : branch.b) = Varnode::constant(0x1000 + to * kBlock, 8);
+    }
+    /// A byte that is 0 or 1.
+    Varnode bit() { return emit(MintOp::kAnd, 1, any(1, false), Varnode::constant(1, 1), {}, false); }
+    Varnode test() { return emit(pick(2) ? MintOp::kNotEqual : MintOp::kLessU, 1, any(4), any(4)); }
+    /// A compare and exchange with half of a register. The register is left alone when both are equal. Returns a
+    /// condition that tells it, or its opposite.
+    Varnode exchange(bool* opposite) {
+        const unsigned variable = pick(4);
+        const Varnode whole = variables[variable], expected = emit(MintOp::kTrunc, 4, whole);
+        const Varnode found = pick(5) == 0 ? constant(4) : emit(MintOp::kAdd, 4, expected, emit(MintOp::kZeroExt, 4, bit(), {}, {}, false));
+        const Varnode equal = pick(2) ? emit(MintOp::kEqual, 1, expected, found) : emit(MintOp::kEqual, 1, found, expected);
+        const Varnode wide = emit(MintOp::kZeroExt, 8, found), kept = pick(6) ? whole : any(8);
+        const Varnode chosen = pick(4) ? emit(MintOp::kSelect, 8, equal, kept, wide) : emit(MintOp::kSelect, 8, emit(MintOp::kNotEqual, 1, expected, found), wide, kept);
+        if (pick(3) == 0) emit(MintOp::kTrunc, 4, chosen);
+        assign(variable, chosen);
+        *opposite = pick(2);
+        switch (pick(3)) {
+            case 0: return *opposite ? emit(MintOp::kEqual, 1, equal, Varnode::constant(0, 1)) : equal;
+            case 1: return emit(*opposite ? MintOp::kNotEqual : MintOp::kEqual, 1, emit(MintOp::kSub, 4, expected, found), Varnode::constant(0, 4));
+            default: return emit(*opposite ? MintOp::kNotEqual : MintOp::kEqual, 1, found, expected);
+        }
+    }
+    void work() {
+        for (unsigned n = 1 + pick(4); n > 0; --n) step();
+        for (unsigned n = 1 + pick(2); n > 0; --n) assign(pick(4), any(8, false));
+    }
+    void part(unsigned depth) {
+        const unsigned kind = pick(depth < 2 ? 5 : 2);
+        bool opposite = false;
+        work();
+        if (kind < 2) return;
+        if (kind < 4) {
+            const u32 split = leave(kind == 2 ? exchange(&opposite) : test());
+            part(depth + 1);
+            if (pick(2)) { aim(split, here() + (ir.blocks.back().insnCount != 0)); if (ir.blocks.back().insnCount != 0) next(); return; }
+            const u32 end = leave();
+            aim(split, here());
+            part(depth + 1);
+            if (pick(4)) next(); else aim(leave(exchange(&opposite)), here());  // Both ways lead to the block that `end` goes to.
+            aim(end, here());
+            return;
+        }
+        // A loop that tries an exchange a few times. Every loop has a counter of its own.
+        const Varnode counter = Varnode::reg(arm64::kXn(9 + loops++), 8);
+        append(MintOp::kCopy, counter, Varnode::constant(1 + pick(4), 8));
+        next();
+        const u32 head = here();
+        part(depth + 1);
+        const u32 done = leave(exchange(&opposite));
+        work();
+        append(MintOp::kSub, counter, counter, Varnode::constant(1, 8));
+        aim(leave(emit(MintOp::kNotEqual, 1, counter, Varnode::constant(0, 8))), head);
+        aim(done, here());
+    }
+    /// Goes on in a new block without a branch.
+    void next() { open(); }
+    IrFunction build() {
+        for (unsigned n = 1 + pick(3); n > 0; --n) part(0);
+        Varnode total = variables[0];
+        for (unsigned n = 1; n < 4; ++n) total = emit(MintOp::kAdd, 8, emit(MintOp::kMul, 8, total, Varnode::constant(31, 8)), variables[n]);
+        finish(total);
+        return linked();
+    }
+    IrFunction linked() {
+        for (IrBlock& block : ir.blocks) {
+            const auto to = taken.find(block.id);
+            if (to != taken.end()) block.successors.push_back(to->second);
+            // A lifted branch whose ways both lead to one block names it once. The reducer can take it twice as well.
+            const bool once = executed && to != taken.end() && to->second == block.id + 1;
+            if (block.id + 1 < ir.blocks.size() && always.count(block.id) == 0 && !once) block.successors.push_back(block.id + 1);
+            for (u32 next : block.successors) ir.blocks[next].predecessors.push_back(block.id);
+        }
         return ir;
     }
 };
@@ -254,12 +409,10 @@ const std::pair<u64, u64> kInputs[] = {{0, 0}, {1, 0}, {0, 1}, {~u64{0}, 1}, {0x
 unsigned written = 0;
 std::ostringstream bodies, calls;
 
-void one(u64 seed, bool emit) {
-    Generator generator(seed, emit);
-    const IrFunction ir = generator.finish(6 + static_cast<unsigned>(seed % 20));
+void one(const IrFunction& ir, u64 seed, bool emit) {
     SsaFunction original;
     const Status built = buildSsa(ir, &original);
-    require(built.ok(), "SSA for seed " + std::to_string(seed), built.toString());
+    require(built.ok(), "SSA for " + ir.name, built.toString());
     if (!built.ok()) return;
     std::vector<bool> pinned(original.values.size());
     if (seed % 3 == 0) for (size_t id = 0; id < pinned.size(); id += 1 + seed % 5) pinned[id] = true;
@@ -267,16 +420,15 @@ void one(u64 seed, bool emit) {
     reduceForDisplay(&reduced, pinned, fixedWord);
     std::vector<u64> results;
     for (const auto& [x, y] : kInputs) {
-        const auto before = run(original, x, y), after = run(reduced, x, y);
-        if (before.empty() || after.empty()) { require(false, "evaluation for seed " + std::to_string(seed), reduced.toText()); return; }
-        bool same = true;
-        for (size_t id = 0; id < before.size(); ++id) if (before[id] != after[id]) {
-            same = false;
-            require(false, "seed " + std::to_string(seed) + " value " + std::to_string(id), original.toText() + reduced.toText());
-            break;
+        const Run before = run(original, x, y), after = run(reduced, x, y);
+        if (!before.complete || !after.complete) { require(false, "evaluation for " + ir.name, original.toText() + reduced.toText()); return; }
+        if (before.values != after.values || before.result != after.result) {
+            size_t n = 0;
+            while (n < before.values.size() && n < after.values.size() && before.values[n] == after.values[n]) ++n;
+            require(false, ir.name + (n < before.values.size() ? " value " + std::to_string(before.values[n].first) : " result"), original.toText() + reduced.toText());
+            return;
         }
-        if (!same) return;
-        results.push_back(before[original.returnValues.at(0).second]);
+        results.push_back(before.result);
     }
     ++checks;
     // What constants alone decide is a constant for the reader too.
@@ -291,11 +443,11 @@ void one(u64 seed, bool emit) {
         const u8 size = reduced.values[insn.dest].storage.size;
         if (foldConstants(insn.op, size, reduced.values[insn.use[0]].storage.size, 1, 1, &value) ||
             (insn.op == MintOp::kLoad && fixedWord(reduced.values[copySource(reduced, insn.use[0], pinned)].storage.offset, size, &value)))
-            require(false, "constants left for seed " + std::to_string(seed), reduced.toText());
+            require(false, "constants left for " + ir.name, reduced.toText());
     }
     for (size_t index = 0; index < original.insns.size(); ++index)
         if (hasSideEffect(original.insns[index].op) && original.insns[index].op != MintOp::kLoad && (reduced.insns[index].op != original.insns[index].op || reduced.insns[index].use[0] != original.insns[index].use[0]))
-            require(false, "effect changed for seed " + std::to_string(seed));
+            require(false, "effect changed for " + ir.name);
     if (!emit) return;
     DecompileResult out;
     MemoryAnalysisOptions memory;
@@ -305,11 +457,74 @@ void one(u64 seed, bool emit) {
         require(parseUserPrototype("uint64_t(uint64_t a, uint64_t b)", &prototype).ok(), "prototype");
         return prototype;
     }, {}, {}, {}, {}, memory);
-    require(status.ok() && out.report.status == DecompileStatus::kComplete, "complete text for seed " + std::to_string(seed), out.cSource);
+    require(status.ok() && out.report.status == DecompileStatus::kComplete, "complete text for " + ir.name, out.cSource);
     bodies << out.cSource << '\n';
     for (size_t n = 0; n < results.size(); ++n)
         calls << "    bad += check(" << seed << ", " << ir.name << "(" << kInputs[n].first << "ull, " << kInputs[n].second << "ull), " << results[n] << "ull);\n";
     ++written;
+}
+
+/// What is known about the bits of values that go around a loop, and of one that the user named.
+void knownBits() {
+    struct Written : Flow {
+        explicit Written(const char* name) : Flow(0, false) { ir.name = name; ir.insns.clear(); ir.blocks.clear(); open(); }
+        static Varnode x(unsigned n) { return Varnode::reg(arm64::kXn(n), 8); }
+        void set(unsigned n, Varnode value) { append(MintOp::kCopy, x(n), value); }
+        Varnode low(Varnode value) { return emit(MintOp::kZeroExt, 8, emit(MintOp::kTrunc, 4, value)); }
+        Address last() const { return ir.insns.back().address; }
+        void repeat(u32 head) { set(30, emit(MintOp::kSub, 8, x(30), Varnode::constant(1, 8))); aim(leave(emit(MintOp::kNotEqual, 1, x(30), Varnode::constant(0, 8))), head); }
+    };
+    // Reduces the function and tells whether the instruction at `watched` became a copy.
+    const auto copied = [](Written& code, Varnode result, Address watched, Address named = kNoAddress) {
+        code.finish(result);
+        SsaFunction original;
+        require(buildSsa(code.linked(), &original).ok(), "SSA for " + code.ir.name);
+        std::vector<bool> pinned(original.values.size());
+        for (const SsaInsn& insn : original.insns) if (insn.address == named) pinned[insn.dest] = true;
+        SsaFunction reduced = original;
+        reduceForDisplay(&reduced, pinned, fixedWord);
+        for (const auto& [x, y] : kInputs) require(run(original, x, y).complete && run(original, x, y).values == run(reduced, x, y).values, "values of " + code.ir.name, original.toText() + reduced.toText());
+        const auto found = std::find_if(reduced.insns.begin(), reduced.insns.end(), [&](const SsaInsn& insn) { return insn.address == watched; });
+        return found != reduced.insns.end() && found->op == MintOp::kCopy;
+    };
+    // A bit that moves up with every step says nothing about the others in the loop.
+    {
+        Written code("moving_bit");
+        code.set(2, Varnode::constant(1, 8)); code.set(3, code.low(code.x(0))); code.set(4, code.x(1)); code.set(30, Varnode::constant(40, 8));
+        code.next();
+        const u32 head = code.here();
+        const Varnode same = code.low(code.x(3));
+        const Address watched = code.last();
+        code.set(3, code.low(code.emit(MintOp::kAdd, 8, same, code.x(2))));
+        code.set(2, code.emit(MintOp::kShl, 8, code.x(2), Varnode::constant(1, 1)));
+        code.set(4, code.emit(MintOp::kXor, 8, code.x(4), same));
+        code.repeat(head);
+        require(copied(code, code.x(4), watched), "a value of 32 bits next to a moving bit");
+    }
+    // Each register takes the value of its neighbour, so what comes in at one end needs many steps to the other.
+    for (const bool up : {false, true}) {
+        Written code(up ? "handed_up" : "handed_down");
+        const auto place = [&](unsigned n) { return up ? 24 - n : 2 + n; };
+        for (unsigned n = 0; n < 22; ++n) code.set(place(n), Varnode::constant(0, 8));
+        code.set(25, Varnode::constant(0, 8)); code.set(30, Varnode::constant(30, 8));
+        code.next();
+        const u32 head = code.here();
+        const Varnode half = code.low(code.x(place(0)));
+        const Address watched = code.last();
+        code.set(25, code.emit(MintOp::kXor, 8, code.x(25), half));
+        for (unsigned n = 0; n < 21; ++n) code.set(place(n), code.x(place(n + 1)));
+        code.set(place(21), code.x(1));
+        code.repeat(head);
+        require(!copied(code, code.x(25), watched), "a value that arrives after many steps");
+    }
+    for (const bool named : {false, true}) {
+        Written code(named ? "named" : "not_named");
+        const Varnode part = code.emit(MintOp::kZeroExt, 8, code.emit(MintOp::kTrunc, 1, code.x(0)));
+        const Address definition = code.last();
+        const Varnode masked = code.emit(MintOp::kAnd, 8, part, Varnode::constant(0xff, 8));
+        const Address watched = code.last();
+        require(copied(code, masked, watched, named ? definition : kNoAddress) != named, "a mask on a value the user named stays");
+    }
 }
 
 /// The shapes a compiler produces have the spelling a reader expects.
@@ -389,9 +604,14 @@ void sharedResult() {
 
 int main(int count, char** arguments) {
     spelling();
+    knownBits();
     fixedPointer();
     sharedResult();
-    for (u64 seed = 1; seed <= 12000; ++seed) one(seed, count == 2 && seed <= 400);
+    for (u64 seed = 1; seed <= 12000; ++seed) {
+        const bool written = count == 2 && seed <= 400;
+        one(Generator(seed, written).finish(6 + static_cast<unsigned>(seed % 20)), seed, written);
+        if (seed <= 6000) one(Flow(seed, written).build(), seed, written);
+    }
     if (count == 2) {
         std::ofstream file(arguments[1]);
         file << "#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n#include \"mint_pseudo_c.h\"\n" << bodies.str()

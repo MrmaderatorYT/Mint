@@ -94,19 +94,21 @@ void conditionalTransfers() {
     }
 }
 
-/// jrcxz, loop: both targets are known although the test is not modelled.
+/// Both targets of xbegin are known although the test has no model. The counted jumps have one.
 void unmodelledConditions() {
-    const struct { const char* name; std::vector<u8> bytes; } cases[] = {
-        {"x86 jrcxz", {0xe3, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}},
-        {"x86 loop", {0xe2, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}},
-        {"x86 xbegin", {0xc7, 0xf8, 0x06, 0, 0, 0, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}},
-        {"x86 loopne", {0xe0, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}},
-        {"x86 loope", {0xe1, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}},
+    const struct { const char* name; std::vector<u8> bytes; const char* test; } cases[] = {
+        {"x86 xbegin", {0xc7, 0xf8, 0x06, 0, 0, 0, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, nullptr},
+        {"x86 jrcxz", {0xe3, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, "if (a_rcx == 0x0)"},
+        {"x86 jecxz", {0x67, 0xe3, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, "if ((uint32_t)a_rcx == 0x0)"},
+        {"x86 loop", {0xe2, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, "if (a_rcx != 0x1)"},
+        {"x86 loopne", {0xe0, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, "a_rcx != 0x1"},
+        {"x86 loope", {0xe1, 0x06, 0xb8, 0x11, 0, 0, 0, 0xc3, 0xb8, 0x22, 0, 0, 0, 0xc3}, "a_rcx != 0x1"},
     };
     for (const auto& item : cases) {
         const std::string label = item.name;
         const auto out = decompile(Arch::kX86_64, item.bytes, label);
-        check(out.status == DecompileStatus::kPartial, label + ": stays partial", out.c);
+        check(out.status == (item.test ? DecompileStatus::kComplete : DecompileStatus::kPartial), label + (item.test ? ": has a model" : ": stays partial"), out.c);
+        check(!item.test || has(out.c, item.test), label + ": shows its condition", out.c);
         check(has(out.c, "if (") && has(out.c, "return 0x11") && has(out.c, "return 0x22"),
               label + ": both targets stay reachable behind a test", out.c);
     }

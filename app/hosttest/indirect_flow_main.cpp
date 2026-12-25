@@ -65,6 +65,17 @@ void finiteSets(){
     expect(recoverIndirectFlow(image,f,&report).ok() && report.sites[0].complete && report.sites[0].targets.size()==1,"loop phi whose only seed is a constant converges");
     const SsaId cyclic=f.values.size();f.values.push_back({Varnode::temp(cyclic,8),SsaDef::kPhi,1,0});f.phis.push_back({cyclic,{cyclic},0,false});f.phis[0].args={a,cyclic};
     expect(recoverIndirectFlow(image,f,&report).ok() && !report.sites[0].complete && report.sites[0].targets.size()==1,"seedless cycle cannot make mixed phi complete");
+    // A counter beside the target takes ever new values. It costs nothing, and the target stays proven.
+    for(const bool used:{false,true}){
+        SsaFunction beside;beside.entry=0x1000;beside.arch=Arch::kX86_64;
+        const auto zero=literal(&beside,0),three=literal(&beside,3),there=literal(&beside,0x1020),other=literal(&beside,0x1030);
+        const SsaId counter=beside.values.size();beside.values.push_back({Varnode::temp(counter,8),SsaDef::kPhi,0,0});
+        const auto following=op(&beside,MintOp::kAdd,counter,three);beside.phis.push_back({counter,{zero,following},0,false});
+        const auto chosen=op(&beside,MintOp::kSelect,entry(&beside,8,1),there,other);
+        const auto moved=op(&beside,MintOp::kAdd,chosen,counter);
+        site(&beside,used?moved:chosen);IndirectFlowOptions few;few.maxIterations=3;
+        expect(recoverIndirectFlow(image,beside,&report,few).ok() && report.converged!=used && report.sites[0].complete!=used,used?"a target that uses the counter runs out of rounds":"values that no transfer uses cost no rounds");
+    }
     f.phis[0].args={a,b};IndirectFlowOptions tiny;tiny.maxSetSize=1;
     expect(recoverIndirectFlow(image,f,&report,tiny).ok() && !report.sites[0].complete && report.sites[0].targets.size()==1,"set cap retains partial evidence");
     tiny={};tiny.maxIterations=1;

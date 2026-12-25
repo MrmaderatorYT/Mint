@@ -91,6 +91,8 @@ struct ControlFlowAstCallbacks {
 
 // In an incomplete CFG the only present edge need not be the taken edge.
 u32 conditionalSuccessor(const SsaFunction&, const SsaBlock&, const SsaInsn&, bool taken);
+/// Both ways of the conditional branch at the end of the block lead to the next one, so its condition decides nothing.
+bool decidesNothing(const SsaFunction&, const SsaBlock&, const SsaInsn&);
 /// The one block that a computed jump can go to, because its proof names no other or because its operand is
 /// that address. It is written like a direct jump. kNoBlock for a choice and for a jump that is not proved.
 u32 onlySuccessor(const SsaFunction&, const SsaBlock&, const SsaInsn&);

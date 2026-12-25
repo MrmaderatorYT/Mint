@@ -540,11 +540,12 @@ DecompileReport Session::renderReport(Address address) {
         found != analyzer_.indirectFlowReports().end()) {
         for (const auto& site : found->second.sites) {
             if (site.importSlot != kNoAddress) { imports.insert(site.importSlot); continue; }
-            if (!site.complete && !site.reason.empty())
-                result.report.note(found->second.converged ? DecompileStatus::kPartial : DecompileStatus::kBudgetExhausted,
-                    (site.call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
-                    site.address, "discovery", found->second.converged ? DecompileAction::kInspectCfg
-                                                                     : DecompileAction::kUseListingOrIr);
+            if (site.complete || site.reason.empty()) continue;
+            // Without the target of a call the text is still whole. Behind a branch there can be more code.
+            const bool cut = !found->second.converged && !site.call;
+            result.report.note(cut ? DecompileStatus::kBudgetExhausted : DecompileStatus::kPartial,
+                (site.call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
+                site.address, "discovery", cut ? DecompileAction::kUseListingOrIr : DecompileAction::kInspectCfg);
         }
     }
     for (const IrInsn& insn : ir.insns)

@@ -630,9 +630,10 @@ static bool ownsStackArguments(const SsaFunction& function, const StackAnalysis&
         if (stack.values[id].exact()) return stack.values[id].offset < 0;
         return memory.roundedStack != kNoValue && memory.values[id].exact() && memory.values[id].base == memory.roundedStack;
     };
+    const std::set<u32> restoring = storesOfOldStack(function);
     for (const SsaInsn& insn : function.insns) {
         // What a pure operation makes of an address is one that may be a stack address too.
-        if (insn.dead || isPure(insn.op) || insn.op == MintOp::kCondBranch) continue;
+        if (insn.dead || isPure(insn.op) || insn.op == MintOp::kCondBranch || restoring.count(static_cast<u32>(&insn - function.insns.data())) != 0) continue;
         if (insn.op == MintOp::kIntrinsic) return false;
         const bool access = insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad || insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
         for (unsigned slot = 0; slot < opInfo(insn.op).sources; ++slot) {
@@ -1191,6 +1192,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             roots.namedAddress[index] = argumentAccesses[index] || (slot && !slot->overlaps && (slot->width <= 8 || slot->promoted));
             if ((insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) && insn.dest < source.values.size())
                 roots.keptLoads[index] = !insn.dead && source.values[insn.dest].uses != 0 && !slot && !importPointer(insn);
+            if (insn.op == MintOp::kCondBranch) roots.ignored[index] = decidesNothing(function, function.blocks[insn.block], insn);
             if (insn.op != MintOp::kReturn) continue;
             const SsaId target = copySource(function, insn.use[0], pinned);
             const bool loaded = target < function.values.size() && function.values[target].def == SsaDef::kInsn &&
@@ -1895,7 +1897,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                 case MintOp::kCondBranch: {
                     const u32 taken = conditionalSuccessor(function, block, insn, true);
                     const u32 fall = conditionalSuccessor(function, block, insn, false);
-                    if (block.successors.size() == 1 && taken != kNoBlock && function.blocks[taken].start == block.end) {
+                    if (decidesNothing(function, block, insn)) {
                         emitEdgeCopies(block, taken);
                         out << "    goto " << blockLabel(taken) << ";\n";
                         continue;

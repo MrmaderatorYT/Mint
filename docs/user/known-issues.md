@@ -8,10 +8,10 @@ qualification.
 Status of this page: `restated from the register on 2026-12-25`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-26, BLK-31, BLK-37, BLK-42, BLK-44 to BLK-49
-and BLK-55. BLK-10 to BLK-25, BLK-27 to BLK-30, BLK-32 to BLK-36, BLK-38 to BLK-41, BLK-43 and
-BLK-50 to BLK-54 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04
-and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
+Open findings on this revision: BLK-07, BLK-09, BLK-26, BLK-31, BLK-42, BLK-44 to BLK-49, BLK-55
+and BLK-58. BLK-10 to BLK-25, BLK-27 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56
+and BLK-57 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and
+BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
 ## Open
@@ -25,14 +25,18 @@ has not been measured again, so the entry stays open.
 *Workaround on 0.9 and older:* keep the project open; or accept the wait on
 reopen. A slow reopen is not a sign that edits were lost.
 
+### BLK-31 — upper half of `rax` after a 32-bit `cmpxchg`
+
+Before, x86-64 Pseudo-C had zero in the upper half of `rax` when the compared values were equal. Now this half
+stays, as the manual of the processor says. The check on an x86-64 processor has not run yet, so the entry stays
+open. Compiled code does not read this half.
+
 ### What else you can run into
 
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
 | BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
-| BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
-| BLK-37 | x86: some common instructions have no model, for example `leave`, `rep movs` and `shlx`. Pseudo-C stops there with `__builtin_trap()` and says `Instruction semantics are unmodeled`. | Continue in the listing. |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
 | BLK-44 | A `switch` without a test in front of its table ends at `Unresolved indirect transfer`. It is typical of the `match` of Rust. ARM and Thumb code is not concerned. | The table is in the read-only data; open its address and add its entries to it. |
 | BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
@@ -41,6 +45,7 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-48 | 32-bit ARM: a `printf` can leave out a value that was already in its register. The text says that the call can have more arguments. | Compare with the conversions of the format. |
 | BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
 | BLK-55 | 32-bit x86: an argument on the stack is shown as a read of the stack, `*(uint32_t*)(… + 4)`, not as the value itself. | The value is in the line above that writes to the same place. |
+| BLK-58 | A call of an unknown function can miss an argument that the caller only passes on. | Look at the argument registers in the listing. The header names the parameters that can go on. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -87,6 +92,9 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-52 | Functions that call an error handler of their own library, such as `mutex::lock` in `libc++`, ended at `__builtin_trap()` after `Missing continuation after recovered block`. | The path ends at the call. |
 | BLK-53 | ELF libraries: a small number could appear as a piece of a function name, for example `"ds_00"`. | It is shown as the number. |
 | BLK-54 | 32-bit Windows: a function with a large local array or with `alloca` showed wrong stack variables and parameters. | They are right. |
+| BLK-37 | x86: Pseudo-C stopped at some common instructions, for example `leave`, `rep movs` and `shlx`. | They are shown. AVX and a few others still stop it; see [the list](../production/semantic-suite.md#instruction-inventory). |
+| BLK-56 | AArch64: Pseudo-C stopped at `umsubl` and three related multiplications. | They are shown as a product and a difference. |
+| BLK-57 | A function with a complete text could have the status `budget-exhausted`, only because the target of a call was not found. | The status is `partial` and names the call. |
 
 ## Gaps, not defects
 

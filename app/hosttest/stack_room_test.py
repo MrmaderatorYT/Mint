@@ -4,6 +4,9 @@ A function with a large frame calls `__chkstk`, and `alloca` does the same. The 
 caller by the number in eax. Most files do not name it, so Mint has to see that from its code, and from the name when it
 is imported. The recovered functions run next to the source of the fixture. Those written in assembler return the place of
 their room. The images themselves are only read.
+
+Functions that align their stack pointer as GCC does keep the address of their first argument to find the old one again.
+That says nothing about the number of their arguments, as long as nobody else gets the address.
 """
 
 import argparse
@@ -17,7 +20,9 @@ from semantic_differential_test import run
 from x86_instructions_test import LOW, native_command
 
 SUPPORT = Path(__file__).resolve().parents[2] / "docs" / "user"
-COMPILED = ["large", "by_size", "large_and_by_size", "sometimes"]
+ALIGNED = ["aligned", "aligned_saving"]
+COMPILED = ["large", "by_size", "large_and_by_size", "sometimes", *ALIGNED]
+MORE = "This function can have more parameters than are shown."
 # How each helper rounds the new stack pointer. None: it does not lower it, and the caller does that.
 HELPERS = {"_chkstk": 1, "_alloca_probe_16": 16, "_alloca_probe_8": 8, "copies": 1, "touches": None, "own_frame": None}
 LIBRARY = ["_chkstk", "_alloca_probe_16", "_alloca_probe_8"]
@@ -34,7 +39,7 @@ def build(clang, fixture, level, imported, directory):
         definition.write_text("LIBRARY ntdll.dll\nEXPORTS\n" + "".join(f" {name}\n" for name in LIBRARY), encoding="utf-8")
         run(clang.parent / "llvm-dlltool", "-m", "i386", "-d", definition, "-l", library)
         extra = ["-DIMPORTED", library]
-    exports = [f"-Wl,/export:uses_{name}" for name in HELPERS]
+    exports = [f"-Wl,/export:{name}" for name in [*(f"uses_{helper}" for helper in HELPERS), *ALIGNED, "aligned_giving"]]
     # Vector code would read constants of the image, and nobody maps that.
     run(clang, "--target=i686-pc-windows-msvc", "-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,/noentry", *exports, f"-{level}", "-ffreestanding", "-fno-builtin",
         "-fno-stack-protector", "-fno-vectorize", "-w", fixture, *extra, "-o", image)
@@ -88,12 +93,16 @@ def check(arguments, native, results, level, imported, directory):
             address, name = line.split("\t")[:2]
             listed[name] = address
     wanted = ["fill", *results]
-    missing = [name for name in wanted if name not in listed]
+    missing = [name for name in [*wanted, "aligned_giving"] if name not in listed]
     if missing:
         return label, 0, [f"{', '.join(missing)}: not found"]
     texts = {name: run(arguments.tool, image, "decompile", listed[name]) for name in wanted}
+    problems = [f"{name}: the number of its parameters\n{texts[name][:3000]}" for name in ALIGNED
+                if MORE in texts[name] or f"uint32_t {name}(uint32_t a_stack0, uint32_t a_stack1) {{" not in texts[name]]
+    if MORE not in run(arguments.tool, image, "decompile", listed["aligned_giving"]):
+        problems.append("aligned_giving: the address of its arguments goes away, and the text does not say so")
     if not native:
-        return label, 0, []
+        return label, 0, problems
     called = {callee for text in texts.values() for callee in re.findall(r"\(\(\w+\(\*\)\([^()]*\)\)(\w+)\)\(", text)}
     source = directory / "text.c"
     source.write_text(program(texts, called - set(texts)), encoding="utf-8")
@@ -101,8 +110,7 @@ def check(arguments, native, results, level, imported, directory):
         run(*native, "-O1", "-w", "-fwrapv", "-fno-strict-aliasing", "-fsigned-char", *LOW, "-I", SUPPORT, source, "-o", source.with_suffix(""))
         lines = run(source.with_suffix("")).splitlines()
     except RuntimeError as error:
-        return label, 0, [f"the recovered text: {error}"]
-    problems = []
+        return label, 0, [*problems, f"the recovered text: {error}"]
     for name, rows in results.items():
         mine = [line for line in lines if line.split()[0] == name]
         if mine != rows:

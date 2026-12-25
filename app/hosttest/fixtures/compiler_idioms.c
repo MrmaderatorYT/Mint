@@ -33,6 +33,17 @@ EXPORT uint32_t globals(uint32_t a) { shared_counter += a; return private_table[
 // A transfer after the frame is gone, and one behind a condition.
 EXPORT uint32_t tail_after_frame(uint32_t a, uint32_t b) { return callee_two(callee_two(a, b) + 1, b); }
 
+// The target of this call takes ever new values. Nothing says what it is, but the text around it is whole.
+#define MIX(n) x = (x * y) ^ (z + n); y -= x >> n; z = z * (2 * n + 1) + (x & y)
+EXPORT uint32_t mixed_target(uint32_t a, uint32_t rounds) {
+    uintptr_t x = 1000, y = 77, z = 5;
+    while (rounds--) {
+        MIX(3); MIX(5); MIX(7); MIX(9); MIX(11); MIX(4); MIX(6); MIX(8); MIX(10); MIX(12);
+        a += ((uint32_t (*)(uint32_t))(x + y * z))(rounds);
+    }
+    return a;
+}
+
 // Labels taken by address land in relocations. They are not functions.
 EXPORT uint32_t threaded(const uint8_t *code, uint32_t a) {
     static const void *const labels[] = {&&stop, &&add, &&shift, &&flip};
@@ -53,6 +64,25 @@ EXPORT uint32_t around_removed(uint32_t a, uint32_t b) {
     uint32_t first = removes_two(a, 3);
     kept += removes_by_jump(first, b);
     return kept - first;
+}
+#endif
+
+// On x86-64 a compare and exchange clears the upper half of rax or leaves it alone. Nothing here reads it.
+#if defined(__x86_64__)
+#define TRY(p, old, new) __atomic_compare_exchange_n(p, old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+EXPORT uint32_t exchange_larger(uint32_t *p, uint32_t n) {
+    uint32_t old = __atomic_load_n(p, __ATOMIC_RELAXED);
+    while (old < n && !TRY(p, &old, n)) {}
+    return old;
+}
+EXPORT uint32_t exchange_often(uint32_t *p, uint32_t old, uint32_t count) {  // Nobody asks whether it was equal.
+    for (; count != 0; --count) TRY(p, &old, count);
+    return old;
+}
+EXPORT uint32_t exchange_after_call(uint32_t *p, uint32_t n) {  // The callee may leave anything in the upper half.
+    uint32_t old = callee_two(n, n);
+    while (!TRY(p, &old, old + n)) {}
+    return n;
 }
 #endif
 

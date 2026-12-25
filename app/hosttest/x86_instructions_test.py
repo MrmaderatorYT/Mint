@@ -20,7 +20,11 @@ SUPPORT = Path(__file__).resolve().parents[2] / "docs/user/mint_pseudo_c.h"
 SKIPPED = 77  # The exit code that ctest shows as "skipped".
 SLOT = 16  # Bytes for each operand and each result.
 SLOTS = 3
-WIDTHS = {"b": 1, "w": 2, "i": 4, "q": 8, "f": 4, "d": 8, "t": 10, "x": 16}
+# What a mark of a case asks of the processor, with an instruction that needs it.
+FEATURES = {"bmi": "blsi eax, ecx", "bmi2": "rorx eax, ecx, 3", "adx": "adcx eax, ecx", "movbe": "movbe eax, dword ptr [rdi]", "cx16": "cmpxchg16b xmmword ptr [rdi]"}
+# What a program that is translated for another processor gets wrong. Rosetta always writes the accumulator of cmpxchg.
+UNTRANSLATED = "real"
+WIDTHS = {"b": 1, "w": 2, "i": 4, "q": 8, "f": 4, "d": 8, "t": 10, "x": 16, "v": 16, "u": 16, "n": 16}
 INTEGERS = {bits: [0, 1, 2, 7, (1 << (bits - 1)) - 1, 1 << (bits - 1), (1 << (bits - 1)) + 1, (1 << bits) - 1, (1 << bits) - 2,
                    0x5a96c3e1f00d1234b7 & ((1 << bits) - 1), 0x80402010080402 & ((1 << bits) - 1), 33 & ((1 << bits) - 1)] for bits in (8, 16, 32, 64)}
 REAL = {name: sign << 79 | exponent << 64 | digits for name, sign, exponent, digits in (
@@ -35,8 +39,13 @@ VALUES = {
     "f": [0, 0x80000000, 0x3f800000, 0xbfc00000, 0x40490fdb, 0x3dcccccd, 0xc2c8fff3, 0x40200000, 0x4f000000, 0x5f000000, 1, 0x807fffff, 0x7f7fffff, 0x7f800000, 0xff800000, 0x7fc00000],
     "d": [0, 1 << 63, 0x3ff0000000000000, 0xbff8000000000000, 0x400921fb54442d18, 0x3fb999999999999a, 0xc0591ffe5c91d14e, 0x4004000000000000, 0x41e0000000000000, 0xc3e0000000000000,
           1, 0x800fffffffffffff, 0x7fefffffffffffff, 0x3e60000000000001, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000000],
-    "x": [0, (1 << 128) - 1, 0x0123456789abcdeffedcba9876543210, 0x80000000000000007fffffffffffffff, 1 << 64, 0xffffffff00000000ffffffff],
+    "x": [0, (1 << 128) - 1, 0x0123456789abcdeffedcba9876543210, 0x80000000000000007fffffffffffffff, 1 << 64, 0xffffffff00000000ffffffff,
+          0x7fff8000ffff00017f80ff01807f0100, 0x80008000800080007fff7fff7fff7fff, 0x5a96c3e1f00d1234b70f1e2d3c4b5a69],
 }
+# Vectors of four floats and of two doubles. Each number meets several others.
+VALUES["v"] = [sum(VALUES["f"][(n + step) % len(VALUES["f"])] << (lane * 32) for lane, step in enumerate((0, 5, 9, 14))) for n in range(len(VALUES["f"]))]
+VALUES["u"] = [sum(VALUES["d"][(n + step) % len(VALUES["d"])] << (lane * 64) for lane, step in enumerate((0, 7))) for n in range(len(VALUES["d"]))]
+LANES = {"v": ("f", 4), "u": ("d", 2), "n": ("i", 4)}
 
 
 def run(*command, check=True):
@@ -54,6 +63,7 @@ class Case:
         self.vague = "vague" in marks  # The interpreter meets bits that it does not know, although no result depends on them.
         self.open = "open" in marks  # The text says that a value is unknown.
         self.rounding = "rounding" in marks  # The function sets another rounding than the text shows, and that says so.
+        self.needs = set(marks) & {*FEATURES, UNTRANSLATED}
         self.inputs, self.outputs = inputs.split(), outputs.split()
         assert len(self.inputs) <= SLOTS and len(self.outputs) <= SLOTS, line
 
@@ -62,8 +72,9 @@ class Case:
         source, target, scratch = ("rdi", "rsi", "rbx") if wide else ("edi", "esi", "ebx")
         code = re.sub(r"\bin\b", source, re.sub(r"\bout\b", target, self.code))
         lines = [part.strip() for part in code.split(";") if part.strip()]
-        for register in ("ax", "bx", "cx", "dx"):  # `{ax}` is as wide as a pointer.
+        for register in ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp"):  # `{ax}` is as wide as a pointer.
             lines = [line.replace("{" + register + "}", ("r" if wide else "e") + register) for line in lines]
+        lines = [line.replace("{q}", "q" if wide else "d").replace("{word}", "8" if wide else "4") for line in lines]
         lines = [re.sub(r"\{(\w+)\}", lambda label: f"L{prefix}{self.name}_{label.group(1)}", line) for line in lines]
         # The caller finds nothing in eax: otherwise what is left there would be a result.
         enter, leave = [f"push {scratch}"], ["xor eax, eax", f"pop {scratch}", "ret"]
@@ -111,6 +122,7 @@ def runner(chosen, calls, setup=""):
             # Recovered 32-bit code keeps addresses in 32 bits.
             "int main(void) {\n  unsigned char *m = mmap((void *)0x50000000, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);\n"
             "  if (m != (unsigned char *)0x50000000) { perror(\"mmap\"); return 1; }\n"
+            "  setvbuf(stdout, 0, _IOLBF, 1 << 16);\n"  # After a crash the last line tells how far it came.
             "  for (unsigned n = 0; n < sizeof table / sizeof *table; ++n) {\n"
             f"    memset(m, 0, {size}); memcpy(m, table[n].data, {SLOT * SLOTS});\n"
             f"    printf(\"%s v p0 p{SLOT * SLOTS:x} = 0 \", names[table[n].index]); show(m); __asm__ volatile(\"fninit\");\n"
@@ -128,8 +140,13 @@ def is_nan(kind, value):
 def results(case, line):
     """What the row says about each result. The bits of a NaN are not modelled."""
     after = bytes.fromhex(line.split()[-1])[SLOT * SLOTS:]
-    values = [int.from_bytes(after[n * SLOT:n * SLOT + WIDTHS[kind]], "little") for n, kind in enumerate(case.outputs)]
-    return ["nan" if kind in "fdt" and is_nan(kind, value) else f"{value:#x}" for kind, value in zip(case.outputs, values)]
+    values = [(kind, int.from_bytes(after[n * SLOT:n * SLOT + WIDTHS[kind]], "little")) for n, kind in enumerate(case.outputs)]
+    parts = []
+    for kind, value in values:
+        lane, count = LANES.get(kind, (kind, 1))
+        bits = WIDTHS[lane] * 8
+        parts += [(lane, value >> (n * bits) & ((1 << bits) - 1)) for n in range(count)]
+    return ["nan" if kind in "fdt" and is_nan(kind, value) else f"{value:#x}" for kind, value in parts]
 
 
 def native_command(compiler):
@@ -138,6 +155,21 @@ def native_command(compiler):
     if sys.platform == "darwin" and subprocess.run(["arch", "-x86_64", "/usr/bin/true"], capture_output=True, check=False).returncode == 0:
         return [compiler, "-arch", "x86_64"]
     return None
+
+
+def missing_features(native, directory):
+    """The marks whose instruction this processor does not run."""
+    missing = set()
+    for name, code in FEATURES.items():
+        source = directory / f"has-{name}.c"
+        source.write_text('int main(void) { static __attribute__((aligned(16))) char at[16]; __asm__ volatile("' + code.replace("rdi", "%0") +
+                          '" : : "r"(at) : "rax", "rcx", "rdx", "rbx", "memory", "cc"); return 0; }', encoding="utf-8")
+        run(*native, "-w", "-masm=intel", source, "-o", source.with_suffix(""))
+        if subprocess.run([str(source.with_suffix(""))], capture_output=True, timeout=60, check=False).returncode != 0:
+            missing.add(name)
+    if sys.platform == "darwin" and run("sysctl", "-in", "hw.optional.arm64").strip() == "1":
+        missing.add(UNTRANSLATED)
+    return missing
 
 
 # Addresses stay below 4 GiB, and macOS keeps that range to itself unless the program says otherwise.
@@ -182,6 +214,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mint-x86-") as temporary:
         directory = args.keep or Path(temporary)
         directory.mkdir(parents=True, exist_ok=True)
+        missing = missing_features(native, directory)
+        left_out = [case for case in chosen if case.needs & missing]
+        chosen = [case for case in chosen if not case.needs & missing]
         # On the processor.
         underscore = "_" if sys.platform == "darwin" else ""
         (directory / "native.s").write_text(assembly(chosen, True, underscore, False), encoding="utf-8")
@@ -194,7 +229,8 @@ def main():
         expected = [(row.split()[0], results(by_name[row.split()[0]], row)) for row in rows]
         count = {case.name: sum(name == case.name for name, _ in expected) for case in chosen}
         # Every target has its own answer to a number that does not fit an integer, and the operation has none.
-        lowest = {case.name: {f"{1 << (WIDTHS[kind] * 8 - 1):#x}" for kind in case.outputs if kind in "wiq" and set(case.inputs) & set("fdt")} | {"nan"} for case in chosen}
+        lanes = {kind: LANES.get(kind, (kind, 1))[0] for kind in WIDTHS}
+        lowest = {case.name: {f"{1 << (WIDTHS[lanes[kind]] * 8 - 1):#x}" for kind in case.outputs if lanes[kind] in "wiq" and {lanes[kind] for kind in case.inputs} & set("fdt")} | {"nan"} for case in chosen}
         undefined = {case.name: count[case.name] if case.vague or case.rounding else sum(name == case.name and bool(lowest[name] & set(values)) for name, values in expected) for case in chosen}
 
         def one(wide):
@@ -241,6 +277,9 @@ def main():
         with ThreadPoolExecutor(2) as pool:
             for found in pool.map(one, (True, False)):
                 problems += found
+    for name in sorted(missing):
+        reason = "this is no real x86 processor" if name == UNTRANSLATED else f"this processor has no {name}"
+        print(f"{sum(name in case.needs for case in left_out)} instructions not checked, {reason}")
     print(f"{len(chosen)} instructions on {len(expected)} operands, {len(problems)} problems")
     print("\n".join(problems))
     return 1 if problems else 0

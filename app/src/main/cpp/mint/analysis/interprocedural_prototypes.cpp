@@ -5,6 +5,7 @@
 #include "mint/ir/dominance.h"
 #include "mint/ir/memory_analysis.h"
 #include "mint/ir/registers.h"
+#include "mint/ir/stack_analysis.h"
 #include "mint/ssa/path_conditions.h"
 
 #include <algorithm>
@@ -644,9 +645,10 @@ void Inference::entryStorage(Context& c) {
         for(const auto& phi:f.phis)if(!phi.dead && !lost[phi.dest] && !address(phi.dest) && std::any_of(phi.args.begin(),phi.args.end(),[&](SsaId id){return lost[id];}) &&
             std::all_of(phi.args.begin(),phi.args.end(),[&](SsaId id){return lost[id] || address(id);}))changed=lost[phi.dest]=true;
     }
+    const auto restoring=storesOfOldStack(f);
     for(const auto& phi:f.phis)if(!phi.dead && !lost[phi.dest] && !address(phi.dest))for(SsaId id:phi.args)keep(id);
     for(const auto& instruction:f.insns) {
-        if(instruction.dead)continue;
+        if(instruction.dead || restoring.count(static_cast<u32>(&instruction-f.insns.data())))continue;
         const bool memory=instruction.op==MintOp::kLoad || instruction.op==MintOp::kStore || instruction.op==MintOp::kVectorLoad || instruction.op==MintOp::kVectorStore;
         const bool moves=instruction.dest<f.values.size() && address(instruction.dest);
         for(unsigned operand=0;operand<3;++operand)if(!(memory && operand==0) && !moves)keep(instruction.use[operand]);

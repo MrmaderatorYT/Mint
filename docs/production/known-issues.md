@@ -167,6 +167,34 @@ Regressions: `removed_arguments`, `stack_room`, `callee_cleanup`, `x86_instructi
 `memory_effect_rules`, `memory_effect_oracle`, `switch_matrix`, `machine_execution`, `function_results`,
 `expression_reduction`, `string_addresses`, `call_signatures`.
 
+**BLK-37 is fixed in the development tree, and so are BLK-56 and BLK-57, which were found on the way.** The rules and
+their limits are in [the other x86 instructions](semantic-suite.md#the-other-x86-instructions).
+
+- **BLK-37.** The instructions that compilers write without special options have a model. 598 small cases run on 24,697
+  operands on the processor, in the interpreter and as recovered C with the same results. That covers string
+  instructions, flags, bit strings, BMI1, most of BMI2, `movbe`, `cmpxchg8b`, `cmpxchg16b` and the vector instructions up to
+  SSE4.2. What has no model is [listed](semantic-suite.md#instruction-inventory), AVX among it. `adcx` and `adox` were
+  not compared, because this processor does not have them. The 32-bit `main` of GCC shows its two parameters.
+- **BLK-56.** The four multiplications have a model, and functions with them give the results of their source.
+- **BLK-57.** A call without a proven target makes the status `partial`. Only a branch without one can hide code.
+
+Regressions: `x86_instructions`, `native_isa`, `floating_atomic_semantics`, `computed_transfers`, `indirect_flow`,
+`machine_execution`, `semantic_differential`, `compiler_idioms`, `stack_analysis`, `stack_room`, `isa_inventory`.
+
+**BLK-31 is corrected in the development tree and stays open, because one check is missing.** `cmpxchg` writes one of its
+two places: the destination when the values are equal, the accumulator when they are not. The 32-bit register that it does
+not write keeps its upper half, also with `lock` and for `cmpxchg8b`.
+
+- **What is missing.** The rule follows the Intel manual for the accumulator. For a register as the destination the text of
+  the manual is not clear, so the rule follows QEMU and Bochs. The cases for it in `x86_instructions` need an x86-64
+  processor. They have not run yet: Rosetta clears the upper half in every case, so they are left out on a Mac with
+  Apple silicon, and the output says so.
+- **Text.** Code that reads only the lower half is as short as before. A choice between two values that are equal, or whose
+  condition was already tested on the way, is not shown. This also shortened other code: of 14,446 functions of 14
+  libraries 1,397 have another text, and all texts together lost 61,039 characters. No status changed.
+
+Regressions: `floating_atomic_semantics`, `x86_instructions`, `expression_reduction`, `compiler_idioms`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -223,6 +251,9 @@ Regressions: `removed_arguments`, `stack_room`, `callee_cleanup`, `x86_instructi
 | BLK-53 | P3 · Pseudo-C strings, DECOMP-01 | In a library that starts at address zero a small number can also be an address in the table of names that the loader reads. Such a number was shown as a piece of a name: in a small test file `"ds_00"` instead of `0x3a0`. Found while fixing BLK-13. | Names that only the loader reads are never shown as strings, also in a file without section headers. |
 | BLK-54 | P1 · Large and variable frames on 32-bit Windows, ABI-03 | On 32-bit Windows a function with a frame of more than 4 KiB, and one that uses `alloca`, calls a helper that lowers its stack pointer: `__chkstk` or `_alloca_probe`. Mint did not know that, so every stack slot behind the call was off, and the parameters were read from wrong places. Found while fixing BLK-10, with a small C file. | The recovered functions give the same results as their source, with helpers that the file names and with those that it does not name. |
 | BLK-55 | P2 · Stack arguments on 32-bit x86, DECOMP-01 | An argument on the stack is shown as a read of the stack, `*(uint32_t*)((uintptr_t)v2_3 + 0)`, not as the value that was written there. The value is right. A string argument appears only in the line that stores it, and a format of `printf` does not show how many arguments follow. | The call shows the value itself when one store in front of it wrote the whole word. |
+| BLK-56 | P2 · AArch64 multiplications, ISA-02 | `umsubl`, `smsubl`, `umnegl` and `smnegl` had no model, so the pseudo-C stopped with `Instruction semantics are unmodeled`. Clang writes them for `x - (uint64_t)a * b` with 32-bit factors. Found in a comparison with another decompiler. | Functions with them give the same results as their source. |
+| BLK-57 | P2 · Status of a function with an unproven call, CFG-05 / DECOMP-01 | When the search for the targets of indirect calls ran out of its budget, the whole function got the status `budget-exhausted`, and the command line tool ended with an error. The text itself was complete: only the target of a call was open. Found in the same comparison. | The status is `partial` and names the call. A branch without a proven target still ends the text. |
+| BLK-58 | P2 · Arguments of unknown callees, ABI-03 | A parameter that goes on unchanged to a callee nobody knows is not shown as an argument, because no instruction writes it for the call. Clang for AArch64 makes a call with three arguments of `return (*f)(a + 1, b + 1, c) + 1;`, and the pseudo-C shows two. It says `Indirect call signature is unknown`, but not that a register still holds a parameter. Found in the same comparison. | The call shows the argument or says that there can be more. |
 
 ## Qualification gaps
 

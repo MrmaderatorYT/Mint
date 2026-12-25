@@ -158,7 +158,9 @@ The header names the parameters that the calls of the function show. Both come f
   register or the stack word at entry is used instead, and so is the integer type of the stack word. The type of a
   whole register is what its uses say, for example a pointer. Everything else has the type of its storage.
 - When something else can be a parameter too, the text says `This function can have more parameters than are shown.`
-  Hard-float ARM is one such case. Another one is a function that keeps the address of its stack arguments.
+  Hard-float ARM is one such case. Another one is a function that keeps the address of its stack arguments. Code of GCC
+  that aligns the stack pointer, such as every 32-bit `main`, keeps that address only to find the old stack pointer
+  again. That does not count.
 - A stack argument is an expression of its parameter as long as every access to these bytes is known. Otherwise the
   body writes it to memory first and reads it there.
 - A variadic function has its named parameters and an ellipsis.

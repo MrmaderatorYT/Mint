@@ -22,6 +22,7 @@ public:
             if (f_.values[id].def == SsaDef::kConstant && f_.values[id].storage.isConstant())
                 constants_.emplace(std::make_pair(f_.values[id].storage.offset, f_.values[id].storage.size), id);
         numbers_ = std::any_of(f_.insns.begin(), f_.insns.end(), [](const SsaInsn& insn) { return comparesNumbers(insn.op); });
+        lookAtBits();
     }
 
     Address run() {
@@ -30,11 +31,19 @@ public:
         for (unsigned pass = 0; pass < 6; ++pass) {
             bool changed = false;
             for (size_t index = 0; index < f_.insns.size(); ++index) {
-                if (f_.insns[index].dead || f_.insns[index].dest == kNoValue) continue;
-                for (unsigned step = 0; step < 8 && reduce(f_.insns[index]); ++step) changed = true;
+                SsaInsn& insn = f_.insns[index];
+                if (insn.dead || insn.dest == kNoValue) continue;
+                if (!hasSideEffect(insn.op)) for (SsaId& use : insn.use) changed |= settle(use, insn.block);
+                for (unsigned step = 0; step < 8 && reduce(insn); ++step) changed = true;
+            }
+            for (SsaPhi& phi : f_.phis) {
+                const auto& from = f_.blocks[phi.block].predecessors;
+                for (size_t edge = 0; edge < phi.args.size() && edge < from.size(); ++edge) changed |= settle(phi.args[edge], from[edge], phi.block);
             }
             if (!changed) break;
         }
+        for (auto& [index, value] : f_.returnValues) settle(value, f_.insns[index].block);
+        for (auto& entry : f_.abiReturnValues) settle(entry.value, f_.insns[entry.instruction].block);
         return rounded;
     }
 
@@ -108,21 +117,28 @@ private:
     /// The bits that can be set, as a mask.
     u64 possible(SsaId id, unsigned depth = 0) const {
         id = source(id);
-        const u64 all = mask(width(id));
         u64 value = 0;
         if (constant(id, &value)) return value;
+        const u64 all = id < possible_.size() ? possible_[id] : mask(width(id));
         const SsaInsn* insn = def(id);
         if (!insn || depth > 6 || width(id) > 8) return all;
-        const auto of = [&](unsigned slot) { return possible(insn->use[slot], depth + 1); };
-        switch (insn->op) {
+        return all & produced(*insn, width(id), [&](unsigned slot) { return possible(insn->use[slot], depth + 1); });
+    }
+    /// The same for the result of an instruction. `of` tells it for its operands.
+    template <typename Operand>
+    u64 produced(const SsaInsn& insn, u8 size, const Operand& of) const {
+        const u64 all = mask(size);
+        u64 value = 0;
+        switch (insn.op) {
+            case MintOp::kCopy: return width(insn.use[0]) == size ? of(0) : all;
             case MintOp::kZeroExt: case MintOp::kTrunc: return all & of(0);
             case MintOp::kAnd: return of(0) & of(1);
             case MintOp::kOr: case MintOp::kXor: return of(0) | of(1);
             case MintOp::kSelect: return of(1) | of(2);
             case MintOp::kShl:
-                return constant(insn->use[1], &value) ? all & of(0) << value % (unsigned(width(id)) * 8) : all;
+                return constant(insn.use[1], &value) ? all & of(0) << value % (unsigned(size) * 8) : all;
             case MintOp::kShrU: {
-                if (constant(insn->use[1], &value)) return of(0) >> value % (unsigned(width(id)) * 8);
+                if (constant(insn.use[1], &value)) return of(0) >> value % (unsigned(size) * 8);
                 const u64 before = of(0);  // Whatever moves down stays below the highest one.
                 return before == 0 ? 0 : ~u64{0} >> __builtin_clzll(before);
             }
@@ -133,6 +149,40 @@ private:
                 return 1;
             default: return all;
         }
+    }
+    /// Finds the bits of all values together, because they feed each other around a loop. It starts with none. No
+    /// later change of an instruction changes them.
+    void lookAtBits() {
+        const auto whole = [&](SsaId id) { return width(id) > 8 ? ~u64{0} : mask(width(id)); };
+        const auto found = [&](SsaId id) { return id < possible_.size() ? possible_[id] : ~u64{0}; };
+        const auto open = [&](SsaId id) { return id < possible_.size() && width(id) <= 8 && !marked(pinned_, id); };
+        possible_.resize(f_.values.size());
+        for (SsaId id = 0; id < f_.values.size(); ++id) {
+            u64 value = 0;
+            possible_[id] = constant(id, &value) ? value : whole(id);
+        }
+        for (const SsaPhi& phi : f_.phis) if (open(phi.dest)) possible_[phi.dest] = 0;
+        for (const SsaInsn& insn : f_.insns) if (open(insn.dest)) possible_[insn.dest] = 0;
+        bool changed = true;
+        for (unsigned round = 0; changed && round < 16; ++round) {
+            changed = false;
+            const auto grow = [&](SsaId id, u64 bits, bool widen) {
+                if ((bits & ~possible_[id]) == 0) return;
+                possible_[id] = widen ? whole(id) : possible_[id] | bits;
+                changed = true;
+            };
+            for (const SsaBlock& block : f_.blocks) {
+                for (u32 index : block.phis) {
+                    const SsaPhi& phi = f_.phis[index];
+                    if (open(phi.dest)) for (SsaId id : phi.args) grow(phi.dest, found(id), round >= 4);  // A shift in a loop adds bits one by one.
+                }
+                for (u32 index = block.firstInsn; index < block.firstInsn + block.insnCount; ++index) {
+                    const SsaInsn& insn = f_.insns[index];
+                    if (open(insn.dest)) grow(insn.dest, produced(insn, width(insn.dest), [&](unsigned slot) { return found(insn.use[slot]); }), false);
+                }
+            }
+        }
+        if (changed) for (SsaId id = 0; id < f_.values.size(); ++id) if (f_.values[id].def != SsaDef::kConstant) possible_[id] = whole(id);
     }
     /// An upper bound on the number of low bits that can be set.
     unsigned bits(SsaId id) const {
@@ -164,6 +214,70 @@ private:
             case MintOp::kLessEqS: return set(insn, MintOp::kLessS, test.use[1], test.use[0]);
             default: return false;
         }
+    }
+
+    // ------------------------------------------------------------ choices that make no difference
+
+    /// The value begins with `low`.
+    bool begins(SsaId id, SsaId low) const {
+        u64 whole = 0, start = 0;
+        if (constant(id, &whole) && constant(low, &start)) return width(id) >= width(low) && (whole & mask(width(low))) == start;
+        if (same(id, low)) return true;
+        const SsaInsn *wide = def(id), *part = def(low, MintOp::kTrunc);
+        return (wide && (wide->op == MintOp::kZeroExt || wide->op == MintOp::kSignExt) && same(wide->use[0], low)) || (part && same(part->use[0], id));
+    }
+    /// Where the condition holds, `a` and `b` have the same `size` low bytes. So it does not matter which one is
+    /// chosen. A compare and exchange leaves such a choice behind.
+    bool agree(SsaId condition, SsaId a, SsaId b, u8 size) const {
+        const SsaInsn* equal = def(condition, MintOp::kEqual);
+        if (!equal) return false;
+        const SsaId x = equal->use[0], y = equal->use[1];
+        if (width(x) == 0 || width(x) > 8 || ((possible(a) | possible(b)) & mask(size) & ~mask(width(x))) != 0) return false;
+        return (begins(a, x) && begins(b, y)) || (begins(a, y) && begins(b, x));
+    }
+
+    /// 1 if `condition` holds where `known` is `truth`, 0 if it does not, and -1 if that says nothing about it.
+    int follows(SsaId condition, SsaId known, bool truth) const {
+        if (same(condition, known)) return truth;
+        const SsaInsn *a = def(condition), *b = def(known);
+        if (!a || !b || !comparison(a->op)) return -1;
+        const auto matches = [&](const SsaInsn& test) {
+            const bool either = test.op == MintOp::kEqual || test.op == MintOp::kNotEqual;
+            return test.op == b->op && ((same(test.use[0], b->use[0]) && same(test.use[1], b->use[1])) ||
+                                        (either && same(test.use[0], b->use[1]) && same(test.use[1], b->use[0])));
+        };
+        if (matches(*a)) return truth;
+        SsaInsn opposite = *a;
+        return invert(opposite, *a) && matches(opposite) ? !truth : -1;
+    }
+    /// The same for what the way to `block` has tested, and with `next` the edge from there to that block.
+    int decided(SsaId condition, u32 block, u32 next) const {
+        for (unsigned step = 0; step < 8; ++step) {
+            const SsaBlock& at = f_.blocks[block];
+            const bool thrown = std::any_of(at.exceptionSuccessors.begin(), at.exceptionSuccessors.end(), [&](const auto& edge) { return edge.target == next; });
+            if (next != kNoValue && !thrown && at.insnCount != 0 && at.successors.size() == 2 && at.successors[0] != at.successors[1] &&
+                (at.successors[0] == next || at.successors[1] == next)) {
+                const SsaInsn& end = f_.insns[at.firstInsn + at.insnCount - 1];
+                const int found = end.op == MintOp::kCondBranch ? follows(condition, end.use[0], at.successors[0] == next) : -1;
+                if (found >= 0) return found;
+            }
+            if (at.predecessors.size() != 1) return -1;
+            next = block;
+            block = at.predecessors[0];
+        }
+        return -1;
+    }
+    /// Takes the side of a choice whose condition was tested on the way here.
+    bool settle(SsaId& id, u32 block, u32 next = kNoValue) const {
+        bool changed = false;
+        for (unsigned depth = 0; depth < 4; ++depth) {
+            const SsaInsn* choice = def(id, MintOp::kSelect);
+            const int found = choice ? decided(choice->use[0], block, next) : -1;
+            if (found < 0) break;
+            id = choice->use[found ? 1 : 2];
+            changed = true;
+        }
+        return changed;
     }
 
     // ------------------------------------------------------------ the registers of the x87
@@ -460,6 +574,7 @@ private:
                 if (is(a, 0) || is(b, 0)) return copy(insn, literal(0, size));
                 for (const auto& [kept, of] : {std::make_pair(b, a), std::make_pair(a, b)}) {
                     if (!constant(kept, &value)) continue;
+                    if ((possible(of) & value) == 0) return copy(insn, literal(0, size));
                     if ((possible(of) & ~value) == 0) return copy(insn, of);
                     const SsaInsn* parts = def(of, MintOp::kOr);
                     if (parts == nullptr) parts = def(of, MintOp::kXor);
@@ -474,6 +589,7 @@ private:
                 return joined(insn, a, b, MintOp::kEqual, MintOp::kLessU, MintOp::kLessEqU, MintOp::kLessS, MintOp::kLessEqS);
             case MintOp::kSelect: {
                 if (same(b, insn.use[2])) return copy(insn, b);
+                if (agree(a, b, insn.use[2], size)) return copy(insn, insn.use[2]);
                 if (!is(b, 1) || !is(insn.use[2], 0) || bits(a) > 1) return false;
                 return size == width(a) ? copy(insn, a) : size > width(a) && set(insn, MintOp::kZeroExt, a);
             }
@@ -522,6 +638,7 @@ private:
                 // A register field write: only one half reaches the bits that are kept.
                 if (clear(inner->use[0], size)) return set(insn, MintOp::kTrunc, inner->use[1]);
                 return clear(inner->use[1], size) && set(insn, MintOp::kTrunc, inner->use[0]);
+            case MintOp::kSelect: return agree(inner->use[0], inner->use[1], inner->use[2], size) && set(insn, MintOp::kTrunc, inner->use[2]);
             case MintOp::kShrU:
                 return size == 1 && is(inner->use[1], unsigned(width(a)) * 8 - 1) &&
                        set(insn, MintOp::kLessS, inner->use[0], literal(0, width(a)));
@@ -605,6 +722,7 @@ private:
     const FixedWord& fixed_;
     const StoredValue& stored_;
     std::map<std::pair<u64, u8>, SsaId> constants_;
+    std::vector<u64> possible_;  // The bits that can be set in each value.
     bool numbers_ = false;  // The function compares floating-point numbers.
 };
 

@@ -359,4 +359,96 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bo
     return Status::success();
 }
 
+std::set<u32> storesOfOldStack(const SsaFunction& function) {
+    std::set<u32> found;
+    if (function.arch != Arch::kX86_32 && function.arch != Arch::kX86_64) return found;
+    const u8 word = function.arch == Arch::kX86_32 ? 4 : 8;
+    const auto& values = function.values;
+    const auto definition = [&](SsaId id) {
+        return id < values.size() && values[id].def == SsaDef::kInsn && values[id].defIndex < function.insns.size() ? &function.insns[values[id].defIndex] : nullptr;
+    };
+    const auto literal = [&](SsaId id, i64* out) {
+        if (id >= values.size() || values[id].def != SsaDef::kConstant || values[id].storage.size > 8) return false;
+        *out = values[id].storage.size == 4 ? static_cast<i32>(values[id].storage.offset) : static_cast<i64>(values[id].storage.offset);
+        return true;
+    };
+    // True when `insn` only moves its operand `from`, by a distance that is known.
+    const auto moves = [&](const SsaInsn& insn, unsigned from, i64* by) {
+        *by = 0;
+        if (insn.op == MintOp::kCopy) return from == 0;
+        if (from > 1 || (insn.op != MintOp::kAdd && (insn.op != MintOp::kSub || from != 0)) || !literal(insn.use[1 - from], by)) return false;
+        if (insn.op == MintOp::kSub) *by = -*by;
+        return true;
+    };
+    // What an address is counted from, and how far away it is.
+    const auto origin = [&](SsaId id, i64* offset) {
+        *offset = 0;
+        for (unsigned step = 0; step < 256; ++step) {
+            const SsaInsn* insn = definition(id);
+            i64 by = 0;
+            const unsigned from = insn != nullptr && insn->op == MintOp::kAdd && literal(insn->use[0], &by) ? 1 : 0;
+            if (insn == nullptr || !moves(*insn, from, &by) || !addSigned(*offset, by, offset)) break;
+            id = insn->use[from];
+        }
+        return id;
+    };
+    const auto entry = [&](SsaId id) { return id < values.size() && values[id].def == SsaDef::kEntry && values[id].storage == Varnode::reg(x86::kRsp, word); };
+    const auto aligned = [&](SsaId id) {
+        const SsaInsn* insn = definition(id);
+        i64 unused = 0;
+        return insn != nullptr && insn->op == MintOp::kAnd && (entry(origin(insn->use[0], &unused)) || entry(origin(insn->use[1], &unused)));
+    };
+    struct Kept { u32 instruction; SsaId frame; i64 offset; };
+    std::vector<Kept> stores;
+    for (u32 n = 0; n < function.insns.size(); ++n) {
+        const SsaInsn& insn = function.insns[n];
+        i64 offset = 0;
+        if (insn.dead || insn.op != MintOp::kStore || !entry(origin(insn.use[1], &offset)) || offset != word || values[insn.use[1]].storage.size != word) continue;
+        const SsaId frame = origin(insn.use[0], &offset);
+        if (aligned(frame)) stores.push_back({n, frame, offset});
+    }
+    if (stores.empty()) return found;
+
+    std::vector<std::vector<std::pair<u32, unsigned>>> uses(values.size());
+    std::vector<bool> joined(values.size());
+    for (u32 n = 0; n < function.insns.size(); ++n) {
+        const SsaInsn& insn = function.insns[n];
+        for (unsigned slot = 0; slot < 3 && !insn.dead; ++slot) if (insn.use[slot] < values.size()) uses[insn.use[slot]].push_back({n, slot});
+        for (const SsaId id : insn.callInputs) if (id < values.size()) joined[id] = true;
+    }
+    for (const auto& phi : function.phis) for (const SsaId id : phi.args) if (!phi.dead && id < values.size()) joined[id] = true;
+    for (const auto& result : function.returnValues) if (result.second < values.size()) joined[result.second] = true;
+    for (const auto& result : function.abiReturnValues) if (result.value < values.size()) joined[result.value] = true;
+    // The return address lies in front of the first argument. Nothing else is read through the value.
+    const auto onlyStack = [&](SsaId loaded) {
+        std::vector<std::pair<SsaId, i64>> open{{loaded, 0}};
+        std::set<SsaId> seen;
+        while (!open.empty()) {
+            const auto [id, offset] = open.back();
+            open.pop_back();
+            if (id >= values.size() || !seen.insert(id).second) continue;
+            if (joined[id] && values[id].storage != Varnode::reg(x86::kRsp, word)) return false;
+            for (const auto& [n, slot] : uses[id]) {
+                i64 by = 0;
+                if (moves(function.insns[n], slot, &by)) open.push_back({function.insns[n].dest, offset + by});
+                else if (function.insns[n].op != MintOp::kLoad || slot != 0 || offset != -i64{word}) return false;
+            }
+        }
+        return true;
+    };
+    for (const Kept& store : stores) {
+        bool only = true, read = false;
+        for (const SsaInsn& insn : function.insns) {
+            i64 offset = 0;
+            if (insn.dead || !isLoad(insn.op) || !only || origin(insn.use[0], &offset) != store.frame) continue;
+            const u8 width = insn.dest < values.size() ? values[insn.dest].storage.size : u8{0};
+            if (offset >= store.offset + word || store.offset >= offset + width) continue;
+            read = true;
+            only = insn.op == MintOp::kLoad && offset == store.offset && width == word && onlyStack(insn.dest);
+        }
+        if (only && read) found.insert(store.instruction);
+    }
+    return found;
+}
+
 }  // namespace mint

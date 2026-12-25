@@ -78,6 +78,28 @@ What the text takes for granted:
 compares all results. On a Mac with an Apple processor Rosetta takes the place of the processor. It rounds a few results
 of `fsqrt` and `fdiv` wrongly in the last digit, so `float80_arithmetic` compares the arithmetic with exact numbers.
 
+## The other x86 instructions
+
+Sources: `ir/lifter_x86.cpp`, `ir/lifter_x86_rest.cpp`. Suites: `x86_instructions`, `native_isa`,
+`floating_atomic_semantics`, `computed_transfers`, `isa_inventory`.
+
+The list of `x86_instructions` holds one or more cases for each instruction that has no plain arithmetic: frames, string
+instructions, flags as a word, bit strings, rotates through the carry, counted jumps, wide exchanges, BMI, and the
+vector instructions of SSE to SSE4.2. Every case runs on the processor, in the interpreter and as recovered C, from
+32-bit and from 64-bit code. An instruction that the processor does not know is left out, and the output says so.
+
+- A string instruction with `rep` is a loop of one step. The test in front of it is left out when the same block puts
+  a number other than zero into the counter.
+- The direction flag is clear when a function starts and behind a call. Behind `std` the steps go down. Where two ways
+  disagree, the text asks the flag.
+- `pushf` stores the flags of the program. The bits that belong to the system are unknown.
+- `lock cmpxchg8b` is one atomic operation on eight bytes. `cmpxchg16b` is modelled only without `lock`, because the IR has
+  no atomic operation on 16 bytes.
+- `prefetch` leaves nothing in the text, and `movnti` and its kin are plain stores.
+- `cmpxchg` writes the destination or the accumulator, never both. In 64-bit code the 32-bit register that is not
+  written keeps its upper half. The cases with the mark `real` check it. Rosetta gets them wrong, so they are left out
+  on a Mac with Apple silicon, and the output says so.
+
 ## Lifted code against its source
 
 `machine_execution` compiles the same two fixtures for all seven modes and big-endian AArch64 at `O0` and `O2`, runs the lifted
@@ -107,4 +129,4 @@ Not supported, always an explicit intrinsic:
 | --- | --- |
 | ARM, Thumb | exclusive accesses, `clrex`, `dmb`; NEON floating-point vector arithmetic, which flushes subnormals; `vnmls` in some forms |
 | RISC-V | the V extension and `vlenb`; `lr`, `sc`; integer to float conversions with a fixed rounding mode other than nearest |
-| x86 | the x87 instructions that save or load the whole unit, and decimal numbers |
+| x86 | AVX, AVX2, AVX-512 and FMA; MMX; the approximations `rcp*` and `rsqrt*`; AES, SHA, `pclmulqdq`, `crc32`, `pdep`, `pext`; the text comparisons of SSE4.2, `mpsadbw`, `phminposuw`, `maskmovdqu`; `lock` with `adc`, `sbb`, `neg` or `cmpxchg16b`; transactions; `cpuid`, `rdtsc`, `rdrand`, `xgetbv`, `ldmxcsr`, `stmxcsr`; system calls and other instructions for the system; decimal numbers; the x87 instructions that save or load the whole unit; `enter` with a level; 16-bit double shifts by an unknown number |

@@ -79,6 +79,9 @@ private:
     /// The others would give the same again, so the result is that of a sweep over all of them.
     template<class Next> bool sweep(const Next& next);
     void collectUsers();
+    /// Marks what the transfers of the function get their targets from. Nothing asks for the other values.
+    void collectNeeded();
+    std::vector<u8> needed_;
     std::vector<u32> firstUser_;std::vector<SsaId> users_;  // The values computed from value n: users_[firstUser_[n]] up to firstUser_[n+1].
     std::vector<u8> stale_,slides_;
     /// Of a set with more values than fit the smallest ones stay. A loop that counts down has a smaller one each
@@ -90,7 +93,7 @@ private:
         if(slides_[id]>=kMostSlides)return true;
         ++slides_[id];return false;
     }
-    void touch(SsaId id){for(u32 n=firstUser_[id];n<firstUser_[id+1];++n)stale_[users_[n]]=1;}
+    void touch(SsaId id){for(u32 n=firstUser_[id];n<firstUser_[id+1];++n)stale_[users_[n]]=needed_[users_[n]];}
     Fact operation(const SsaInsn& instruction,u8 width);
     bool readOnly(Address at,u8 width,u64* output,bool* relocated);
 };
@@ -186,7 +189,23 @@ void Recovery::collectUsers(){
     users_.resize(firstUser_.back());
     std::vector<u32> next(firstUser_.begin(),firstUser_.end()-1);
     each([&](SsaId from,SsaId to){users_[next[from]++]=to;});
-    stale_.assign(facts_.size(),1);slides_.assign(facts_.size(),0);
+    collectNeeded();
+    stale_=needed_;slides_.assign(facts_.size(),0);
+}
+void Recovery::collectNeeded(){
+    needed_.assign(facts_.size(),0);
+    std::vector<SsaId> open;
+    const auto need=[&](SsaId id){if(id<needed_.size() && !needed_[id]){needed_[id]=1;open.push_back(id);}};
+    for(const auto& instruction:f_.insns){
+        if(instruction.dead)continue;
+        if(instruction.op==MintOp::kBranchInd || instruction.op==MintOp::kCallInd)need(instruction.use[0]);
+        if(instruction.op==MintOp::kCondBranch)need(instruction.use[1]);
+    }
+    while(!open.empty()){
+        const auto& value=f_.values[open.back()];open.pop_back();
+        if(value.def==SsaDef::kPhi && value.defIndex<f_.phis.size())for(SsaId argument:f_.phis[value.defIndex].args)need(argument);
+        if(value.def==SsaDef::kInsn && value.defIndex<f_.insns.size())for(SsaId operand:f_.insns[value.defIndex].use)need(operand);
+    }
 }
 template<class Next> bool Recovery::sweep(const Next& next){
     bool changed=false;
@@ -211,7 +230,7 @@ Status Recovery::run(IndirectFlowReport* output){
     // A seedless cyclic component is not a proven empty set. Promote bottom to
     // unknown, then propagate it into mixed known/unknown phi paths.
     bool seededUnknown=false;
-    if(report.converged)for(SsaId id=0;id<facts_.size();++id)if(facts_[id].bottom()){facts_[id].unknown=true;seededUnknown=true;touch(id);}
+    if(report.converged)for(SsaId id=0;id<facts_.size();++id)if(needed_[id] && facts_[id].bottom()){facts_[id].unknown=true;seededUnknown=true;touch(id);}
     if(seededUnknown){
         changed=true;
         while(changed && report.iterations<o_.maxIterations){

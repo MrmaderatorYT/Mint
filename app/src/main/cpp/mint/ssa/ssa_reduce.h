@@ -17,11 +17,11 @@ using StoredValue = std::function<SsaId(u32 instruction)>;
 
 /// Rewrites pure instructions into shorter ones that compute the same bits, for display only.
 ///
-/// Every value keeps its number, its definition and its bits. An instruction may only start to
-/// read operands of its own operands, which dominate it already, or a constant. A redundant one
-/// becomes a copy, and so does the read of a word that `fixed` knows. Other loads, stores, calls
-/// and every other effect stay as they are. The function it returns no longer has consistent use
-/// counts: call countUses() after it.
+/// Every value keeps its number, its definition and its bits. An instruction, a phi and a return may
+/// only start to read operands of their own operands, which dominate them already, or a constant. A
+/// redundant instruction becomes a copy, and so does the read of a word that `fixed` knows. Other
+/// loads, stores, calls and every other effect stay as they are. The function it returns no longer
+/// has consistent use counts: call countUses() after it.
 ///
 /// `pinned` marks values the user named or typed: they are never looked through. `stored` only tells how the
 /// x87 rounds, because its control word goes through memory.

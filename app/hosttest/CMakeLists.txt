@@ -339,8 +339,9 @@ add_test(NAME expression_reduction_c COMMAND ${CMAKE_COMMAND}
     -DCASES=expression-reduction-cases
     -DSUPPORT=${CMAKE_CURRENT_LIST_DIR}/../../docs/user
     # Random code compares values with themselves and may not read a parameter. Conditions are joined as the
-    # processor joins them, bit by bit.
-    "-DALLOWED_WARNINGS=-Wno-bitwise-instead-of-logical$<SEMICOLON>-Wno-tautological-compare$<SEMICOLON>-Wno-tautological-constant-compare$<SEMICOLON>-Wno-unused-parameter$<SEMICOLON>-Wno-type-limits"
+    # processor joins them, bit by bit. A condition that chooses between two empty ways is not written, but what
+    # was computed for it is.
+    "-DALLOWED_WARNINGS=-Wno-unused-but-set-variable$<SEMICOLON>-Wno-bitwise-instead-of-logical$<SEMICOLON>-Wno-tautological-compare$<SEMICOLON>-Wno-tautological-constant-compare$<SEMICOLON>-Wno-unused-parameter$<SEMICOLON>-Wno-type-limits"
     -P ${CMAKE_CURRENT_LIST_DIR}/optimization_soundness_c_test.cmake)
 set_tests_properties(expression_reduction_c PROPERTIES TIMEOUT 180 LABELS prod006)
 add_test(NAME source_navigation COMMAND mint_source_navigation_test)

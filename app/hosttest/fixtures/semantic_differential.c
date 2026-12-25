@@ -183,6 +183,15 @@ EXPORT uint32_t wide_compare(uint64_t a, uint64_t b) {
     return (uint32_t)(x < y) | (uint32_t)(x == y) << 1;
 }
 #endif
+// Products of two 32-bit numbers that are subtracted, or that change their sign.
+EXPORT uint64_t long_products(uint64_t a, uint64_t b) {
+    uint64_t rest = a - (uint64_t)(uint32_t)b * (uint32_t)(a >> 32);
+    return rest ^ (0 - (uint64_t)(uint32_t)a * (uint32_t)(b >> 32));
+}
+EXPORT uint64_t long_signed_products(uint64_t a, uint64_t b) {
+    uint64_t rest = a - (uint64_t)((int64_t)(int32_t)b * (int32_t)(a >> 32));
+    return rest ^ (0 - (uint64_t)((int64_t)(int32_t)a * (int32_t)(b >> 32)));
+}
 EXPORT uint64_t divide_wide(uint64_t a, uint64_t b) {
     if (b == 0 || ((int64_t)b == -1)) return 5;
     return a / b + a % b * 3 + (uint64_t)((int64_t)a / (int64_t)b) + (uint64_t)((int64_t)a % (int64_t)b) * 5;

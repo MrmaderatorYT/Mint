@@ -244,7 +244,7 @@
   },
   "stack_room": {
    "kind": "recovered-c",
-   "proof": "builds functions with large and variable frames for 32-bit Windows, with six variants of the helper that makes room for them, and runs the recovered functions beside the source"
+   "proof": "builds functions with large and variable frames for 32-bit Windows, with six variants of the helper that makes room for them, and functions that align their stack pointer as GCC does. It runs the recovered functions beside the source"
   }
  },
  "classes": [
@@ -620,6 +620,11 @@
    "elf64_production_semantics_x86_64",
    "native_isa"
   ],
+  "app/src/main/cpp/mint/ir/lifter_x86_rest.cpp": [
+   "x86_instructions",
+   "native_isa",
+   "floating_atomic_semantics"
+  ],
   "app/src/main/cpp/mint/ir/lifter_x87.cpp": [
    "x86_instructions",
    "floating_atomic_semantics"
@@ -648,7 +653,8 @@
   "app/src/main/cpp/mint/ir/stack_analysis.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
-   "stack_analysis"
+   "stack_analysis",
+   "stack_room"
   ],
   "app/src/main/cpp/mint/ir/storage.cpp": [
    "semantic_differential",

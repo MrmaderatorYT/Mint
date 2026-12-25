@@ -5,23 +5,15 @@
 // conditional branches. Unsupported SIMD/string/privileged instructions remain
 // explicit intrinsics, so a partial lift is visible rather than silently wrong.
 
-#include "mint/ir/lifter_internal.h"
+#include "mint/ir/lifter_x86_internal.h"
 
 #include <algorithm>
 #include <array>
 #include <string>
 #include <capstone/x86.h>
 
-#include "mint/ir/registers.h"
-
 namespace mint {
-namespace {
-
-struct Operand {
-    Varnode value;
-    Varnode address;
-    bool memory = false;
-};
+namespace x86lift {
 
 Varnode zero(u8 size) { return Varnode::constant(0, size); }
 
@@ -31,12 +23,19 @@ Varnode logicalNot(IrBuilder& builder, const Varnode& value) {
     return builder.binary(MintOp::kEqual, value, zero(value.size));
 }
 
+u8 wordSize(IrBuilder& builder) {return builder.function()->arch==Arch::kX86_32?4:8;}
+
+}  // namespace x86lift
+
+using namespace x86lift;
+
+namespace {
+
 u64 truncateToWidth(u64 value, u8 size) {
     if (size == 0 || size >= 8) return value;
     return value & ((u64(1) << (unsigned(size) * 8)) - 1);
 }
 
-u8 wordSize(IrBuilder& builder) {return builder.function()->arch==Arch::kX86_32?4:8;}
 Varnode registerView(unsigned capstoneRegister, u8 operandSize,IrBuilder& builder) {
     Varnode value = registerFromCapstone(builder.function()->arch, capstoneRegister);
     // Capstone names scalar XMM operands with XMM registers, whose architectural
@@ -84,7 +83,7 @@ Varnode effectiveAddress(const cs_insn& insn, const cs_x86_op& operand,
     return address;
 }
 
-namespace {
+namespace x86lift {
 
 Operand readOperand(const cs_insn& insn, const cs_x86_op& operand, IrBuilder& builder) {
     Operand result;
@@ -150,6 +149,10 @@ void writeGpr(u64 offset, const Varnode& value, IrBuilder& builder) {
 }
 
 Varnode flag(u64 offset) { return Varnode::reg(offset, 1); }
+
+}  // namespace x86lift
+
+namespace {
 
 Varnode conditionForId(u16 id, IrBuilder& builder) {
     if (id == X86_INS_JE) return flag(x86::kFlagZf);
@@ -243,8 +246,11 @@ bool isConditionalJump(u16 id) {
     }
 }
 
-void setCommonFlags(IrBuilder& builder, const Varnode& result,
-                    const Varnode& preserve = Varnode::invalid()) {
+}  // namespace
+
+namespace x86lift {
+
+void setCommonFlags(IrBuilder& builder, const Varnode& result, const Varnode& preserve) {
     const auto write = [&](u64 offset, const Varnode& value) {
         const Varnode destination = flag(offset);
         if (preserve.valid()) builder.emit(MintOp::kSelect, destination, preserve, destination, value);
@@ -280,9 +286,13 @@ Varnode bitAt(IrBuilder& builder, const Varnode& value, const Varnode& index) {
                                          Varnode::constant(1, value.size)), 1, false);
 }
 
-Varnode topBit(IrBuilder& builder, const Varnode& value, unsigned below = 0) {
+Varnode topBit(IrBuilder& builder, const Varnode& value, unsigned below) {
     return bitAt(builder, value, Varnode::constant(unsigned(value.size) * 8 - 1 - below, 1));
 }
+
+}  // namespace x86lift
+
+namespace {
 
 /// `carry` is the last bit shifted out, `overflow` is defined for a count of one only.
 /// Either may be invalid, which records an unknown value.
@@ -297,6 +307,16 @@ void setShiftFlags(IrBuilder& builder, const Varnode& result, const Varnode& cou
     writeCountedFlag(builder, x86::kFlagCf, preserve, carry);
     writeCountedFlag(builder, x86::kFlagOf, preserve,
                      count.isConstant() && count.offset == 1 ? overflow : Varnode::invalid());
+}
+
+/// A compare and exchange writes only one of its two places. That is no write of the old value to the other one:
+/// a 32-bit register of 64-bit code loses its upper half with every write.
+bool staysWhole(const cs_x86_op& operand, IrBuilder& builder) {
+    return operand.type == X86_OP_REG && operand.size == 4 && wordSize(builder) == 8 && !builder.asRelease09();
+}
+void keepWhole(const cs_x86_op& operand, const Varnode& kept, const Varnode& value, IrBuilder& builder) {
+    const Varnode whole = Varnode::reg(registerView(operand.reg, 4, builder).offset, 8);
+    builder.emit(MintOp::kSelect, whole, kept, whole, builder.resize(value, 8, false));
 }
 
 /// CF and OF after a multiply say whether the full product needs its upper half. The
@@ -314,9 +334,11 @@ Varnode signedProductOverflows(IrBuilder& builder, const Varnode& a, const Varno
                           builder.binary(MintOp::kShrS, low, Varnode::constant(unsigned(low.size) * 8 - 1, 1)));
 }
 
-void setArithmeticFlags(IrBuilder& builder, MintOp operation,
-                        const Varnode& left, const Varnode& right,
-                        const Varnode& result) {
+}  // namespace
+
+void x86lift::setArithmeticFlags(IrBuilder& builder, MintOp operation,
+                                 const Varnode& left, const Varnode& right,
+                                 const Varnode& result) {
     setCommonFlags(builder, result);
     const auto auxiliary=builder.binary(MintOp::kXor,builder.binary(MintOp::kXor,left,right),result);
     builder.assign(flag(x86::kFlagAf),builder.resize(builder.binary(MintOp::kAnd,
@@ -333,6 +355,8 @@ void setArithmeticFlags(IrBuilder& builder, MintOp operation,
                        builder.binary(MintOp::kOverflowSub, left, right));
     }
 }
+
+namespace {
 
 void setLogicalFlags(IrBuilder& builder, const Varnode& result) {
     setCommonFlags(builder, result);
@@ -355,6 +379,13 @@ bool isMoveInstruction(u16 id) {
         case X86_INS_MOVQ:
         case X86_INS_MOVSS:
         case X86_INS_MOVSD:
+        // How a move treats the cache changes no value.
+        case X86_INS_MOVNTI:
+        case X86_INS_MOVNTPS:
+        case X86_INS_MOVNTPD:
+        case X86_INS_MOVNTDQ:
+        case X86_INS_MOVNTDQA:
+        case X86_INS_LDDQU:
             return true;
         default:
             return false;
@@ -623,23 +654,69 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
     const auto byCount = [&](MintOp op, u8 lane, const Varnode& a, unsigned by) {
         return lanewise(op, lane, a, Varnode::constant(by, 1));
     };
+    const auto upper = [&](const Varnode& v) { return builder.binary(MintOp::kShrU, v, Varnode::constant(64, 1)); };
+    // The pairs of 16-bit numbers in 32-bit lanes, one half each.
+    const auto evenWords = [&](const Varnode& v) { return byCount(MintOp::kVectorShrS, 4, byCount(MintOp::kVectorShl, 4, v, 16), 16); };
+    const auto oddWords = [&](const Varnode& v) { return byCount(MintOp::kVectorShrS, 4, v, 16); };
+    /// Calculated in lanes of twice the width. Packing these cuts the results to the range.
+    const auto saturated = [&](MintOp op, u8 lane, const Varnode& a, const Varnode& b) {
+        const auto half = [&](bool high) {
+            const auto wide = [&](const Varnode& v) { return lanewise(MintOp::kVectorExtendS, lane, high ? upper(v) : v); };
+            return lanewise(op, u8(lane * 2), wide(a), wide(b));
+        };
+        const Varnode low = half(false);
+        return lanewise(MintOp::kVectorPackS, u8(lane * 2), low, half(true));
+    };
     switch (insn.id) {
         case X86_INS_PMADDWD: {
             const Varnode b = second();
             if (!b.valid()) return false;
-            const auto low = [&](const Varnode& v) { return byCount(MintOp::kVectorShrS, 4, byCount(MintOp::kVectorShl, 4, v, 16), 16); };
-            const auto highHalf = [&](const Varnode& v) { return byCount(MintOp::kVectorShrS, 4, v, 16); };
-            builder.assign(target, lanewise(MintOp::kVectorAdd, 4, lanewise(MintOp::kVectorMul, 4, low(target), low(b)),
-                                            lanewise(MintOp::kVectorMul, 4, highHalf(target), highHalf(b))));
+            builder.assign(target, lanewise(MintOp::kVectorAdd, 4, lanewise(MintOp::kVectorMul, 4, evenWords(target), evenWords(b)),
+                                            lanewise(MintOp::kVectorMul, 4, oddWords(target), oddWords(b))));
+            return true;
+        }
+        case X86_INS_PMADDUBSW: {
+            // Unsigned bytes times signed ones. The sum of two products is cut to 16 bits.
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            const auto sums = [&](bool high) {
+                const Varnode products = lanewise(MintOp::kVectorMul, 2, lanewise(MintOp::kVectorExtendU, 1, high ? upper(target) : target),
+                                                  lanewise(MintOp::kVectorExtendS, 1, high ? upper(b) : b));
+                return lanewise(MintOp::kVectorAdd, 4, evenWords(products), oddWords(products));
+            };
+            const Varnode low = sums(false);
+            builder.assign(target, lanewise(MintOp::kVectorPackS, 4, low, sums(true)));
+            return true;
+        }
+        case X86_INS_PMULHRSW: {
+            // The upper bits of the product, rounded at the last one.
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            const auto half = [&](bool high) {
+                const auto wide = [&](const Varnode& v) { return lanewise(MintOp::kVectorExtendS, 2, high ? upper(v) : v); };
+                const Varnode product = byCount(MintOp::kVectorShrS, 4, lanewise(MintOp::kVectorMul, 4, wide(target), wide(b)), 14);
+                return byCount(MintOp::kVectorShrS, 4, lanewise(MintOp::kVectorAdd, 4, product, splat(builder, 1, 4)), 1);
+            };
+            const Varnode low = half(false);
+            builder.assign(target, shuffleBytes(builder, low, half(true), [](unsigned n) { return n / 8 * 16 + n % 8 / 2 * 4 + n % 2; }));
+            return true;
+        }
+        case X86_INS_PSIGNB: case X86_INS_PSIGNW: case X86_INS_PSIGND: {
+            // The other way round below zero, and zero for zero.
+            const u8 lane = insn.id == X86_INS_PSIGNB ? 1 : insn.id == X86_INS_PSIGNW ? 2 : 4;
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            const Varnode none = splat(builder, 0, lane), below = lanewise(MintOp::kVectorCmpGtS, lane, none, b);
+            const Varnode turned = lanewise(MintOp::kVectorSub, lane, builder.binary(MintOp::kXor, target, below), below);
+            builder.assign(target, builder.binary(MintOp::kAnd, turned, builder.unary(MintOp::kNot, lanewise(MintOp::kVectorCmpEq, lane, b, none), 16)));
             return true;
         }
         case X86_INS_PMULHW: case X86_INS_PMULHUW: {
             const Varnode b = second();
             if (!b.valid()) return false;
             const MintOp widen = insn.id == X86_INS_PMULHW ? MintOp::kVectorExtendS : MintOp::kVectorExtendU;
-            const auto up = [&](const Varnode& v) { return builder.binary(MintOp::kShrU, v, Varnode::constant(64, 1)); };
             const Varnode low = lanewise(MintOp::kVectorMul, 4, lanewise(widen, 2, target), lanewise(widen, 2, b));
-            const Varnode top = lanewise(MintOp::kVectorMul, 4, lanewise(widen, 2, up(target)), lanewise(widen, 2, up(b)));
+            const Varnode top = lanewise(MintOp::kVectorMul, 4, lanewise(widen, 2, upper(target)), lanewise(widen, 2, upper(b)));
             builder.assign(target, shuffleBytes(builder, low, top, [](unsigned n) { return n / 8 * 16 + n % 8 / 2 * 4 + 2 + n % 2; }));
             return true;
         }
@@ -675,6 +752,41 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
                 : lanewise(MintOp::kVectorAdd, lane, lanewise(MintOp::kVectorMinU, lane, target, builder.unary(MintOp::kNot, b, 16)), b));
             return true;
         }
+        case X86_INS_PSUBSB: case X86_INS_PSUBSW: case X86_INS_PADDSB: case X86_INS_PADDSW: {
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            builder.assign(target, saturated(insn.id == X86_INS_PSUBSB || insn.id == X86_INS_PSUBSW ? MintOp::kVectorSub : MintOp::kVectorAdd,
+                                             insn.id == X86_INS_PSUBSB || insn.id == X86_INS_PADDSB ? 1 : 2, target, b));
+            return true;
+        }
+        case X86_INS_INSERTPS: {
+            if (!immediate3) return false;
+            // The control names the number, its place and the lanes to clear. In memory there is only one number.
+            const u64 from = ops[1].type == X86_OP_MEM ? 0 : control >> 6, to = control >> 4 & 3;
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            builder.assign(target, shuffleBytes(builder, target, b, [&](unsigned n) -> unsigned {
+                return (control >> (n / 4) & 1) != 0 ? 0xffu : n / 4 == to ? unsigned(16 + from * 4 + n % 4) : n;
+            }));
+            return true;
+        }
+        case X86_INS_DPPS: case X86_INS_DPPD: {
+            if (!immediate3) return false;
+            // The upper half of the control says which products count, and the lower one which lanes get the sum.
+            const u8 lane = insn.id == X86_INS_DPPS ? 4 : 8;
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            const auto product = [&](unsigned n) {
+                return (control >> (n + 4) & 1) == 0 ? zero(lane) : builder.binary(MintOp::kFloatMul, extractLane(builder, target, lane, n), extractLane(builder, b, lane, n));
+            };
+            const auto both = [&](unsigned n) {
+                const Varnode first = product(n);
+                return builder.binary(MintOp::kFloatAdd, first, product(n + 1));
+            };
+            Varnode sum = both(0);
+            if (lane == 4) sum = builder.binary(MintOp::kFloatAdd, sum, both(2));
+            return eachLane(lane, [&](unsigned n) { return (control >> n & 1) != 0 ? sum : zero(lane); });
+        }
         case X86_INS_MOVSHDUP: case X86_INS_MOVSLDUP: {
             const Varnode b = second();
             if (!b.valid()) return false;
@@ -690,20 +802,33 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
             builder.assign(target, shuffleBytes(builder, target, b, [&](unsigned n) { return n + ((control >> (n / lane)) & 1) * 16; }));
             return true;
         }
-        case X86_INS_PHADDW: case X86_INS_PHADDD: case X86_INS_HADDPS: case X86_INS_HADDPD: {
-            const unsigned lane = insn.id == X86_INS_PHADDW ? 2 : insn.id == X86_INS_HADDPD ? 8 : 4;
+        case X86_INS_PHADDW: case X86_INS_PHADDD: case X86_INS_PHADDSW: case X86_INS_HADDPS: case X86_INS_HADDPD:
+        case X86_INS_PHSUBW: case X86_INS_PHSUBD: case X86_INS_PHSUBSW: case X86_INS_HSUBPS: case X86_INS_HSUBPD: {
+            const bool cut = insn.id == X86_INS_PHADDSW || insn.id == X86_INS_PHSUBSW, words = cut || insn.id == X86_INS_PHADDW || insn.id == X86_INS_PHSUBW;
+            const bool numbers = insn.id == X86_INS_HADDPS || insn.id == X86_INS_HADDPD || insn.id == X86_INS_HSUBPS || insn.id == X86_INS_HSUBPD;
+            const bool subtract = insn.id == X86_INS_PHSUBW || insn.id == X86_INS_PHSUBD || insn.id == X86_INS_PHSUBSW || insn.id == X86_INS_HSUBPS || insn.id == X86_INS_HSUBPD;
+            const u8 lane = words ? 2 : insn.id == X86_INS_HADDPD || insn.id == X86_INS_HSUBPD ? 8 : 4;
             const Varnode b = second();
             if (!b.valid()) return false;
             const auto picked = [&](unsigned odd) {
                 return shuffleBytes(builder, target, b, [&](unsigned n) { return n / lane * 2 * lane + odd * lane + n % lane; });
             };
             const Varnode even = picked(0), odd = picked(1);
-            if (insn.id == X86_INS_PHADDW || insn.id == X86_INS_PHADDD) {
-                builder.assign(target, lanewise(MintOp::kVectorAdd, u8(lane), even, odd));
+            const MintOp op = subtract ? MintOp::kVectorSub : MintOp::kVectorAdd;
+            if (!numbers) {
+                builder.assign(target, cut ? saturated(op, lane, even, odd) : lanewise(op, lane, even, odd));
                 return true;
             }
-            return eachLane(u8(lane), [&](unsigned n) {
-                return builder.binary(MintOp::kFloatAdd, extractLane(builder, even, u8(lane), n), extractLane(builder, odd, u8(lane), n));
+            return eachLane(lane, [&](unsigned n) {
+                return builder.binary(subtract ? MintOp::kFloatSub : MintOp::kFloatAdd, extractLane(builder, even, lane, n), extractLane(builder, odd, lane, n));
+            });
+        }
+        case X86_INS_ADDSUBPS: case X86_INS_ADDSUBPD: {
+            const u8 lane = insn.id == X86_INS_ADDSUBPS ? 4 : 8;
+            const Varnode b = second();
+            if (!b.valid()) return false;
+            return eachLane(lane, [&](unsigned n) {
+                return builder.binary(n % 2 == 0 ? MintOp::kFloatSub : MintOp::kFloatAdd, extractLane(builder, target, lane, n), extractLane(builder, b, lane, n));
             });
         }
         case X86_INS_MOVHLPS: {
@@ -837,7 +962,7 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
         return true;
     }
 
-    if (insn.id == X86_INS_PBLENDVB) {
+    if (insn.id == X86_INS_PBLENDVB || insn.id == X86_INS_BLENDVPS || insn.id == X86_INS_BLENDVPD) {
         // The mask is architecturally XMM0 and the non-VEX encoding leaves it
         // implicit. Whether Capstone materialises it as a third operand is a
         // decoder detail, so take it when it is there and name XMM0 directly when
@@ -849,8 +974,8 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
         if (!base.value.valid() || !other.value.valid() || !mask.valid()) {
             return false;
         }
-        builder.assign(target, builder.vector(MintOp::kVectorSelect, 1, base.value,
-                                              other.value, mask, 16));
+        builder.assign(target, builder.vector(MintOp::kVectorSelect, insn.id == X86_INS_PBLENDVB ? 1 : insn.id == X86_INS_BLENDVPS ? 4 : 8,
+                                              base.value, other.value, mask, 16));
         return true;
     }
 
@@ -876,7 +1001,13 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
 bool unmodelledInRelease09(const cs_insn& insn, Arch arch) {
     if (isX87(insn, arch)) return true;
     switch (insn.id) {
-        case X86_INS_ADDPD: case X86_INS_ADDPS: case X86_INS_ANDNPD: case X86_INS_ANDNPS: case X86_INS_BLENDPD:
+        case X86_INS_ADDPD: case X86_INS_ADDPS: case X86_INS_ADDSUBPD: case X86_INS_ADDSUBPS: case X86_INS_ANDNPD: case X86_INS_ANDNPS:
+        case X86_INS_BLENDPD: case X86_INS_BLENDVPD: case X86_INS_BLENDVPS: case X86_INS_DPPD: case X86_INS_DPPS: case X86_INS_HSUBPD:
+        case X86_INS_HSUBPS: case X86_INS_INSERTPS: case X86_INS_LDDQU: case X86_INS_MOVNTDQ: case X86_INS_MOVNTDQA: case X86_INS_MOVNTI:
+        case X86_INS_MOVNTPD: case X86_INS_MOVNTPS: case X86_INS_PADDSB: case X86_INS_PADDSW: case X86_INS_PHADDSW: case X86_INS_PHSUBD:
+        case X86_INS_PHSUBSW: case X86_INS_PHSUBW: case X86_INS_PMADDUBSW: case X86_INS_PMULHRSW: case X86_INS_PREFETCH: case X86_INS_PREFETCHNTA:
+        case X86_INS_PREFETCHT0: case X86_INS_PREFETCHT1: case X86_INS_PREFETCHT2: case X86_INS_PREFETCHW: case X86_INS_PREFETCHWT1:
+        case X86_INS_PSIGNB: case X86_INS_PSIGND: case X86_INS_PSIGNW: case X86_INS_PSUBSB: case X86_INS_PSUBSW:
         case X86_INS_BLENDPS: case X86_INS_BSWAP: case X86_INS_BT: case X86_INS_BTC: case X86_INS_BTR: case X86_INS_BTS:
         case X86_INS_CBW: case X86_INS_CDQ: case X86_INS_CDQE: case X86_INS_CQO: case X86_INS_CVTDQ2PD: case X86_INS_CVTDQ2PS:
         case X86_INS_CVTPD2DQ: case X86_INS_CVTPD2PS: case X86_INS_CVTPS2DQ: case X86_INS_CVTPS2PD: case X86_INS_CVTSD2SI:
@@ -926,6 +1057,9 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
     const bool unmodelled = builder.asRelease09() && unmodelledInRelease09(insn, builder.function()->arch);
     if (!unmodelled && liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
     if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
+    // A hint for the cache. It does not even fault.
+    if (!unmodelled && (insn.id == X86_INS_PREFETCH || insn.id == X86_INS_PREFETCHNTA || insn.id == X86_INS_PREFETCHT0 || insn.id == X86_INS_PREFETCHT1 ||
+                        insn.id == X86_INS_PREFETCHT2 || insn.id == X86_INS_PREFETCHW || insn.id == X86_INS_PREFETCHWT1)) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
     // No value of the IR is as wide as the state `fldenv` reads or as a 32-byte vector.
     for (u8 n = 0; n < count; ++n) {
@@ -952,7 +1086,8 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             builder.emit(MintOp::kAtomicCompareExchange,previous,address,expected,snapshot);
             setArithmeticFlags(builder,MintOp::kSub,expected,previous,builder.binary(MintOp::kSub,expected,previous));
             auto accumulator=holder;accumulator.reg=width==8?X86_REG_RAX:width==4?X86_REG_EAX:width==2?X86_REG_AX:X86_REG_AL;
-            writeOperand(accumulator,{},previous,builder);
+            if(staysWhole(accumulator,builder))keepWhole(accumulator,builder.binary(MintOp::kEqual,expected,previous),previous,builder);
+            else writeOperand(accumulator,{},previous,builder);
         } else {
             builder.emit(insn.id==X86_INS_XADD?MintOp::kAtomicAdd:MintOp::kAtomicExchange,previous,address,snapshot);
             if(insn.id==X86_INS_XADD)setArithmeticFlags(builder,MintOp::kAdd,previous,snapshot,builder.binary(MintOp::kAdd,previous,snapshot));
@@ -993,7 +1128,8 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             return;
         }
     }
-    // Remaining LOCK families (ADC/SBB, NEG, bit tests, wide CMPXCHG) need
+    if (!builder.asRelease09() && liftX86Rest(insn, builder)) return;
+    // Remaining LOCK families (ADC/SBB, NEG, a CMPXCHG of 16 bytes) need
     // additional atomic semantics; never lower them into nonatomic stores. The
     // intrinsic keeps the memory barrier but carries no operands, so the
     // registers the machine form would write are marked unknown here instead of
@@ -1121,8 +1257,9 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
         case X86_INS_CQO: spreadSign(8); return;
         default: break;
     }
-    if ((insn.id == X86_INS_SHLD || insn.id == X86_INS_SHRD) && count == 3 && ops[0].size >= 4) {
-        // The 16-bit form is undefined for counts above 16 and stays unmodelled.
+    if ((insn.id == X86_INS_SHLD || insn.id == X86_INS_SHRD) && count == 3 &&
+        (ops[0].size >= 4 || (ops[2].type == X86_OP_IMM && (ops[2].imm & 31) < 16))) {
+        // The 16-bit form is undefined for counts above 16. One that is not known stays without a model.
         const Operand target = readOperand(insn, ops[0], builder);
         const Varnode filler = readOperand(insn, ops[1], builder).value;
         const Varnode raw = readOperand(insn, ops[2], builder).value;
@@ -1142,7 +1279,15 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 in, builder.binary(in, filler, Varnode::constant(1, 1)), complement);
             const Varnode result = builder.binary(
                 MintOp::kOr, builder.binary(out, target.value, shiftCount), entering);
-            setShiftFlags(builder, result, shiftCount);
+            Varnode carry, overflow;
+            if (!shiftCount.isConstant() || shiftCount.offset != 0) {
+                // The last bit that goes out: the one below the count, seen from the end where it leaves.
+                const Varnode bits = Varnode::constant(last + 1, 1), one = Varnode::constant(1, 1);
+                const Varnode most = left ? bits : shiftCount, less = left ? shiftCount : one;
+                carry = bitAt(builder, target.value, shiftCount.isConstant() ? Varnode::constant(most.offset - less.offset, 1) : builder.binary(MintOp::kSub, most, less));
+                overflow = builder.binary(MintOp::kXor, topBit(builder, result), topBit(builder, target.value));
+            }
+            setShiftFlags(builder, result, shiftCount, carry, overflow);
             writeOperand(ops[0], target, result, builder);
             return;
         }
@@ -1342,13 +1487,17 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
             const Varnode previous = builder.newTemp(width), expected = builder.newTemp(width), stored = builder.newTemp(width);
             builder.assign(previous, dst.value);
             builder.assign(expected, Varnode::reg(x86::kRax, width));
-            builder.emit(MintOp::kSelect, stored, builder.binary(MintOp::kEqual, expected, previous), src.value, previous);
+            const Varnode equal = builder.binary(MintOp::kEqual, expected, previous);
+            builder.emit(MintOp::kSelect, stored, equal, src.value, previous);
             setArithmeticFlags(builder, MintOp::kSub, expected, previous, builder.binary(MintOp::kSub, expected, previous));
-            writeOperand(ops[0], dst, stored, builder);
             auto accumulator = ops[1];
             accumulator.reg = width == 8 ? X86_REG_RAX : width == 4 ? X86_REG_EAX : width == 2 ? X86_REG_AX : X86_REG_AL;
             // Compared with itself it is always equal, and then only the destination changes.
-            if (ops[0].type != X86_OP_REG || ops[0].reg != accumulator.reg) writeOperand(accumulator, {}, previous, builder);
+            if (ops[0].type == X86_OP_REG && ops[0].reg == accumulator.reg) { writeOperand(ops[0], dst, stored, builder); return; }
+            if (staysWhole(ops[0], builder)) keepWhole(ops[0], logicalNot(builder, equal), stored, builder);
+            else writeOperand(ops[0], dst, stored, builder);
+            if (staysWhole(accumulator, builder)) keepWhole(accumulator, equal, previous, builder);
+            else writeOperand(accumulator, {}, previous, builder);
             return;
         }
         if ((insn.id == X86_INS_ADC || insn.id == X86_INS_SBB) &&

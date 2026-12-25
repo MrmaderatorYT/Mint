@@ -281,7 +281,8 @@ public:
 
     /// Runs [body, otherwise) only when a condition holds, and [otherwise, end) only when it does not. The operations stay
     /// in one row, and the caller that owns the blocks cuts them at `guards()`: test, body, the other part, continuation.
-    struct Guard { u32 body = 0, otherwise = 0, end = 0; Address next = 0; };
+    /// A body that repeats ends with a conditional branch back to itself. `always` leaves out the test in front of it.
+    struct Guard { u32 body = 0, otherwise = 0, end = 0; Address next = 0; bool repeats = false, always = false; };
     void allowGuards() { guardsAllowed_ = true; }
     bool guardsAllowed() const { return guardsAllowed_; }
     std::vector<Guard>& guards() { return guards_; }
@@ -297,12 +298,17 @@ public:
     };
     std::optional<ConditionalRun>& conditionalRun() { return conditionalRun_; }
 
+    /// The operations of the machine block that is being written start here.
+    void openBlock() { blockFirst_ = insnCount(); }
+    u32 blockFirst() const { return blockFirst_; }
+
     u32 insnCount() const { return static_cast<u32>(function_->insns.size()); }
     IrFunction* function() { return function_; }
 
 private:
     IrFunction* function_;
     Address address_ = 0;
+    u32 blockFirst_ = 0;
     bool guardsAllowed_ = false;
     std::vector<Guard> guards_;
     std::optional<ConditionalRun> conditionalRun_;
