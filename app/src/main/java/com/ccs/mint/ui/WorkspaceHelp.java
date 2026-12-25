@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.LeadingMarginSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,6 +16,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.ArrayRes;
+import androidx.annotation.StyleRes;
 import androidx.core.view.ViewCompat;
 import androidx.core.content.ContextCompat;
 
@@ -43,11 +45,15 @@ final class WorkspaceHelp {
     };
     /** What a person who comes from Ghidra finds under which name. */
     private static final int FROM_GHIDRA = 20;
-    /** The same topics for the look with the windows of Ghidra, and one more. */
+    /** The topics for the look with the windows of Ghidra: the same ones, and those from {@link #FROM_GHIDRA} on. */
     static final int[][] GHIDRA_GROUPS = {
-            {0, FROM_GHIDRA, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
-            {10, 11, 12, 13, 14}, {15, 16, 17, 18}
+            {0, 24, FROM_GHIDRA, 19}, {1, 21, 2, 4, 5, 3, 6, 23, 7, 8, 15, 22, 9},
+            {10, 11, 12, 13, 14}, {16, 17, 18}
     };
+    /** The topic that explains each window of that look, by the numbers of {@link Pane}. */
+    static final int[] WINDOW_TOPICS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 15, 22, 23};
+    /** What a line of a text starts with when it is a heading, and when it is an entry of a list. */
+    private static final String HEADING = "# ", ENTRY = "• ";
 
     /** The help of one look: its topics by group, and the lists with their texts. */
     private record Book(int[][] groups, int[] titles, @ArrayRes int topics, @ArrayRes int bodies,
@@ -78,6 +84,11 @@ final class WorkspaceHelp {
 
     static void showGhidra(Context context) {
         showAnswer(context, GHIDRA, FROM_GHIDRA);
+    }
+
+    /** Explains a window of the look with the windows of Ghidra: what it is, what it is for and how to read it. */
+    static void showWindow(Context context, int pane) {
+        showAnswer(context, GHIDRA, WINDOW_TOPICS[pane]);
     }
 
     private static void show(Context context, int expandedGroup) {
@@ -146,12 +157,8 @@ final class WorkspaceHelp {
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column(context);
         int pad = dp(context, 20);
-        content.setPadding(pad, 0, pad, pad);
-        TextView body = new TextView(context);
-        body.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
-        body.setText(bodies[topic]);
-        if (book.widthDp != 0) body.setMaxWidth(dp(context, book.widthDp));
-        content.addView(body, fullWidth());
+        content.setPadding(pad, dp(context, bodies[topic].startsWith(HEADING) ? 12 : 0), pad, pad);
+        addText(content, bodies[topic], book.widthDp);
 
         // A small native mock display makes the example visually distinct from
         // actual analysis; it does not contain a screenshot or project data.
@@ -187,8 +194,47 @@ final class WorkspaceHelp {
         if (book.widthDp != 0) legend.setMaxWidth(dp(context, book.widthDp));
         content.addView(legend, fullWidth());
         scroll.addView(content);
-        new MaterialAlertDialogBuilder(context).setTitle(titles[topic]).setView(scroll)
-                .setPositiveButton(R.string.help_close, null).show();
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(context).setTitle(titles[topic]).setView(scroll)
+                .setPositiveButton(R.string.help_close, null);
+        // A window opens its topic without the list of all topics, so there has to be a way to it.
+        if (book == GHIDRA) dialog.setNeutralButton(R.string.ghidra_help_all_topics, (closed, which) -> show(context));
+        dialog.show();
+    }
+
+    /** One view for each heading and for the text up to the next one, so that a screen reader can jump between them. */
+    private static void addText(LinearLayout content, String text, int widthDp) {
+        Context context = content.getContext();
+        TextView sample = new TextView(context);
+        sample.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
+        int dot = Math.round(sample.getPaint().measureText(ENTRY));
+        SpannableStringBuilder paragraphs = new SpannableStringBuilder();
+        for (String line : (text + "\n" + HEADING).split("\n", -1)) {
+            if (!line.startsWith(HEADING)) {
+                int start = paragraphs.length();
+                paragraphs.append(line).append('\n');
+                // The lines of a list entry stay to the right of its dot.
+                if (line.startsWith(ENTRY)) paragraphs.setSpan(new LeadingMarginSpan.Standard(0, dot), start, paragraphs.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                continue;
+            }
+            int end = paragraphs.length();
+            while (end > 0 && paragraphs.charAt(end - 1) == '\n') --end;
+            if (end > 0) addParagraph(content, paragraphs.delete(end, paragraphs.length()), com.google.android.material.R.style.TextAppearance_Material3_BodyLarge, widthDp);
+            paragraphs = new SpannableStringBuilder();
+            if (line.length() == HEADING.length()) continue;
+            TextView heading = addParagraph(content, line.substring(HEADING.length()), com.google.android.material.R.style.TextAppearance_Material3_TitleMedium, widthDp);
+            heading.setTextColor(MaterialColors.getColor(heading, androidx.appcompat.R.attr.colorPrimary, Color.GREEN));
+            heading.setPadding(0, dp(context, content.getChildCount() == 1 ? 0 : 14), 0, dp(context, 2));
+            ViewCompat.setAccessibilityHeading(heading, true);
+        }
+    }
+
+    private static TextView addParagraph(LinearLayout content, CharSequence text, @StyleRes int appearance, int widthDp) {
+        TextView view = new TextView(content.getContext());
+        view.setTextAppearance(appearance);
+        view.setText(text);
+        if (widthDp != 0) view.setMaxWidth(dp(content.getContext(), widthDp));
+        content.addView(view, fullWidth());
+        return view;
     }
 
     /** Highlight illustrative code using the same theme roles as the workspace. */
@@ -217,7 +263,7 @@ final class WorkspaceHelp {
         while (registers.find()) output.setSpan(new ForegroundColorSpan(registerColor),
                 registers.start(), registers.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (topic == 3) {
-            Matcher operations = Pattern.compile("\\b(?:block|copy|load|store|branch|cbranch|intrinsic|phi)\\b").matcher(source);
+            Matcher operations = Pattern.compile("\\b(?:block|copy|load|store|branch|cbranch|intrinsic|phi|shl|add|zext)\\b").matcher(source);
             int operationColor = ContextCompat.getColor(context, R.color.syn_mnemonic);
             while (operations.find()) output.setSpan(new ForegroundColorSpan(operationColor),
                     operations.start(), operations.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

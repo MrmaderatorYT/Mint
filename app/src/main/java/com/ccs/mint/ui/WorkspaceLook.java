@@ -29,7 +29,6 @@ enum WorkspaceLook {
     GHIDRA("ghidra", R.string.look_ghidra, R.string.look_ghidra_views, GhidraWindows.TITLES, Map.ofEntries(
             Map.entry(R.string.pane_disasm, R.string.window_listing),
             Map.entry(R.string.pane_c, R.string.window_decompile),
-            Map.entry(R.string.ws_memory_blocks, R.string.window_memory_map),
             Map.entry(R.string.ws_layout_help, R.string.ghidra_ws_layout_help),
             Map.entry(R.string.ws_decompile_action_listing, R.string.ghidra_ws_decompile_action_listing),
             Map.entry(R.string.ws_decompile_action_cfg, R.string.ghidra_ws_decompile_action_cfg),

@@ -25,6 +25,7 @@ final class Pane {
     static final int SECTIONS = 9;
     static final int TYPES = 10;
     static final int BOOKMARKS = 11;
+    static final int MEMORY = 12;
 
     /** Tab labels, indexed by pane. */
     static final int[] TITLES = {

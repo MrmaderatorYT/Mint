@@ -18,6 +18,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.core.view.OneShotPreDrawListener;
 
 import com.ccs.mint.R;
@@ -103,9 +104,11 @@ final class CodeBrowser {
     private static final int GRAPH_COLUMNS = 48;
     /** The Listing first: its rows are read long before a function is decompiled. */
     private static final int[] ORDER = {Pane.DISASM, Pane.C, Pane.FUNCTIONS, Pane.SECTIONS, Pane.TYPES, Pane.BOOKMARKS,
-            Pane.GRAPH, Pane.IR, Pane.WRITES, Pane.XREFS, Pane.STRINGS};
+            Pane.GRAPH, Pane.IR, Pane.WRITES, Pane.MEMORY, Pane.XREFS, Pane.STRINGS};
     /** The windows that show either the whole program or the current function. */
     private static final int[] SWITCHED = {Pane.C, Pane.IR, Pane.WRITES, Pane.GRAPH, Pane.STRINGS};
+    /** The register with the local variables of a function, by its names in the instruction sets. */
+    private static final Set<String> STACK_POINTERS = Set.of("sp", "wsp", "rsp", "esp", "r13");
     private static final Pattern WORD = Pattern.compile("\\b[A-Za-z_][A-Za-z0-9_]*\\b"), CONSTANT = Pattern.compile("\\b0x[0-9a-fA-F]+\\b");
     private static final String STATE_PROGRAM = "browser_program", STATE_FOLDERS = "browser_folders_", STATE_FILTER = "browser_filter_",
             STATE_OPEN = "browser_open", STATE_SELECT = "browser_select", STATE_BYTES = "browser_bytes";
@@ -119,8 +122,8 @@ final class CodeBrowser {
     final GhidraWindows windows;
 
     private final ListingWindow listing;
-    private final CodeWindow decompile, ir, writes, console;
-    private final TreeWindow symbols, sections, types, bookmarks, strings, calls;
+    private final CodeWindow decompile, ir, console;
+    private final TreeWindow symbols, sections, types, bookmarks, strings, calls, writes, memory;
     private final TreeWindow[] trees = new TreeWindow[GhidraWindows.COUNT];
     private final GraphView graph;
     private final MaterialButton diagnostics;
@@ -132,6 +135,7 @@ final class CodeBrowser {
     private final boolean[] loading = new boolean[GhidraWindows.COUNT];
     private final boolean[] program = new boolean[GhidraWindows.COUNT];
     private final LogRing log = new LogRing();
+    private final EngineText engine;
     /** The functions that the user went to, the latest last. Their entries, because an edit makes new rows. */
     private final List<Long> open = new ArrayList<>();
     /** The same functions from before a rotation, until the program is read again. */
@@ -141,6 +145,9 @@ final class CodeBrowser {
     private String name = "";
     private ProgramIndex index = ProgramIndex.EMPTY;
     private List<TreeNode> symbolNodes = List.of();
+    private ReportTree.Memory memoryRows = new ReportTree.Memory(List.of(), Map.of());
+    /** The blocks of the Memory Map have been opened once, so from now on the user decides about them. */
+    private boolean memoryOpened;
     private boolean indexing, placed, closed;
     private int indexings;
 
@@ -167,6 +174,7 @@ final class CodeBrowser {
         this.model = model;
         this.highlighter = highlighter;
         this.host = host;
+        engine = EngineText.of(activity);
         history = model.locationHistory();
         program[Pane.STRINGS] = true;
         windows = new GhidraWindows(activity, state, new GhidraWindows.Listener() {
@@ -191,12 +199,10 @@ final class CodeBrowser {
 
         decompile = new CodeWindow(windows.window(Pane.C), R.id.text);
         ir = new CodeWindow(windows.window(Pane.IR), R.id.ir_text);
-        writes = new CodeWindow(windows.window(Pane.WRITES), R.id.writes_text);
         console = new CodeWindow(windows.window(Pane.LOG), R.id.console_text);
         diagnostics = decompile.window.findViewById(R.id.pseudo_diagnostics);
         setSelectable(Pane.C, false);
         setSelectable(Pane.IR, false);
-        writes.setListener(null);
         console.setListener(null);
         for (int pane : new int[]{Pane.C, Pane.IR}) {
             final CodeWindow code = pane == Pane.C ? decompile : ir;
@@ -218,6 +224,12 @@ final class CodeBrowser {
             if (type != null) host.typeChosen(type);
         });
         types.window.addAction(R.drawable.ic_more, R.string.window_types, host::typesMenu);
+        writes = tree(Pane.WRITES, false);
+        writes.setColumns(activity.getString(R.string.column_where), writeColumns());
+        memory = tree(Pane.MEMORY, false);
+        memory.setColumns(activity.getString(R.string.column_name), new TableColumns(column(R.string.column_start, true, 0),
+                column(R.string.column_end, true, 2), column(R.string.column_size, true, 3), column(R.string.column_access, false, 1),
+                column(R.string.column_in_file, false, 4)));
         symbols.open(SymbolTree.FUNCTIONS);
         sections.open("program");
         types.open("program");
@@ -250,6 +262,10 @@ final class CodeBrowser {
             switches[pane] = windows.window(pane).addAction(pane == Pane.GRAPH ? R.drawable.ic_graph : R.drawable.ic_whole_program,
                     pane == Pane.GRAPH ? R.string.window_call_graph : R.string.window_whole_program, view -> setProgram(number, !program[number]));
         }
+        for (int pane = 0; pane < GhidraWindows.COUNT; ++pane) {
+            final int number = pane;
+            windows.window(pane).addAction(R.drawable.ic_help_outline, R.string.window_help, view -> WorkspaceHelp.showWindow(activity, number));
+        }
         restore(state);
         for (int pane : SWITCHED) windows.window(pane).setChecked(switches[pane], program[pane]);
         console.show(activity.getString(R.string.ws_log_empty));
@@ -268,6 +284,9 @@ final class CodeBrowser {
             }
         });
     }
+
+    private TableColumns.Column column(@StringRes int title, boolean number, int rank) { return new TableColumns.Column(activity.getString(title), number, rank); }
+    private TableColumns writeColumns() { return new TableColumns(column(R.string.column_bytes, true, 0), column(R.string.column_writes, true, 0)); }
 
     // ------------------------------------------------------------------- state
 
@@ -301,6 +320,7 @@ final class CodeBrowser {
             final String filter = state.getString(STATE_FILTER + pane);
             if (trees[pane] == null) continue;
             if (folders != null) trees[pane].setOpenFolders(folders);
+            if (folders != null && pane == Pane.MEMORY) memoryOpened = !folders.isEmpty();
             if (filter != null) trees[pane].setFilter(filter);
         }
     }
@@ -365,9 +385,12 @@ final class CodeBrowser {
         open.clear();
         Arrays.fill(shown, null);
         Arrays.fill(codes, null);
+        // What a rotation has kept belongs to the program that comes back now.
+        if (memoryRows.blocks().size() > 0) memoryOpened = false;
+        memoryRows = new ReportTree.Memory(List.of(), Map.of());
         listing.clear();
-        for (CodeWindow code : new CodeWindow[]{decompile, ir, writes}) code.show("");
-        for (TreeWindow tree : new TreeWindow[]{symbols, sections, types, bookmarks, strings, calls}) tree.show(List.of());
+        for (CodeWindow code : new CodeWindow[]{decompile, ir}) code.show("");
+        for (TreeWindow tree : trees) if (tree != null) tree.show(List.of());
         graph.setNodes(new ArrayList<>());
         updateChips();
     }
@@ -432,10 +455,27 @@ final class CodeBrowser {
         } catch (RuntimeException e) {
             failure = activity.getString(R.string.ws_functions_failed, e.getMessage());
         }
-        final List<TreeNode> tree = SymbolTree.build(rows, outline, count -> activity.getString(R.string.tree_omitted, count));
+        final List<TreeNode> tree = SymbolTree.build(rows, outline, treeTexts);
         final ProgramIndex next = new ProgramIndex(rows, outline, references, summary.contains("arch=dalvik"));
         return new Index(next, tree, summary.contains("arch=x86") ? 7 : 4, failure);
     }
+
+    private final SymbolTree.Texts treeTexts = new SymbolTree.Texts() {
+        @NonNull
+        @Override
+        public String folder(@NonNull String name) {
+            return activity.getString(switch (name) {
+                case SymbolTree.IMPORTS -> R.string.tree_imports;
+                case SymbolTree.EXPORTS -> R.string.tree_exports;
+                case SymbolTree.FUNCTIONS -> R.string.tree_functions;
+                case SymbolTree.LABELS -> R.string.tree_labels;
+                case SymbolTree.NAMESPACES -> R.string.tree_namespaces;
+                default -> R.string.tree_unknown_library;
+            });
+        }
+
+        @NonNull @Override public String omitted(long count) { return activity.getString(R.string.tree_omitted, count); }
+    };
 
     /** The place where the user left the program, or its entry when nobody has looked at it yet. */
     private void start() {
@@ -587,7 +627,6 @@ final class CodeBrowser {
             case Pane.DISASM -> listing.onKey(key);
             case Pane.C -> decompile.onKey(key);
             case Pane.IR -> ir.onKey(key);
-            case Pane.WRITES -> writes.onKey(key);
             case Pane.LOG -> console.onKey(key);
             case Pane.GRAPH -> stepGraph(key);
             default -> false;
@@ -675,7 +714,7 @@ final class CodeBrowser {
                 final ProgramOutline.Section here = index.outline.sectionAt(address);
                 sections.mark(node -> here != null && node.address == here.start() && node.title.equals(here.name()));
             }
-            case Pane.TYPES -> { if (!same) types.show(ReportTree.types(name, index.outline)); }
+            case Pane.TYPES -> { if (!same) types.show(ReportTree.types(name, index.outline, activity.getString(R.string.tree_built_in_types))); }
             case Pane.BOOKMARKS -> {
                 if (!same) {
                     if (index.outline.bookmarks.isEmpty()) bookmarks.message(activity.getString(R.string.bookmarks_empty), 0, null);
@@ -683,9 +722,14 @@ final class CodeBrowser {
                 }
                 bookmarks.mark(node -> node.address == address);
             }
-            case Pane.C, Pane.IR, Pane.WRITES -> {
+            case Pane.C, Pane.IR -> {
                 if (!same) loadCode(pane, wanted);
-                else if (pane != Pane.WRITES) markCode(pane);
+                else markCode(pane);
+            }
+            case Pane.WRITES -> { if (!same) loadWrites(wanted); }
+            case Pane.MEMORY -> {
+                if (!same) loadMemory(wanted);
+                else markMemory();
             }
             case Pane.GRAPH -> {
                 if (!same) loadGraph(wanted);
@@ -752,7 +796,7 @@ final class CodeBrowser {
     }
 
     private void loadCode(int pane, Subject subject) {
-        final CodeWindow code = pane == Pane.C ? decompile : pane == Pane.IR ? ir : writes;
+        final CodeWindow code = pane == Pane.C ? decompile : ir;
         if (pane == Pane.C) diagnostics.setVisibility(View.GONE);
         if (!subject.program && subject.entry == NO_FUNCTION) {
             shown[pane] = subject;
@@ -766,7 +810,7 @@ final class CodeBrowser {
         final ProgramIndex names = index;
         load(pane, subject, active -> readCode(active, pane, subject, names), result -> {
             // The same text again, after an edit or a touch on its tab, stays where the user was reading.
-            final boolean kept = subject.equals(shown[pane]) && (subject.program || pane == Pane.WRITES || code.address() == address);
+            final boolean kept = subject.equals(shown[pane]) && (subject.program || code.address() == address);
             if (kept && returning[pane] == null) returning[pane] = code.position();
             shown[pane] = subject;
             codes[pane] = result;
@@ -781,23 +825,20 @@ final class CodeBrowser {
         String body;
         MintSession.DecompileView view = null;
         try {
-            if (pane == Pane.IR) body = subject.program ? active.programCoverage() : active.functionIr(subject.entry);
-            else if (pane == Pane.WRITES) body = subject.program ? active.programWrites() : active.writeMap(subject.entry);
-            else if (subject.program) body = active.programPrototypes();
+            if (pane == Pane.IR) body = subject.program ? engine.report(active.programCoverage()) : engine.heading(active.functionIr(subject.entry));
+            else if (subject.program) body = engine.report(active.programPrototypes());
             else {
                 view = active.decompileResult(subject.entry);
                 final int headerEnd = view.report.indexOf('\n');
-                body = headerEnd < 0 ? view.report : statusLine(view.status, view.scope) + view.report.substring(headerEnd);
+                body = headerEnd < 0 ? view.report : statusLine(view.status, view.scope) + engine.comments(view.report.substring(headerEnd));
             }
         } catch (RuntimeException e) {
-            body = activity.getString(subject.program ? R.string.ws_general_report_failed
-                    : pane == Pane.WRITES ? R.string.ws_writes_failed : R.string.ws_decompile_failed, e.getMessage());
+            body = activity.getString(subject.program ? R.string.ws_general_report_failed : R.string.ws_decompile_failed, e.getMessage());
             if (pane == Pane.C && !subject.program) body = statusLine(MintSession.DecompilationStatus.ERROR,
                     new MintSession.CompletenessScope("decompile", "unlisted", "unlisted", "unlisted")) + "\n" + body;
         }
         if (body == null || body.isEmpty()) body = activity.getString(R.string.ws_no_output);
         final CharSequence coloured = highlighter.code(body);
-        if (pane == Pane.WRITES) return new Code(coloured, null, null, null);
         final long entry = subject.program ? NO_FUNCTION : subject.entry;
         final SpannableStringBuilder linked = link(coloured, names, entry);
         if (subject.program || pane == Pane.C && view == null) return new Code(linked, null, null, null);
@@ -899,7 +940,7 @@ final class CodeBrowser {
 
     /** Marks the lines of the address and shows them, or the same part of the text as before when the user comes back to it. */
     private void markCode(int pane) {
-        final CodeWindow window = pane == Pane.C ? decompile : pane == Pane.IR ? ir : writes;
+        final CodeWindow window = pane == Pane.C ? decompile : ir;
         final CodeWindow.Position before = returning[pane];
         returning[pane] = null;
         if (before != null) window.restore(before, address);
@@ -1105,6 +1146,79 @@ final class CodeBrowser {
         });
     }
 
+    private void loadMemory(Subject subject) {
+        final ProgramOutline outline = index.outline;
+        load(Pane.MEMORY, subject, active -> {
+            try {
+                return active.memoryBlocks();
+            } catch (RuntimeException e) {
+                return activity.getString(R.string.ws_general_report_failed, e.getMessage());
+            }
+        }, report -> {
+            memoryRows = ReportTree.memory(report, outline, new ReportTree.InFile(activity.getString(R.string.memory_in_file),
+                    activity.getString(R.string.memory_partly_in_file), activity.getString(R.string.memory_not_in_file)));
+            final List<TreeNode> rows = new ArrayList<>(memoryRows.blocks());
+            final String format = ReportTree.format(report), patched = ReportTree.patchedParts(report);
+            windows.window(Pane.MEMORY).setSubject(format);
+            if (patched != null) rows.add(note("memory", activity.getString(R.string.memory_patched, patched)));
+            if (rows.isEmpty()) {
+                memory.message(format == null ? report.trim() : activity.getString(R.string.memory_empty), 0, null);
+                return;
+            }
+            if (!memoryOpened) for (TreeNode block : rows) memory.open(block.id);
+            memoryOpened = true;
+            memory.show(rows);
+            markMemory();
+        });
+    }
+
+    private void markMemory() {
+        // The user can close a block at any time, and then the block itself stands for the section in it.
+        memory.mark(node -> node == memoryRows.at(address, block -> memory.isOpen(block.id)));
+    }
+
+    private void loadWrites(Subject subject) {
+        if (!subject.program && subject.entry == NO_FUNCTION) {
+            loading[Pane.WRITES] = false;
+            host.onBusy();
+            setSubject(Pane.WRITES, subject);
+            writes.message(activity.getString(R.string.window_no_function), R.string.window_show_program, () -> setProgram(Pane.WRITES, true));
+            return;
+        }
+        final ProgramIndex names = index;
+        load(Pane.WRITES, subject, active -> {
+            try {
+                return String.valueOf(subject.program ? active.programWrites() : active.writeMap(subject.entry));
+            } catch (RuntimeException e) {
+                return activity.getString(subject.program ? R.string.ws_general_report_failed : R.string.ws_writes_failed, e.getMessage());
+            }
+        }, report -> {
+            setSubject(Pane.WRITES, subject);
+            final List<TreeNode> rows = subject.program ? ReportTree.writers(report, names, writeTexts) : ReportTree.writes(report, TreeNode.hex(subject.entry), names, writeTexts);
+            writes.setColumns(activity.getString(subject.program ? R.string.column_function : R.string.column_where), writeColumns());
+            // Without a row the report itself says why there is none.
+            if (rows.isEmpty()) {
+                writes.message(engine.report(report).trim(), 0, null);
+                return;
+            }
+            for (TreeNode row : rows) writes.open(row.id);
+            writes.show(rows);
+        });
+    }
+
+    private final ReportTree.WriteTexts writeTexts = new ReportTree.WriteTexts() {
+        @NonNull @Override public String register(@NonNull String name) {
+            return activity.getString(STACK_POINTERS.contains(name) ? R.string.writes_stack : R.string.writes_pointer, name);
+        }
+
+        @NonNull @Override public String computed(@NonNull String number) { return activity.getString(R.string.writes_computed, number); }
+        @NonNull @Override public String unplaced(@NonNull String count) { return activity.getString(R.string.writes_unplaced, count); }
+        @NonNull @Override public String writers(@NonNull String count) { return activity.getString(R.string.writes_program, count); }
+        @NonNull @Override public String busiest(int shown) { return activity.getString(R.string.writes_busiest, shown); }
+        @NonNull @Override public String covered(@NonNull String first, @NonNull String all) { return activity.getString(R.string.writes_covered, first, all); }
+        @NonNull @Override public String failed(@NonNull String count) { return activity.getString(R.string.writes_failed, count); }
+    };
+
     private void loadCallTrees(Subject subject) {
         if (subject.entry == NO_FUNCTION) {
             loading[Pane.XREFS] = false;
@@ -1169,7 +1283,7 @@ final class CodeBrowser {
 
     void log(@Nullable String message) {
         if (message == null || message.isEmpty()) return;
-        log.append(message);
+        log.append(engine.report(message));
         console.show(log.text());
         console.scrollToEnd();
     }

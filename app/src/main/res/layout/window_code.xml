@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A window with code or a report: Decompile, IR, Writes and the Console. -->
+<!-- A window with code or a report: Decompile, IR and the Console. -->
 <com.ccs.mint.ui.components.ToolWindow xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="0dp"

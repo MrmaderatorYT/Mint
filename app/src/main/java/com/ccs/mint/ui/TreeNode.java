@@ -12,7 +12,7 @@ import java.util.Set;
 final class TreeNode {
     static final long NO_ADDRESS = -1;
 
-    enum Kind { FOLDER, PROGRAM, SECTION, LIBRARY, IMPORT, FUNCTION, LABEL, NAMESPACE, TYPE, STRING, BOOKMARK, CALL_IN, CALL_OUT, NOTE }
+    enum Kind { FOLDER, PROGRAM, BLOCK, SECTION, LIBRARY, IMPORT, FUNCTION, LABEL, NAMESPACE, TYPE, STRING, BOOKMARK, CALL_IN, CALL_OUT, POINTER, WRITE, NOTE }
 
     /** One visible entry. */
     record Row(TreeNode node, int depth, boolean open) {}
@@ -21,7 +21,7 @@ final class TreeNode {
     /** Names the entry among all others of its window, also after a reload. */
     final String id;
     final String title;
-    /** Shown dimmed at the end of the row. */
+    /** Shown dimmed at the end of the row. In a table these are the cells, see {@link TableColumns}. */
     final String detail;
     /** Where the entry leads. */
     final long address;
@@ -47,6 +47,11 @@ final class TreeNode {
 
     static TreeNode folder(Kind kind, String id, String title, String detail) {
         return new TreeNode(kind, id, title, detail, NO_ADDRESS, new ArrayList<>(), false);
+    }
+
+    /** An entry that leads somewhere and has others under it. */
+    static TreeNode branch(Kind kind, String id, String title, String detail, long address) {
+        return new TreeNode(kind, id, title, detail, address, new ArrayList<>(), false);
     }
 
     /** An entry that leads somewhere and whose children are asked for later. */

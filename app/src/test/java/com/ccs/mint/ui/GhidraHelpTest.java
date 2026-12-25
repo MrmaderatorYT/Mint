@@ -18,12 +18,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 /** The help of the look with the windows of Ghidra. {@link WorkspaceHelpTest} is about that of the tabs. */
 public final class GhidraHelpTest {
-    private static final int TOPICS = 21;
+    private static final int TOPICS = 25;
 
     @Test
     public void everyTopicIsReachableOnce() {
@@ -36,6 +37,39 @@ public final class GhidraHelpTest {
             }
         }
         for (int i = 0; i < seen.length; ++i) assertTrue("Missing topic " + i, seen[i]);
+    }
+
+    /** The button in the title of a window opens the topic about it, which starts with the name on the screen. */
+    @Test
+    public void everyWindowHasATopicOfItsOwn() throws Exception {
+        assertEquals(GhidraWindows.COUNT, WorkspaceHelp.WINDOW_TOPICS.length);
+        assertEquals(GhidraWindows.COUNT, IntStream.of(WorkspaceHelp.WINDOW_TOPICS).distinct().count());
+        for (String language : new String[]{"values", "values-uk"}) {
+            Map<Integer, String> names = names(language);
+            List<String> topics = items(language, "ghidra_help_topics"), bodies = items(language, "ghidra_help_bodies");
+            for (int pane = 0; pane < GhidraWindows.COUNT; ++pane) {
+                int topic = WorkspaceHelp.WINDOW_TOPICS[pane];
+                String name = names.get(GhidraWindows.TITLES[pane]);
+                assertTrue(topics.get(topic) + " explains " + name, topics.get(topic).startsWith(name + ": "));
+                // What it is and what it is for come first, whatever else the topic has.
+                assertTrue(name, bodies.get(topic).startsWith(language.equals("values") ? "# What it is\\n" : "# Що це\\n"));
+                assertTrue(name, bodies.get(topic).contains(language.equals("values") ? "\\n\\n# What it is for\\n" : "\\n\\n# Навіщо\\n"));
+            }
+        }
+    }
+
+    /** A person who knows a window by its name in Ghidra, from a book or a video, finds it in the translation. */
+    @Test
+    public void theTranslationGivesTheNamesOfGhidra() throws Exception {
+        Map<Integer, String> names = names("values"), translated = names("values-uk");
+        List<String> bodies = items("values-uk", "ghidra_help_bodies"), examples = items("values-uk", "ghidra_help_examples");
+        String table = examples.get(20).replaceAll(" +", " ");
+        for (int pane = 0; pane < GhidraWindows.COUNT; ++pane) {
+            if (pane == Pane.IR) continue;
+            String name = names.get(GhidraWindows.TITLES[pane]);
+            assertTrue(name, bodies.get(WorkspaceHelp.WINDOW_TOPICS[pane]).contains(name));
+            if (pane != Pane.WRITES) assertTrue(name, table.contains(name + ' ' + translated.get(GhidraWindows.TITLES[pane]) + "\\n"));
+        }
     }
 
     /** A dialog takes the title, the text, the example and its explanation from four lists. */
@@ -94,6 +128,17 @@ public final class GhidraHelpTest {
         }
         assertEquals(keys, listed.subList(2, listed.size()));
         for (int window : GhidraWindows.TITLES) assertTrue(names.get(window), page.contains("**" + names.get(window)));
+    }
+
+    private static List<String> items(String language, String name) throws Exception {
+        NodeList lists = read(language, "ghidra_help", "string-array");
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < lists.getLength(); ++i) {
+            if (!((Element) lists.item(i)).getAttribute("name").equals(name)) continue;
+            NodeList items = ((Element) lists.item(i)).getElementsByTagName("item");
+            for (int at = 0; at < items.getLength(); ++at) out.add(items.item(at).getTextContent());
+        }
+        return out;
     }
 
     private static NodeList read(String language, String file, String kind) throws Exception {

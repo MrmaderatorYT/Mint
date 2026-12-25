@@ -79,6 +79,10 @@
                 layout="@layout/window_tree" />
 
             <include
+                android:id="@+id/window_memory_map"
+                layout="@layout/window_tree" />
+
+            <include
                 android:id="@+id/window_types"
                 layout="@layout/window_tree" />
 
@@ -92,7 +96,7 @@
 
             <include
                 android:id="@+id/window_writes"
-                layout="@layout/window_code" />
+                layout="@layout/window_tree" />
 
             <include
                 android:id="@+id/window_console"
@@ -103,6 +107,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/window_tabs"
                 android:background="?attr/colorSurfaceContainer"
+                android:fadingEdgeLength="28dp"
+                android:requiresFadingEdge="horizontal"
                 app:tabGravity="start"
                 app:tabIndicatorGravity="top"
                 app:tabMode="scrollable"

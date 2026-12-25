@@ -76,16 +76,17 @@ enum GhidraAction {
     SHOW_STRINGS(R.string.window_strings, Pane.STRINGS, 0, 0),
     SHOW_CALL_TREES(R.string.window_call_trees, Pane.XREFS, 0, 0),
     SHOW_GRAPH(R.string.window_graph, Pane.GRAPH, 0, 0),
-    SHOW_IR(R.string.pane_ir, Pane.IR, 0, 0),
+    SHOW_IR(R.string.window_ir, Pane.IR, 0, 0),
     SHOW_LISTING(R.string.window_listing, Pane.DISASM, 0, 0),
-    MEMORY_MAP(R.string.window_memory_map),
+    SHOW_MEMORY_MAP(R.string.window_memory_map, Pane.MEMORY, 0, 0),
     SHOW_PROGRAM_TREES(R.string.window_program_trees, Pane.SECTIONS, 0, 0),
     SCRIPT_MANAGER(R.string.menu_script_manager),
     SHOW_SYMBOL_TREE(R.string.window_symbol_tree, Pane.FUNCTIONS, 0, 0),
     SHOW_WRITES(R.string.window_writes, Pane.WRITES, 0, 0),
     RESET_LAYOUT(R.string.menu_reset_layout),
 
-    HELP_CONTENTS(R.string.menu_help_contents, KEYCODE_F1, 0),
+    HELP_WINDOW(R.string.menu_help_window, KEYCODE_F1, 0),
+    HELP_CONTENTS(R.string.menu_help_contents),
     HELP_GHIDRA(R.string.menu_help_ghidra),
     HELP_SHORTCUTS(R.string.menu_help_shortcuts),
     SUPPORT(R.string.menu_help_support),
@@ -106,9 +107,9 @@ enum GhidraAction {
         SEARCH(R.string.menu_search, new GhidraAction[][]{{SEARCH_TEXT, SEARCH_MEMORY, SEARCH_STRINGS}, {REFERENCES}}),
         TOOLS(R.string.menu_tools, new GhidraAction[][]{{VERSION_TRACKING, DEBUGGER, PLUGINS}}),
         WINDOW(R.string.menu_window, new GhidraAction[][]{{SHOW_BOOKMARKS, SHOW_CONSOLE, SHOW_TYPES, SHOW_DECOMPILE, SHOW_STRINGS,
-                SHOW_CALL_TREES, SHOW_GRAPH, SHOW_IR, SHOW_LISTING, MEMORY_MAP, SHOW_PROGRAM_TREES, SCRIPT_MANAGER, SHOW_SYMBOL_TREE, SHOW_WRITES},
+                SHOW_CALL_TREES, SHOW_GRAPH, SHOW_IR, SHOW_LISTING, SHOW_MEMORY_MAP, SHOW_PROGRAM_TREES, SCRIPT_MANAGER, SHOW_SYMBOL_TREE, SHOW_WRITES},
                 {RESET_LAYOUT}}),
-        HELP(R.string.menu_help, new GhidraAction[][]{{HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS}, {SUPPORT, FEEDBACK}, {ABOUT}});
+        HELP(R.string.menu_help, new GhidraAction[][]{{HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS}, {SUPPORT, FEEDBACK}, {ABOUT}});
 
         @StringRes final int label;
         final GhidraAction[][] groups;
@@ -140,7 +141,7 @@ enum GhidraAction {
             {new Tool(GO_TO, R.drawable.ic_go_to), new Tool(SEARCH_TEXT, R.drawable.ic_search)},
             {new Tool(PREVIOUS_FUNCTION, R.drawable.ic_function_previous), new Tool(NEXT_FUNCTION, R.drawable.ic_function_next)},
             {new Tool(SHOW_DECOMPILE, R.drawable.ic_decompile), new Tool(SHOW_GRAPH, R.drawable.ic_graph),
-                    new Tool(MEMORY_MAP, R.drawable.ic_memory), new Tool(SCRIPT_MANAGER, R.drawable.ic_script)}};
+                    new Tool(SHOW_MEMORY_MAP, R.drawable.ic_memory), new Tool(SCRIPT_MANAGER, R.drawable.ic_script)}};
 
     @StringRes final int label;
     /** The window that the action opens, or -1. */

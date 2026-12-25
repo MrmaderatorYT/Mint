@@ -31,6 +31,14 @@ public final class DockLayout extends LinearLayout {
         setOrientation(VERTICAL);
     }
 
+    /** In a narrow place some tabs are out of sight. The one of the shown window must not be, also after a change of the width. */
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        final TabLayout strip = tabs;
+        if (strip != null && width != oldWidth) strip.post(() -> strip.setScrollPosition(Math.max(0, strip.getSelectedTabPosition()), 0, true));
+    }
+
     @Override
     protected void onFinishInflate() {
         super.onFinishInflate();

@@ -86,7 +86,7 @@ public final class GhidraActionTest {
         assertEquals("Alt+Right", GhidraAction.NEXT_LOCATION.shortcut());
         assertEquals("Ctrl+Up", GhidraAction.PREVIOUS_FUNCTION.shortcut());
         assertEquals("Ctrl+Down", GhidraAction.NEXT_FUNCTION.shortcut());
-        assertEquals("F1", GhidraAction.HELP_CONTENTS.shortcut());
+        assertEquals("F1", GhidraAction.HELP_WINDOW.shortcut());
         // Ghidra has these without a key.
         assertEquals("", GhidraAction.REFERENCES.shortcut());
         assertEquals("", GhidraAction.EDIT_SIGNATURE.shortcut());

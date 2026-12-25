@@ -921,6 +921,7 @@ public final class WorkspaceActivity extends MintActivity {
         worker.execute(() -> {
             String line;
             String details;
+            SupportMatrix.Row listed;
             try {
                 SupportMatrix matrix = SupportMatrix.load(getApplicationContext());
                 String format;
@@ -948,6 +949,7 @@ public final class WorkspaceActivity extends MintActivity {
                 SupportMatrix.Row cell = matrix.resolve(format, isa, order);
                 line = SupportMatrix.statusLine(cell, format, isa, null);
                 details = matrix.details(cell);
+                listed = cell;
             } catch (Exception | LinkageError failure) {
                 final String reason = String.valueOf(failure.getMessage());
                 runOnUiThread(() -> {
@@ -959,6 +961,7 @@ public final class WorkspaceActivity extends MintActivity {
             }
             final String shown = line;
             final String full = details;
+            final SupportMatrix.Row found = listed;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || active != session) return;
                 supportStatus.setText(getString(R.string.ws_support_status, shown));
@@ -966,7 +969,7 @@ public final class WorkspaceActivity extends MintActivity {
                 supportStatus.setVisibility(View.VISIBLE);
                 supportDetails = full;
                 updateBusy();
-                screen.log(getString(R.string.ws_support_log, shown) + "\n" + full);
+                screen.logSupport(getString(R.string.ws_support_log, shown), full, found);
             });
         });
     }
@@ -1659,12 +1662,14 @@ public final class WorkspaceActivity extends MintActivity {
         scope.setPadding(0, margin / 2, 0, 0);
         scope.setText(getString(R.string.ws_decompile_scope, result.scope.analysis,
                 result.scope.cell, result.scope.contract));
-        reasons.addView(scope);
+        // In the windows of Ghidra the reasons are translated and come first.
+        final EngineText words = look == WorkspaceLook.GHIDRA ? EngineText.of(this) : null;
+        if (words == null) reasons.addView(scope);
         for (MintSession.DecompileDiagnostic item : result.diagnostics) {
             TextView reason = new TextView(this);
             reason.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
             reason.setPadding(0, margin / 2, 0, 0);
-            String detail = getString(R.string.ws_decompile_reason_stage, item.analysis, item.reason);
+            String detail = words == null ? getString(R.string.ws_decompile_reason_stage, item.analysis, item.reason) : sentence(words.phrase(item.reason));
             reason.setText(item.address != null && item.instructionEnd == null
                     ? getString(R.string.ws_decompile_reason_address, detail, item.address + shift) : detail);
             reasons.addView(reason);
@@ -1692,6 +1697,7 @@ public final class WorkspaceActivity extends MintActivity {
                 reasons.addView(jump);
             }
         }
+        if (words != null) reasons.addView(scope);
         int heading = result.status == MintSession.DecompilationStatus.PARTIAL
                 ? R.string.ws_decompile_why_partial : R.string.ws_decompile_details;
         final androidx.appcompat.app.AlertDialog dialog =
@@ -1703,6 +1709,8 @@ public final class WorkspaceActivity extends MintActivity {
         });
         dialog.show();
     }
+
+    private static String sentence(String text) { return text.isEmpty() ? text : text.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + text.substring(1) + "."; }
 
     void dismissPseudoDiagnostics() {
         if (pseudoDiagnosticsDialog != null) pseudoDiagnosticsDialog.dismiss();
@@ -3095,8 +3103,8 @@ public final class WorkspaceActivity extends MintActivity {
             final String report=body;
             main.post(()->{if(isDestroyed()||active!=session)return;busy(false);
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(look.text(R.string.ws_memory_blocks)).setMessage(report)
-                    .setNeutralButton(R.string.ws_jump_to_block,(dialog,which)->showAddressResults(getString(look.text(R.string.ws_memory_blocks)),MintSession::memoryBlocks))
+                    .setTitle(R.string.ws_memory_blocks).setMessage(report)
+                    .setNeutralButton(R.string.ws_jump_to_block,(dialog,which)->showAddressResults(getString(R.string.ws_memory_blocks),MintSession::memoryBlocks))
                     .setPositiveButton(R.string.ws_close,null).show();});
         });
     }

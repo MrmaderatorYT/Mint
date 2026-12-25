@@ -41,7 +41,7 @@ The same views in the two looks:
 | --- | --- | --- |
 | Functions and symbols | **Functions** | **Symbol Tree** |
 | Machine code | **Disasm** | **Listing** |
-| Intermediate representation | **IR** | **IR** |
+| Intermediate representation | **IR** | **Intermediate Code (IR)** |
 | C-like code | **Pseudo-C** | **Decompile** |
 | Graph | **CFG** | **Function Graph** |
 | Writes to memory | **Writes** | **Memory Writes** |
@@ -51,6 +51,9 @@ The same views in the two looks:
 | Search and address | **Workspace tools → Navigate** | menus **Search** and **Navigation** |
 | Edits | long press, **Workspace tools → Edit** | long press, menu **Edit** |
 | Export and backup | **Workspace tools → Project & files** | menu **File** |
+
+[What each window shows](windows.md) explains every one of them in simple words,
+also in [Ukrainian](windows-uk.md): what it is, what it is for and how to read it.
 
 `Learn` holds six AArch64 lessons (arithmetic, branches, memory, loops, calls,
 embedded text) that use their own practice projects, so you can follow the same

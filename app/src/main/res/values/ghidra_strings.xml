@@ -50,6 +50,7 @@
     <string name="menu_version_tracking">Version Tracking…</string>
     <string name="menu_script_manager">Script Manager</string>
     <string name="menu_reset_layout">Reset Window Layout</string>
+    <string name="menu_help_window">About This Window</string>
     <string name="menu_help_contents">Contents</string>
     <string name="menu_help_ghidra">Coming from Ghidra</string>
     <string name="menu_help_shortcuts">Keyboard Shortcuts</string>
@@ -58,7 +59,7 @@
     <string name="keys_follow">Follow the selection</string>
     <string name="keys_menu">Open the menu of the selection</string>
     <string name="keys_window">Go to the next button or window</string>
-    <!-- The names of the windows are those of Ghidra in every language. -->
+    <!-- The names of the windows are those of Ghidra. In Ukrainian they say what is in the window, and the help gives the names of Ghidra. -->
     <string name="window_symbol_tree">Symbol Tree</string>
     <string name="window_program_trees">Program Trees</string>
     <string name="window_types">Data Type Manager</string>
@@ -71,10 +72,12 @@
     <string name="window_console">Console</string>
     <string name="window_bookmarks">Bookmarks</string>
     <string name="window_memory_map">Memory Map</string>
+    <string name="window_ir">Intermediate Code (IR)</string>
     <!-- What is in the windows. -->
     <string name="window_close">Close window</string>
     <string name="window_close_function">Close function</string>
     <string name="window_more">More actions</string>
+    <string name="window_help">What is this window?</string>
     <string name="window_bytes">Show instruction bytes</string>
     <string name="window_whole_program">Whole program</string>
     <string name="window_call_graph">Call graph of the program</string>
@@ -88,6 +91,13 @@
     <string name="listing_failed">Could not read the Listing: %1$s</string>
     <string name="tree_filter">Filter</string>
     <string name="tree_omitted">%1$,d more</string>
+    <string name="tree_imports">Imports</string>
+    <string name="tree_exports">Exports</string>
+    <string name="tree_functions">Functions</string>
+    <string name="tree_labels">Labels</string>
+    <string name="tree_namespaces">Namespaces</string>
+    <string name="tree_unknown_library">Unknown library</string>
+    <string name="tree_built_in_types">Built-in types</string>
     <string name="bookmarks_empty">No bookmarks yet. Long-press a row of the Listing to add one, or press Ctrl+D.</string>
     <string name="strings_empty">No strings found.</string>
     <string name="calls_incoming">Incoming Calls</string>
@@ -95,6 +105,30 @@
     <string name="calls_no_callers">No direct caller found</string>
     <string name="calls_no_callees">Calls nothing directly</string>
     <string name="calls_unavailable">Not available for this program</string>
+    <!-- The tables. The titles of the columns stand above short values, so they are short too. -->
+    <string name="column_name">Name</string>
+    <string name="column_start">Start</string>
+    <string name="column_end">End</string>
+    <string name="column_size">Size</string>
+    <string name="column_access">Access</string>
+    <string name="column_in_file">In file</string>
+    <string name="column_where">Where</string>
+    <string name="column_function">Function</string>
+    <string name="column_bytes">Bytes</string>
+    <string name="column_writes">Writes</string>
+    <string name="memory_in_file">yes</string>
+    <string name="memory_partly_in_file">partly</string>
+    <string name="memory_not_in_file">no</string>
+    <string name="memory_empty">This program has no memory map. That is normal for a DEX file: Android itself runs it and gives it no addresses of its own.</string>
+    <string name="memory_patched">Your patches changed these service parts of the file: %1$s. Mint does not read them again, so the table still shows the layout of the original file.</string>
+    <string name="writes_pointer">Through pointer %1$s</string>
+    <string name="writes_stack">Stack of the function (%1$s)</string>
+    <string name="writes_computed">Computed address no. %1$s</string>
+    <string name="writes_program">Functions that write: %1$s</string>
+    <string name="writes_busiest">Only the functions that write most are listed: %1$d</string>
+    <string name="writes_covered">Mint has looked at the first %1$s of %2$s functions.</string>
+    <string name="writes_failed">Functions that Mint could not translate: %1$s</string>
+    <string name="writes_unplaced">Writes whose place depends on a number known only at run time, for example an array index: %1$s</string>
     <plurals name="calls_unknown">
         <item quantity="one">%1$d indirect call with an unknown target</item>
         <item quantity="other">%1$d indirect calls with unknown targets</item>
@@ -114,6 +148,7 @@
     <string name="show_in_listing">Show in Listing</string>
     <string name="show_in_decompile">Show in Decompile</string>
     <string name="show_in_graph">Show in Function Graph</string>
+    <string name="show_in_ir">Show in Intermediate Code (IR)</string>
     <!-- Dialogs. -->
     <string name="address_dialog_title">%1$s at %2$s</string>
     <string name="address_data_help">A type such as u32, Packet* or u8[16], or cstring for a text</string>
@@ -135,13 +170,33 @@
     <string name="search_text_hint">Symbol, comment, bookmark or string</string>
     <string name="search_memory_title">Search Memory (up to 500 hits)</string>
     <string name="search_memory_hint">Bytes in hex: 7f 45 4c 46</string>
+    <!-- In the Console after a file has been opened. The names are in the order of SupportMatrix.OPERATIONS; what the app has no action for is empty. -->
+    <string name="support_heading">What Mint can do with this file (%1$s):</string>
+    <string name="support_yes">yes</string>
+    <string name="support_experimental">experimental</string>
+    <string name="support_no">no</string>
+    <string name="support_limits">Each of them has its limits. Touch “Support” at the top to read them.</string>
+    <string name="support_unlisted">Mint does not list this kind of file, so nothing is promised about the result.</string>
+    <string-array name="support_operations">
+        <item>Open the file</item>
+        <item>Listing</item>
+        <item>Function Graph</item>
+        <item>Intermediate Code (IR)</item>
+        <item>Decompile</item>
+        <item>Types of parameters and results</item>
+        <item>Patch instructions</item>
+        <item>Export the patched file</item>
+        <item />
+        <item>Debug information</item>
+        <item>External debugger</item>
+    </string-array>
     <string name="back_again">Press Back again to close the program.</string>
     <!-- The texts of the tabs that name one of their views, with the name of the window. WorkspaceLook pairs them. -->
     <string name="ghidra_ws_layout_help">Mint saw these accesses in the code. Other fields and the full size are unknown. If you accept, the type is added and the fields appear in Decompile. You can undo this.</string>
-    <string name="ghidra_ws_decompile_action_listing">Inspect the instruction in Listing and compare it with IR.</string>
+    <string name="ghidra_ws_decompile_action_listing">Inspect the instruction in Listing and compare it with the intermediate code (IR).</string>
     <string name="ghidra_ws_decompile_action_cfg">Inspect the transfer and its possible successors in Function Graph.</string>
     <string name="ghidra_ws_decompile_action_type">Review the conflicting evidence and apply a verified layout in Data Type Manager.</string>
-    <string name="ghidra_ws_decompile_action_budget">Continue inspecting the function in Listing or IR.</string>
+    <string name="ghidra_ws_decompile_action_budget">Continue inspecting the function in Listing or in the intermediate code (IR).</string>
     <string name="ghidra_ws_no_pseudo_report">There is no C code to export</string>
     <string name="ghidra_ws_pseudo_pick_function">Select a function to export its C code.</string>
     <string name="ghidra_ws_pseudo_export_failed">Could not prepare the C export: %1$s</string>

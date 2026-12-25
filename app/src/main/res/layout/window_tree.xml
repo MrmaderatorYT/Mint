@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A window with a tree or a list. The filter is below it, as in Ghidra. -->
+<!-- A window with a tree, a list or a table. The filter is below it, as in Ghidra. -->
 <com.ccs.mint.ui.components.ToolWindow xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="0dp"

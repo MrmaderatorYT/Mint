@@ -48,8 +48,9 @@
     <string name="menu_search_strings">Знайти рядки</string>
     <string name="menu_references">Показати посилання на адресу</string>
     <string name="menu_version_tracking">Відстеження версій…</string>
-    <string name="menu_script_manager">Script Manager</string>
+    <string name="menu_script_manager">Скрипти</string>
     <string name="menu_reset_layout">Відновити розташування вікон</string>
+    <string name="menu_help_window">Про це вікно</string>
     <string name="menu_help_contents">Зміст</string>
     <string name="menu_help_ghidra">Перехід із Ghidra</string>
     <string name="menu_help_shortcuts">Гарячі клавіші</string>
@@ -58,23 +59,25 @@
     <string name="keys_follow">Перейти за вибраним</string>
     <string name="keys_menu">Відкрити меню вибраного місця</string>
     <string name="keys_window">Перейти до наступної кнопки чи вікна</string>
-    <!-- The names of the windows are those of Ghidra in every language. -->
-    <string name="window_symbol_tree">Symbol Tree</string>
-    <string name="window_program_trees">Program Trees</string>
-    <string name="window_types">Data Type Manager</string>
-    <string name="window_listing">Listing</string>
-    <string name="window_decompile">Decompile</string>
-    <string name="window_strings">Defined Strings</string>
-    <string name="window_graph">Function Graph</string>
-    <string name="window_call_trees">Function Call Trees</string>
-    <string name="window_writes">Memory Writes</string>
-    <string name="window_console">Console</string>
-    <string name="window_bookmarks">Bookmarks</string>
-    <string name="window_memory_map">Memory Map</string>
+    <!-- The names say what is in the window. The help gives the names of Ghidra. -->
+    <string name="window_symbol_tree">Дерево символів</string>
+    <string name="window_program_trees">Дерево програми</string>
+    <string name="window_types">Типи даних</string>
+    <string name="window_listing">Лістинг</string>
+    <string name="window_decompile">Декомпілятор</string>
+    <string name="window_strings">Текстові рядки</string>
+    <string name="window_graph">Граф функції</string>
+    <string name="window_call_trees">Дерево викликів</string>
+    <string name="window_writes">Записи в пам’ять</string>
+    <string name="window_console">Консоль</string>
+    <string name="window_bookmarks">Закладки</string>
+    <string name="window_memory_map">Карта пам’яті</string>
+    <string name="window_ir">Проміжний код (IR)</string>
     <!-- What is in the windows. -->
     <string name="window_close">Закрити вікно</string>
     <string name="window_close_function">Закрити функцію</string>
     <string name="window_more">Інші дії</string>
+    <string name="window_help">Що це за вікно?</string>
     <string name="window_bytes">Показувати байти інструкцій</string>
     <string name="window_whole_program">Уся програма</string>
     <string name="window_call_graph">Граф викликів програми</string>
@@ -85,26 +88,57 @@
     <string name="state_on">Увімкнено</string>
     <string name="state_off">Вимкнено</string>
     <string name="listing_no_memory">За адресою 0x%1$x немає пам’яті</string>
-    <string name="listing_failed">Не вдалося прочитати Listing: %1$s</string>
+    <string name="listing_failed">Не вдалося прочитати лістинг: %1$s</string>
     <string name="tree_filter">Фільтр</string>
     <string name="tree_omitted">ще %1$,d</string>
-    <string name="bookmarks_empty">Закладок ще немає. Щоб додати, довго натисніть рядок у Listing або натисніть Ctrl+D.</string>
+    <string name="tree_imports">Імпорт</string>
+    <string name="tree_exports">Експорт</string>
+    <string name="tree_functions">Функції</string>
+    <string name="tree_labels">Мітки</string>
+    <string name="tree_namespaces">Простори імен</string>
+    <string name="tree_unknown_library">Невідома бібліотека</string>
+    <string name="tree_built_in_types">Вбудовані типи</string>
+    <string name="bookmarks_empty">Закладок ще немає. Щоб додати, довго натисніть рядок лістингу або натисніть Ctrl+D.</string>
     <string name="strings_empty">Рядків не знайдено.</string>
-    <string name="calls_incoming">Incoming Calls</string>
-    <string name="calls_outgoing">Outgoing Calls</string>
+    <string name="calls_incoming">Хто викликає</string>
+    <string name="calls_outgoing">Що викликає</string>
     <string name="calls_no_callers">Прямих викликів цієї функції не знайдено</string>
     <string name="calls_no_callees">Прямих викликів у цій функції немає</string>
     <string name="calls_unavailable">Недоступно для цієї програми</string>
+    <!-- The tables. The titles of the columns stand above short values, so they are short too. -->
+    <string name="column_name">Назва</string>
+    <string name="column_start">Початок</string>
+    <string name="column_end">Кінець</string>
+    <string name="column_size">Розмір</string>
+    <string name="column_access">Права</string>
+    <string name="column_in_file">У файлі</string>
+    <string name="column_where">Куди</string>
+    <string name="column_function">Функція</string>
+    <string name="column_bytes">Байтів</string>
+    <string name="column_writes">Записів</string>
+    <string name="memory_in_file">так</string>
+    <string name="memory_partly_in_file">частково</string>
+    <string name="memory_not_in_file">ні</string>
+    <string name="memory_empty">У цієї програми немає карти пам’яті. Для файла DEX це нормально: його виконує сам Android і не дає йому власних адрес.</string>
+    <string name="memory_patched">Ваші патчі змінили службові частини файла: %1$s. Mint їх не перечитує, тому таблиця й далі показує розташування з початкового файла.</string>
+    <string name="writes_pointer">За вказівником %1$s</string>
+    <string name="writes_stack">Стек функції (%1$s)</string>
+    <string name="writes_computed">Обчислена адреса № %1$s</string>
+    <string name="writes_program">Функцій, що пишуть у пам’ять: %1$s</string>
+    <string name="writes_busiest">Показано лише функції, які пишуть найбільше: %1$d</string>
+    <string name="writes_covered">Mint переглянув перші %1$s з %2$s функцій.</string>
+    <string name="writes_failed">Функцій, які Mint не зміг перекласти: %1$s</string>
+    <string name="writes_unplaced">Записів, місце яких залежить від числа, відомого лише під час виконання, наприклад індексу масиву: %1$s</string>
     <plurals name="calls_unknown">
         <item quantity="one">%1$d непрямий виклик із невідомою ціллю</item>
         <item quantity="few">%1$d непрямі виклики з невідомими цілями</item>
         <item quantity="many">%1$d непрямих викликів із невідомими цілями</item>
         <item quantity="other">%1$d непрямого виклику з невідомою ціллю</item>
     </plurals>
-    <string name="decompile_no_mapping">У Decompile немає рядка для цієї адреси.</string>
-    <string name="decompile_line">Decompile, рядок %1$d</string>
-    <string name="decompile_lines">Позначено в Decompile, рядки %1$d–%2$d</string>
-    <string name="decompile_block">Окремого рядка для цієї інструкції немає. Її блок — рядки %1$d–%2$d у Decompile</string>
+    <string name="decompile_no_mapping">У декомпіляторі немає рядка для цієї адреси.</string>
+    <string name="decompile_line">Декомпілятор, рядок %1$d</string>
+    <string name="decompile_lines">Позначено в декомпіляторі, рядки %1$d–%2$d</string>
+    <string name="decompile_block">Окремого рядка для цієї інструкції немає. Її блок — рядки %1$d–%2$d у декомпіляторі</string>
     <!-- The menus of a place. -->
     <string name="code_go_to">Перейти до %1$s</string>
     <string name="code_rename_function">Перейменувати функцію…</string>
@@ -113,9 +147,10 @@
     <string name="code_select">Виділяти текст</string>
     <string name="code_copied">Скопійовано</string>
     <string name="code_copy_failed">Текст задовгий для копіювання. Експортуйте його у файл.</string>
-    <string name="show_in_listing">Показати в Listing</string>
-    <string name="show_in_decompile">Показати в Decompile</string>
-    <string name="show_in_graph">Показати у Function Graph</string>
+    <string name="show_in_listing">Показати в лістингу</string>
+    <string name="show_in_decompile">Показати в декомпіляторі</string>
+    <string name="show_in_graph">Показати у графі функції</string>
+    <string name="show_in_ir">Показати у проміжному коді (IR)</string>
     <!-- Dialogs. -->
     <string name="address_dialog_title">%1$s, адреса %2$s</string>
     <string name="address_data_help">Тип, наприклад u32, Packet* або u8[16], чи cstring для тексту</string>
@@ -129,7 +164,7 @@
     <string name="variable_retype_title">Змінити тип змінної %1$s</string>
     <string name="variable_name_help">Порожнє поле поверне назву, яку дав Mint.</string>
     <string name="variable_type_help">Наприклад, int32_t, uint64_t або Packet*. Тип має бути того самого розміру, що й змінна (у байтах: %1$s). Порожнє поле поверне тип, який визначив Mint.</string>
-    <string name="variable_pick">Спочатку натисніть змінну в Decompile.</string>
+    <string name="variable_pick">Спочатку натисніть змінну в декомпіляторі.</string>
     <string name="variable_none">%1$s — не змінна цієї функції.</string>
     <string name="go_to_hint">Адреса, функція або мітка: 0x1000, main</string>
     <string name="go_to_error">Такої адреси, функції чи мітки немає.</string>
@@ -137,30 +172,50 @@
     <string name="search_text_hint">Символ, коментар, закладка або рядок</string>
     <string name="search_memory_title">Пошук у пам’яті (до 500 збігів)</string>
     <string name="search_memory_hint">Шістнадцяткові байти: 7f 45 4c 46</string>
+    <!-- In the order of SupportMatrix.OPERATIONS. -->
+    <string name="support_heading">Що Mint уміє з цим файлом (%1$s):</string>
+    <string name="support_yes">так</string>
+    <string name="support_experimental">експериментально</string>
+    <string name="support_no">ні</string>
+    <string name="support_limits">Кожна можливість має свої межі. Натисніть «Підтримка» вгорі, щоб прочитати їх.</string>
+    <string name="support_unlisted">Такого виду файлів немає в переліку Mint, тому за результат він не ручається.</string>
+    <string-array name="support_operations">
+        <item>Відкрити файл</item>
+        <item>Лістинг</item>
+        <item>Граф функції</item>
+        <item>Проміжний код (IR)</item>
+        <item>Декомпілятор</item>
+        <item>Типи параметрів і результату</item>
+        <item>Заміна інструкцій</item>
+        <item>Експорт файла з патчами</item>
+        <item />
+        <item>Налагоджувальна інформація</item>
+        <item>Зовнішній налагоджувач</item>
+    </string-array>
     <string name="back_again">Натисніть «Назад» ще раз, щоб закрити програму.</string>
     <!-- The texts of the tabs that name one of their views, with the name of the window. WorkspaceLook pairs them. -->
-    <string name="ghidra_ws_layout_help">Mint побачив ці звернення в коді. Інші поля та повний розмір невідомі. Якщо прийняти, тип додасться, а поля з’являться в Decompile. Це можна скасувати.</string>
-    <string name="ghidra_ws_decompile_action_listing">Перегляньте інструкцію в Listing та порівняйте з IR.</string>
-    <string name="ghidra_ws_decompile_action_cfg">Перегляньте перехід і можливі наступні блоки у Function Graph.</string>
-    <string name="ghidra_ws_decompile_action_type">Перегляньте суперечливі дані та застосуйте перевірену структуру в Data Type Manager.</string>
-    <string name="ghidra_ws_decompile_action_budget">Продовжте перегляд функції в Listing або IR.</string>
+    <string name="ghidra_ws_layout_help">Mint побачив ці звернення в коді. Інші поля та повний розмір невідомі. Якщо прийняти, тип додасться, а поля з’являться в декомпіляторі. Це можна скасувати.</string>
+    <string name="ghidra_ws_decompile_action_listing">Перегляньте інструкцію в лістингу та порівняйте з проміжним кодом (IR).</string>
+    <string name="ghidra_ws_decompile_action_cfg">Перегляньте перехід і можливі наступні блоки у графі функції.</string>
+    <string name="ghidra_ws_decompile_action_type">Перегляньте суперечливі дані та застосуйте перевірену структуру у вікні «Типи даних».</string>
+    <string name="ghidra_ws_decompile_action_budget">Продовжте перегляд функції в лістингу або проміжному коді (IR).</string>
     <string name="ghidra_ws_no_pseudo_report">Немає коду C для експорту</string>
     <string name="ghidra_ws_pseudo_pick_function">Виберіть функцію, щоб експортувати її код C.</string>
     <string name="ghidra_ws_pseudo_export_failed">Не вдалося підготувати експорт коду C: %1$s</string>
     <string name="ghidra_ws_pseudo_export_interrupted">Експорт перервано. Знову виберіть «Експортувати функцію в C».</string>
     <string name="ghidra_ws_pseudo_exported">Код C експортовано.</string>
     <string name="ghidra_lesson_workspace_reference">Що показує кожне вікно?</string>
-    <string name="ghidra_lesson_arithmetic_first">У Listing видно машинні інструкції в порядку адрес. Регістр зберігає число всередині процесора. У scale_score регістр w0 спочатку містить вхідне число. lsl зсуває його біти на одну позицію вліво й подвоює число в межах 32 бітів. add додає 3. ret повертає керування, а результат лишається в w0.</string>
-    <string name="ghidra_lesson_arithmetic_second">Decompile показує, як інструкції можна виразити кодом, схожим на C. Простежте шлях від вхідного числа через зсув і додавання до результату. Замість назв регістрів можуть з’явитися змінні.</string>
-    <string name="ghidra_lesson_arithmetic_third">Базовий блок — це послідовність інструкцій з одним входом і без переходів посередині. У Function Graph блоки показані прямокутниками. Ця функція проходить один блок від зсуву до ret.</string>
-    <string name="ghidra_lesson_branch_second">У Decompile знайдіть умову порівняння з 8. Простежте, що повертає кожен шлях. Порядок і вигляд умов можуть відрізнятися від асемблерного коду.</string>
-    <string name="ghidra_lesson_branch_third">У Function Graph є блок з умовою й два блоки повернення. Кожна стрілка веде до можливого наступного блоку. Одна відповідає числам менше 8, інша — числам від 8.</string>
-    <string name="ghidra_lesson_records_second">У Decompile знайдіть два читання й один запис. Друге значення лежить на чотири байти далі, бо число займає 32 біти. Запис змінює перше значення.</string>
-    <string name="ghidra_lesson_records_third">Function Graph показує один блок. У ньому читання відбуваються перед обчисленням. Далі запис змінює дані за переданою адресою, а ret завершує блок.</string>
-    <string name="ghidra_lesson_loop_second">У Decompile знайдіть дві змінні, які оновлюються на кожному повторі. Одна накопичує суму, друга рахує, скільки повторів залишилося. Функція повертає суму.</string>
-    <string name="ghidra_lesson_loop_third">У Function Graph простежте три частини. Перший блок задає початкові значення, тіло циклу їх змінює, останній блок повертає суму. Стрілка назад до тіла означає повторення.</string>
-    <string name="ghidra_lesson_calls_second">У Decompile знайдіть виклик score_bonus і додавання після нього. Mint позначає цей результат як частковий, бо має обмежені відомості про вхідні дані й результат допоміжної функції. У Listing перевірте, як обидві функції передають значення через w0.</string>
-    <string name="ghidra_lesson_strings_second">У Defined Strings видно текст, який Mint розпізнав у байтах файла. Знайдіть Mint practice label. Адреса поруч показує, де починаються його байти.</string>
+    <string name="ghidra_lesson_arithmetic_first">У вікні «Лістинг» видно машинні інструкції в порядку адрес. Регістр зберігає число всередині процесора. У scale_score регістр w0 спочатку містить вхідне число. lsl зсуває його біти на одну позицію вліво й подвоює число в межах 32 бітів. add додає 3. ret повертає керування, а результат лишається в w0.</string>
+    <string name="ghidra_lesson_arithmetic_second">«Декомпілятор» показує, як інструкції можна виразити кодом, схожим на C. Простежте шлях від вхідного числа через зсув і додавання до результату. Замість назв регістрів можуть з’явитися змінні.</string>
+    <string name="ghidra_lesson_arithmetic_third">Базовий блок — це послідовність інструкцій з одним входом і без переходів посередині. У вікні «Граф функції» блоки показані прямокутниками. Ця функція проходить один блок від зсуву до ret.</string>
+    <string name="ghidra_lesson_branch_second">У декомпіляторі знайдіть умову порівняння з 8. Простежте, що повертає кожен шлях. Порядок і вигляд умов можуть відрізнятися від асемблерного коду.</string>
+    <string name="ghidra_lesson_branch_third">У графі функції є блок з умовою й два блоки повернення. Кожна стрілка веде до можливого наступного блоку. Одна відповідає числам менше 8, інша — числам від 8.</string>
+    <string name="ghidra_lesson_records_second">У декомпіляторі знайдіть два читання й один запис. Друге значення лежить на чотири байти далі, бо число займає 32 біти. Запис змінює перше значення.</string>
+    <string name="ghidra_lesson_records_third">Граф функції складається з одного блоку. У ньому читання відбуваються перед обчисленням. Далі запис змінює дані за переданою адресою, а ret завершує блок.</string>
+    <string name="ghidra_lesson_loop_second">У декомпіляторі знайдіть дві змінні, які оновлюються на кожному повторі. Одна накопичує суму, друга рахує, скільки повторів залишилося. Функція повертає суму.</string>
+    <string name="ghidra_lesson_loop_third">У графі функції простежте три частини. Перший блок задає початкові значення, тіло циклу їх змінює, останній блок повертає суму. Стрілка назад до тіла означає повторення.</string>
+    <string name="ghidra_lesson_calls_second">У декомпіляторі знайдіть виклик score_bonus і додавання після нього. Mint позначає цей результат як частковий, бо має обмежені відомості про вхідні дані й результат допоміжної функції. У лістингу перевірте, як обидві функції передають значення через w0.</string>
+    <string name="ghidra_lesson_strings_second">У вікні «Текстові рядки» видно текст, який Mint розпізнав у байтах файла. Знайдіть Mint practice label. Адреса поруч показує, де починаються його байти.</string>
     <string name="ghidra_lesson_strings_third">Перехресне посилання (XREF) зв’язує місце, де використано адресу, із цільовою адресою. Для цього напису знайдіть посилання від інструкції adr у label_address до адреси тексту.</string>
-    <string name="ghidra_lesson_strings_hint">Знайдіть Mint practice label у Defined Strings. Утримуйте рядок і виберіть «Показати посилання на адресу», щоб побачити інструкцію, яка його використовує. Адреса показує, звідки можна прочитати напис.</string>
+    <string name="ghidra_lesson_strings_hint">Знайдіть Mint practice label у вікні «Текстові рядки». Утримуйте рядок і виберіть «Показати посилання на адресу», щоб побачити інструкцію, яка його використовує. Адреса показує, звідки можна прочитати напис.</string>
 </resources>

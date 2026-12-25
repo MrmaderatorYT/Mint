@@ -17,16 +17,21 @@ import java.util.TreeMap;
 final class SymbolTree {
     static final String IMPORTS = "Imports", EXPORTS = "Exports", FUNCTIONS = "Functions", LABELS = "Labels", NAMESPACES = "Namespaces";
     /** Where Ghidra puts an import whose library the file does not name. */
-    private static final String EXTERNAL = "<EXTERNAL>";
+    static final String EXTERNAL = "<EXTERNAL>";
 
-    /** Text for a folder that shows only a part of its symbols. */
-    interface Omitted { String text(long count); }
+    /** What the tree says in the language of the user. */
+    interface Texts {
+        /** The title of a folder with one of the names above. */
+        @NonNull String folder(@NonNull String name);
+        /** For a folder that shows only a part of its symbols. */
+        @NonNull String omitted(long count);
+    }
 
     private SymbolTree() {}
 
     @NonNull
-    static List<TreeNode> build(@NonNull List<ProgramFunction> functions, @NonNull ProgramOutline outline, @NonNull Omitted omitted) {
-        TreeNode imports = folder(IMPORTS);
+    static List<TreeNode> build(@NonNull List<ProgramFunction> functions, @NonNull ProgramOutline outline, @NonNull Texts texts) {
+        TreeNode imports = TreeNode.folder(TreeNode.Kind.FOLDER, IMPORTS, texts.folder(IMPORTS), "");
         Map<String, List<TreeNode>> libraries = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (ProgramOutline.Symbol symbol : outline.imports) {
             String library = symbol.origin().isEmpty() ? EXTERNAL : symbol.origin();
@@ -34,7 +39,8 @@ final class SymbolTree {
                     IMPORTS + '/' + library + '/' + symbol.name(), symbol.name(), place(symbol.address()), symbol.address()));
         }
         for (Map.Entry<String, List<TreeNode>> library : libraries.entrySet()) {
-            TreeNode node = TreeNode.folder(TreeNode.Kind.LIBRARY, IMPORTS + '/' + library.getKey(), library.getKey(), count(library.getValue().size()));
+            String title = library.getKey().equals(EXTERNAL) ? texts.folder(EXTERNAL) : library.getKey();
+            TreeNode node = TreeNode.folder(TreeNode.Kind.LIBRARY, IMPORTS + '/' + library.getKey(), title, count(library.getValue().size()));
             sorted(library.getValue()).forEach(node::add);
             imports.add(node);
         }
@@ -63,18 +69,18 @@ final class SymbolTree {
                 labels.add(label(LABELS, new ProgramOutline.Symbol(name.getKey(), name.getValue(), "")));
 
         List<TreeNode> roots = new ArrayList<>();
-        roots.add(note(imports, outline, omitted, "import"));
-        roots.add(note(fill(EXPORTS, exported), outline, omitted, "export"));
-        roots.add(fill(FUNCTIONS, named));
-        roots.add(note(fill(LABELS, labels), outline, omitted, "label"));
-        TreeNode namespaces = namespaces(functions);
+        roots.add(note(imports, outline, texts, "import"));
+        roots.add(note(fill(EXPORTS, exported, texts), outline, texts, "export"));
+        roots.add(fill(FUNCTIONS, named, texts));
+        roots.add(note(fill(LABELS, labels, texts), outline, texts, "label"));
+        TreeNode namespaces = namespaces(functions, texts);
         if (!namespaces.children.isEmpty()) roots.add(namespaces);
         return roots;
     }
 
     /** One folder per C++ scope or Java package. A native file does not say which scopes are classes. */
-    private static TreeNode namespaces(List<ProgramFunction> functions) {
-        TreeNode root = folder(NAMESPACES);
+    private static TreeNode namespaces(List<ProgramFunction> functions, Texts texts) {
+        TreeNode root = TreeNode.folder(TreeNode.Kind.FOLDER, NAMESPACES, texts.folder(NAMESPACES), "");
         Map<String, TreeNode> known = new TreeMap<>();
         for (ProgramFunction function : functions) {
             List<String> path = scope(function.label());
@@ -151,17 +157,15 @@ final class SymbolTree {
         return nodes;
     }
 
-    private static TreeNode folder(String name) { return TreeNode.folder(TreeNode.Kind.FOLDER, name, name, ""); }
-
-    private static TreeNode fill(String name, List<TreeNode> children) {
-        TreeNode folder = TreeNode.folder(TreeNode.Kind.FOLDER, name, name, count(children.size()));
+    private static TreeNode fill(String name, List<TreeNode> children, Texts texts) {
+        TreeNode folder = TreeNode.folder(TreeNode.Kind.FOLDER, name, texts.folder(name), count(children.size()));
         sorted(children).forEach(folder::add);
         return folder;
     }
 
-    private static TreeNode note(TreeNode folder, ProgramOutline outline, Omitted omitted, String kind) {
+    private static TreeNode note(TreeNode folder, ProgramOutline outline, Texts texts, String kind) {
         Long missing = outline.omitted.get(kind);
-        if (missing != null) folder.add(TreeNode.leaf(TreeNode.Kind.NOTE, folder.id + "/…", omitted.text(missing), "", TreeNode.NO_ADDRESS));
+        if (missing != null) folder.add(TreeNode.leaf(TreeNode.Kind.NOTE, folder.id + "/…", texts.omitted(missing), "", TreeNode.NO_ADDRESS));
         return folder;
     }
 

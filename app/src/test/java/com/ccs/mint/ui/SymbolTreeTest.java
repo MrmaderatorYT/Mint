@@ -3,6 +3,8 @@ package com.ccs.mint.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import androidx.annotation.NonNull;
+
 import com.ccs.mint.core.ProgramOutline;
 
 import org.junit.Test;
@@ -21,7 +23,12 @@ public class SymbolTreeTest {
     private static final List<ProgramFunction> FUNCTIONS = List.of(new ProgramFunction(0x1040, 16, 4, "ui::Window::draw(int)"),
             new ProgramFunction(0x1000, 32, 8, "main"), new ProgramFunction(0x1060, 16, 4, "ui::Window::~Window()"), new ProgramFunction(0x1080, 4, 1, null));
 
-    private static List<TreeNode> tree() { return SymbolTree.build(FUNCTIONS, OUTLINE, count -> count + " more"); }
+    private static final SymbolTree.Texts TEXTS = new SymbolTree.Texts() {
+        @NonNull @Override public String folder(@NonNull String name) { return name; }
+        @NonNull @Override public String omitted(long count) { return count + " more"; }
+    };
+
+    private static List<TreeNode> tree() { return SymbolTree.build(FUNCTIONS, OUTLINE, TEXTS); }
 
     private static List<String> shown(Set<String> open, String filter) {
         List<String> out = new ArrayList<>();
@@ -32,6 +39,19 @@ public class SymbolTreeTest {
     @Test
     public void startsWithTheFoldersOfGhidra() {
         assertEquals(List.of("Imports", "Exports", "Functions", "Labels", "Namespaces"), shown(Set.of(), ""));
+    }
+
+    /** The folders that the user has opened are kept by their ids, so these must not change with the language. */
+    @Test
+    public void aTranslationChangesTheTitlesOnly() {
+        List<TreeNode> translated = SymbolTree.build(FUNCTIONS, OUTLINE, new SymbolTree.Texts() {
+            @NonNull @Override public String folder(@NonNull String name) { return "[" + name + "]"; }
+            @NonNull @Override public String omitted(long count) { return "+" + count; }
+        });
+        assertEquals(List.of("[Imports]", "[Exports]", "[Functions]", "[Labels]", "[Namespaces]"), translated.stream().map(node -> node.title).toList());
+        assertEquals(tree().stream().map(node -> node.id).toList(), translated.stream().map(node -> node.id).toList());
+        assertEquals(List.of("[<EXTERNAL>]", "libc.so"), translated.get(0).children.stream().map(node -> node.title).toList());
+        assertEquals("Imports/<EXTERNAL>", translated.get(0).children.get(0).id);
     }
 
     @Test

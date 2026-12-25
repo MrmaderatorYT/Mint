@@ -133,6 +133,29 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
 
     @Override public void log(@Nullable String message) { browser.log(message); }
 
+    /** One line for each thing that Mint can do, in the words of the menus. The line in the title bar opens the exact limits. */
+    @Override
+    public void logSupport(@NonNull String line, @NonNull String details, @Nullable SupportMatrix.Row cell) {
+        if (cell == null) {
+            log(activity.getString(R.string.support_unlisted));
+            return;
+        }
+        final String[] names = activity.getResources().getStringArray(R.array.support_operations);
+        int width = 0;
+        for (String name : names) width = Math.max(width, name.length());
+        final StringBuilder out = new StringBuilder(activity.getString(R.string.support_heading, cell.format + ", " + cell.isa + ", " + cell.order + "-endian"));
+        for (int i = 0; i < names.length; ++i) {
+            final SupportMatrix.Op operation = cell.operation(SupportMatrix.OPERATIONS[i]);
+            if (names[i].isEmpty() || operation == null) continue;
+            out.append("\n  ").append(names[i]).append(" ".repeat(width - names[i].length() + 2)).append(activity.getString(switch (operation.status) {
+                case "production" -> R.string.support_yes;
+                case "experimental" -> R.string.support_experimental;
+                default -> R.string.support_no;
+            }));
+        }
+        log(out.append('\n').append(activity.getString(R.string.support_limits)).toString());
+    }
+
     @Override
     public void update(boolean opening, boolean working) {
         this.opening = opening;
@@ -250,7 +273,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         // An action on an address has to wait until the program has been read and there is one.
         final boolean ready = session != null && !opening && browser.isPlaced();
         return switch (action) {
-            case HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS, FEEDBACK, ABOUT -> true;
+            case HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS, FEEDBACK, ABOUT -> true;
             case SUPPORT -> activity.supportDetails != null;
             case IMPORT_FILE, RESTORE_PROJECT -> !opening;
             case CLOSE_PROGRAM, LOOK -> !working;
@@ -331,9 +354,9 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
             case VERSION_TRACKING -> activity.showVersionTracking();
             case DEBUGGER -> activity.showDebugger();
             case PLUGINS -> activity.showNativePlugins();
-            case MEMORY_MAP -> activity.showMemoryBlocks();
             case SCRIPT_MANAGER -> showScripts();
             case RESET_LAYOUT -> browser.windows.reset();
+            case HELP_WINDOW -> WorkspaceHelp.showWindow(activity, browser.windows.active());
             case HELP_CONTENTS -> WorkspaceHelp.show(activity);
             case HELP_GHIDRA -> WorkspaceHelp.showGhidra(activity);
             case HELP_SHORTCUTS -> showShortcuts();
@@ -393,7 +416,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         final List<GhidraMenus.Item> items = new ArrayList<>();
         if (from != Pane.DISASM) items.add(item(R.string.show_in_listing, () -> browser.showIn(address, Pane.DISASM)));
         if (from != Pane.C) items.add(item(R.string.show_in_decompile, () -> browser.showIn(address, Pane.C)));
-        if (from != Pane.IR) items.add(item(R.string.address_show_ir, () -> browser.showIn(address, Pane.IR)));
+        if (from != Pane.IR) items.add(item(R.string.show_in_ir, () -> browser.showIn(address, Pane.IR)));
         // The window of the graph leads from the call graph to that of the function as well.
         if (from != Pane.GRAPH || browser.isProgram(from)) items.add(item(R.string.show_in_graph, () -> browser.showIn(address, Pane.GRAPH)));
         items.add(item(R.string.menu_source_line, () -> activity.showSource(address)));

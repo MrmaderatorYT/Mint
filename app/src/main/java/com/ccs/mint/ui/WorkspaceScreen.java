@@ -51,6 +51,11 @@ interface WorkspaceScreen {
     boolean back();
 
     void log(@Nullable String message);
+    /**
+     * Says in the log what Mint can do with the program that has just been opened. {@code details} has the exact words
+     * of the support matrix, and {@code cell} is its row for the file, or null when it has none.
+     */
+    default void logSupport(@NonNull String line, @NonNull String details, @Nullable SupportMatrix.Row cell) { log(line + "\n" + details); }
     /** Called when something else is running or available than before. {@code working} includes an opening. */
     void update(boolean opening, boolean working);
     /** True while a view is being loaded beside the actions that the activity counts itself. */

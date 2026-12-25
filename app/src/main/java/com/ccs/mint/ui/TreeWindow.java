@@ -35,6 +35,11 @@ import java.util.function.Predicate;
 
 /** A window with a tree or a list, such as the Symbol Tree. A touch opens a folder or goes to the address of an entry. */
 final class TreeWindow {
+    /** The width of the arrow and the icon with the spaces around them. */
+    private static final int ICONS_DP = 74;
+    /** The narrowest column for the names, in sizes of the letters of the table. */
+    private static final int NAME_LETTERS = 9;
+
     interface Listener {
         void onOpen(@NonNull TreeNode node);
         /** The children of the entry are wanted. {@link #loaded} shows them. */
@@ -59,6 +64,11 @@ final class TreeWindow {
     @Nullable private String marked;
     /** The entry that the user chose last with a key or a touch, where the keys go on from. */
     @Nullable private String cursor;
+    /** Null unless the window shows a table. */
+    @Nullable private TableColumns columns;
+    /** The titles of the columns, and which of them the window has room for. */
+    @Nullable private Row heading;
+    private int rank;
 
     TreeWindow(@NonNull ToolWindow window, boolean filtered, @NonNull Listener listener) {
         this.window = window;
@@ -74,7 +84,10 @@ final class TreeWindow {
         list.setFocusable(false);
         list.addOnItemTouchListener(touch);
         list.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (right - left != oldRight - oldLeft) list.post(adapter::redraw);
+            if (right - left != oldRight - oldLeft) list.post(() -> {
+                fitColumns();
+                adapter.redraw();
+            });
         });
         filter = window.findViewById(R.id.filter);
         filter.setVisibility(filtered ? View.VISIBLE : View.GONE);
@@ -93,6 +106,34 @@ final class TreeWindow {
         });
     }
 
+    /** Makes a table of the window. {@code first} is the title above the names of the entries. */
+    void setColumns(@NonNull CharSequence first, @NonNull TableColumns next) {
+        columns = next;
+        if (heading == null) {
+            heading = new Row(LayoutInflater.from(window.getContext()).inflate(R.layout.item_tree, window, false));
+            heading.itemView.setBackgroundColor(MaterialColors.getColor(window, com.google.android.material.R.attr.colorSurfaceContainer, Color.LTGRAY));
+            heading.itemView.setMinimumHeight(0);
+            heading.itemView.setForeground(null);
+            heading.icon.setVisibility(View.GONE);
+            heading.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, heading.detail.getTextSize());
+            heading.title.setTextColor(heading.detail.getTextColors());
+            final int space = Math.round(5 * window.getResources().getDisplayMetrics().density);
+            heading.itemView.setPaddingRelative(0, space, heading.itemView.getPaddingEnd(), space);
+            window.addView(heading.itemView, window.indexOfChild(list));
+        }
+        heading.title.setText(first);
+        fitColumns();
+    }
+
+    /** Chooses the columns that the window has room for beside the names. */
+    private void fitColumns() {
+        if (columns == null || heading == null) return;
+        final float room = list.getWidth() - ICONS_DP * list.getResources().getDisplayMetrics().density - NAME_LETTERS * heading.detail.getTextSize();
+        // Before the first layout there is no width yet.
+        rank = columns.rankFor(list.getWidth() == 0 ? Integer.MAX_VALUE : (int) (room / heading.detail.getPaint().measureText("0")));
+        heading.detail.setText(columns.heading(rank));
+    }
+
     /** Goes from the text of the filter on to the first match, or back to the whole tree. */
     private void leaveFilter(boolean clear) {
         if (clear) filter.setText("");
@@ -107,12 +148,16 @@ final class TreeWindow {
         roots = next;
         asked.clear();
         hideMessage();
+        if (columns != null) columns.measure(next);
+        if (heading != null) heading.itemView.setVisibility(View.VISIBLE);
+        fitColumns();
         adapter.update();
     }
 
     void message(@NonNull CharSequence text, @StringRes int action, @Nullable Runnable run) {
         roots = new ArrayList<>();
         adapter.update();
+        if (heading != null) heading.itemView.setVisibility(View.GONE);
         placeholder(window, text, action, run);
     }
 
@@ -130,6 +175,7 @@ final class TreeWindow {
     }
 
     void open(@NonNull String id) { open.add(id); }
+    boolean isOpen(@NonNull String id) { return open.contains(id); }
 
     @NonNull ArrayList<String> openFolders() { return new ArrayList<>(open); }
 
@@ -259,6 +305,7 @@ final class TreeWindow {
         return switch (kind) {
             case FOLDER -> R.drawable.ic_tree_folder;
             case PROGRAM -> R.drawable.ic_tree_program;
+            case BLOCK -> R.drawable.ic_memory;
             case SECTION -> R.drawable.ic_tree_section;
             case LIBRARY -> R.drawable.ic_tree_library;
             case IMPORT -> R.drawable.ic_tree_import;
@@ -270,7 +317,8 @@ final class TreeWindow {
             case BOOKMARK -> R.drawable.ic_tree_bookmark;
             case CALL_IN -> R.drawable.ic_tree_call_in;
             case CALL_OUT -> R.drawable.ic_tree_call_out;
-            case NOTE -> 0;
+            case POINTER -> R.drawable.ic_tree_pointer;
+            case WRITE, NOTE -> 0;
         };
     }
 
@@ -331,10 +379,15 @@ final class TreeWindow {
             holder.arrow.setImageResource(!folder ? 0 : row.open() ? R.drawable.ic_arrow_open : R.drawable.ic_arrow_closed);
             int icon = icon(node.kind);
             holder.icon.setImageResource(icon);
-            holder.icon.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
+            // An entry without a picture leaves its place free, so that its name stays under the others. A note needs the room.
+            holder.icon.setVisibility(icon != 0 ? View.VISIBLE : node.kind == TreeNode.Kind.NOTE ? View.GONE : View.INVISIBLE);
             holder.title.setText(node.title);
-            holder.detail.setText(node.detail);
-            holder.detail.setVisibility(node.detail.isEmpty() || !hasRoom(holder, indent) ? View.GONE : View.VISIBLE);
+            // A note is a sentence, and nothing else tells what it says.
+            holder.title.setMaxLines(node.kind == TreeNode.Kind.NOTE ? Integer.MAX_VALUE : 1);
+            holder.detail.setText(columns == null ? node.detail : columns.row(node, rank));
+            // The heading of a table has made sure of the room.
+            holder.detail.setVisibility(node.detail.isEmpty() || columns == null && !hasRoom(holder, indent) ? View.GONE : View.VISIBLE);
+            view.setContentDescription(columns == null ? null : columns.describe(node));
             boolean here = current.test(node);
             // As with the focus of a button, a touch needs no sign of where the keys are.
             boolean chosen = node.id.equals(cursor) && !list.isInTouchMode();
@@ -362,7 +415,7 @@ final class TreeWindow {
 
         /** In a narrow window the name is worth more than the address after it. */
         private boolean hasRoom(Row holder, int indent) {
-            final float icons = 64 * list.getResources().getDisplayMetrics().density;
+            final float icons = (ICONS_DP - 10) * list.getResources().getDisplayMetrics().density;
             final float left = list.getWidth() - indent - icons - holder.detail.getPaint().measureText(holder.detail.getText().toString());
             return list.getWidth() == 0 || left >= 5 * holder.title.getTextSize();
         }

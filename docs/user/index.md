@@ -30,6 +30,7 @@ status, only the [support matrix](../production/support-matrix.json) counts.
 | [Quick start](quick-start.md) | One supported file from import to a first patch, Android and host | `mixed` |
 | [Tutorials](tutorials.md) | Four guided exercises: read, edit, back up, automate | `mixed` |
 | [Coming from Ghidra](from-ghidra.md) | The Ghidra-style windows: names, keys, what differs and what is missing | `mixed` |
+| [What each window shows](windows.md), [Що показує кожне вікно](windows-uk.md) | Every window in simple words: what it is, what it is for, how to read it; also IR, Memory Writes and Memory Map | `mixed` |
 | [How to read the support matrix](support-matrix.md) | Which cells are production, exactly, and why partial is not complete | `documented from the matrix` |
 | [Unknown and fallback behaviour](unknown-and-fallback.md) | What partial, unsupported, budget-exhausted, cancelled and error look like | `verified here` |
 | [Backup and recovery](backup-and-recovery.md) | What a `.mintproj` holds, what restore refuses, how recovery degrades | `documented, unverified here` |

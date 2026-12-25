@@ -39,13 +39,15 @@ final class GhidraWindows {
 
     /** The names of the windows and their views, by the numbers of {@link Pane}. */
     static final int[] TITLES = {
-            R.string.window_symbol_tree, R.string.window_listing, R.string.pane_ir, R.string.window_decompile,
+            R.string.window_symbol_tree, R.string.window_listing, R.string.window_ir, R.string.window_decompile,
             R.string.window_graph, R.string.window_writes, R.string.window_call_trees, R.string.window_strings,
-            R.string.window_console, R.string.window_program_trees, R.string.window_types, R.string.window_bookmarks};
+            R.string.window_console, R.string.window_program_trees, R.string.window_types, R.string.window_bookmarks,
+            R.string.window_memory_map};
     private static final int[] VIEWS = {
             R.id.window_symbol_tree, R.id.window_listing, R.id.window_ir, R.id.window_decompile,
             R.id.window_graph, R.id.window_writes, R.id.window_call_trees, R.id.window_strings,
-            R.id.window_console, R.id.window_program_trees, R.id.window_types, R.id.window_bookmarks};
+            R.id.window_console, R.id.window_program_trees, R.id.window_types, R.id.window_bookmarks,
+            R.id.window_memory_map};
     static final int COUNT = TITLES.length;
 
     static boolean valid(int pane) { return pane >= 0 && pane < COUNT; }
@@ -61,7 +63,7 @@ final class GhidraWindows {
             new Split(R.id.split_code, "code", 0.50f, 0.52f)};
     /** Which window takes over from a closed one when the user has not been in any other. */
     private static final int[] SUCCESSORS = {Pane.DISASM, Pane.C, Pane.FUNCTIONS, Pane.LOG, Pane.SECTIONS, Pane.TYPES, Pane.BOOKMARKS,
-            Pane.GRAPH, Pane.IR, Pane.WRITES, Pane.XREFS, Pane.STRINGS};
+            Pane.GRAPH, Pane.IR, Pane.WRITES, Pane.MEMORY, Pane.XREFS, Pane.STRINGS};
     /** Below this width the Listing and the Decompile window are too narrow side by side. */
     private static final int WIDE_DP = 840;
     private static final String CLOSED = "windows_closed", RATIO = "split_", STATE_FRONT = "windows_front";

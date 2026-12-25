@@ -46,13 +46,23 @@ the upper right corner opens the same menus.
 | Defined Strings | **Defined Strings** | **Strings** |
 | Bookmarks | **Bookmarks** | none; the listing marks them |
 | Console | **Console** | **Log** |
-| Memory Map | **Memory Map**, a dialog | **Memory blocks** in Workspace tools |
+| Memory Map | **Memory Map** with the sections in each block | **Memory blocks** in Workspace tools |
 | Script Manager | **Script Manager**, a dialog for Lua scripts | **Lua script editor** in Workspace tools |
-| P-Code | **IR**, the representation of Mint | **IR** |
+| P-Code | **Intermediate Code (IR)**, the representation of Mint | **IR** |
 | none | **Memory Writes** | **Writes** |
 
+[What each window shows](windows.md) explains them one by one: what each is for
+and how to read it. The app has the same texts. Touch the question mark in the
+title of a window, or press `F1`.
+
 The menu **Window** opens a window that you closed, and **Reset Window Layout**
-returns all of them to their first places.
+returns all of them to their first places. Memory Map opens there too. Its table
+has the first and the last address, the size and the rights of every block and
+section, and a touch goes to the place.
+
+With the Ukrainian language the windows have Ukrainian names, for example
+**Лістинг** for Listing and **Проміжний код (IR)** for Intermediate Code. The
+help topic **Перехід із Ghidra** lists them next to the names of Ghidra.
 
 ## Selecting, following and menus
 
@@ -105,7 +115,7 @@ the key П, `;` is Ж and `Shift+[` is Shift and Х.
 | Search Memory… | Search | `S` |
 | Bookmarks | Window | `Ctrl+B` |
 | Decompile | Window | `Ctrl+E` |
-| Contents | Help | `F1` |
+| About This Window | Help | `F1` |
 
 **Help → Keyboard Shortcuts** shows the same list in the app. **Search → Show
 References to Address** has no key, because Ghidra sets none either.
