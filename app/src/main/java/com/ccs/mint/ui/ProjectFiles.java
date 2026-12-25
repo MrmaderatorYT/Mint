@@ -52,13 +52,13 @@ final class ProjectFiles {
     enum State {
         /** The project never had a file, for example because an earlier version of Mint made it. */
         NEW,
-        /** The file is gone, or it is another program now, or somebody replaced it and both have changes. */
+        /** The file is gone, or belongs to another project now, or holds a version that does not replace this one. */
         NONE,
         /** The file holds everything that the project does. */
         SAVED,
         /** The project has changes or an analysis that the file does not hold. */
         BEHIND,
-        /** Somebody put another version in the place of the file, and the project has no changes of its own. */
+        /** Somebody put a later version in the place of the file, and the project has no changes of its own. */
         REPLACED
     }
 
@@ -171,19 +171,19 @@ final class ProjectFiles {
             File file = new File(folder, link.file);
             String program = link.program;
             if (!link.describes(file)) {
-                if (file.isFile()) {
-                    final ProjectArchive.Header header = header(file);
-                    // Another program under the same name is another project, and this one must not go for it.
-                    if (header == null || !header.binary().equals(link.binary)) return Place.NOWHERE;
+                final File renamed = renamed(project, link);
+                if (renamed != null) {
+                    file = renamed;
+                } else {
+                    final ProjectArchive.Header header = file.isFile() ? header(file) : null;
+                    if (header == null || !header.binary().equals(link.binary) || isOfAnother(project, file)) return Place.NOWHERE;
                     if (!header.program().equals(program)) {
                         final String edits = edits(project);
                         // With the edits of the project it is the last save, and the process ended before the link was written.
-                        if (!header.program().equals(edits)) return program.equals(edits) ? new Place(State.REPLACED, file) : Place.NOWHERE;
+                        if (!header.program().equals(edits))
+                            return program.equals(edits) && isLater(header, project) ? new Place(State.REPLACED, file) : Place.NOWHERE;
                         program = edits;
                     }
-                } else {
-                    file = renamed(link);
-                    if (file == null) return Place.NOWHERE;
                 }
                 try { Link.of(file, link.binary, program, link.stamp).write(project); }
                 catch (IOException later) { /* The same search finds the file again. */ }
@@ -192,11 +192,26 @@ final class ProjectFiles {
         }
     }
 
-    @Nullable private File renamed(Link link) {
+    /** A version from a backup must not take the place of edits that were made after it. */
+    private static boolean isLater(ProjectArchive.Header header, File project) {
+        return header.facts().saved() > new File(project, "program.mint").lastModified();
+    }
+
+    @Nullable private File renamed(File project, Link link) {
         final File[] files = folder.listFiles();
         if (files != null) for (File file : files)
-            if (isProjectName(file.getName()) && link.describes(file) && link.describes(header(file))) return file;
+            if (isProjectName(file.getName()) && link.describes(file) && link.describes(header(file)) && !isOfAnother(project, file)) return file;
         return null;
+    }
+
+    /** A second project of the same program can have a file with the name that the file of this one had. */
+    private static boolean isOfAnother(File project, File file) {
+        final File[] projects = project.getParentFile().listFiles();
+        if (projects != null) for (File other : projects) {
+            final Link link = other.equals(project) ? null : Link.read(other);
+            if (link != null && link.file.equalsIgnoreCase(file.getName()) && link.describes(file)) return true;
+        }
+        return false;
     }
 
     /** The files of the folder that can be seen, in no order. What an interrupted save left is removed. */

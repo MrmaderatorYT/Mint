@@ -40,7 +40,8 @@ public final class ProjectListTest {
     }
 
     private File save(File project, String name) throws IOException {
-        return files.save(project, new ProjectArchive.Metadata(name, null, 0, 0, 0), new ProjectArchive.Facts(name, "ELF64", "arm64", 5), new AtomicBoolean());
+        final long later = new File(project, "program.mint").lastModified() + 5000;
+        return files.save(project, new ProjectArchive.Metadata(name, null, 0, 0, 0), new ProjectArchive.Facts(name, "ELF64", "arm64", later), new AtomicBoolean());
     }
 
     private List<ProjectList.Entry> entries() { return ProjectList.of(files, root, saved); }
@@ -95,6 +96,16 @@ public final class ProjectListTest {
         assertNull(entries.get(1).binary);
     }
 
+    /** The storage of a device finds "First.so" under "first.so" too. */
+    @Test public void otherCapitalsMakeNoSecondProject() throws Exception {
+        final File file = save(project("first", "first.so", "ELF64", 10, 1), "first.so");
+        assertTrue(file.renameTo(new File(files.folder, "First.so.mintproj")));
+        final List<ProjectList.Entry> entries = entries();
+        assertEquals(List.of("First.so"), names(entries));
+        assertEquals("first", entries.get(0).id);
+        assertEquals(ProjectFiles.State.SAVED, entries.get(0).state);
+    }
+
     /** A colleague put a newer version in the place of the file. It is one project as long as nothing was changed here. */
     @Test public void aReplacedFileStaysWithItsProjectUntilItIsOpenedOnItsOwn() throws Exception {
         final File first = project("first", "first.so", "ELF64", 10, 1), file = save(first, "first.so");
@@ -114,6 +125,8 @@ public final class ProjectListTest {
 
         // Without the second project it is the new version of the first one.
         saved.remove(1);
+        for (File left : newer.listFiles()) assertTrue(left.delete());
+        assertTrue(newer.delete());
         entries = entries();
         assertEquals(1, entries.size());
         assertEquals("first", entries.get(0).id);

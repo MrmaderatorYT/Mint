@@ -5,11 +5,13 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Looper;
 
 import androidx.lifecycle.Observer;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.ccs.mint.R;
 import com.ccs.mint.core.MintSession;
 
 import org.junit.After;
@@ -48,6 +50,8 @@ public final class ProjectFilesDeviceTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
     private final Set<String> settings = new HashSet<>();
+    /** Called on a worker before it gets the settings of a project. */
+    private volatile Runnable settingsRead = () -> {};
     private Path root;
     private Context context;
 
@@ -58,6 +62,7 @@ public final class ProjectFilesDeviceTest {
             @Override public Context getApplicationContext() { return this; }
             @Override public File getFilesDir() { return root.toFile(); }
             @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                if (!Looper.getMainLooper().isCurrentThread()) settingsRead.run();
                 synchronized (settings) { settings.add(prefix + name); }
                 return target.getSharedPreferences(prefix + name, mode);
             }
@@ -175,6 +180,78 @@ public final class ProjectFilesDeviceTest {
             assertEquals(ProjectFiles.State.SAVED, Projects.place(project(workspace.id())).state());
         }
         assertEquals("Reading wrote nothing", List.of("travels.bin.mintproj"), names());
+    }
+
+    /** Another device goes on with a project and sends the file back. */
+    private void workElsewhere(File file) throws Exception {
+        final File copy = new File(file.getParentFile(), "elsewhere.mintproj");
+        Files.copy(file.toPath(), copy.toPath());
+        final String second;
+        try (Workspace workspace = new Workspace(model -> model.openProjectFile(context, copy))) {
+            workspace.comment("Returned");
+            second = workspace.id();
+            assertEquals(copy, save(second));
+        }
+        assertTrue(ProjectStore.deleteProject(context, second));
+        assertTrue(copy.renameTo(file));
+    }
+
+    @Test public void aVersionFromElsewhereCountsOnlyWhenItIsLater() throws Exception {
+        final String first, returned;
+        final File file;
+        try (Workspace workspace = create("returned.bin")) {
+            workspace.comment("Sent");
+            first = workspace.id();
+            file = save(first);
+        }
+        final byte[] sent = Files.readAllBytes(file.toPath());
+        workElsewhere(file);
+        assertEquals(new ProjectFiles.Place(ProjectFiles.State.REPLACED, file), Projects.place(project(first)));
+        try (Workspace workspace = new Workspace(model -> model.openSavedProject(context, first))) {
+            assertEquals("Returned", workspace.comment());
+            returned = workspace.id();
+            assertNotEquals(first, returned);
+            assertFalse("The earlier version is no project any more", project(first).exists());
+            assertEquals(new ProjectFiles.Place(ProjectFiles.State.SAVED, file), Projects.place(project(returned)));
+        }
+
+        // The version that was sent is a backup now, and the edits after it stay.
+        Files.write(file.toPath(), sent);
+        try (Workspace workspace = new Workspace(model -> model.openSavedProject(context, returned))) {
+            assertEquals("Returned", workspace.comment());
+            assertEquals(new File(file.getParentFile(), "returned.bin (2).mintproj"), save(workspace.id()));
+        }
+        assertArrayEquals(sent, Files.readAllBytes(file.toPath()));
+    }
+
+    @Test public void anOpeningThatIsCancelledAtItsEndRemovesNothing() throws Exception {
+        final String id;
+        final File file;
+        try (Workspace workspace = create("kept.bin")) {
+            workspace.comment("Sent");
+            id = workspace.id();
+            file = save(id);
+        }
+        workElsewhere(file);
+        final byte[] version = Files.readAllBytes(file.toPath());
+
+        final WorkspaceViewModel model = new WorkspaceViewModel();
+        settingsRead = () -> instrumentation.runOnMainSync(() -> {
+            if (model.openingPhaseLabel() == R.string.ws_phase_preparing) model.cancel();
+        });
+        instrumentation.runOnMainSync(() -> model.openSavedProject(context, id));
+        model.worker().submit(() -> {}).get(30, TimeUnit.SECONDS);
+        settingsRead = () -> {};
+        instrumentation.runOnMainSync(() -> {
+            assertEquals(WorkspaceViewModel.Phase.CANCELED, model.state().getValue().phase);
+            model.onCleared();
+        });
+        assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
+
+        assertArrayEquals(new String[]{id}, root.resolve("projects").toFile().list());
+        assertEquals(new ProjectFiles.Place(ProjectFiles.State.REPLACED, file), Projects.place(project(id)));
+        assertArrayEquals(version, Files.readAllBytes(file.toPath()));
+        assertEquals(List.of("kept.bin.mintproj"), names());
     }
 
     @Test public void aLaterVersionReplacesTheFileInOnePiece() throws Exception {

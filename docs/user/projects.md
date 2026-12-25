@@ -85,9 +85,9 @@ Mint never overwrites a version that it did not write itself.
 | --- | --- |
 | You renamed the file | It stays the file of its project. The project has the new name. |
 | You deleted the file | The project stays in the list and gets a file again the next time it is saved. To delete a project use **Delete…** in the list. |
-| Somebody replaced the file, and you changed nothing since the last save | Opening takes the version from the file. |
-| Somebody replaced the file, and you have newer edits too | Both stay: yours get a new file with a number, and the list shows both. |
-| Another program is in the file with this name now | Both stay: the file is a project of its own, and yours gets a new file with a number. |
+| Somebody replaced the file with a later version, and you changed nothing since the last save | Opening takes the version from the file. |
+| Somebody replaced the file with an older version, or you have new edits too | Both stay, and the list shows both. Yours gets a new file with a number the next time it is saved. |
+| The file with this name belongs to another project now | Both stay. Yours gets a new file with a number the next time it is saved. |
 | You copied the file into the folder | It is another project as soon as you open it. |
 
 ## Another device or another person

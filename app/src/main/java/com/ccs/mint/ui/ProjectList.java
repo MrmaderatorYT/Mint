@@ -92,17 +92,28 @@ final class ProjectList {
                 replaced.put(project, place.file());
                 continue;
             }
-            others.remove(place.file());
-            entries.add(Entry.of(project, place.state(), place.file(), ProjectFiles.binary(directory)));
+            final File shown = place.file() == null ? null : take(others, place.file());
+            entries.add(Entry.of(project, place.state(), shown == null ? place.file() : shown, ProjectFiles.binary(directory)));
         }
-        // The new version of a file can have been opened on its own already.
+        // Two projects can have had this file one after the other. The new version stands for one of them.
         replaced.forEach((project, file) -> {
-            final boolean own = others.remove(file) != null;
-            entries.add(Entry.of(project, own ? ProjectFiles.State.REPLACED : ProjectFiles.State.NONE, own ? file : null,
+            final File own = take(others, file);
+            entries.add(Entry.of(project, own != null ? ProjectFiles.State.REPLACED : ProjectFiles.State.NONE, own,
                     ProjectFiles.binary(new File(root, project.id))));
         });
         for (ProjectFiles.Found found : others.values()) entries.add(Entry.of(found));
         return entries;
+    }
+
+    /** Takes a file out of the others. The storage finds it by any capitals, and the folder tells which ones it has. */
+    @Nullable private static File take(Map<File, ProjectFiles.Found> others, File file) {
+        if (others.remove(file) != null) return file;
+        for (File other : others.keySet()) {
+            if (!other.getName().equalsIgnoreCase(file.getName())) continue;
+            others.remove(other);
+            return other;
+        }
+        return null;
     }
 
     /** The entries that have all words of the query in their name, their binary, format or processor. */

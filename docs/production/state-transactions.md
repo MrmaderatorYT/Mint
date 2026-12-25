@@ -255,8 +255,8 @@ it with what is there gives the state:
 | `NEW` | no link | a new file | private directory |
 | `SAVED` | the file is as described, the private files too | nothing | private directory |
 | `BEHIND` | the file is as described, the private files changed | replaces the file | private directory |
-| `REPLACED` | the file has the same binary with other edits, `program.mint` still has the hash of the link | nothing | the file becomes the project, the private directory goes |
-| `NONE` | the file is gone or holds another binary, or both sides changed | a new file under a free name | private directory |
+| `REPLACED` | the file has the same binary with other edits and was saved after the last edit here, `program.mint` still has the hash of the link | nothing | the file becomes a project; the earlier private directory goes as soon as that project is open |
+| `NONE` | the file is gone, holds another binary, an older version or the file of another project, or both sides changed | a new file under a free name | private directory |
 
 A file that was only renamed is found by size, time and hashes, and the link follows
 it. Mint therefore never replaces a version that it did not write, and a conflict ends

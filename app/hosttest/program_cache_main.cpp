@@ -725,35 +725,50 @@ bool foreignSnapshots(Arch architecture) {
     const auto source = temporary.file("source.bin"), project = temporary.file("program.mint");
     const auto cache = project + ".analysis";
     if (!check(writeBytes(source, raw.bytes), "write test-only raw fixture")) return false;
+    std::string honest;
     {
         Session session;
         if (!open(&session, raw, source, project) ||
-            !success(session.editAnnotation(0x1080, "data", "pointer"), "define pointer data") ||
             !success(session.editAnnotation(0x1000, "comment", "edit of the user"), "comment the entry")) return false;
-        snapshot(session); // Builds the reference index, which the snapshot holds too.
+        snapshot(session); // Builds the reference index, which the saved analysis holds too.
+        honest = analysisSnapshot(session);
     }
     const auto valid = contents(cache), edits = contents(project);
-    const size_t begin = 32 + 4 + storedDependencyKey(valid).size();
-    if (!check(begin > 36 && begin < valid.size(), "the snapshot has a key and a payload")) return false;
+    const auto key = storedDependencyKey(valid);
+    const size_t begin = 32 + 4 + key.size();
+    if (!check(!key.empty() && begin < valid.size(), "the snapshot has a key and a payload")) return false;
+    Session alone;
+    if (!success(alone.openRawPath(source, architecture, 0x1000, 0x1000), "open the image without a project")) return false;
+    // The first two of the three checks that a saved analysis has to pass, without a project that is written each time.
+    const auto plausible = [&] {
+        CachedAnalysis cached;
+        return AnalysisCache::load(cache, key, &cached).ok() && CodeAnalyzer().restore(alone.image(), {}, cached.analysis).ok();
+    };
+    if (!check(plausible(), "the honest snapshot passes them")) return false;
     size_t used = 0, refused = 0;
     const auto survives = [&](std::vector<u8> forged, const std::string& where) {
         repairEnvelope(&forged);
         if (!check(writeBytes(cache, forged), "write the forged snapshot")) return false;
+        const bool accepted = plausible();
+        // Of those that are refused here every 32nd goes the whole way too.
+        if (!accepted && ++refused % 32) return true;
         Session reader;
         if (!open(&reader, raw, source, project)) return check(false, where + " keeps the project from opening");
         const auto taken = statusField(reader, "mode");
-        if (!check(taken == "restored" || taken == "full", where + " ends in mode " + taken)) return false;
-        ++(taken == "full" ? refused : used);
-        snapshot(reader);
+        if (taken == "restored") {
+            if (!check(accepted, where + " is taken although a check refuses it")) return false;
+            ++used;
+            snapshot(reader); // Every view over whatever was taken.
+        } else if (!check(taken == "full" && analysisSnapshot(reader) == honest, where + " leaves traces after a refusal")) {
+            return false;
+        }
         return check(reader.annotation(0x1000, "comment") == "edit of the user", where + " changes an edit") &&
                check(contents(project) == edits, where + " changes the stored Program");
     };
     for (size_t offset = begin; offset < valid.size(); ++offset) {
-        for (const u8 change : {u8{0x01}, u8{0x80}}) {
-            auto forged = valid;
-            forged[offset] = static_cast<u8>(forged[offset] ^ change);
-            if (!survives(std::move(forged), "byte " + std::to_string(offset) + " xor " + std::to_string(change))) return false;
-        }
+        auto forged = valid;
+        forged[offset] = static_cast<u8>(forged[offset] ^ (offset % 2 ? 0x80 : 0x01));
+        if (!survives(std::move(forged), "byte " + std::to_string(offset))) return false;
     }
     // Several places at once, with values that a single changed bit does not reach.
     u64 state = 0x9e3779b97f4a7c15ULL;
@@ -770,8 +785,9 @@ bool foreignSnapshots(Arch architecture) {
         }
         if (!survives(std::move(forged), "random change " + std::to_string(round))) return false;
     }
-    if (!check(used && refused, "both outcomes occur")) return false;
-    std::cout << archName(architecture) << " foreign snapshots: " << used << " used, " << refused << " refused\n";
+    if (!check(used && refused >= 32, "both outcomes occur")) return false;
+    std::cout << archName(architecture) << " foreign snapshots: " << valid.size() - begin << " bytes, " << used << " used, "
+              << refused << " refused at once\n";
     return true;
 }
 

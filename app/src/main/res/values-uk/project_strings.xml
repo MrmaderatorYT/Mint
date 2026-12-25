@@ -7,7 +7,7 @@
     <string name="projects_search">Шукати проєкт</string>
     <string name="projects_search_close">Закрити пошук</string>
     <string name="projects_sort">Упорядкувати проєкти</string>
-    <string name="projects_sort_recent">Спершу останні відкриті</string>
+    <string name="projects_sort_recent">Спершу нещодавні</string>
     <string name="projects_sort_name">За назвою</string>
     <string name="projects_sort_size">Спершу найбільші</string>
     <string name="projects_menu">Навчання, вигляд, мова й довідка</string>

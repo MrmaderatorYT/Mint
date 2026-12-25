@@ -42,6 +42,13 @@ public final class ProjectFilesTest {
         return directory;
     }
 
+    /** A second project of the program. */
+    private File twin(String edits) throws IOException {
+        final File directory = project("twin", edits);
+        Files.write(new File(directory, "input.bin").toPath(), Files.readAllBytes(new File(project, "input.bin").toPath()));
+        return directory;
+    }
+
     /** What the engine does with every edit: the file gets a new content and a new time. */
     private void edit(File directory, String edits) throws IOException { put(new File(directory, "program.mint"), edits); }
 
@@ -61,7 +68,7 @@ public final class ProjectFilesTest {
         Files.copy(new File(project, "input.bin").toPath(), new File(other, "input.bin").toPath());
         edit(other, edits);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ProjectArchive.writeProject(out, other, new ProjectArchive.Metadata("foreign", null, 0, 0, 0), FACTS, new AtomicBoolean());
+        ProjectArchive.writeProject(out, other, new ProjectArchive.Metadata("foreign", null, 0, 0, 0), FACTS.at(clock += 2000), new AtomicBoolean());
         return out.toByteArray();
     }
 
@@ -170,6 +177,21 @@ public final class ProjectFilesTest {
         is(ProjectFiles.State.SAVED, mine);
     }
 
+    /** Somebody copied a backup over the file. */
+    @Test public void anOlderVersionTakesNoLaterEditsAway() throws Exception {
+        final File file = save(project, "shared");
+        final byte[] backup = foreign("edits of last week");
+        edit(project, "edits of today");
+        assertEquals(file, save(project, "shared"));
+        replace(file, backup);
+
+        is(ProjectFiles.State.NONE, null);
+        final File mine = save(project, "shared");
+        assertEquals(new File(folder, "shared (2).mintproj"), mine);
+        assertEquals("edits of today", edits(mine));
+        assertArrayEquals(backup, Files.readAllBytes(file.toPath()));
+    }
+
     @Test public void theLastSaveIsKnownWhenTheProcessEndedBeforeTheLink() throws Exception {
         final File file = save(project, "libnative.so");
         final byte[] link = Files.readAllBytes(new File(project, "project.link").toPath());
@@ -194,6 +216,49 @@ public final class ProjectFilesTest {
         assertEquals(new File(folder, "libnative.so (2).mintproj"), next);
         assertEquals("edits", edits(next));
         assertArrayEquals("nobody touched the file of the other program", content, Files.readAllBytes(file.toPath()));
+    }
+
+    /** Somebody removed the file, and a second project of the same program got one with that name. */
+    @Test public void theFileOfASecondProjectIsNotTaken() throws Exception {
+        for (String edits : new String[]{"edits", "edits of the second"}) {
+            final File file = save(project, "libnative.so"), second = twin(edits);
+            assertTrue(file.delete());
+            assertEquals(file, save(second, "libnative.so"));
+
+            is(ProjectFiles.State.NONE, null);
+            final File next = save(project, "libnative.so");
+            assertEquals(new File(folder, "libnative.so (2).mintproj"), next);
+            assertEquals("edits", edits(next));
+            assertEquals(edits, edits(file));
+            assertEquals(new ProjectFiles.Place(ProjectFiles.State.SAVED, file), files.find(second));
+
+            assertTrue(next.delete());
+            assertTrue(file.delete());
+            for (File left : second.listFiles()) assertTrue(left.delete());
+            assertTrue(second.delete());
+        }
+    }
+
+    @Test public void aRenamedFileIsFoundWhenASecondProjectHasItsNameNow() throws Exception {
+        final File file = save(project, "libnative.so"), renamed = new File(folder, "by hand.mintproj");
+        assertTrue(file.renameTo(renamed));
+        assertEquals(file, save(twin("edits of the second"), "libnative.so"));
+        is(ProjectFiles.State.SAVED, renamed);
+    }
+
+    /** Copies keep their time in many file managers, so they look like the file itself. */
+    @Test public void twoEqualFilesBelongToTwoProjects() throws Exception {
+        final File file = save(project, "one"), copy = files.copy(file), second = twin("edits");
+        assertTrue(copy.setLastModified(file.lastModified()));
+        Files.copy(new File(project, "project.link").toPath(), new File(second, "project.link").toPath());
+        assertTrue(file.renameTo(new File(folder, "first.mintproj")));
+
+        final File first = files.find(project).file(), other = files.find(second).file();
+        assertNotNull(first);
+        assertNotNull(other);
+        assertNotEquals(first, other);
+        assertTrue(first.delete());
+        is(ProjectFiles.State.NONE, null);
     }
 
     @Test public void aFileThatIsNoProjectAnyMoreStaysAsItIs() throws Exception {

@@ -303,15 +303,14 @@ public final class WorkspaceViewModel extends ViewModel {
         openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, request) -> foreignProject(application, uri, request));
     }
 
-    /** A project of this device. When its file was replaced and nothing was changed here since, the file is what counts. */
+    /** A project of this device. When a later version replaced its file and nothing was changed here since, the file is what counts. */
     private static OpenInput savedProject(Context application, String id, OpenRequest request) throws Exception {
         File binary = ProjectStore.findProject(application, id);
         ProjectFiles.Place place = Projects.place(binary.getParentFile());
         if (place.state() == ProjectFiles.State.REPLACED) {
             try {
                 OpenInput input = projectFile(application, place.file(), request);
-                try { ProjectStore.deleteProject(application, id); }
-                catch (IOException inUse) { /* The earlier version stays a project of its own. */ }
+                input.earlier = id;
                 return input;
             } catch (IOException damaged) {
                 request.checkCancelled();
@@ -417,6 +416,8 @@ public final class WorkspaceViewModel extends ViewModel {
         final boolean savedProject;
         /** Made for this opening, so nothing of it stays when the opening fails. */
         final boolean created;
+        /** The project that this one replaces as soon as it is open. */
+        @Nullable String earlier;
 
         OpenInput(File binary, RawImportConfig config, String name, String file, ProjectArchive.Metadata restoredArchive,
                   boolean savedProject, boolean created) {
@@ -472,6 +473,7 @@ public final class WorkspaceViewModel extends ViewModel {
             saveConfiguration(input, learned, preferences);
             request.handOff();
             handedOff = true;
+            if (input.earlier != null) discard(application, input.earlier);
             final OpenInput ready = input;
             if (!main.post(() -> publishOpen(application, request, ready, learned, preferences))) {
                 PreparedProject abandoned = request.takePrepared();
@@ -497,10 +499,10 @@ public final class WorkspaceViewModel extends ViewModel {
         }
     }
 
-    /** A project that never opened would only be a row in the list that leads nowhere. */
+    /** Removes what would only be a row in the list that leads nowhere: a project that never opened, or an earlier version. */
     private static void discard(Context application, String id) {
         try { ProjectStore.deleteProject(application, id); }
-        catch (IOException inUse) { /* Another workspace opened the same binary meanwhile. */ }
+        catch (IOException inUse) { /* Another workspace has it open, so it stays a project of its own. */ }
     }
 
     private static ProjectArchive.Facts facts(MintSession opened, OpenInput input) {

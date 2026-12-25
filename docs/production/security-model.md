@@ -96,10 +96,12 @@ come from anybody, with a checksum and a dependency identity that fit. It stays 
 - `Session::restoreAnalysisCache` requires mapped sources and dependencies of references;
 - everything else is discarded, and the program is analysed again.
 
-A forged analysis that passes can still say something wrong: an invented callee, a wrong name of an
-undeclared function or a made-up warning. It cannot change the binary or the edits, and it runs
+A forged analysis that passes can still say something wrong: an invented callee, a wrong name for a
+function without a symbol or a made-up warning. It cannot change the binary or the edits, and it runs
 nothing. **Discard analysis cache** and **Reanalyze** replace it. `program_cache` changes every byte
-of a saved analysis, repairs the checksum, opens the project under ASan/UBSan and reads all views.
+of a small saved analysis, and several bytes at random, with a repaired checksum. Under ASan/UBSan it
+opens the project with each one that passes the checks, and with a sample of the refused ones, reads
+all views and compares the edits.
 
 Published builds must follow the [release provenance procedure](../../README.md#release-signing). The [roadmap](../../now-to-production-roadmap.md#10-security--недовірені-файли-та-extensions) defines the minimum campaign length, separate stateful run, and review of findings. Short smoke runs exercise target wiring and seed handling.
 
