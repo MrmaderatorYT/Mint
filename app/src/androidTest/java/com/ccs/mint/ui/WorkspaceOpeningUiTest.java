@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.ccs.mint.R;
 import com.google.android.material.tabs.TabLayout;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -43,6 +44,8 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceOpeningUiTest {
+    @Rule public final LookRule look = new LookRule(WorkspaceLook.TABS);
+
     @Test public void luaEditsRequireOptInAndStopCancelsTheQueuedRun() throws Exception {
         try (Fixture fixture = new Fixture();
              var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {

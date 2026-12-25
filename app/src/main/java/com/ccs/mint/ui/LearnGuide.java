@@ -28,13 +28,16 @@ final class LearnGuide {
 
     private final WorkspaceActivity activity;
     private final LearnLesson lesson;
+    /** The lessons name the views, and those have other names in another look. */
+    private final WorkspaceLook look;
     private final Workspace workspace;
     private final SharedPreferences progress;
     private AlertDialog dialog;
 
-    LearnGuide(WorkspaceActivity activity, LearnLesson lesson, Workspace workspace) {
+    LearnGuide(WorkspaceActivity activity, LearnLesson lesson, WorkspaceLook look, Workspace workspace) {
         this.activity = activity;
         this.lesson = lesson;
+        this.look = look;
         this.workspace = workspace;
         this.progress = LearnLesson.progress(activity);
     }
@@ -67,7 +70,7 @@ final class LearnGuide {
         if (step == LearnLesson.PRACTICE) {
             practice(body, stepLabel);
         } else {
-            text(body).setText(lesson.explanations[step]);
+            text(body).setText(look.text(lesson.explanations[step]));
             MaterialButton inspect = button(body);
             if (lesson == LearnLesson.STRINGS && step == 2) {
                 inspect.setText(R.string.lesson_show_references);
@@ -76,7 +79,7 @@ final class LearnGuide {
                         : step == 2 ? Pane.GRAPH
                         : lesson == LearnLesson.STRINGS ? Pane.STRINGS : Pane.C;
                 inspect.setText(activity.getString(R.string.lesson_show_panel,
-                        activity.getString(Pane.TITLES[panel])));
+                        activity.getString(look.title(panel))));
             }
             inspect.setOnClickListener(view -> {
                 dismiss();
@@ -122,7 +125,7 @@ final class LearnGuide {
                 showCompletion(stepLabel);
             });
         }
-        text(body).setText(lesson.hint);
+        text(body).setText(look.text(lesson.hint));
         if (lesson.expectedPatch != null) {
             MaterialButton patch = button(body);
             patch.setText(R.string.lesson_open_patch);

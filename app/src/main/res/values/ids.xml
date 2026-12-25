@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The windows with code have one layout. These are the texts of the others; the Decompile window keeps `text`. -->
+    <item name="ir_text" type="id" />
+    <item name="writes_text" type="id" />
+    <item name="console_text" type="id" />
+</resources>

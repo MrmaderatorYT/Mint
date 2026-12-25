@@ -116,6 +116,7 @@ mint_tool(mint_unwind_test unwind_main.cpp)
 mint_tool(mint_native_loader_test native_loader_main.cpp)
 mint_tool(mint_cxx_metadata_test cxx_metadata_main.cpp)
 mint_tool(mint_program_platform_test program_platform_main.cpp)
+mint_tool(mint_program_outline_test program_outline_main.cpp)
 mint_tool(mint_program_cache_test program_cache_main.cpp)
 mint_tool(mint_program_recovery_test program_recovery_main.cpp)
 mint_tool(mint_invalidation_test invalidation_main.cpp)
@@ -562,6 +563,7 @@ if(MINT_HOST_CORPUS)
 endif()
 add_test(NAME headless_summary COMMAND mint_headless ${CORE_DIR}/src/main/assets/libmintdemo.so summary)
 add_test(NAME feature_demo COMMAND mint_feature_test ${CORE_DIR}/src/main/assets/libmintdemo.so)
+add_test(NAME program_outline COMMAND mint_program_outline_test ${CORE_DIR}/src/main/assets/libmintdemo.so)
 add_test(NAME headless_script COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_headless>
     -DINPUT=${CORE_DIR}/src/main/assets/libmintdemo.so

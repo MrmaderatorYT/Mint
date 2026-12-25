@@ -11,21 +11,46 @@ see is representative — not a best case.
 
 ## Android workspace
 
+The workspace has two looks. **Mint tabs** is the default and shows one view at a
+time. **Ghidra-style windows** shows them side by side on a tablet and has the
+names, menus and keys of Ghidra. Choose one with **Workspace look** on the
+Welcome screen; [Coming from Ghidra](from-ghidra.md) describes the second one.
+
 1. Open Mint. The Welcome screen offers **Open from device**, **Clone binary**,
-   **Saved projects**, **Import options**, **Try example** and the **?** help.
+   **Learn**, **Saved projects**, **Import options**, **Language**,
+   **Workspace look** and the **?** help.
 2. Choose **Open from device**, pick `libmintdemo.so`, allow the file access the
    system asks for. Mint copies the file into app-private storage and reopens the
    existing project if the bytes were imported before.
 3. The Functions pane lists the symbols the loader seeded. Tap one, or tap a
-   Disasm row, to select a function.
+   Disasm row, to select a function. In the Ghidra-style windows they are in
+   **Symbol Tree → Functions**.
 4. Read the listing, then switch to IR, Pseudo-C and CFG for that function. Each
    pane keeps the same selection; stale asynchronous results are discarded after
-   navigation.
+   navigation. In the Ghidra-style windows a touch selects a place in all windows
+   at once, and a double touch follows it.
 5. Long-press a row to rename a symbol, write a comment or bookmark, define data,
    set a prototype, create a function entry or patch bytes.
 6. Use **Log** when something looks wrong. Loader and analysis diagnostics,
    coverage limits and cache fallbacks appear there, and several of them explain
    exactly which step was incomplete.
+
+The same views in the two looks:
+
+| View | Mint tabs | Ghidra-style windows |
+| --- | --- | --- |
+| Functions and symbols | **Functions** | **Symbol Tree** |
+| Machine code | **Disasm** | **Listing** |
+| Intermediate representation | **IR** | **IR** |
+| C-like code | **Pseudo-C** | **Decompile** |
+| Graph | **CFG** | **Function Graph** |
+| Writes to memory | **Writes** | **Memory Writes** |
+| Callers and callees | **Xrefs** | **Function Call Trees** |
+| Text in the program | **Strings** | **Defined Strings** |
+| Messages | **Log** | **Console** |
+| Search and address | **Workspace tools → Navigate** | menus **Search** and **Navigation** |
+| Edits | long press, **Workspace tools → Edit** | long press, menu **Edit** |
+| Export and backup | **Workspace tools → Project & files** | menu **File** |
 
 `Learn` holds six AArch64 lessons (arithmetic, branches, memory, loops, calls,
 embedded text) that use their own practice projects, so you can follow the same
@@ -94,11 +119,14 @@ not silent handling.
 1. Select a function and check that the address is inside an executable,
    file-backed segment (the memory-block view states which bytes are
    file-backed).
-2. Use **Assemble patch** or the hex patch editor, preview, then apply.
+2. Use **Assemble patch** or the hex patch editor, preview, then apply. In the
+   Ghidra-style windows these are **Edit → Patch Instruction…** and
+   **Patch Bytes…**.
 3. Read the patch comparison: it marks previous and replacement bytes, with the
    disassembly and Pseudo-C of the affected lines.
-4. Export a patched copy, then reopen the export and confirm the bytes and the
-   reanalyzed listing. Do this before you rely on the patch.
+4. Export a patched copy (**File → Export Program…** in the Ghidra-style
+   windows), then reopen the export and confirm the bytes and the reanalyzed
+   listing. Do this before you rely on the patch.
 
 Interrupted work is recoverable: committed edits stay undoable for the session,
 and a failed save never replaces the live model. [Backup and recovery](backup-and-recovery.md)
