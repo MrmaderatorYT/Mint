@@ -462,6 +462,10 @@ private:
     void lowerExits(IrFunction* ir) const;
     /// The slot through which the call or jump at `site` reaches an import, or kNoAddress.
     Address importSlotAt(Address function, Address site) const;
+    /// See Function::leavesFor().
+    Address leavesFor(Address function, Address site) const;
+    /// The mode of the function that owns the instruction. Only other bytes are left to what the file says.
+    Arch architectureAt(Address address) const;
     /// True when nothing comes back from the transfer at `site` of `function` to a function or import.
     bool neverReturns(Address function, Address site, Address target) const;
     /// The library contracts of this image for calls lowered by lowerExits(): the address of a slot

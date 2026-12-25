@@ -66,7 +66,7 @@ void file(const std::string& path,bool library){
         const auto* first=analyzer.code().find(function.entry);
         expect(first && analyzer.code().covering(function.entry+first->size-1)==first,label+" listing covers instruction bytes");
         Disassembler decoder;expect(decoder.open(function.decodeArch).ok(),label+" listing decoder");
-        for(Address address:function.instructions){const auto* record=analyzer.code().find(address);if(!expect(record && record->size && image.memory().viewAt(address,record->size).size()==record->size,label+" listing file-backed range"))break;if(record->flow==FlowKind::kInvalid)continue;DecodedInsn verbose;const auto mode=image.architectureAt(address,function.entry,function.decodeArch);if(decoder.arch()!=mode)decoder.open(mode);expect(decoder.decodeVerbose(address,image.memory().viewAt(address,16),&verbose) && verbose.record.size==record->size && !verbose.mnemonic.empty(),label+" synchronized listing decode");}
+        for(Address address:function.instructions){const auto* record=analyzer.code().find(address);if(!expect(record && record->size && image.memory().viewAt(address,record->size).size()==record->size,label+" listing file-backed range"))break;if(record->flow==FlowKind::kInvalid)continue;DecodedInsn verbose;const auto mode=function.decodeArch;if(decoder.arch()!=mode)decoder.open(mode);expect(decoder.decodeVerbose(address,image.memory().viewAt(address,16),&verbose) && verbose.record.size==record->size && !verbose.mnemonic.empty(),label+" synchronized listing decode");}
         Lifter lifter;IrFunction ir;
         if(!expect(lifter.open(function.decodeArch).ok() && lifter.liftFunction(function,image.memory(),&ir).ok(),label+" native lift"))continue;
         ++lifted;intrinsics+=ir.intrinsicCount;

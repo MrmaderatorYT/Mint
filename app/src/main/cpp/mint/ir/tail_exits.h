@@ -27,8 +27,13 @@ bool leavesFrame(const IrFunction& function, Address site);
 /// Turns calls and jumps that load their target from the slot of an import into direct ones with
 /// the address of the slot in the place of the target. Only the loader fills such a slot, so the
 /// address stands for the import. `importSlot` gives the slot of a site, or kNoAddress. What the
-/// code computed goes to `importTargets`.
+/// code computed goes to `computedTargets`.
 void bindImports(IrFunction* function, const std::function<Address(Address)>& importSlot);
+
+/// Turns a computed jump that always leads to one place outside of the body into a direct one, as in
+/// the pieces a linker writes for a target that is too far away. `target` gives that place for a
+/// site, or kNoAddress.
+void bindJumps(IrFunction* function, const std::function<Address(Address)>& target);
 
 /// Gives a jump through a slot that no pass has turned into a call and a return its computed
 /// target back: such a jump does not leave the frame the way a tail call does.

@@ -12,7 +12,7 @@ Status Session::runScript(const std::string& source,bool allowEdits,std::string*
 Status Session::assembleAt(Address address,const std::string& source,bool apply,std::string* output) {
     if(!output || !analyzed_ || isDexLike() || !image_.memory().isExecutable(image_.canonicalAddress(address)))
         return Status::error(ErrorCode::kBadFormat,"assembly requires an analyzed native executable address");
-    const auto arch=image_.architectureAt(address);address=image_.canonicalAddress(address);
+    const auto arch=architectureAt(address);address=image_.canonicalAddress(address);
     // The assembler's external table is a strict, bounded expression namespace,
     // not the complete loader symbol inventory. Unexpressible mapping/linker
     // names and unrelated symbols must not prevent even a standalone NOP.

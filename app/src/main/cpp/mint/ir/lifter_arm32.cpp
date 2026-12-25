@@ -39,38 +39,49 @@ private:
     Varnode bit(const Varnode& value, const Varnode& count) {
         return b_.resize(b_.binary(MintOp::kAnd, b_.binary(MintOp::kShrU, value, count), imm(1)), 1, false);
     }
+    /// A shift by a number that is part of the instruction. To the right, 0 stands for 32.
+    Varnode shiftBy(const Varnode& value, arm_shifter type, unsigned count, bool carry) {
+        if (count == 0 && (type == ARM_SFT_LSR || type == ARM_SFT_ASR)) count = 32;
+        if (count == 0) return value;
+        if (count > 32) return Varnode::invalid();
+        if (carry) b_.assign(flag(arm32::kFlagC), bit(value, imm(type == ARM_SFT_LSL ? 32 - count : count - 1)));
+        if (type == ARM_SFT_ASR) return b_.binary(MintOp::kShrS, value, imm(std::min(count, 31u)));
+        if (type == ARM_SFT_ROR) return b_.binary(MintOp::kRotR, value, imm(count & 31));
+        return count == 32 ? imm(0) : b_.binary(type == ARM_SFT_LSL ? MintOp::kShl : MintOp::kShrU, value, imm(count));
+    }
     Varnode shift(const Varnode& value, arm_shifter type, unsigned amount, bool carry) {
         if (type == ARM_SFT_INVALID) return value;
+        if (type == ARM_SFT_RRX) {
+            const auto result = b_.binary(MintOp::kOr, b_.binary(MintOp::kShrU, value, imm(1)),
+                b_.binary(MintOp::kShl, b_.resize(flag(arm32::kFlagC),4,false), imm(31)));
+            if (carry) b_.assign(flag(arm32::kFlagC), bit(value, imm(0)));
+            return result;
+        }
         const bool byRegister = type == ARM_SFT_ASR_REG || type == ARM_SFT_LSL_REG || type == ARM_SFT_LSR_REG || type == ARM_SFT_ROR_REG;
-        const auto rawCount = byRegister ? readReg(amount) : imm(amount);
+        if (!byRegister) return shiftBy(value, type, amount, carry);
+        const auto rawCount = readReg(amount);
         if (!rawCount.valid()) return Varnode::invalid();
-        const auto count = byRegister ? b_.binary(MintOp::kAnd, rawCount, imm(255)) : rawCount;
+        const auto count = b_.binary(MintOp::kAnd, rawCount, imm(255));
         const auto noShift = b_.binary(MintOp::kEqual, count, imm(0));
         const auto tooLarge = b_.binary(MintOp::kLessU, imm(32), count);
         const auto atLeast32 = b_.binary(MintOp::kLessEqU, imm(32), count);
         Varnode result, newCarry;
-        if (type == ARM_SFT_LSL || type == ARM_SFT_LSL_REG) {
+        if (type == ARM_SFT_LSL_REG) {
             result = select(atLeast32, imm(0), b_.binary(MintOp::kShl, value, count));
             newCarry = select(tooLarge, imm(0,1), bit(value, b_.binary(MintOp::kSub, imm(32), count)));
-        } else if (type == ARM_SFT_LSR || type == ARM_SFT_LSR_REG) {
+        } else if (type == ARM_SFT_LSR_REG) {
             result = select(atLeast32, imm(0), b_.binary(MintOp::kShrU, value, count));
             newCarry = select(tooLarge, imm(0,1), bit(value, b_.binary(MintOp::kSub, count, imm(1))));
-        } else if (type == ARM_SFT_ASR || type == ARM_SFT_ASR_REG) {
+        } else if (type == ARM_SFT_ASR_REG) {
             const auto sign = bit(value, imm(31));
             const auto filled = b_.unary(MintOp::kNeg, b_.resize(sign,4,false),4);
             result = select(atLeast32, filled, b_.binary(MintOp::kShrS, value, count));
             newCarry = select(atLeast32, sign, bit(value, b_.binary(MintOp::kSub, count, imm(1))));
-        } else if (type == ARM_SFT_ROR || type == ARM_SFT_ROR_REG) {
+        } else {
             const auto rotation = b_.binary(MintOp::kAnd, count, imm(31));
             result = b_.binary(MintOp::kRotR, value, rotation);
             newCarry = bit(result, imm(31));
-        } else if (type == ARM_SFT_RRX) {
-            result = b_.binary(MintOp::kOr, b_.binary(MintOp::kShrU, value, imm(1)),
-                b_.binary(MintOp::kShl, b_.resize(flag(arm32::kFlagC),4,false), imm(31)));
-            newCarry = bit(value, imm(0));
-            if (carry) b_.assign(flag(arm32::kFlagC), newCarry);
-            return result;
-        } else return Varnode::invalid();
+        }
         if (carry) b_.assign(flag(arm32::kFlagC), select(noShift, flag(arm32::kFlagC), newCarry));
         return select(noShift, value, result);
     }

@@ -42,9 +42,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 267,
+   "lines": 262,
    "gotos": 0,
-   "casts": 49
+   "casts": 47
   },
   "thumb-O2.elf": {
    "functions": 10,
@@ -52,9 +52,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 268,
+   "lines": 262,
    "gotos": 0,
-   "casts": 49
+   "casts": 47
   },
   "x86_32-O2.elf": {
    "functions": 10,
@@ -149,28 +149,28 @@
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 30070757936,
-   "peak_bytes": 29590464
+   "instructions": 29997561900,
+   "peak_bytes": 26674112
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 43295526660,
-   "peak_bytes": 32244672
+   "instructions": 43104216577,
+   "peak_bytes": 30606208
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 56186575609,
-   "peak_bytes": 56296384
+   "instructions": 55782097924,
+   "peak_bytes": 54084544
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 72341609051,
-   "peak_bytes": 59950080
+   "instructions": 72179210893,
+   "peak_bytes": 58180608
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 29403534484,
+   "instructions": 29447964147,
    "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 43343471953,
-   "peak_bytes": 118457472
+   "instructions": 43332404219,
+   "peak_bytes": 118441024
   }
  },
  "changes": [
@@ -231,6 +231,13 @@
   {
    "date": "2026-12-24",
    "reason": "BLK-30: the walk through a function answers computed jumps and calls from the instructions right before them, so these libraries need one pass over the program less. Their text is the same.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [],
+   "other": 4
+  },
+  {
+   "date": "2026-12-25",
+   "reason": "BLK-28, BLK-18, BLK-34 and the import stubs of BLK-14 are fixed. A shift by a constant in ARM and Thumb code no longer tests whether the amount is zero, so the text has fewer casts and lines.",
    "reviewed_by": "Claude Opus 5.6",
    "worse": [],
    "other": 4

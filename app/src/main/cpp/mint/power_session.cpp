@@ -89,7 +89,7 @@ Status Session::debuggerCommand(const std::string& operation,Address address,u64
         const auto canonical=isDexLike()?address:image_.canonicalAddress(address);Address runtime=address;
         if(imageAddress){status=debugger_.imageToRuntime(canonical,&runtime);if(!status.ok())return status;}
         Address staticAddress=canonical;if(!imageAddress && !debugger_.runtimeToImage(address,&staticAddress).ok())staticAddress=kNoAddress;
-        const auto mode=isDexLike()?Arch::kUnknown:image_.architectureAt(staticAddress==kNoAddress?image_.entryPoint():staticAddress);
+        const auto mode=isDexLike()?Arch::kUnknown:architectureAt(staticAddress==kNoAddress?image_.entryPoint():staticAddress);
         u32 width=mode==Arch::kAArch64 || mode==Arch::kArm32?4:mode==Arch::kThumb?2:1;
         if(mode==Arch::kRiscV32 || mode==Arch::kRiscV64){u16 halfword=0;if(staticAddress==kNoAddress || !image_.memory().readInt(staticAddress,&halfword))return Status::error(ErrorCode::kBadFormat,"RISC-V breakpoint requires an explicit image mapping and mapped instruction bytes");width=(halfword&3)==3?4:2;}
         status=debugger_.setBreakpoint(runtime,operation=="break" || operation=="break-image",width);

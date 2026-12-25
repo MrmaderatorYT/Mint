@@ -228,8 +228,9 @@ private:
 
     bool excluded(Address address) const;
     size_t decodeLimit(Address address, size_t requested) const;
-    bool decodeRecord(const ElfImage& image, Address address, InsnRecord* record,
-                      Address functionEntry = kNoAddress, Arch functionArch = Arch::kUnknown);
+    /// A jump cannot change the mode without leaving the function, so its body is decoded in the mode of
+    /// its entry, whatever the symbols around say. Without `functionArch` the mode of an earlier look counts.
+    bool decodeRecord(const ElfImage& image, Address address, InsnRecord* record, Arch functionArch = Arch::kUnknown);
     /// Records an indirect jump that ends a path of the function and returns its known targets.
     /// PE has no list of its import thunks. A jump to one is a tail call, as a jump to a PLT
     /// stub is, so the target becomes a boundary when such a jump is met.

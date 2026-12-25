@@ -107,7 +107,7 @@ private:
                 case FlowKind::kJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target));
                 case FlowKind::kCondJump: return !last->hasKnownTarget() || (!has(last->target) && !ends(last->target)) || !has(last->next());
                 case FlowKind::kReturn: case FlowKind::kCondReturn: case FlowKind::kInvalid: return true;
-                case FlowKind::kIndirectJump: return block.successors.empty();
+                case FlowKind::kIndirectJump: return block.successors.empty() && !ends(function.leavesFor(last->address));
                 default: return !has(last->next());
             }
         };
@@ -233,7 +233,7 @@ unsigned endBlocksAtNoReturnCalls(IrFunction* function, const std::function<bool
         IrBlock& block = function->blocks[b];
         for (u32 i = 0; i < block.insnCount; ++i) {
             IrInsn insn = function->insns[block.firstInsn + i];
-            const bool leaves = insn.op == MintOp::kBranch && block.successors.empty();
+            const bool leaves = (insn.op == MintOp::kBranch || insn.op == MintOp::kTailCall) && block.successors.empty();
             const bool ends = (insn.op == MintOp::kCall || leaves) && insn.a.isConstant() && noReturn(insn.a.offset, insn.address);
             if (ends) insn.op = MintOp::kCall;
             bodies[b].push_back(insn);

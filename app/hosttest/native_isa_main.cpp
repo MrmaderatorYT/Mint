@@ -22,7 +22,7 @@ std::vector<u8> words(std::initializer_list<u32> instructions) {
     for (u32 word : instructions) for (unsigned n = 0; n < 4; ++n) bytes.push_back(static_cast<u8>(word >> (n * 8)));
     return bytes;
 }
-std::vector<u8> halves(std::initializer_list<u16> instructions) {
+std::vector<u8> halves(const std::vector<u16>& instructions) {
     std::vector<u8> bytes;
     for (u16 word : instructions) { bytes.push_back(static_cast<u8>(word)); bytes.push_back(static_cast<u8>(word >> 8)); }
     return bytes;
@@ -119,6 +119,28 @@ void armContracts() {
     }
     run(Arch::kArm32,words({0xe1a00110,0xe12fff1e}),0,"ARM register shift over width",[](InterpState& s){s.setRegister(arm32::kRn(0),7,4);s.setRegister(arm32::kRn(1),33,4);});
     run(Arch::kThumb,halves({0xa001,0x4770}),0x1008,"Thumb ADR aligned PC value");
+    // Every shift by a number, with the bit that goes to the carry. ADC adds it to the result.
+    struct Shift { u32 arm; std::vector<u16> thumb; u32 result; bool carry; const char* name; };
+    for (const Shift& shift : std::vector<Shift>{{0xe1b00081, {0x0048}, 0x00000246, true, "lsl #1"}, {0xe1b00f81, {0x07c8}, 0x80000000, true, "lsl #31"},
+             {0xe1b000a1, {0x0848}, 0x40000091, true, "lsr #1"}, {0xe1b00221, {0x0908}, 0x08000012, false, "lsr #4"},
+             {0xe1b00021, {0x0808}, 0, true, "lsr #32"}, {0xe1b00041, {0x1008}, 0xffffffff, true, "asr #32"}, {0xe1b00241, {0x1108}, 0xf8000012, false, "asr #4"},
+             {0xe1b00fc1, {0x17c8}, 0xffffffff, false, "asr #31"}, {0xe1b00261, {0xea5f, 0x1031}, 0x38000012, false, "ror #4"},
+             {0xe1b000e1, {0xea5f, 0x0071}, 0xc0000091, true, "ror #1"}, {0xe1b00061, {0xea5f, 0x0031}, 0xc0000091, true, "rrx"},
+             {0xe1b00001, {0x0008}, 0x80000123, true, "no shift"}}) {
+        const auto value = [](InterpState& s){s.setRegister(arm32::kRn(1),0x80000123,4);};
+        auto thumb = shift.thumb;
+        thumb.insert(thumb.end(), {0xf140, 0x0000, 0x4770});
+        run(Arch::kArm32,words({shift.arm,0xe2a00000,0xe12fff1e}),static_cast<u32>(shift.result+shift.carry),std::string("ARM ")+shift.name,value);
+        run(Arch::kThumb,halves(thumb),static_cast<u32>(shift.result+shift.carry),std::string("Thumb ")+shift.name,value);
+    }
+    // Constants whose rotation is not the shortest one. Every import stub of the Android linker starts with the first (BLK-34).
+    run(Arch::kArm32,words({0xe28f0600,0xe12fff1e}),0x1008,"ARM add of #0, #12");
+    run(Arch::kArm32,words({0xe3a00704,0xe12fff1e}),0x100000,"ARM move of #4, #14");
+    run(Arch::kArm32,words({0xe3b00600,0xe2a00000,0xe12fff1e}),0,"ARM move of #0, #12 clears the carry");
+    for (u64 value : {u64{0x100000}, u64{4}, u64{14}})
+        run(Arch::kArm32,words({0xe3500704,0x03a00007,0xe12fff1e}),value==0x100000?7:value,"ARM compare with #4, #14",[value](InterpState& s){s.setRegister(arm32::kRn(0),value,4);});
+    for (u64 value : {u64{0x80000000}, u64{0x80}, u64{8}})
+        run(Arch::kArm32,words({0xe3100480,0x13a00009,0xe12fff1e}),value==0x80000000?9:value,"ARM test of #128, #8",[value](InterpState& s){s.setRegister(arm32::kRn(0),value,4);});
 }
 
 // The address of every form of a memory operand (BLK-24). RDX, RSI and RDI have bits that 32-bit addressing drops.

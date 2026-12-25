@@ -374,7 +374,7 @@ Status Session::validateAnnotation(const EditRequest& edit, std::vector<ProgramA
         prototype=effectivePrototype(std::move(prototype));
         ImportBinding import;
         if (!analyzer_.functionAt(address) && !image_.importBehind(address,&import)) return Status::error(ErrorCode::kNotFound,"prototype requires a function entry");
-        const auto mode=image_.architectureAt(address);
+        const auto mode=architectureAt(address);
         AbiModel model;status=buildAbiModel(mode,prototype,&model,[&](const std::string& type,DataTypeLayout* layout){return types.resolve(type,layout);});
         if(!status.ok())return status;
     }
@@ -416,7 +416,7 @@ Status Session::validateAnnotation(const EditRequest& edit, std::vector<ProgramA
         auto effective=importedDebugTypes();if(!effective.mergeLibrary(value).ok())effective=library;
         for(const auto& e:overlay)if(e.kind=="prototype") {
             UserPrototype prototype;if(!parseUserPrototype(e.value,&prototype).ok())continue;
-            prototype=effectivePrototype(std::move(prototype));const auto mode=image_.architectureAt(e.address);
+            prototype=effectivePrototype(std::move(prototype));const auto mode=architectureAt(e.address);
             const auto mapped=[&](const DataTypeManager& model) {
                 AbiModel abi;return buildAbiModel(mode,prototype,&abi,[&](const std::string& type,DataTypeLayout* layout){return model.resolve(type,layout);});
             };
@@ -671,7 +671,7 @@ UserPrototype Session::prototypeAt(Address address) const {
     auto effective=[&](UserPrototype candidate){return effectivePrototype(std::move(candidate));};
     if(!user.empty()){parseUserPrototype(user,&result);return effective(result);}
     for(const auto& function:debugInfo_.functions)if(function.entry==address && !function.prototype.empty()) {
-        const auto mode=image_.architectureAt(address);
+        const auto mode=architectureAt(address);
         UserPrototype candidate;AbiModel model;
         if(parseUserPrototype(function.prototype,&candidate).ok()) {candidate=effective(candidate);
             if(buildAbiModel(mode,candidate,&model,[this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);}).ok())return candidate;}
@@ -768,8 +768,8 @@ Program::ReferenceGroup Session::functionReferences(const Function& function) {
         group.dependencies.push_back({address,address+insn->size});
         if(insn->hasKnownTarget())group.references.push_back({address,image_.canonicalAddress(insn->target),insn->flow==FlowKind::kCall?"call":"branch"});
     }
-    if(!lifter_.ready() || lifter_.arch()!=image_.architectureAt(function.entry)) {
-        if(!lifter_.open(image_.architectureAt(function.entry)).ok()){group.conservative=true;return group;}
+    if(!lifter_.ready() || lifter_.arch()!=function.decodeArch) {
+        if(!lifter_.open(function.decodeArch).ok()){group.conservative=true;return group;}
     }
     IrFunction ir;if(!lifter_.liftFunction(function,image_.memory(),&ir).ok()){group.conservative=true;return group;}
     for(const auto& insn:ir.insns)for(const auto& operand:{insn.a,insn.b,insn.c})

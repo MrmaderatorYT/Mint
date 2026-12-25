@@ -80,6 +80,13 @@ bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
 
 }  // namespace
 
+Address Function::leavesFor(Address branch) const {
+    const auto jump = std::find_if(resolvedIndirectJumps.begin(), resolvedIndirectJumps.end(), [&](const auto& item) { return item.branch == branch; });
+    if (jump == resolvedIndirectJumps.end() || !jump->targetsProven || jump->targets.size() != 1 ||
+        std::binary_search(instructions.begin(), instructions.end(), jump->targets[0])) return kNoAddress;
+    return jump->targets[0];
+}
+
 const char* functionOriginName(FunctionOrigin origin) {
     switch (origin) {
         case FunctionOrigin::kEntryPoint: return "entry-point";
@@ -301,13 +308,11 @@ size_t CodeAnalyzer::decodeLimit(Address address, size_t requested) const {
     return requested;
 }
 
-bool CodeAnalyzer::decodeRecord(const ElfImage& image, Address address, InsnRecord* record,
-                               Address functionEntry, Arch functionArch) {
-    Arch desired = functionEntry == kNoAddress ? image.architectureAt(address) :
-        image.architectureAt(address, functionEntry, functionArch);
-    if (functionEntry == kNoAddress) {
+bool CodeAnalyzer::decodeRecord(const ElfImage& image, Address address, InsnRecord* record, Arch functionArch) {
+    Arch desired = functionArch;
+    if (desired == Arch::kUnknown) {
         const auto saved = instructionArchitectures_.find(address);
-        if (saved != instructionArchitectures_.end()) desired = saved->second;
+        desired = saved != instructionArchitectures_.end() ? saved->second : image.architectureAt(address);
     }
     if (disassembler_.arch() != desired && !disassembler_.open(desired).ok()) return false;
     const ByteView bytes = image.memory().viewAt(
@@ -432,7 +437,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
         }
 
         InsnRecord record;
-        bool decoded = decodeRecord(image, addr, &record, function.entry, function.decodeArch);
+        bool decoded = decodeRecord(image, addr, &record, function.decodeArch);
 
         const Address staticIndirectTarget = decoded &&
             (record.flow == FlowKind::kIndirectCall || record.flow == FlowKind::kIndirectJump)
@@ -683,7 +688,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
                     continue;
                 }
                 InsnRecord record;
-                if (!decodeRecord(image, addr, &record, function.entry, function.decodeArch)) {
+                if (!decodeRecord(image, addr, &record, function.decodeArch)) {
                     record.address = addr;
                     record.flow = FlowKind::kInvalid;
                     ++function.undecodableSites;
@@ -1148,8 +1153,10 @@ void CodeAnalyzer::buildIndexes() {
         functionByEntry_.emplace(functions_[i].entry, i);
     }
 
-    // Lowest entry wins for shared instructions, which makes the mapping stable
-    // regardless of discovery order.
+    // An instruction that starts a function belongs to it. For the others that several functions share
+    // the lowest entry wins, which makes the mapping stable regardless of discovery order.
+    for (size_t i = 0; i < functions_.size(); ++i)
+        if (!functions_[i].instructions.empty()) functionByInstruction_.emplace(functions_[i].entry, i);
     std::vector<size_t> order(functions_.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {

@@ -253,9 +253,8 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             return invalidState("function architecture/membership is incompatible with image");
         modeMemberships += function.instructions.size();
         for (Address address : function.instructions) {
-            const Arch mode = image.architectureAt(address, function.entry, function.decodeArch);
-            const auto previous = prepared.instructionArchitectures_.emplace(address, mode);
-            if (!previous.second && previous.first->second != mode) return invalidState("shared instruction has conflicting decode modes");
+            const auto previous = prepared.instructionArchitectures_.emplace(address, function.decodeArch);
+            if (!previous.second && previous.first->second != function.decodeArch) return invalidState("shared instruction has conflicting decode modes");
         }
     }
     Address previous = 0;
@@ -714,7 +713,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
             const InsnRecord* old = code_.find(address);
             if (old->flow != FlowKind::kIndirectCall && old->flow != FlowKind::kIndirectJump) continue;
             InsnRecord current;
-            prepared.decodeRecord(image, address, &current, function.entry, function.decodeArch);
+            prepared.decodeRecord(image, address, &current, function.decodeArch);
             if (!sameRecord(*old, current)) return fallback("unaffected indirect pointer dependency changed");
             if (old->flow == FlowKind::kIndirectJump) {
                 std::vector<Address> targets;

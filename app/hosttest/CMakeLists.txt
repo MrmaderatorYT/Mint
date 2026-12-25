@@ -460,10 +460,13 @@ if(MINT_HOST_CORPUS)
     # Calls through the pointers the loader fills, for ELF, PE and Mach-O, against the same source linked with stubs.
     add_test(NAME import_slots COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/import_slots_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/import_slots.c")
+    # Jumps that the linker leads through its own instructions, in Thumb code to every import, elsewhere to far code.
+    add_test(NAME linker_thunks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/linker_thunks_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/linker_thunks.c")
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code import_slots address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

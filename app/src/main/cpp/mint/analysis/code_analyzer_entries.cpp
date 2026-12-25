@@ -179,6 +179,17 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         return buildSsa(body->ir, &body->ssa).ok() && body->ssa.verify().empty();
     };
 
+    // The linker puts a few instructions between a jump and a target that is too far away, and every
+    // function that jumps there shares them.
+    const auto passesOn = [&](Address address) {
+        const Function* owner = functionContaining(address);
+        const BasicBlock* block = owner == nullptr ? nullptr : owner->cfg.block(owner->cfg.blockAt(address));
+        if (block == nullptr || block->terminator != FlowKind::kIndirectJump) return false;
+        Address last = block->start;
+        code_.follow(block->start, block->insnCount, [&](const InsnRecord& insn) { last = insn.address; return true; });
+        return owner->leavesFor(last) != kNoAddress;
+    };
+
     // Follows the code from `pointer` the way discovery would. False when it cannot be the code of a
     // function that starts there. A call target is followed only for what it contains, and so is a
     // label, which can go on in the rest of its function. Both are known to run: what goes wrong
@@ -202,7 +213,8 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         // A jump may end at the start of a function, and code may run into one only behind a call that does not return.
         const auto enter = [&](Address to, bool jump) {
             if (to == entry || seen.count(to)) { turns = turns || jump; return; }
-            if (founded(to)) { if (jump) leaves = true; else possible = false; return; }
+            if (jump && (founded(to) || passesOn(to))) { leaves = true; return; }
+            if (founded(to)) { possible = false; return; }
             if (rangeAt(open, to) == nullptr && fillerLength(function.decodeArch, image.memory().viewAt(to, 16)) == 0) {
                 possible = possible && look == Look::kLabel;
                 return;

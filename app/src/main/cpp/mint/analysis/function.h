@@ -127,6 +127,10 @@ struct Function {
     u32 undecodableSites = 0;
 
     size_t instructionCount() const { return instructions.size(); }
+
+    /// The one place outside of this body that the computed jump at `branch` leads to on every
+    /// path, or kNoAddress. Such a jump leaves the function as a direct one does.
+    Address leavesFor(Address branch) const;
 };
 
 }  // namespace mint

@@ -272,20 +272,34 @@ void bindImports(IrFunction* function, const std::function<Address(Address)>& im
         if (insn.op != MintOp::kCallInd && !jump) continue;
         const Address slot = importSlot(insn.address);
         if (slot == kNoAddress) continue;
-        function->importTargets.emplace(insn.address, insn.a);
+        function->computedTargets.insert_or_assign(insn.address, IrFunction::ComputedTarget{insn.a, true});
         insn.op = jump ? MintOp::kBranch : MintOp::kCall;
         insn.a = Varnode::constant(static_cast<i64>(slot), machine.word);
     }
 }
 
+void bindJumps(IrFunction* function, const std::function<Address(Address)>& target) {
+    Machine machine;
+    if (!machineFor(function->arch, &machine)) return;
+    for (const IrBlock& block : function->blocks) {
+        if (block.insnCount == 0 || !block.successors.empty()) continue;
+        IrInsn& last = function->insns[block.firstInsn + block.insnCount - 1];
+        const Address to = last.op == MintOp::kBranchInd && last.switchCases.empty() ? target(last.address) : kNoAddress;
+        if (to == kNoAddress) continue;
+        function->computedTargets.insert_or_assign(last.address, IrFunction::ComputedTarget{last.a, false});
+        last.op = MintOp::kBranch;
+        last.a = Varnode::constant(static_cast<i64>(to), machine.word);
+    }
+}
+
 void unbindJumps(IrFunction* function) {
-    std::map<Address, Varnode>& targets = function->importTargets;
+    auto& targets = function->computedTargets;
     if (targets.empty()) return;
     for (IrInsn& insn : function->insns) {
         const auto computed = insn.op == MintOp::kBranch ? targets.find(insn.address) : targets.end();
-        if (computed == targets.end()) continue;
+        if (computed == targets.end() || !computed->second.slot) continue;
         insn.op = MintOp::kBranchInd;
-        insn.a = computed->second;
+        insn.a = computed->second.value;
         targets.erase(computed);
     }
 }

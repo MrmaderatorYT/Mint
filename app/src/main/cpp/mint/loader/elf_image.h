@@ -155,8 +155,8 @@ public:
     /// ARM/Thumb share a byte-addressed memory map. Thumb's pointer tag is not
     /// part of the memory address or instruction-index key.
     Address canonicalAddress(Address address) const;
+    /// The mode of code that nothing else leads to. A function keeps the mode of its entry.
     Arch architectureAt(Address address) const;
-    Arch architectureAt(Address address, Address functionEntry, Arch fallback) const;
     /// In-memory overlays only: never writes the input file. A patch must fit
     /// entirely in one unambiguous file-backed segment and is capped at 4 KiB.
     Status applyPatch(Address address, ByteView bytes);
@@ -301,6 +301,9 @@ private:
     void resolvePointerArrays();
 
     void reconstructPlt();
+    /// Records that the import stubs of a 32-bit ARM file are ARM code, which a stripped file with
+    /// Thumb code says nowhere else.
+    void keepStubModes();
     void indexSymbols();
     void buildAddressIndex();
 

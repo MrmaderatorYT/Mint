@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <utility>
 
 #include "mint/base/log.h"
@@ -180,16 +181,6 @@ Arch ElfImage::architectureAt(Address address) const {
     const auto upper = std::upper_bound(armModes_.begin(), armModes_.end(), address,
         [](Address value, const std::pair<Address, bool>& mode) { return value < mode.first; });
     return upper == armModes_.begin() ? arch_ : (std::prev(upper)->second ? Arch::kThumb : Arch::kArm32);
-}
-
-Arch ElfImage::architectureAt(Address address, Address functionEntry, Arch fallback) const {
-    if (arch_ != Arch::kArm32 && arch_ != Arch::kThumb) return arch_;
-    if (address & 1) return Arch::kThumb;
-    const auto upper = std::upper_bound(armModes_.begin(), armModes_.end(), address,
-        [](Address value, const std::pair<Address, bool>& mode) { return value < mode.first; });
-    if (upper != armModes_.begin() && std::prev(upper)->first > functionEntry)
-        return std::prev(upper)->second ? Arch::kThumb : Arch::kArm32;
-    return fallback == Arch::kUnknown ? architectureAt(address) : fallback;
 }
 
 Status ElfImage::loadRaw(ByteView file, Arch architecture, Address base, Address entry, ByteOrder order) {
@@ -1363,6 +1354,21 @@ void ElfImage::reconstructPlt() {
         pltStubs_[plt->addr + chosen->header + i * chosen->stride] =
             jumpSlots[i]->symbolName;
     }
+}
+
+void ElfImage::keepStubModes() {
+    std::map<Address, bool> changes;
+    for (const auto& stub : pltStubs_) {
+        Address slot = 0;
+        u64 length = 0;
+        if (architectureAt(stub.first) != Arch::kThumb || !stubSlot(stub.first, &slot, &length)) continue;
+        // The end of one stub can be the start of the next.
+        changes[stub.first] = false;
+        changes.emplace(stub.first + length, architectureAt(stub.first + length) == Arch::kThumb);
+    }
+    if (changes.empty()) return;
+    changes.insert(armModes_.begin(), armModes_.end());
+    armModes_.assign(changes.begin(), changes.end());
 }
 
 void ElfImage::indexSymbols() {

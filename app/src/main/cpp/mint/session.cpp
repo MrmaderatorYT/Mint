@@ -305,7 +305,7 @@ Status Session::analyze() {
 
 bool Session::renderInstruction(Address addr, DecodedInsn* out) {
     if (!loaded_) return false;
-    const auto mode=image_.architectureAt(addr);
+    const auto mode=architectureAt(addr);
     if(renderer_.arch()!=mode && !renderer_.open(mode).ok())return false;
     addr=image_.canonicalAddress(addr);
     ByteView bytes = image_.memory().viewAt(addr, renderer_.maxInstructionSize());
@@ -317,8 +317,10 @@ std::string Session::commentFor(const InsnRecord& record) const {
     if (!record.hasKnownTarget()) {
         if (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump) return {};
         const Function* owner = analyzer_.functionContaining(record.address);
-        const Address slot = owner == nullptr ? kNoAddress : analyzer_.importSlot(image_, owner->entry, record);
-        return slot == kNoAddress ? std::string{} : nameAt(slot);
+        if (owner == nullptr) return {};
+        const Address slot = analyzer_.importSlot(image_, owner->entry, record);
+        const Address target = slot != kNoAddress ? slot : owner->leavesFor(record.address);
+        return target == kNoAddress ? std::string{} : nameAt(target);
     }
     std::string name = nameAt(record.target);
     if (name.empty()) return {};
@@ -588,6 +590,7 @@ DecompileReport Session::renderReport(Address address) {
 
 void Session::lowerExits(IrFunction* ir) const {
     bindImports(ir, [&](Address site) { return importSlotAt(ir->entry, site); });
+    bindJumps(ir, [&](Address site) { return leavesFor(ir->entry, site); });
     endBlocksAtNoReturnCalls(ir, [&](Address target, Address site) { return neverReturns(ir->entry, site, target); });
     const auto removed = [this](Address target) -> u32 {
         const Function* callee = analyzer_.functionAt(target);
@@ -616,6 +619,16 @@ void Session::lowerExits(IrFunction* ir) const {
 Address Session::importSlotAt(Address function, Address site) const {
     const InsnRecord* record = analyzer_.code().find(site);
     return record == nullptr ? kNoAddress : analyzer_.importSlot(image_, function, *record);
+}
+
+Address Session::leavesFor(Address function, Address site) const {
+    const Function* body = analyzer_.functionAt(function);
+    return body == nullptr ? kNoAddress : body->leavesFor(site);
+}
+
+Arch Session::architectureAt(Address address) const {
+    const Function* owner = analyzer_.functionContaining(image_.canonicalAddress(address));
+    return owner == nullptr ? image_.architectureAt(address) : owner->decodeArch;
 }
 
 bool Session::neverReturns(Address function, Address site, Address target) const {
@@ -1455,7 +1468,8 @@ std::string Session::xrefsText(Address address) {
         for (const Address at : candidate.instructions) {
             const InsnRecord* record = code.find(at);
             if (record == nullptr) continue;
-            if (record->target != target->entry) continue;
+            const bool computed = record->flow == FlowKind::kIndirectJump && candidate.leavesFor(at) == target->entry;
+            if (record->target != target->entry && !computed) continue;
             // Not only kCall. A branch straight to another function's entry is a
             // tail call: the descent counts it as an edge, but its flow is a jump,
             // and matching on kCall alone found no site for most callers on AArch64,
@@ -1464,7 +1478,7 @@ std::string Session::xrefsText(Address address) {
             const char* kind = nullptr;
             switch (record->flow) {
                 case FlowKind::kCall: kind = "call"; break;
-                case FlowKind::kJump: kind = "tail call"; break;
+                case FlowKind::kJump: case FlowKind::kIndirectJump: kind = "tail call"; break;
                 case FlowKind::kCondJump: kind = "conditional tail call"; break;
                 default: continue;
             }
@@ -1512,13 +1526,14 @@ std::string Session::xrefsText(Address address) {
     }
     // Imports it reaches through the pointers the loader fills.
     std::set<Address> imports;
-    u32 importJumps = 0;
+    std::set<Address> knownJumps;
+    for (const auto& jump : target->resolvedIndirectJumps) if (jump.targetsProven) knownJumps.insert(jump.branch);
     for (const Address at : target->instructions) {
         const InsnRecord* record = code.find(at);
         const Address slot = record == nullptr ? kNoAddress : analyzer_.importSlot(image_, target->entry, *record);
         if (slot == kNoAddress) continue;
         imports.insert(slot);
-        importJumps += record->flow == FlowKind::kIndirectJump;
+        if (record->flow == FlowKind::kIndirectJump) knownJumps.insert(at);
     }
     for (const Address slot : imports) {
         ++calleeCount;
@@ -1531,11 +1546,11 @@ std::string Session::xrefsText(Address address) {
 
     // An indirect call reaches a target this cannot see, so say how many there are:
     // "no callers" means something different in a function full of vtable dispatch.
-    if (target->indirectJumps > importJumps) {
+    if (target->indirectJumps > knownJumps.size()) {
         std::snprintf(line, sizeof(line),
-                      "\n/* %u indirect branch(es) here; their targets are not in the"
+                      "\n/* %zu indirect branch(es) here; their targets are not in the"
                       " list above */\n",
-                      target->indirectJumps - importJumps);
+                      target->indirectJumps - knownJumps.size());
         out += line;
     }
     return out;

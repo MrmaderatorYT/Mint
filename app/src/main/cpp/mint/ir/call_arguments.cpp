@@ -99,9 +99,9 @@ private:
                 const bool leaves = insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven);
                 u64 reads = 0;
                 for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) reads |= units(insn.source(slot));
-                // The register with the address of an import is there for the call, but it is no argument.
-                if (isCall(insn.op) && !f_.importTargets.empty())
-                    if (const auto target = f_.importTargets.find(insn.address); target != f_.importTargets.end()) reads |= units(target->second);
+                // The register with the address of the callee is there for the call, but it is no argument.
+                if (isCall(insn.op) && !f_.computedTargets.empty())
+                    if (const auto target = f_.computedTargets.find(insn.address); target != f_.computedTargets.end()) reads |= units(target->second.value);
                 if (idle(index)) reads &= kPlain;
                 writes_[index] = units(insn.dest);
                 ends_[index] = isCall(insn.op) || insn.op == MintOp::kIntrinsic;

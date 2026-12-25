@@ -23,6 +23,7 @@ bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* outpu
     JumpTableRecovery recovery;recoverJumpTables(image_,ir,&recovery);augmentIrCfg(&ir,recovery);
     const auto known=[this](Address address){return analyzer_.functionAt(address);};
     bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});
+    bindJumps(&ir,[&](Address site){return function.leavesFor(site);});
     endBlocksAtNoReturnCalls(&ir,[&](Address address,Address site){return neverReturns(function.entry,site,address);});
     const auto removed=[&](Address address)->u32{const auto* callee=known(address);return callee?callee->removedArguments:0;};
     addCalleeCleanup(&ir,removed);

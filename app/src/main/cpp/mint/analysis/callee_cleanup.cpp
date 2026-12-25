@@ -39,8 +39,8 @@ void deriveRemovedArguments(const CodeMap& code, const MemoryMap& memory, std::v
             const InsnRecord* insn = code.find(address);
             if (insn == nullptr) continue;
             if (insn->flow == FlowKind::kReturn) meet(&removed[item.second], removedBy(*insn, memory));
-            if ((insn->flow != FlowKind::kJump && insn->flow != FlowKind::kCondJump) || !insn->hasKnownTarget()) continue;
-            const auto target = index.find(insn->target);
+            const bool jumps = insn->flow == FlowKind::kJump || insn->flow == FlowKind::kCondJump;
+            const auto target = index.find(jumps ? insn->target : insn->flow == FlowKind::kIndirectJump ? function.leavesFor(address) : kNoAddress);
             if (target != index.end() && target->second != item.second) onward.push_back({item.second, target->second});
         }
     }

@@ -54,6 +54,9 @@ Towards 1.0, in progress — nothing here is released:
 - Functions that jump into the middle of an instruction keep all their paths.
 - Obfuscated programs: long chains of computed jumps and calls are followed and read as straight code. Before,
   one function with eight such jumps in a row left the computed jumps of the whole program unresolved.
+- 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
+  `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
+- ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
 - A project that is opened again shows every function entry with the same state as right after the analysis.
 - The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
 - Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.

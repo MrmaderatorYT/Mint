@@ -115,9 +115,10 @@ struct IrFunction {
     /// instruction that names them. Set by bindCallInputs() from the declaration, and by
     /// expectResult() for a function without one.
     std::vector<Varnode> declaredResult;
-    /// What held the address behind a call or a jump that names the slot of an import instead,
-    /// by site. See bindImports().
-    std::map<Address, Varnode> importTargets;
+    /// What held the target of a computed call or jump that has a constant one now, by site.
+    /// `slot` is set when that constant is the slot of an import. See bindImports() and bindJumps().
+    struct ComputedTarget { Varnode value; bool slot = false; };
+    std::map<Address, ComputedTarget> computedTargets;
 
     std::vector<IrInsn> insns;
     std::vector<IrBlock> blocks;

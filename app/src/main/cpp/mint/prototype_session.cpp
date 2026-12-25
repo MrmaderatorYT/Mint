@@ -9,7 +9,7 @@
 namespace mint {
 std::string Session::abiText(Address function) const {
     const auto prototype=prototypeAt(function);if(!prototype.valid())return "No authoritative prototype at this function. Set a prototype or import debug/signature information first.\n";
-    AbiModel model;const auto status=buildAbiModel(image_.architectureAt(function),prototype,&model,[this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);});
+    AbiModel model;const auto status=buildAbiModel(architectureAt(function),prototype,&model,[this](const std::string& type,DataTypeLayout* layout){return program_.types().resolve(type,layout);});
     return status.ok()?model.toText():status.toString();
 }
 std::string Session::interproceduralText() {

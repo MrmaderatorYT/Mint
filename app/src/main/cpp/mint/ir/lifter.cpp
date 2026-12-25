@@ -108,6 +108,22 @@ Status Lifter::open(Arch arch) {
     return Status::success();
 }
 
+namespace {
+
+/// An ARM constant whose rotation is not the shortest one, as in `add r12, pc, #0, #12`, comes as two operands.
+void joinRotatedConstant(cs_insn* insn) {
+    if (insn->detail == nullptr || (insn->bytes[3] & 0x0e) != 0x02 || insn->detail->arm.op_count < 2) return;
+    cs_arm& arm = insn->detail->arm;
+    cs_arm_op& bits = arm.operands[arm.op_count - 2];
+    const cs_arm_op& rotation = arm.operands[arm.op_count - 1];
+    if (bits.type != ARM_OP_IMM || rotation.type != ARM_OP_IMM) return;
+    const u32 value = static_cast<u32>(bits.imm), by = static_cast<u32>(rotation.imm) & 31;
+    bits.imm = static_cast<i32>(by != 0 ? value >> by | value << (32 - by) : value);
+    --arm.op_count;
+}
+
+}  // namespace
+
 u32 Lifter::liftInstruction(Address address, ByteView bytes, IrBuilder* builder) {
     if (!ready() || builder == nullptr || bytes.empty()) return 0;
     if(customReady_)return liftArchitecturePlugin(arch_,address,bytes,builder);
@@ -154,6 +170,8 @@ u32 Lifter::liftInstruction(Address address, ByteView bytes, IrBuilder* builder)
             liftX86(*insn, *builder);
             break;
         case Arch::kArm32:
+            joinRotatedConstant(insn);
+            [[fallthrough]];
         case Arch::kThumb:
             liftArm32(*insn, *builder, arch_ == Arch::kThumb);
             break;

@@ -250,6 +250,11 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
   library contract and the fact that it does not return. Only slots that nobody but the loader writes count: a pointer
   variable of the program that starts with the address of an import stays an indirect call. A jump ends the function
   only when the frame is gone in front of it. Suite: `import_slots`.
+- **Computed jumps to one place.** A linker leads a jump through a few instructions of its own when the target is too far
+  away or uses the other instruction set: `__ThumbV7PILongThunk_free` ends with `bx r12`. `Function::leavesFor` names the
+  target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then
+  makes it a direct jump, and the rules for tail branches apply. A target that is only likely changes nothing.
+  Suite: `linker_thunks`.
 - **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`.
   `deriveRemovedArguments` reads `n` from every return; a jump to another function counts as the return of that
   function, and returns that disagree prove nothing. `addCalleeCleanup` moves the stack pointer up behind each
@@ -296,7 +301,7 @@ Not found:
 
 - pointer tables in images without relocations, because a word of data proves nothing there;
 - a function that only a tail call reaches and whose bytes another function already covers, and one that itself ends
-  with a jump to such bytes, for example to a piece that the linker put between Thumb code and an import (BLK-28);
+  with a jump to such bytes, unless they are a piece that the linker put there and that jumps on;
 - on 32-bit x86 without optimization, addresses that are counted from an image base kept on the stack, when a call
   stands between the two.
 
