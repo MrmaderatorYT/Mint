@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_title">Workspace look</string>
+    <string name="look_current">Workspace look · %1$s</string>
+    <string name="look_tabs">Mint tabs</string>
+    <string name="look_tabs_views">Functions, Disasm, Pseudo-C: one view at a time</string>
+    <string name="look_ghidra">Ghidra-style windows</string>
+    <string name="look_ghidra_views">Symbol Tree, Listing, Decompile: names, menus and keys as in Ghidra</string>
+</resources>

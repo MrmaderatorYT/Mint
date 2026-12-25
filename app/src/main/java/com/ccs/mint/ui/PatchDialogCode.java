@@ -26,9 +26,14 @@ final class PatchDialogCode {
     private final int removed;
     private final int added;
 
-    PatchDialogCode(Context context, Highlighter highlighter) {
+    private final WorkspaceLook look;
+
+    PatchDialogCode(Context context, Highlighter highlighter) { this(context, highlighter, WorkspaceLook.TABS); }
+
+    PatchDialogCode(Context context, Highlighter highlighter, WorkspaceLook look) {
         this.context = context;
         this.highlighter = highlighter;
+        this.look = look;
         removed = MaterialColors.getColor(context, com.google.android.material.R.attr.colorErrorContainer, 0);
         added = MaterialColors.getColor(context, com.google.android.material.R.attr.colorPrimaryContainer, 0);
     }
@@ -79,10 +84,10 @@ final class PatchDialogCode {
 
         heading(text, context.getString(R.string.patch_function_span, function[0]));
         text.append('\n');
-        heading(text, context.getString(R.string.pane_disasm));
+        heading(text, context.getString(look.text(R.string.pane_disasm)));
         appendDiff(text, oldSnapshot[0], newSnapshot[0], true);
         text.append('\n');
-        heading(text, context.getString(R.string.pane_c));
+        heading(text, context.getString(look.text(R.string.pane_c)));
         appendDiff(text, oldSnapshot[1], newSnapshot[1], false);
         return text;
     }

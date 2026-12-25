@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.ArrayRes;
 import androidx.core.view.ViewCompat;
 import androidx.core.content.ContextCompat;
 
@@ -26,6 +27,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,7 +41,32 @@ final class WorkspaceHelp {
             R.string.help_group_start, R.string.help_group_views,
             R.string.help_group_tools, R.string.help_group_advanced
     };
+    /** What a person who comes from Ghidra finds under which name. */
+    private static final int FROM_GHIDRA = 20;
+    /** The same topics for the look with the windows of Ghidra, and one more. */
+    static final int[][] GHIDRA_GROUPS = {
+            {0, FROM_GHIDRA, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
+            {10, 11, 12, 13, 14}, {15, 16, 17, 18}
+    };
+
+    /** The help of one look: its topics by group, and the lists with their texts. */
+    private record Book(int[][] groups, int[] titles, @ArrayRes int topics, @ArrayRes int bodies,
+                        @ArrayRes int examples, @ArrayRes int explanations, Set<Integer> keys, int widthDp) {}
+
+    private static final Book TABS = new Book(GROUPS, GROUP_TITLES, R.array.help_topics, R.array.help_bodies,
+            R.array.help_examples, R.array.help_explanations, Set.of(), 0);
+    /** Lines across a whole tablet are hard to read, and some examples of this look list actions with their keys. */
+    private static final Book GHIDRA = new Book(GHIDRA_GROUPS, new int[]{
+            R.string.help_group_start, R.string.ghidra_help_group_views,
+            R.string.ghidra_help_group_tools, R.string.ghidra_help_group_advanced},
+            R.array.ghidra_help_topics, R.array.ghidra_help_bodies, R.array.ghidra_help_examples,
+            R.array.ghidra_help_explanations, Set.of(10, 11, 12, 14, FROM_GHIDRA), 640);
+
     private WorkspaceHelp() {}
+
+    private static Book book(Context context) {
+        return WorkspaceLook.of(context) == WorkspaceLook.GHIDRA ? GHIDRA : TABS;
+    }
 
     static void show(Context context) {
         show(context, -1);
@@ -49,8 +76,13 @@ final class WorkspaceHelp {
         show(context, 1);
     }
 
+    static void showGhidra(Context context) {
+        showAnswer(context, GHIDRA, FROM_GHIDRA);
+    }
+
     private static void show(Context context, int expandedGroup) {
-        String[] topics = context.getResources().getStringArray(R.array.help_topics);
+        final Book book = book(context);
+        String[] topics = context.getResources().getStringArray(book.topics);
         final BottomSheetDialog sheet = new BottomSheetDialog(context);
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column(context);
@@ -62,12 +94,12 @@ final class WorkspaceHelp {
         content.addView(title);
         List<LinearLayout> sections = new ArrayList<>();
         List<MaterialButton> headings = new ArrayList<>();
-        for (int group = 0; group < GROUPS.length; ++group) {
+        for (int group = 0; group < book.groups.length; ++group) {
             boolean expanded = group == expandedGroup;
             LinearLayout items = column(context);
             items.setVisibility(expanded ? View.VISIBLE : View.GONE);
             sections.add(items);
-            String label = context.getString(GROUP_TITLES[group]);
+            String label = context.getString(book.titles[group]);
             MaterialButton heading = new MaterialButton(context, null,
                     com.google.android.material.R.attr.materialButtonOutlinedStyle);
             heading.setText(label + (expanded ? "  ▴" : "  ▾"));
@@ -79,7 +111,7 @@ final class WorkspaceHelp {
                 boolean expand = items.getVisibility() != View.VISIBLE;
                 for (int index = 0; index < sections.size(); ++index) {
                     sections.get(index).setVisibility(View.GONE);
-                    headings.get(index).setText(context.getString(GROUP_TITLES[index]) + "  ▾");
+                    headings.get(index).setText(context.getString(book.titles[index]) + "  ▾");
                     ViewCompat.setStateDescription(headings.get(index), context.getString(R.string.help_collapsed));
                 }
                 if (expand) {
@@ -89,14 +121,14 @@ final class WorkspaceHelp {
                 }
             });
             content.addView(heading, fullWidth());
-            for (int topic : GROUPS[group]) {
+            for (int topic : book.groups[group]) {
                 MaterialButton button = new MaterialButton(new android.view.ContextThemeWrapper(context,
                         com.google.android.material.R.style.Widget_Material3_Button_TextButton));
                 button.setText(topics[topic]);
                 button.setAllCaps(false);
                 button.setSingleLine(false);
                 button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                button.setOnClickListener(view -> showAnswer(context, topic));
+                button.setOnClickListener(view -> showAnswer(context, book, topic));
                 items.addView(button, fullWidth());
             }
             content.addView(items);
@@ -106,11 +138,11 @@ final class WorkspaceHelp {
         sheet.show();
     }
 
-    private static void showAnswer(Context context, int topic) {
-        String[] titles = context.getResources().getStringArray(R.array.help_topics);
-        String[] bodies = context.getResources().getStringArray(R.array.help_bodies);
-        String[] examples = context.getResources().getStringArray(R.array.help_examples);
-        String[] explanations = context.getResources().getStringArray(R.array.help_explanations);
+    private static void showAnswer(Context context, Book book, int topic) {
+        String[] titles = context.getResources().getStringArray(book.topics);
+        String[] bodies = context.getResources().getStringArray(book.bodies);
+        String[] examples = context.getResources().getStringArray(book.examples);
+        String[] explanations = context.getResources().getStringArray(book.explanations);
         ScrollView scroll = new ScrollView(context);
         LinearLayout content = column(context);
         int pad = dp(context, 20);
@@ -118,6 +150,7 @@ final class WorkspaceHelp {
         TextView body = new TextView(context);
         body.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
         body.setText(bodies[topic]);
+        if (book.widthDp != 0) body.setMaxWidth(dp(context, book.widthDp));
         content.addView(body, fullWidth());
 
         // A small native mock display makes the example visually distinct from
@@ -131,7 +164,7 @@ final class WorkspaceHelp {
         LinearLayout example = column(context);
         example.setPadding(pad, dp(context, 12), pad, dp(context, 12));
         TextView label = new TextView(context);
-        label.setText(R.string.help_example_label);
+        label.setText(book.keys.contains(topic) ? R.string.ghidra_help_keys_label : R.string.help_example_label);
         label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
         label.setTextColor(MaterialColors.getColor(label, androidx.appcompat.R.attr.colorPrimary, Color.GREEN));
         example.addView(label, fullWidth());
@@ -151,6 +184,7 @@ final class WorkspaceHelp {
         TextView legend = new TextView(context);
         legend.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
         legend.setText(explanations[topic]);
+        if (book.widthDp != 0) legend.setMaxWidth(dp(context, book.widthDp));
         content.addView(legend, fullWidth());
         scroll.addView(content);
         new MaterialAlertDialogBuilder(context).setTitle(titles[topic]).setView(scroll)

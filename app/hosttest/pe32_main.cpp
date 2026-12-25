@@ -1,13 +1,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include "mint/analysis/code_analyzer.h"
 #include "mint/base/mapped_file.h"
 #include "mint/disasm/disassembler.h"
 #include "mint/loader/elf_image.h"
+#include "mint/session.h"
 
 using namespace mint;
 namespace {
@@ -98,5 +102,16 @@ void largeHeaders(){
     put(&bad,sections+20,sections,4);require(!image.load({bad.data(),bad.size()}).ok(),"section data inside the section table is rejected");
 }
 void real(const char* path){MappedFile file;success(file.open(path),"open real clang PE32 fixture");ElfImage image;success(image.load(file.view()),"load actual linked PE32");require(image.arch()==Arch::kX86_32 && image.pointerSize()==4 && image.memory().isExecutable(image.entryPoint()),"actual i386 linked image architecture and executable entry");largeHeaders({file.view().data(),file.view().data()+file.view().size()},false);CodeAnalyzer analyzer;CodeAnalyzer::Options options;options.linearSweepFallback=false;success(analyzer.analyze(image,options),"analyze actual PE32");require(!analyzer.functions().empty() && !analyzer.code().empty(),"actual PE32 produces code/functions");}
+// The Symbol Tree shows the library and the name of an import apart, and a forwarded export with its target.
+void outline(bool wide,Address base){
+    const auto bytes=fixture(wide,base);const auto path=(std::filesystem::temp_directory_path()/("mint-pe-outline-"+std::to_string(::getpid()))).string();
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+    Session session;const auto opened=session.openPath(path);std::filesystem::remove(path);success(opened,"open the PE fixture");success(session.analyze(),"analyze the PE fixture");
+    const auto text=session.outlineText();const auto hex=[](Address at){char value[32];std::snprintf(value,sizeof(value),"%llx",static_cast<unsigned long long>(at));return std::string(value);};
+    const auto row=[&](const std::string& line){return ("\n"+text).find("\n"+line+"\n")!=std::string::npos;};
+    require(row("import\t"+hex(base+0x2320)+"\tkernel32.dll\tSleep")&&row("import\t"+hex(base+0x2320+(wide?8:4))+"\tkernel32.dll\tordinal_10"),"imports by library");
+    require(row("export\t"+hex(base+0x1000)+"\tmain32")&&row("forward\tforward_sleep\tKERNEL32.Sleep"),"an export and a forwarded one");
+    require(row("section\t"+hex(base+0x1000)+"\t512\tr-x\t.text")&&row("entry\t"+hex(base+0x1000)),"sections and the entry");
+}
 } // namespace
-int main(int argc,char** argv){valid(false,0x400000);valid(false,0xffffd000u);valid(true,0x140000000);malformed();largeHeaders();for(int i=1;i<argc;++i)real(argv[i]);std::printf("PE32: %zu checks passed\n",checks);return 0;}
+int main(int argc,char** argv){valid(false,0x400000);outline(false,0x400000);outline(true,0x140000000);valid(false,0xffffd000u);valid(true,0x140000000);malformed();largeHeaders();for(int i=1;i<argc;++i)real(argv[i]);std::printf("PE32: %zu checks passed\n",checks);return 0;}

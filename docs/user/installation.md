@@ -95,7 +95,8 @@ suite on macOS. Later pages assume `build/hosttest/mint_headless`.
 
 On the device, open Mint, choose **Open from device**, pick the bundled
 `libmintdemo.so` (`app/src/main/assets/libmintdemo.so`) and confirm that the
-Functions, Disasm and Pseudo-C panes show content. On the host:
+Functions, Disasm and Pseudo-C panes show content (Symbol Tree, Listing and
+Decompile in the [Ghidra-style windows](from-ghidra.md)). On the host:
 
 ```bash
 ./build/hosttest/mint_headless app/src/main/assets/libmintdemo.so summary

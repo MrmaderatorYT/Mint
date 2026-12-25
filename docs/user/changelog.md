@@ -81,6 +81,10 @@ Towards 1.0, in progress — nothing here is released:
 - The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
 - Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.
 - Strings on AArch64 are shown as themselves, not as another string plus a distance.
+- The workspace has a second look, **Ghidra-style windows**, for people who know Ghidra: Listing and Decompile
+  side by side with one selection, Symbol Tree with imports, exports, labels and namespaces, the menus, the
+  context menus and the default keys of the CodeBrowser. **Workspace look** switches to it and back; the tabs stay
+  the default. See [Coming from Ghidra](from-ghidra.md).
 - Declared stack parameters that a function changes or passes by address keep their value. An
   argument that depends on the path to the call is no longer taken from one of the paths.
   Tail calls with floating-point, stack or aggregate arguments are shown as a call and return.

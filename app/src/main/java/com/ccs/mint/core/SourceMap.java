@@ -10,7 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Which displayed Pseudo-C lines belong to which machine instructions.
+ * Which displayed Pseudo-C or IR lines belong to which machine instructions.
  *
  * <p>Native code sends one row for each pair: {@code first last start end}, with zero-based
  * lines and a half-open address range. A row that ends in {@code block} covers a whole basic
@@ -59,7 +59,11 @@ public final class SourceMap {
 
     /** Reads the rows and skips any that is not well formed. */
     @NonNull
-    public static SourceMap parse(@NonNull String anchors) {
+    public static SourceMap parse(@NonNull String anchors) { return parse(anchors, 0); }
+
+    /** The same with {@code shift} added to every address, for code that counts from another place than its listing. */
+    @NonNull
+    public static SourceMap parse(@NonNull String anchors, long shift) {
         final List<Row> rows = new ArrayList<>();
         for (String text : anchors.split("\n")) {
             final String[] fields = text.split(" ");
@@ -67,10 +71,38 @@ public final class SourceMap {
             try {
                 final int first = Integer.parseInt(fields[0]), last = Integer.parseInt(fields[1]);
                 if (first < 0 || last < first) continue;
-                rows.add(new Row(first, last, Long.parseUnsignedLong(fields[2], 16),
-                        Long.parseUnsignedLong(fields[3], 16), fields.length == 4));
+                rows.add(new Row(first, last, Long.parseUnsignedLong(fields[2], 16) + shift,
+                        Long.parseUnsignedLong(fields[3], 16) + shift, fields.length == 4));
             } catch (NumberFormatException ignored) {
                 // A damaged row maps nothing.
+            }
+        }
+        return new SourceMap(Collections.unmodifiableList(rows));
+    }
+
+    /** Reads an IR listing: an instruction has its address and its operations, and a block has its header. */
+    @NonNull
+    public static SourceMap ofIr(@NonNull String ir, long shift) {
+        final List<Row> rows = new ArrayList<>();
+        final String[] lines = ir.split("\n", -1);
+        int first = -1;
+        long address = 0;
+        for (int at = 0; at <= lines.length; ++at) {
+            final String line = at < lines.length ? lines[at] : "";
+            final Matcher header = IR_BLOCK.matcher(line), instruction = IR_INSTRUCTION.matcher(line);
+            final boolean block = header.find(), next = instruction.matches();
+            if (!block && !next && !line.trim().isEmpty()) continue;
+            if (first >= 0) rows.add(new Row(first, at - 1, address, address + 1, true));
+            first = -1;
+            try {
+                if (block) rows.add(new Row(at, at, Long.parseUnsignedLong(header.group(1), 16) + shift,
+                        Long.parseUnsignedLong(header.group(2), 16) + shift, false));
+                if (next) {
+                    address = Long.parseUnsignedLong(instruction.group(1), 16) + shift;
+                    first = at;
+                }
+            } catch (NumberFormatException ignored) {
+                // Not an address of this image.
             }
         }
         return new SourceMap(Collections.unmodifiableList(rows));
@@ -90,35 +122,7 @@ public final class SourceMap {
      * block that contains it when the operations are gone.
      */
     @NonNull
-    public static Lines irLines(@NonNull String ir, long address) {
-        final BitSet exact = new BitSet(), block = new BitSet();
-        final String[] lines = ir.split("\n", -1);
-        boolean own = false;
-        for (int at = 0; at < lines.length; ++at) {
-            final String line = lines[at];
-            final Matcher header = IR_BLOCK.matcher(line);
-            if (header.find()) {
-                own = false;
-                try {
-                    if (new Row(at, at, Long.parseUnsignedLong(header.group(1), 16),
-                            Long.parseUnsignedLong(header.group(2), 16), false).contains(address)) block.set(at);
-                } catch (NumberFormatException ignored) {
-                    // Not an address of this image.
-                }
-                continue;
-            }
-            final Matcher instruction = IR_INSTRUCTION.matcher(line);
-            if (instruction.matches()) {
-                try {
-                    own = Long.parseUnsignedLong(instruction.group(1), 16) == address;
-                } catch (NumberFormatException e) {
-                    own = false;
-                }
-            }
-            if (own && !line.trim().isEmpty()) exact.set(at);
-        }
-        return exact.isEmpty() ? new Lines(block, false) : new Lines(exact, true);
-    }
+    public static Lines irLines(@NonNull String ir, long address) { return ofIr(ir, 0).linesFor(address); }
 
     /** For every line, the row a tap opens: its own statement first, then its block, or null. */
     @NonNull

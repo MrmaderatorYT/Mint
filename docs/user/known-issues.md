@@ -119,8 +119,9 @@ Read these as design boundaries, not bugs to file:
 
 ## Reporting a problem
 
-Include: app version, engine identity (the Log's first lines), device and Android
-version, the exact steps, the input's format/ISA, and the failing address. A
+Include: app version, engine identity (the first lines of Log, or of Console in
+the Ghidra-style windows), device and Android version, the workspace look, the
+exact steps, the input's format/ISA, and the failing address. A
 short, disassembly-only excerpt or a JSON export is usually enough; the binary
 itself is often private and cannot always be shared round the whole team.
 

@@ -508,6 +508,12 @@ public final class MintSession implements Closeable {
     public String sourceLocation(long address) { checkOpen(); return nativeProgramInfo(handle,5,address); }
     /** Every source place for an address; see {@link SourcePlace#parse}. */
     public String sourceNavigation(long address) { checkOpen(); return nativeProgramInfo(handle,8,address); }
+    /** Sections, symbols, bookmarks and types as rows; see {@link ProgramOutline#parse}. */
+    public String outline() { checkOpen(); return nativeProgramInfo(handle,9,0); }
+    /** What refers to each function entry; see {@link EntryReferences#parse}. */
+    public String entryReferences() { checkOpen(); return nativeProgramInfo(handle,10,0); }
+    /** Where a listing has to start to show up to {@code rows} rows before the one at {@code address}. */
+    public long listingStartBefore(long address, int rows) { checkOpen(); return nativeListingStartBefore(handle, address, rows); }
     /** Maps a recorded path prefix to a folder that the user chose. An empty folder removes the rule. */
     public void setSourceRoot(@NonNull String from, @NonNull String folder) { checkOpen(); nativeSetSourceRoot(handle,from,folder); }
     public String typesCHeader() { checkOpen();return nativeProgramInfo(handle,6,0); }
@@ -571,6 +577,7 @@ public final class MintSession implements Closeable {
     private static native void nativeUndo(long handle,boolean redo);
     private static native int nativeHistoryDepth(long handle,boolean redo);
     private static native long nativeProgramRevision(long handle);
+    private static native long nativeListingStartBefore(long handle,long address,int rows);
     private static native long nativeCanonicalAddress(long handle,long address);
     private static native long[] nativeFunctionRangeAt(long handle,long address);
     private static native String nativePatchReviewBytes(long handle,long address,int length);
