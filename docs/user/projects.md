@@ -15,7 +15,7 @@ versions are `documented, unverified here`.
 | Button | What it does |
 | --- | --- |
 | **New project** | Asks for a program and then for the name of the project. It always makes a new project, also when the program has one already. |
-| **Open file** | Opens a program or a project file from any place. A program that has a project goes on with the one you changed last. |
+| **Open file** | Opens a program or a project file from any place. A program that has a project goes on with the one you changed last. A project file of the folder opens its project, and any other project file becomes a new one. |
 | **Share**, next to a project | Gives the project file to another app. |
 | **⋮**, or a long touch on a project | Open, share, rename, make a copy, delete. |
 
@@ -88,7 +88,11 @@ Mint never overwrites a version that it did not write itself.
 | Somebody replaced the file with a later version, and you changed nothing since the last save | Opening takes the version from the file. |
 | Somebody replaced the file with an older version, or you have new edits too | Both stay, and the list shows both. Yours gets a new file with a number the next time it is saved. |
 | The file with this name belongs to another project now | Both stay. Yours gets a new file with a number the next time it is saved. |
-| You copied the file into the folder | It is another project as soon as you open it. |
+| You opened a copy of the file, for example one with another name | It is another project from then on. |
+
+A project is open in one window at a time. When you open it again, for example
+from a file manager or in the split screen, the new window takes it over with all
+edits and the earlier one closes.
 
 ## Another device or another person
 

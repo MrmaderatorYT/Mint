@@ -395,7 +395,10 @@ final class CodeBrowser {
         updateChips();
     }
 
-    void destroy() { closed = true; }
+    void destroy() {
+        closed = true;
+        session = null;
+    }
 
     /** Drops what is being loaded, because the program is about to change. {@link #refresh()} loads it again. */
     void invalidate() {

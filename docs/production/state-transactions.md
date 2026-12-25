@@ -246,31 +246,51 @@ process run one after another on one thread (`Projects`), apart from the lifetim
 an activity.
 
 **The link.** `project.link` in the private directory holds the file name, its size and
-time, the hashes of the binary and the Program in it, and the sizes and times of the
-private files that went into it. It is replaced by a rename after the file. Comparing
-it with what is there gives the state:
+time, the hashes of the binary and of the work in it, when that version was saved, and the
+sizes and times of the private files that went into it. The hash of the work is that of the
+Program, followed by that of the external debug file when there is one. The link is
+replaced by a rename after the file. For the first file it is written before it too,
+because a file without a link counts as a second project. Comparing the link with what is
+there gives the state:
 
 | State | Condition | Next save | Next open |
 | --- | --- | --- | --- |
 | `NEW` | no link | a new file | private directory |
 | `SAVED` | the file is as described, the private files too | nothing | private directory |
 | `BEHIND` | the file is as described, the private files changed | replaces the file | private directory |
-| `REPLACED` | the file has the same binary with other edits and was saved after the last edit here, `program.mint` still has the hash of the link | nothing | the file becomes a project; the earlier private directory goes as soon as that project is open |
+| `REPLACED` | the file has the same binary with other work and is later than the work here; the private directory still has the version of the link | nothing | the file becomes a project; the earlier private directory goes as soon as that project is open |
 | `NONE` | the file is gone, holds another binary, an older version or the file of another project, or both sides changed | a new file under a free name | private directory |
 
-A file that was only renamed is found by size, time and hashes, and the link follows
-it. Mint therefore never replaces a version that it did not write, and a conflict ends
-in two files instead of a merge.
+"Later" compares the time in the manifest with the last work here: that is the time of the
+private files, or the time in the link when that is earlier, because a restored directory
+has new files without new work. The state is determined again after the `.part` is
+complete, so a version that arrives during a save stays too. A file that was only renamed
+is found by size, time and hashes, and the link follows it. Mint therefore never replaces
+a version that it did not write, and a conflict ends in two files instead of a merge.
+
+**One workspace.** The engine writes the whole Program with every edit, so two sessions of
+one project would undo each other's edits. `ProjectStore.Lease` gives a project to the
+workspace that asks last. The one that has it is told once, closes its session behind the
+work that its thread still has, and finishes its window; the new one waits for that. This
+is also the way when a window was left a moment ago and Android has not destroyed it yet.
+Nobody removes a project that is leased or waited for.
 
 | Death at | What stays | What the next launch does |
 | --- | --- | --- |
 | while the `.part` is written | the earlier file; a `.part` | the list removes the `.part` and writes the file again |
-| after the rename, before the link | the new file; the old link | the file has the hash of `program.mint`, so the link is renewed and the next save replaces the file |
+| before the rename of the first file | a link to a file that is not there | the state is `NONE`, and the next save writes the file |
+| after the rename, before the link | the new file; the old link | the file has the hash of the private work, so the link is renewed and the next save replaces the file |
 | after the link | the new file | nothing |
+| during the first analysis | a project with its settings, which are stored before the engine writes the Program | Android restores the window with that project, and the analysis starts again |
+| while a later version opens | both directories; the settings of the later one name the earlier one (`replaces`) | the list shows the later one, and a request for either opens it; the earlier one goes then, unless it holds work that is in no file |
 
 **Reading.** A file of the folder goes through the same restore as an archive: allowed
-names, bounds, hashes, end records, native validation, atomic publication. The analysis
-is staged under its own bounds and moved to `program.mint.analysis`. It is as untrusted
+names, bounds, hashes, end records, native validation, atomic publication. The link is a
+part of the stage, so the project appears together with it. A document from the picker
+counts as a file of the folder when it has the same name and holds the same version;
+everything else is a new project.
+
+The analysis is staged under its own bounds and moved to `program.mint.analysis`. It is as untrusted
 as any derived cache: `AnalysisCache::load` checks it and `restoreAnalysisCache` compares
 the dependency identity, so an analysis of another build, input or overlay is a miss and
 the program is analysed again (section 3).
@@ -281,8 +301,9 @@ are opened through the document picker. On API 26 to 29 `WRITE_EXTERNAL_STORAGE`
 needed; without it the projects stay private and sharing goes through
 `cache/shared-projects`.
 
-Tests: `ProjectFilesTest`, `ProjectListTest` and `ProjectArchiveTest` on the JVM;
-`ProjectFilesDeviceTest` for the shared storage of a device.
+Tests: `ProjectFilesTest`, `ProjectListTest`, `ProjectArchiveTest` and, for the lease,
+`ProjectManagementTest` on the JVM; `ProjectFilesDeviceTest` for the shared storage and
+the windows of a device.
 
 ### Interrupted transfers
 

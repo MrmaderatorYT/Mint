@@ -23,8 +23,10 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -34,7 +36,9 @@ final class ProjectStore {
     static final String PROGRAM_NAME = "program.mint";
     private static final String LESSON_PREFIX = "lesson-";
     private static final String CLONE_PREFIX = "clone-";
-    private static final Map<File, Integer> openProjects = new HashMap<>();
+    /** The setting of a later version that Mint read from a file: which project it takes the place of, until it is open. */
+    private static final String REPLACES = "replaces";
+    private static final Map<File, Lease> openProjects = new HashMap<>();
 
     static final class SavedProject {
         final String id;
@@ -45,9 +49,11 @@ final class ProjectStore {
         final long openedAt;
         final boolean canOpen;
         final boolean open;
+        /** An earlier version of this project, which goes as soon as this one is open. */
+        @Nullable final String replaces;
 
         SavedProject(String id, String name, ProjectDetails details, ProjectArchive.Facts facts, long openedAt,
-                     boolean canOpen, boolean open) {
+                     boolean canOpen, boolean open, @Nullable String replaces) {
             this.id = id;
             this.name = name;
             this.details = details;
@@ -55,6 +61,7 @@ final class ProjectStore {
             this.openedAt = openedAt;
             this.canOpen = canOpen;
             this.open = open;
+            this.replaces = replaces;
         }
     }
 
@@ -66,31 +73,61 @@ final class ProjectStore {
         boolean analyzed;
     }
 
-    /** Prevent removal while a pending or displayed workspace owns the files. */
+    /**
+     * Held while a workspace has a project open or opens it. Nobody removes the project then, and no other workspace gets
+     * it: the engine writes the whole state with every edit, so a second workspace would undo what the first one did.
+     */
     static final class Lease implements AutoCloseable {
-        private File binary;
+        private final File binary;
+        /** Tells the workspace that another one wants the project. Null when it was told. */
+        @Nullable private Runnable wanted;
+        /** How many workspaces wait for the project. While there are any, nobody removes it between two of them. */
+        private int waiting;
+        private boolean closed;
 
-        private Lease(File binary) { this.binary = binary; }
+        private Lease(File binary, Runnable wanted) {
+            this.binary = binary;
+            this.wanted = wanted;
+        }
 
         @Override public void close() {
             synchronized (ProjectStore.class) {
-                if (binary == null) return;
-                int remaining = openProjects.get(binary) - 1;
-                if (remaining == 0) openProjects.remove(binary);
-                else openProjects.put(binary, remaining);
-                binary = null;
+                closed = true;
+                if (waiting == 0) openProjects.remove(binary, this);
+                ProjectStore.class.notifyAll();
             }
         }
     }
 
-    static Lease acquire(Context context, File binary) throws IOException {
-        return acquire(projectRoot(context), binary);
+    /** A workspace has the project open. */
+    static final class InUse extends IOException {
+        InUse() { super("Project is open in a workspace"); }
     }
 
-    static synchronized Lease acquire(File root, File binary) throws IOException {
-        File exact = requirePrivateInput(root, binary);
-        openProjects.merge(exact, 1, Integer::sum);
-        return new Lease(exact);
+    static Lease acquire(Context context, File binary, AtomicBoolean cancelled, Runnable wanted) throws IOException, InterruptedException {
+        return acquire(projectRoot(context), binary, cancelled, wanted);
+    }
+
+    /**
+     * Gives a project to the workspace that asks last. Another one that has it is told to close it, and this waits until
+     * its thread has done so. {@code wanted} tells this one the same later, on any thread, and must not wait.
+     */
+    static synchronized Lease acquire(File root, File binary, AtomicBoolean cancelled, Runnable wanted) throws IOException, InterruptedException {
+        final File exact = requirePrivateInput(root, binary);
+        while (true) {
+            final Lease present = openProjects.get(exact);
+            if (present == null || present.closed) {
+                final Lease lease = new Lease(exact, wanted);
+                openProjects.put(exact, lease);
+                return lease;
+            }
+            checkCancelled(cancelled);
+            if (present.wanted != null) present.wanted.run();
+            present.wanted = null;
+            present.waiting++;
+            try { ProjectStore.class.wait(100); }
+            finally { if (--present.waiting == 0 && present.closed) openProjects.remove(exact, present); }
+        }
     }
 
     static File requirePrivateInput(Context context, File binary) throws IOException {
@@ -155,12 +192,15 @@ final class ProjectStore {
     }
 
     /** Settings of a restored project, written before its directory is published. */
-    static ProjectArchive.Adoption restoreAdoption(Context context) {
+    static ProjectArchive.Adoption restoreAdoption(Context context) { return restoreAdoption(context, null); }
+
+    /** The same for a later version of a project that is here already. */
+    static ProjectArchive.Adoption restoreAdoption(Context context, @Nullable String replaced) {
         return new ProjectArchive.Adoption() {
             @Override public void prepare(String id, ProjectArchive.Metadata metadata) throws IOException {
                 SharedPreferences.Editor editor = context.getSharedPreferences("project-" + id, Context.MODE_PRIVATE)
                         .edit().clear().putString("name", metadata.name).putLong("selected", metadata.selected)
-                        .putLong("listing", metadata.listing).putInt("pane", metadata.pane);
+                        .putLong("listing", metadata.listing).putInt("pane", metadata.pane).putString(REPLACES, replaced);
                 RawImportConfig raw = metadata.raw;
                 if (raw != null) editor.putString("raw_arch", raw.architecture)
                         .putLong("raw_base", raw.baseAddress).putLong("raw_entry", raw.entryAddress);
@@ -171,6 +211,22 @@ final class ProjectStore {
                 context.deleteSharedPreferences("project-" + id);
             }
         };
+    }
+
+    /** The project that this one is a later version of, as long as it has not taken its place. */
+    @Nullable static String replaced(SharedPreferences settings) {
+        try { return settings.getString(REPLACES, null); }
+        catch (ClassCastException damaged) { return null; }
+    }
+
+    /** A later version is open, so the earlier one goes, unless it holds something that is in no file. */
+    static void replace(Context context, SharedPreferences later, String earlier) {
+        try {
+            if (ProjectFiles.isUnchanged(findProject(context, earlier).getParentFile())) deleteProject(context, earlier);
+        } catch (IOException inUse) {
+            // Another workspace has it open, so it stays a project of its own.
+        }
+        later.edit().remove(REPLACES).apply();
     }
 
     static List<SavedProject> listSavedProjects(Context context) {
@@ -199,11 +255,15 @@ final class ProjectStore {
                 boolean canOpen = !details.unusableProgram;
                 try { savedImportConfig(preferences, id); }
                 catch (IOException | ClassCastException | IllegalArgumentException badMapping) { canOpen = false; }
-                projects.add(new SavedProject(id, name, details, savedFacts(preferences), openedAt, canOpen, isOpen(binary)));
+                projects.add(new SavedProject(id, name, details, savedFacts(preferences), openedAt, canOpen, isOpen(binary),
+                        canOpen ? replaced(preferences) : null));
             } catch (IOException inaccessible) {
                 // A directory without a private input is not a saved project.
             }
         }
+        final Set<String> replaced = new HashSet<>();
+        for (SavedProject project : projects) replaced.add(project.replaces);
+        projects.removeIf(project -> replaced.contains(project.id));
         projects.sort(Comparator.comparingLong((SavedProject project) -> project.details.savedAt)
                 .reversed().thenComparing(project -> project.name == null ? "" : project.name)
                 .thenComparing(project -> project.id));
@@ -272,7 +332,7 @@ final class ProjectStore {
     static synchronized boolean deleteProject(File root, String id) throws IOException {
         if (isLessonProject(id)) throw new IOException("Lesson projects cannot be removed here");
         File binary = findProject(root, id);
-        if (isOpen(binary)) throw new IOException("Project is open in a workspace");
+        if (isOpen(binary)) throw new InUse();
         Path directory = binary.getParentFile().toPath();
         Path retired = directory.resolveSibling(".deleted-" + UUID.randomUUID());
         Files.move(directory, retired, StandardCopyOption.ATOMIC_MOVE);

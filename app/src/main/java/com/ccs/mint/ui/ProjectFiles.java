@@ -37,10 +37,11 @@ import java.util.regex.Pattern;
  * directory remembers which file belongs to the project and what it held. With the link Mint sees that somebody
  * renamed, removed or replaced the file, and never writes over a version that it did not write itself.
  */
-final class ProjectFiles {
+class ProjectFiles {
     static final String EXTENSION = ".mintproj";
-    private static final String PART = EXTENSION + ".part";
-    private static final String LINK = "project.link", LINK_VERSION = "MINT_LINK 1";
+    private static final String PART_START = "mint-", PART_END = EXTENSION + ".part";
+    static final String LINK = "project.link", NEXT_LINK = LINK + ".next";
+    private static final String LINK_VERSION = "MINT_LINK 1";
     /** In bytes, so that " (1000)" and the endings still fit into the 255 that a file name can have. */
     private static final int MAX_NAME = 200;
     private static final Pattern NUMBERED = Pattern.compile("(.*\\S) \\((\\d{1,4})\\)", Pattern.DOTALL);
@@ -67,17 +68,14 @@ final class ProjectFiles {
     }
 
     /** A file of the folder. Without a header it is not a project that this version of Mint can read. */
-    record Found(@NonNull File file, @Nullable ProjectArchive.Header header, long size, long time) {
-        boolean holds(ProjectArchive.Header other) {
-            return header != null && header.binary().equals(other.binary()) && header.program().equals(other.program());
-        }
-    }
+    record Found(@NonNull File file, @Nullable ProjectArchive.Header header, long size, long time) {}
 
-    private record Link(String file, long size, long time, String binary, String program, String stamp) {
+    /** Which file it is, the version of the project in it, when that version was saved, and what the project was then. */
+    private record Link(String file, long size, long time, String binary, String edits, long saved, String stamp) {
         boolean describes(File found) { return found.isFile() && found.length() == size && found.lastModified() == time; }
 
         boolean describes(@Nullable ProjectArchive.Header header) {
-            return header != null && header.binary().equals(binary) && header.program().equals(program);
+            return header != null && header.binary().equals(binary) && header.edits().equals(edits);
         }
 
         @Nullable static Link read(File project) {
@@ -85,27 +83,29 @@ final class ProjectFiles {
                 final Path path = project.toPath().resolve(LINK);
                 if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > 4096) return null;
                 final String[] line = new String(Files.readAllBytes(path), StandardCharsets.US_ASCII).split("\n");
-                if (line.length != 7 || !line[0].equals(LINK_VERSION)) return null;
+                if (line.length != 8 || !line[0].equals(LINK_VERSION)) return null;
                 final String file = new String(Base64.getDecoder().decode(line[1]), StandardCharsets.UTF_8);
                 // Only a plain name in the folder: the link is private, but a damaged one must not lead elsewhere.
                 if (!file.equals(new File(file).getName()) || !isProjectName(file)) return null;
-                return new Link(file, Long.parseLong(line[2]), Long.parseLong(line[3]), line[4], line[5], line[6]);
+                return new Link(file, Long.parseLong(line[2]), Long.parseLong(line[3]), line[4], line[5], Long.parseLong(line[6]), line[7]);
             } catch (IOException | RuntimeException damaged) {
                 return null;
             }
         }
 
         void write(File project) throws IOException {
-            final Path path = project.toPath().resolve(LINK), next = project.toPath().resolve(LINK + ".next");
+            final Path next = project.toPath().resolve(NEXT_LINK);
             Files.write(next, String.join("\n", LINK_VERSION,
                     Base64.getEncoder().encodeToString(file.getBytes(StandardCharsets.UTF_8)), Long.toString(size),
-                    Long.toString(time), binary, program, stamp).getBytes(StandardCharsets.US_ASCII));
-            Files.move(next, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    Long.toString(time), binary, edits, Long.toString(saved), stamp).getBytes(StandardCharsets.US_ASCII));
+            Files.move(next, project.toPath().resolve(LINK), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        static Link of(File file, String binary, String program, String stamp) {
-            return new Link(file.getName(), file.length(), file.lastModified(), binary, program, stamp);
-        }
+        /** The same version of the project in this file. */
+        Link in(File file) { return new Link(file.getName(), file.length(), file.lastModified(), binary, edits, saved, stamp); }
+
+        /** Another version of the project in the same file. */
+        Link with(ProjectArchive.Header version) { return new Link(file, size, time, binary, version.edits(), version.facts().saved(), stamp); }
     }
 
     @NonNull final File folder;
@@ -169,32 +169,36 @@ final class ProjectFiles {
             final Link link = Link.read(project);
             if (link == null) return Place.NOWHERE_YET;
             File file = new File(folder, link.file);
-            String program = link.program;
             if (!link.describes(file)) {
+                Link found = link;
                 final File renamed = renamed(project, link);
                 if (renamed != null) {
                     file = renamed;
                 } else {
                     final ProjectArchive.Header header = file.isFile() ? header(file) : null;
                     if (header == null || !header.binary().equals(link.binary) || isOfAnother(project, file)) return Place.NOWHERE;
-                    if (!header.program().equals(program)) {
+                    if (!link.describes(header)) {
                         final String edits = edits(project);
                         // With the edits of the project it is the last save, and the process ended before the link was written.
-                        if (!header.program().equals(edits))
-                            return program.equals(edits) && isLater(header, project) ? new Place(State.REPLACED, file) : Place.NOWHERE;
-                        program = edits;
+                        if (!header.edits().equals(edits))
+                            return link.edits.equals(edits) && isLater(header, link, project) ? new Place(State.REPLACED, file) : Place.NOWHERE;
                     }
+                    found = link.with(header);
                 }
-                try { Link.of(file, link.binary, program, link.stamp).write(project); }
+                try { found.in(file).write(project); }
                 catch (IOException later) { /* The same search finds the file again. */ }
             }
             return new Place(link.stamp.equals(stamp(project)) ? State.SAVED : State.BEHIND, file);
         }
     }
 
-    /** A version from a backup must not take the place of edits that were made after it. */
-    private static boolean isLater(ProjectArchive.Header header, File project) {
-        return header.facts().saved() > new File(project, "program.mint").lastModified();
+    /**
+     * A version from a backup must not take the place of work that was done after it. The last work on the project is not
+     * later than its files, which are new when it was read from a file, and not later than the version that it came from.
+     */
+    private static boolean isLater(ProjectArchive.Header header, Link link, File project) {
+        final long worked = Math.max(new File(project, "program.mint").lastModified(), new File(project, "program.mint.debug").lastModified());
+        return header.facts().saved() > Math.min(worked, link.saved);
     }
 
     @Nullable private File renamed(File project, Link link) {
@@ -208,7 +212,8 @@ final class ProjectFiles {
     private static boolean isOfAnother(File project, File file) {
         final File[] projects = project.getParentFile().listFiles();
         if (projects != null) for (File other : projects) {
-            final Link link = other.equals(project) ? null : Link.read(other);
+            // What is hidden is not a project yet, or not any more.
+            final Link link = other.equals(project) || other.getName().startsWith(".") ? null : Link.read(other);
             if (link != null && link.file.equalsIgnoreCase(file.getName()) && link.describes(file)) return true;
         }
         return false;
@@ -220,7 +225,7 @@ final class ProjectFiles {
         final File[] files = folder.listFiles();
         if (files == null) return found;
         for (File file : files) {
-            if (file.getName().endsWith(PART)) {
+            if (file.getName().startsWith(PART_START) && file.getName().endsWith(PART_END)) {
                 synchronized (LOCK) { if (!WRITING.contains(file)) file.delete(); }
             } else if (isProjectName(file.getName()) && file.isFile()) {
                 found.add(new Found(file, header(file), file.length(), file.lastModified()));
@@ -229,7 +234,8 @@ final class ProjectFiles {
         return found;
     }
 
-    @Nullable private static ProjectArchive.Header header(File file) {
+    /** Null when this version of Mint cannot read the file. */
+    @Nullable static ProjectArchive.Header header(File file) {
         try (InputStream input = new FileInputStream(file)) {
             return ProjectArchive.peek(input);
         } catch (IOException unreadable) {
@@ -248,19 +254,23 @@ final class ProjectFiles {
         ProjectArchive.requireSpace(ProjectArchive.savedSpaceRequired(project), folder.getUsableSpace());
         final String stamp = stamp(project);
         final String name = before.file != null ? name(before.file) : freeName(metadata.name);
-        final File part = new File(folder, "mint-" + UUID.randomUUID() + PART);
+        final File part = part();
         synchronized (LOCK) { WRITING.add(part); }
         try {
-            final String[] hashes;
+            final String[] version;
             try (OutputStream output = synced(new FileOutputStream(part))) {
-                hashes = ProjectArchive.writeProject(output, project, metadata.named(name), facts, cancel);
+                version = ProjectArchive.writeProject(output, project, metadata.named(name), facts, cancel);
             }
             synchronized (LOCK) {
-                File file = before.file;
-                // Somebody can have put another file there while this one was written.
-                if (file == null || !file.equals(find(project).file)) file = place(freeName(name));
+                // Somebody can have renamed, removed or replaced the file while this one was written.
+                final Place now = find(project);
+                if (now.state == State.REPLACED) return now.file;
+                final File file = now.file != null ? now.file : place(freeName(name));
+                final Link link = new Link(file.getName(), part.length(), part.lastModified(), version[0], version[1], facts.saved(), stamp);
+                // For a new file it is written before too: alone it says nothing, but a file without a link is a second project.
+                if (now.file == null) link.write(project);
                 Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                Link.of(file, hashes[0], hashes[1], stamp).write(project);
+                link.in(file).write(project);
                 return file;
             }
         } finally {
@@ -275,16 +285,25 @@ final class ProjectFiles {
     ProjectArchive.Restored open(File file, File projects, AtomicBoolean cancel, ProjectArchive.Validator validator,
                                  ProjectArchive.Adoption adoption) throws Exception {
         final long size = file.length(), time = file.lastModified();
+        final ProjectArchive.Header header = header(file);
         final ProjectArchive.Restored restored;
         try (InputStream input = new BufferedInputStream(new FileInputStream(file))) {
-            restored = ProjectArchive.restore(input, projects, cancel, validator, adoption, ProjectArchive.Checkpoint.NONE);
+            restored = ProjectArchive.restore(input, projects, cancel, (directory, metadata) -> {
+                if (validator != null) validator.validate(directory, metadata);
+                // The project appears together with its link. When somebody wrote the file meanwhile, it has none and gets a
+                // file of its own.
+                if (header != null && file.length() == size && file.lastModified() == time)
+                    new Link(file.getName(), size, time, header.binary(), header.edits(), header.facts().saved(), stamp(directory)).write(directory);
+            }, adoption, ProjectArchive.Checkpoint.NONE);
         }
         final File project = restored.binary.getParentFile();
-        final Link link = Link.of(file, restored.binaryHash, restored.programHash, stamp(project));
-        // Without the link the project gets a file of its own, and this one keeps what somebody wrote meanwhile.
-        if (link.size == size && link.time == time) link.write(project);
+        // Two workspaces can have read the file at the same time, but it belongs to one project.
+        synchronized (LOCK) { if (isOfAnother(project, file)) Files.deleteIfExists(project.toPath().resolve(LINK)); }
         return restored;
     }
+
+    /** Where a file is written before it gets its name. */
+    File part() { return new File(folder, PART_START + UUID.randomUUID() + PART_END); }
 
     /** The hash of the binary of a project, when it is known without reading the binary. */
     @Nullable static String binary(File project) {
@@ -293,23 +312,24 @@ final class ProjectFiles {
         return link == null ? null : link.binary;
     }
 
-    /** True when the project was saved to a file with just this content or read from it. */
-    static boolean holds(File project, ProjectArchive.Header header) {
-        final Link link = Link.read(project);
-        return link != null && link.describes(header);
-    }
-
     /** Gives the file of a project another name, which must be free. */
     File rename(File file, @Nullable File project, String wanted) throws IOException {
         final String name = fileName(wanted);
         synchronized (LOCK) {
             final File target = place(name);
             if (target.equals(file)) return file;
-            // On a storage that does not tell capitals from small letters the present name is the only one in the way.
-            if (!name.equalsIgnoreCase(name(file)) && !isFree(name)) throw new NameTaken(name);
-            Files.move(file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            if (isFree(name)) {
+                Files.move(file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            } else {
+                // On a storage that does not tell capitals from small letters the file itself is in the way, and a direct
+                // renaming would do nothing.
+                if (!target.exists() || !Files.isSameFile(target.toPath(), file.toPath())) throw new NameTaken(name);
+                final File between = place(freeName(name));
+                Files.move(file.toPath(), between.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                Files.move(between.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            }
             final Link link = project == null ? null : Link.read(project);
-            if (link != null) new Link(target.getName(), link.size, link.time, link.binary, link.program, link.stamp).write(project);
+            if (link != null) new Link(target.getName(), link.size, link.time, link.binary, link.edits, link.saved, link.stamp).write(project);
             return target;
         }
     }
@@ -317,7 +337,7 @@ final class ProjectFiles {
     /** Another file with the same content, under the next free name. */
     File copy(File file) throws IOException {
         ProjectArchive.requireSpace(file.length(), folder.getUsableSpace());
-        final File part = new File(folder, "mint-" + UUID.randomUUID() + PART);
+        final File part = part();
         synchronized (LOCK) { WRITING.add(part); }
         try {
             try (InputStream input = new FileInputStream(file); OutputStream output = synced(new FileOutputStream(part))) {
@@ -341,9 +361,15 @@ final class ProjectFiles {
         NameTaken(String name) { super("There is a project with the name " + name); }
     }
 
-    /** The edits of the user, as a hash. */
+    /** True when the project has nothing that was not in its file the last time. */
+    static boolean isUnchanged(File project) {
+        final Link link = Link.read(project);
+        return link != null && link.edits.equals(edits(project));
+    }
+
+    /** What the present version of a project is known by. */
     @Nullable private static String edits(File project) {
-        try { return ProjectArchive.checksum(new File(project, "program.mint"), null); }
+        try { return ProjectArchive.edits(project); }
         catch (IOException unreadable) { return null; }
     }
 

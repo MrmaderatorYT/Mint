@@ -25,6 +25,8 @@ and no published build of it.
   for the first time. 0.9 cannot open these files; **Back up complete project** still writes a file that it can.
 - The workspace can share the project too: **Workspace tools → Project & files → Share project** in the tabs, **File →
   Share Project…** in the Ghidra-style windows, which also have **Save Project** (`Ctrl+S`).
+- A project is open in one window at a time: a second one takes it over with all edits, and the first one closes. Before,
+  two windows with the same project could undo each other's edits without a word.
 - Raw code: the dialog names what is wrong with an address, next to the field.
 - Recovered C is compared with its source for AArch64 and x86-64 at five
   optimization levels. This fixed wrong output for `tbz` targets, `imul` flags,

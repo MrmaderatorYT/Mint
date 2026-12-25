@@ -68,6 +68,8 @@ final class ProjectsPage {
     private boolean reading, outdated;
     /** How many things run that the user has to wait for. */
     private int running;
+    /** A workspace starts, and a second touch would start another one. */
+    private boolean leaving;
 
     ProjectsPage(WelcomeActivity activity, @Nullable Bundle state) {
         this.activity = activity;
@@ -97,6 +99,9 @@ final class ProjectsPage {
     void save(Bundle state) { state.putBoolean(QUERY, isSearching()); }
 
     void close() { reader.shutdownNow(); }
+
+    /** The start window is in front again. */
+    void resume() { leaving = false; }
 
     // ----------------------------------------------------------------- the list
 
@@ -241,6 +246,8 @@ final class ProjectsPage {
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
+        if (leaving) return;
+        leaving = true;
         activity.startActivity(entry.id != null ? WorkspaceActivity.openProjectIntent(activity, entry.id)
                 : WorkspaceActivity.openProjectFileIntent(activity, Objects.requireNonNull(entry.file)));
     }
@@ -327,7 +334,9 @@ final class ProjectsPage {
                 .setPositiveButton(R.string.project_delete_button, (dialog, button) ->
                         Projects.delete(activity, entry, (clean, failure) -> {
                             if (activity.isDestroyed()) return;
-                            if (failure != null) tell(R.string.project_failed, ProjectTransfer.saveMessage(activity, failure));
+                            if (failure instanceof ProjectStore.InUse)
+                                Toast.makeText(activity, R.string.project_open_elsewhere, Toast.LENGTH_LONG).show();
+                            else if (failure != null) tell(R.string.project_failed, ProjectTransfer.saveMessage(activity, failure));
                             else Toast.makeText(activity, clean ? R.string.project_deleted : R.string.project_deleted_partly, Toast.LENGTH_LONG).show();
                         })).show();
     }

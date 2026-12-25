@@ -57,16 +57,35 @@ public final class ProjectFilesTest {
         assertTrue(file.setLastModified(clock += 2000));
     }
 
-    private File save(File directory, String name) throws IOException {
-        return files.save(directory, new ProjectArchive.Metadata(name, null, 1, 2, 3), FACTS, new AtomicBoolean());
+    private File save(File directory, String name) throws IOException { return save(files, directory, name); }
+
+    private File save(ProjectFiles files, File directory, String name) throws IOException {
+        return files.save(directory, new ProjectArchive.Metadata(name, null, 1, 2, 3), FACTS.at(clock += 2000), new AtomicBoolean());
+    }
+
+    /** Debug information from a file of its own, the way the engine keeps it. */
+    private void debug(File directory, String content) throws Exception {
+        final String[] hashes = new String[2];
+        final File loaded = temporary.newFile();
+        put(loaded, content);
+        hashes[0] = ProjectArchive.checksum(new File(directory, "input.bin"), null);
+        hashes[1] = ProjectArchive.checksum(loaded, null);
+        put(new File(directory, "program.mint.debug." + hashes[1] + ".bin"), content);
+        put(new File(directory, "program.mint.debug"), "MINT_DEBUG 1\n" + hashes[0] + '\n' + hashes[1] + "\n0\n");
+    }
+
+    private File read(File file) throws Exception {
+        return files.open(file, projects, new AtomicBoolean(), null, ProjectArchive.Adoption.NONE).binary.getParentFile();
     }
 
     /** The content of a project file as somebody else would write it. */
-    private byte[] foreign(String edits) throws IOException {
-        final File other = new File(projects, project.getName() + "-foreign-" + clock);
-        assertTrue(other.mkdir());
+    private byte[] foreign(String edits) throws Exception { return foreign(edits, null); }
+
+    private byte[] foreign(String edits, String debug) throws Exception {
+        final File other = temporary.newFolder();
         Files.copy(new File(project, "input.bin").toPath(), new File(other, "input.bin").toPath());
         edit(other, edits);
+        if (debug != null) debug(other, debug);
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ProjectArchive.writeProject(out, other, new ProjectArchive.Metadata("foreign", null, 0, 0, 0), FACTS.at(clock += 2000), new AtomicBoolean());
         return out.toByteArray();
@@ -122,9 +141,10 @@ public final class ProjectFilesTest {
         assertEquals("edits", edits(file));
 
         // Without a change nothing is written.
-        assertTrue(file.setLastModified(clock += 2000));
+        final long time = clock += 2000;
+        assertTrue(file.setLastModified(time));
         assertEquals(file, save(project, "libnative.so"));
-        assertEquals(clock, file.lastModified());
+        assertEquals(time, file.lastModified());
 
         edit(project, "more edits");
         is(ProjectFiles.State.BEHIND, file);
@@ -190,6 +210,90 @@ public final class ProjectFilesTest {
         assertEquals(new File(folder, "shared (2).mintproj"), mine);
         assertEquals("edits of today", edits(mine));
         assertArrayEquals(backup, Files.readAllBytes(file.toPath()));
+    }
+
+    /** Reading a file gives the project new files, but that is no new work. */
+    @Test public void theNextVersionCountsAlsoWhenTheFileWasReadAfterIt() throws Exception {
+        assertTrue(folder.mkdirs());
+        final File file = new File(folder, "shared.mintproj");
+        final byte[] first = foreign("first"), second = foreign("second"), third = foreign("third");
+        replace(file, second);
+        project = read(file);
+        replace(file, third);
+        is(ProjectFiles.State.REPLACED, file);
+        replace(file, first);
+        is(ProjectFiles.State.NONE, null);
+    }
+
+    /** Debug information that somebody loaded is a part of the work, though the edits do not tell it. */
+    @Test public void addedDebugInformationIsAnotherVersion() throws Exception {
+        final File file = save(project, "shared");
+        final byte[] complete = foreign("edits", "debug information of a colleague");
+        replace(file, complete);
+        is(ProjectFiles.State.REPLACED, file);
+
+        debug(project, "debug information of mine");
+        assertFalse(ProjectFiles.isUnchanged(project));
+        is(ProjectFiles.State.NONE, null);
+        final File mine = save(project, "shared");
+        assertEquals(new File(folder, "shared (2).mintproj"), mine);
+        is(ProjectFiles.State.SAVED, mine);
+        assertArrayEquals(complete, Files.readAllBytes(file.toPath()));
+    }
+
+    /** Another program can bring the next version at any time, also while Mint writes its own. */
+    @Test public void aVersionThatArrivesDuringASaveStays() throws Exception {
+        final File file = save(project, "shared");
+        final byte[] later = foreign("edits of a colleague");
+        final ProjectFiles interrupted = new ProjectFiles(folder) {
+            @Override File part() {
+                try { replace(file, later); }
+                catch (IOException failure) { throw new AssertionError(failure); }
+                return super.part();
+            }
+        };
+        put(new File(project, "program.mint.analysis"), "only an analysis is new here");
+        assertEquals(file, save(interrupted, project, "shared"));
+        assertArrayEquals(later, Files.readAllBytes(file.toPath()));
+        is(ProjectFiles.State.REPLACED, file);
+
+        assertTrue(file.delete());
+        assertEquals(file, save(project, "shared"));
+        edit(project, "edits of mine");
+        final File mine = save(interrupted, project, "shared");
+        assertEquals(new File(folder, "shared (2).mintproj"), mine);
+        assertEquals("edits of mine", edits(mine));
+        assertArrayEquals(later, Files.readAllBytes(file.toPath()));
+        assertEquals("nothing unfinished stays", 2, folder.list().length);
+    }
+
+    /** The link is written before the first file, because without it the file would be a second project. */
+    @Test public void aFirstSaveThatEndedInTheMiddleIsMadeAgain() throws Exception {
+        final ProjectFiles ending = new ProjectFiles(folder) {
+            @Override File part() {
+                return new File(super.part().getPath()) {
+                    @Override public Path toPath() { throw new IllegalStateException("The process ended"); }
+                };
+            }
+        };
+        assertThrows(IllegalStateException.class, () -> save(ending, project, "first"));
+        is(ProjectFiles.State.NONE, null);
+        final File file = save(project, "first");
+        assertEquals(new File(folder, "first.mintproj"), file);
+        is(ProjectFiles.State.SAVED, file);
+        assertArrayEquals(new String[]{"first.mintproj"}, folder.list());
+    }
+
+    /** Two workspaces can read a file at the same time. */
+    @Test public void aFileThatWasReadTwiceBelongsToOneProject() throws Exception {
+        final File file = save(project, "first");
+        for (File left : project.listFiles()) assertTrue(left.delete());
+        assertTrue(project.delete());
+        project = read(file);
+        final File second = read(file);
+        is(ProjectFiles.State.SAVED, file);
+        assertEquals(ProjectFiles.State.NEW, files.find(second).state());
+        assertEquals(new File(folder, "first (2).mintproj"), save(second, "first"));
     }
 
     @Test public void theLastSaveIsKnownWhenTheProcessEndedBeforeTheLink() throws Exception {
@@ -284,10 +388,12 @@ public final class ProjectFilesTest {
         project = restored.binary.getParentFile();
         is(ProjectFiles.State.SAVED, file);
         assertEquals("libnative.so", restored.facts.input());
-        assertTrue(ProjectFiles.holds(project, files.files().get(0).header()));
+        assertTrue(ProjectFiles.isUnchanged(project));
         assertEquals(files.files().get(0).header().binary(), ProjectFiles.binary(project));
         edit(project, "and mine");
+        assertFalse(ProjectFiles.isUnchanged(project));
         assertEquals(file, save(project, "foreign"));
+        assertTrue(ProjectFiles.isUnchanged(project));
         assertEquals("and mine", edits(file));
         assertArrayEquals(new String[]{file.getName()}, folder.list());
     }
@@ -298,6 +404,7 @@ public final class ProjectFilesTest {
         put(new File(folder, "damaged.mintproj"), "no project");
         put(new File(folder, "notes.txt"), "notes");
         put(new File(folder, "mint-0.mintproj.part"), "left by a process that ended");
+        put(new File(folder, "sent.mintproj.part"), "a browser still loads it");
         assertTrue(new File(folder, "folder.mintproj").mkdir());
         final ProjectFiles.Found[] found = files.files().toArray(new ProjectFiles.Found[0]);
         Arrays.sort(found, java.util.Comparator.comparing(one -> one.file().getName()));
@@ -307,6 +414,7 @@ public final class ProjectFilesTest {
         assertEquals(file, found[1].file());
         assertEquals(FACTS.input(), found[1].header().facts().input());
         assertFalse(new File(folder, "mint-0.mintproj.part").exists());
+        assertTrue(new File(folder, "sent.mintproj.part").exists());
         assertTrue(new File(folder, "notes.txt").exists());
     }
 
@@ -327,8 +435,12 @@ public final class ProjectFilesTest {
         assertEquals("third_part.mintproj", renamed.getName());
         is(ProjectFiles.State.SAVED, renamed);
         assertEquals(renamed, files.rename(renamed, project, "third_part"));
-        assertEquals("Third_part.mintproj", files.rename(renamed, project, "Third_part").getName());
-        assertEquals(2, folder.list().length);
+        final File capital = files.rename(renamed, project, "Third_part");
+        assertEquals("Third_part.mintproj", capital.getName());
+        is(ProjectFiles.State.SAVED, capital);
+        final String[] names = folder.list();
+        Arrays.sort(names);
+        assertArrayEquals(new String[]{"Third_part.mintproj", "second.mintproj"}, names);
         // A file that no project belongs to yet can get a name as well.
         assertEquals("fourth.mintproj", files.rename(other, null, "fourth").getName());
     }

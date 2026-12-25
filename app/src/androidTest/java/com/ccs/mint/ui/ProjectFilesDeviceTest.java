@@ -30,8 +30,13 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -46,6 +51,7 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public final class ProjectFilesDeviceTest {
     private static final RawImportConfig RAW = new RawImportConfig("aarch64", 0x1000, 0x1000);
+    private static final byte[] CODE = {(byte) 0xe0, 0, (byte) 0x80, (byte) 0xd2, (byte) 0xc0, 3, 0x5f, (byte) 0xd6};
     @Rule public final ProjectFolderRule folder = ProjectFolderRule.shared();
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
@@ -85,16 +91,45 @@ public final class ProjectFilesDeviceTest {
             if (state.phase != WorkspaceViewModel.Phase.EMPTY && state.phase != WorkspaceViewModel.Phase.OPENING) finished.add(state);
         };
 
+        private boolean left;
+
+        Workspace() { instrumentation.runOnMainSync(() -> model.state().observeForever(observer)); }
+
         Workspace(Consumer<WorkspaceViewModel> open) throws Exception {
-            instrumentation.runOnMainSync(() -> {
-                model.state().observeForever(observer);
-                open.accept(model);
-            });
-            final WorkspaceViewModel.State state = finished.poll(30, TimeUnit.SECONDS);
-            if (state == null || state.phase != WorkspaceViewModel.Phase.READY) {
+            this();
+            final WorkspaceViewModel.State state = open(open);
+            if (state.phase != WorkspaceViewModel.Phase.READY) {
                 close();
-                fail(state == null ? "The project did not open in time" : state.phase + ": " + state.message);
+                fail(state.phase + ": " + state.message);
             }
+        }
+
+        /** Waits for the end of the opening, which can be a failure. */
+        WorkspaceViewModel.State open(Consumer<WorkspaceViewModel> open) throws Exception {
+            instrumentation.runOnMainSync(() -> open.accept(model));
+            return opened();
+        }
+
+        WorkspaceViewModel.State opened() throws Exception {
+            final WorkspaceViewModel.State state = finished.poll(30, TimeUnit.SECONDS);
+            assertNotNull("The project did not open in time", state);
+            return state;
+        }
+
+        /** Opens a project, but the process ends before anybody sees it. The result is what Android gives to the next one. */
+        String openUntilTheProcessEnds(Consumer<WorkspaceViewModel> open) throws Exception {
+            final String[] restored = new String[1];
+            instrumentation.runOnMainSync(() -> {
+                open.accept(model);
+                // The result waits for this thread, which has other things to do.
+                try { model.worker().submit(() -> {}).get(30, TimeUnit.SECONDS); }
+                catch (Exception failure) { throw new AssertionError(failure); }
+                assertNull(model.openedProjectId());
+                restored[0] = model.projectToRestore();
+                leave();
+            });
+            close();
+            return restored[0];
         }
 
         String id() { return model.openedProjectId(); }
@@ -115,18 +150,23 @@ public final class ProjectFilesDeviceTest {
             }).get(10, TimeUnit.SECONDS);
         }
 
+        /** The window goes on the main thread, and the thread of the workspace can still work. */
+        void leave() {
+            if (left) return;
+            left = true;
+            model.state().removeObserver(observer);
+            model.onCleared();
+        }
+
         @Override public void close() throws Exception {
-            instrumentation.runOnMainSync(() -> {
-                model.state().removeObserver(observer);
-                model.onCleared();
-            });
+            instrumentation.runOnMainSync(this::leave);
             assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
         }
     }
 
     private Workspace create(String name) throws Exception {
         final Path binary = root.resolve(name);
-        Files.write(binary, new byte[]{(byte) 0xe0, 0, (byte) 0x80, (byte) 0xd2, (byte) 0xc0, 3, 0x5f, (byte) 0xd6});
+        Files.write(binary, CODE);
         return new Workspace(model -> model.create(context, Uri.fromFile(binary.toFile()), name, RAW));
     }
 
@@ -143,6 +183,13 @@ public final class ProjectFilesDeviceTest {
     }
 
     private File save(String id) throws Exception { return await(done -> Projects.save(context, id, done)); }
+
+    private void open(Workspace workspace, File document) throws Exception {
+        final WorkspaceViewModel.State state = workspace.open(model -> model.open(context, Uri.fromFile(document), null));
+        assertEquals(state.message, WorkspaceViewModel.Phase.READY, state.phase);
+    }
+
+    private List<String> listed() throws Exception { return Projects.list(context).stream().map(entry -> entry.name).sorted().toList(); }
 
     private File project(String id) { return root.resolve("projects").resolve(id).toFile(); }
 
@@ -224,7 +271,182 @@ public final class ProjectFilesDeviceTest {
         assertArrayEquals(sent, Files.readAllBytes(file.toPath()));
     }
 
-    @Test public void anOpeningThatIsCancelledAtItsEndRemovesNothing() throws Exception {
+    /** Looks on the main thread until it is so. False when that takes too long. */
+    private boolean happens(BooleanSupplier condition) {
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        final boolean[] now = {false};
+        while (!now[0] && System.nanoTime() < end) {
+            instrumentation.runOnMainSync(() -> now[0] = condition.getAsBoolean());
+            LockSupport.parkNanos(1_000_000);
+        }
+        return now[0];
+    }
+
+    /** The user opens a project a second time, for example from a file manager, or right after leaving it. */
+    @Test public void theLastWindowThatOpensAProjectHasIt() throws Exception {
+        final String id;
+        final AtomicInteger closed = new AtomicInteger();
+        try (Workspace first = create("busy.bin"); Workspace second = new Workspace()) {
+            id = first.id();
+            first.comment("one");
+            instrumentation.runOnMainSync(() -> first.model.whenGivenAway(closed::incrementAndGet));
+
+            // The same window goes on with what it has.
+            final MintSession session = first.model.session();
+            assertEquals(WorkspaceViewModel.Phase.READY, first.open(model -> model.openSavedProject(context, id)).phase);
+            assertSame(session, first.model.session());
+            first.comment("two");
+
+            // Another one waits until the first has finished its work.
+            final CountDownLatch work = new CountDownLatch(1);
+            first.model.worker().execute(() -> {
+                try { assertTrue(work.await(30, TimeUnit.SECONDS)); }
+                catch (InterruptedException stopped) { throw new AssertionError(stopped); }
+            });
+            // An edit of the user waits too, and the window makes it only in its own session.
+            first.model.worker().execute(() -> {
+                if (session == first.model.session()) session.edit(0x1000, "comment", "three");
+            });
+            instrumentation.runOnMainSync(() -> second.model.openSavedProject(context, id));
+            assertTrue("The first window was not closed",
+                    happens(() -> closed.get() > 0 && second.model.openingPhaseLabel() == R.string.ws_phase_waiting));
+            assertNull(first.id());
+            assertNull(second.model.session());
+            work.countDown();
+            assertEquals(WorkspaceViewModel.Phase.READY, second.opened().phase);
+            assertNull(first.model.session());
+            assertEquals("three", second.comment());
+            assertEquals(1, closed.get());
+
+            // The first window opens it again.
+            assertEquals(WorkspaceViewModel.Phase.READY, first.open(model -> model.openSavedProject(context, id)).phase);
+            assertNull(second.id());
+            assertEquals("three", first.comment());
+        }
+        assertEquals("Nothing was removed", List.of("busy.bin"), listed());
+    }
+
+    /** Two touches on one row can start two windows. */
+    @Test public void aNewProjectThatStillOpensGoesToTheNextWindow() throws Exception {
+        final Path binary = root.resolve("twice.bin");
+        Files.write(binary, CODE);
+        try (Workspace first = new Workspace(); Workspace second = new Workspace()) {
+            final AtomicBoolean asked = new AtomicBoolean(), given = new AtomicBoolean();
+            settingsRead = () -> {
+                // The first window has the project, but not its settings yet.
+                if (asked.getAndSet(true)) return;
+                instrumentation.runOnMainSync(() -> second.model.open(context, Uri.fromFile(binary.toFile()), RAW));
+                given.set(happens(() -> !first.model.isOpening() && second.model.openingPhaseLabel() == R.string.ws_phase_waiting));
+            };
+            instrumentation.runOnMainSync(() -> first.model.create(context, Uri.fromFile(binary.toFile()), "twice.bin", RAW));
+            assertEquals(WorkspaceViewModel.Phase.READY, second.opened().phase);
+            assertTrue("The first window did not stop", given.get());
+            assertNull(first.id());
+            second.comment("Still there");
+        } finally {
+            settingsRead = () -> {};
+        }
+        assertEquals(List.of("twice.bin"), listed());
+    }
+
+    /** Android ends a process in the background, and a long analysis is likely to run there. */
+    @Test public void aProjectThatWasStillOpeningGoesOnAfterTheProcessEnded() throws Exception {
+        final Path binary = root.resolve("large.bin");
+        Files.write(binary, CODE);
+        final String id = new Workspace().openUntilTheProcessEnds(model -> model.create(context, Uri.fromFile(binary.toFile()), "My name", RAW));
+        assertNotNull(id);
+        assertTrue(new File(project(id), "program.mint.analysis").delete());
+        assertEquals(List.of("My name"), listed());
+        try (Workspace workspace = new Workspace(model -> model.openSavedProject(context, id))) {
+            assertEquals("My name", workspace.model.name());
+            assertEquals(RAW.projectSuffix(), workspace.model.rawConfig().projectSuffix());
+            assertEquals("My name.mintproj", save(id).getName());
+        }
+        assertEquals(List.of("My name"), listed());
+    }
+
+    @Test public void aLaterVersionThatWasStillOpeningStaysTheOnlyOne() throws Exception {
+        final String first;
+        final File file;
+        try (Workspace workspace = create("later.bin")) {
+            workspace.comment("Sent");
+            first = workspace.id();
+            file = save(first);
+        }
+        workElsewhere(file);
+        final String later = new Workspace().openUntilTheProcessEnds(model -> model.openSavedProject(context, first));
+        assertNotEquals(first, later);
+        assertTrue("Nobody has seen the later version yet", project(first).exists());
+        assertEquals("One of them is enough for the list", List.of(later),
+                Projects.list(context).stream().map(entry -> entry.id).toList());
+
+        // The window that Android restores can ask for the earlier one.
+        try (Workspace workspace = new Workspace(model -> model.openSavedProject(context, first))) {
+            assertEquals(later, workspace.id());
+            assertEquals("Returned", workspace.comment());
+            assertFalse(project(first).exists());
+        }
+        assertEquals(List.of("later.bin"), listed());
+        assertEquals(List.of("later.bin.mintproj"), names());
+    }
+
+    /** What the user picks is what opens: the project of a file only when it is this file and not a copy of it. */
+    @Test public void aPickedDocumentOpensWhatItIs() throws Exception {
+        final String first;
+        final File file, copy = root.resolve("a copy.mintproj").toFile();
+        try (Workspace workspace = create("picked.bin")) {
+            workspace.comment("In the file");
+            first = workspace.id();
+            file = save(first);
+            Files.copy(file.toPath(), copy.toPath());
+            workspace.comment("Not in the file yet");
+        }
+        try (Workspace workspace = new Workspace()) {
+            open(workspace, file);
+            assertEquals(first, workspace.id());
+            assertEquals("Not in the file yet", workspace.comment());
+        }
+        try (Workspace workspace = new Workspace()) {
+            open(workspace, copy);
+            assertNotEquals(first, workspace.id());
+            assertEquals("a copy", workspace.model.name());
+            assertEquals("In the file", workspace.comment());
+            save(workspace.id());
+        }
+        save(first);
+        assertEquals(List.of("a copy.mintproj", "picked.bin.mintproj"), names());
+
+        // A later version in the place of the file is not a second project.
+        workElsewhere(file);
+        try (Workspace workspace = new Workspace()) {
+            open(workspace, file);
+            assertEquals("Returned", workspace.comment());
+        }
+        assertFalse(project(first).exists());
+        assertEquals(List.of("a copy", "picked.bin"), listed());
+    }
+
+    /** The list can be older than the first file of a project. */
+    @Test public void theFileFollowsItsProjectFromAnOldList() throws Exception {
+        final String id;
+        final ProjectList.Entry old;
+        try (Workspace workspace = create("old.bin")) {
+            id = workspace.id();
+            old = Projects.list(context).get(0);
+            assertNull(old.file);
+            save(id);
+        }
+        ProjectFilesDeviceTest.<Void>await(done -> Projects.rename(context, old, "Another", done));
+        assertEquals(List.of("Another.mintproj"), names());
+        ProjectFilesDeviceTest.<Void>await(done -> Projects.rename(context, old, "ANOTHER", done));
+        assertEquals("Only the capitals changed", List.of("ANOTHER.mintproj"), names());
+        assertEquals(ProjectFiles.State.SAVED, Projects.place(project(id)).state());
+        ProjectFilesDeviceTest.<Boolean>await(done -> Projects.delete(context, old, done));
+        assertEquals(List.of(), names());
+        assertFalse(project(id).exists());
+    }
+
+    @Test public void anOpeningThatIsCancelledRemovesNothing() throws Exception {
         final String id;
         final File file;
         try (Workspace workspace = create("kept.bin")) {
@@ -237,13 +459,15 @@ public final class ProjectFilesDeviceTest {
 
         final WorkspaceViewModel model = new WorkspaceViewModel();
         settingsRead = () -> instrumentation.runOnMainSync(() -> {
-            if (model.openingPhaseLabel() == R.string.ws_phase_preparing) model.cancel();
+            if (model.openingPhaseLabel() == R.string.ws_phase_reading_program) model.cancel();
         });
+        final int changes = Projects.changes().getValue();
         instrumentation.runOnMainSync(() -> model.openSavedProject(context, id));
         model.worker().submit(() -> {}).get(30, TimeUnit.SECONDS);
         settingsRead = () -> {};
         instrumentation.runOnMainSync(() -> {
             assertEquals(WorkspaceViewModel.Phase.CANCELED, model.state().getValue().phase);
+            assertTrue("The list can show what is gone now", Projects.changes().getValue() > changes);
             model.onCleared();
         });
         assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));

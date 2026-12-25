@@ -35,7 +35,7 @@ public final class ProjectListTest {
         Files.write(new File(directory, "input.bin").toPath(), id.repeat(size).substring(0, size).getBytes(StandardCharsets.UTF_8));
         Files.write(new File(directory, "program.mint").toPath(), "edits".getBytes(StandardCharsets.UTF_8));
         saved.add(new ProjectStore.SavedProject(id, name, ProjectStore.inspectProject(directory.toPath()),
-                new ProjectArchive.Facts(name, format, "arm64", 0), Long.MAX_VALUE - 1000 + opened, true, false));
+                new ProjectArchive.Facts(name, format, "arm64", 0), Long.MAX_VALUE - 1000 + opened, true, false, null));
         return directory;
     }
 

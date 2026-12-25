@@ -163,6 +163,7 @@ public final class WelcomeActivity extends MintActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        projects.resume();
         SharedPreferences progress = LearnLesson.progress(this);
         int completed = 0;
         for (Map.Entry<LearnLesson, TextView> status : lessonStatus.entrySet()) {

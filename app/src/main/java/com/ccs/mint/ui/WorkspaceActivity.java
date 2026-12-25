@@ -404,6 +404,14 @@ public final class WorkspaceActivity extends MintActivity {
             }
         });
 
+        model.whenGivenAway(() -> {
+            model.state().removeObservers(this);
+            session = null;
+            screen.destroy();
+            // Nothing can be touched any more until Android has removed the window.
+            findViewById(android.R.id.content).setVisibility(View.GONE);
+            finish();
+        });
         if (model.claimInitialLaunch()) {
             String savedProject = state == null ? null : state.getString(STATE_PROJECT);
             if (savedProject != null) model.openSavedProject(this, savedProject);
@@ -626,6 +634,7 @@ public final class WorkspaceActivity extends MintActivity {
 
     @Override
     protected void onDestroy() {
+        model.whenGivenAway(() -> {});
         main.removeCallbacks(progressPoll);
         screen.destroy();
         if (pseudoDiagnosticsDialog != null) pseudoDiagnosticsDialog.dismiss();
@@ -646,7 +655,7 @@ public final class WorkspaceActivity extends MintActivity {
         out.putInt("pane", model.pane());
         out.putLong("selected", model.selectedAddress());
         out.putLong("listing", model.listingAddress());
-        out.putString(STATE_PROJECT, model.openedProjectId());
+        out.putString(STATE_PROJECT, model.projectToRestore());
         out.putString(STATE_SOURCE_FILE, pendingSourceFile);
         out.putLong(STATE_SOURCE_ADDRESS, pendingSourceAddress);
         if(pendingRawImport!=null){out.putString("pendingRawArch",pendingRawImport.architecture);out.putLong("pendingRawBase",pendingRawImport.baseAddress);out.putLong("pendingRawEntry",pendingRawImport.entryAddress);}

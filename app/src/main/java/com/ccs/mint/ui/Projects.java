@@ -101,28 +101,30 @@ final class Projects {
 
     @WorkerThread static ProjectFiles.Place place(File project) { return files().find(project); }
 
-    /** The project whose file has just this content, so that opening the file again leads to it and not to a second one. */
-    @WorkerThread @Nullable static String holding(Context context, ProjectArchive.Header header) throws IOException {
-        final File root = ProjectStore.projectRoot(context);
-        for (ProjectStore.SavedProject project : ProjectStore.listSavedProjects(context))
-            if (project.canOpen && ProjectFiles.holds(new File(root, project.id), header)) return project.id;
+    /**
+     * What the list has for a document that the user picked: the file with the same name and the same content. A copy under
+     * another name is another project, because the user would not expect the edits in the file that it was copied from.
+     */
+    @WorkerThread @Nullable static ProjectList.Entry known(Context context, String name, ProjectArchive.Header header) throws IOException {
+        for (ProjectList.Entry entry : list(context))
+            if (entry.file != null && entry.file.getName().equalsIgnoreCase(name) && header.isSameVersion(ProjectFiles.header(entry.file))) return entry;
         return null;
     }
 
-    /** A file of the folder with just this content that belongs to no project of the device. */
-    @WorkerThread @Nullable static File unopened(Context context, ProjectArchive.Header header) throws IOException {
-        for (ProjectFiles.Found found : files().files()) {
-            if (!found.holds(header)) continue;
-            for (ProjectList.Entry entry : list(context)) if (entry.id == null && found.file().equals(entry.file)) return entry.file;
-        }
+    /** The project of a file in the folder, or null when it was not opened yet. */
+    @WorkerThread @Nullable static String owner(Context context, File file) throws IOException {
+        for (ProjectList.Entry entry : list(context)) if (entry.id != null && file.equals(entry.file)) return entry.id;
         return null;
     }
 
-    /** Reads a project file of the folder into the private storage, where it stays connected to the file. */
-    @WorkerThread static ProjectArchive.Restored read(Context context, File file, AtomicBoolean cancel) throws Exception {
+    /**
+     * Reads a project file of the folder into the private storage, where it stays connected to the file. It can be a later
+     * version of a project that is there already.
+     */
+    @WorkerThread static ProjectArchive.Restored read(Context context, File file, @Nullable String replaced, AtomicBoolean cancel) throws Exception {
         try {
             return files().open(file, ProjectStore.projectRoot(context), cancel, WorkspaceViewModel.NATIVE_VALIDATOR,
-                    ProjectStore.restoreAdoption(context));
+                    ProjectStore.restoreAdoption(context, replaced));
         } catch (Exception failure) {
             if (cancel.get()) throw failure;
             throw ProjectTransfer.restoreFailure(MintActivity.localized(context), failure);
@@ -149,11 +151,20 @@ final class Projects {
                 id == null ? file : allowed(application) ? write(application, id) : writeShared(application, id)), done);
     }
 
+    /** The file that a project has now. Since the list was read it can have got its first one. */
+    @WorkerThread @Nullable private static File file(ProjectList.Entry entry, @Nullable File project) {
+        return project == null ? entry.file : files().find(project).file();
+    }
+
+    @WorkerThread @Nullable private static File directory(Context context, ProjectList.Entry entry) throws IOException {
+        return entry.id == null ? null : new File(ProjectStore.projectRoot(context), entry.id);
+    }
+
     static void rename(Context context, ProjectList.Entry entry, String name, Done<Void> done) {
         final Context application = context.getApplicationContext();
         run(() -> {
-            final File project = entry.id == null ? null : new File(ProjectStore.projectRoot(application), entry.id);
-            if (entry.file != null) files().rename(entry.file, project, name);
+            final File project = directory(application, entry), file = file(entry, project);
+            if (file != null) files().rename(file, project, name);
             else if (!isFree(application, name)) throw new ProjectFiles.NameTaken(name);
             if (entry.id != null) keepName(application, entry.id, ProjectFiles.fileName(name));
             return null;
@@ -170,9 +181,10 @@ final class Projects {
     static void delete(Context context, ProjectList.Entry entry, Done<Boolean> done) {
         final Context application = context.getApplicationContext();
         run(() -> {
+            final File file = file(entry, directory(application, entry));
             final boolean clean = entry.id == null || ProjectStore.deleteProject(application, entry.id);
             if (entry.id != null) FAILURES.remove(entry.id);
-            if (entry.file != null) java.nio.file.Files.deleteIfExists(entry.file.toPath());
+            if (file != null) java.nio.file.Files.deleteIfExists(file.toPath());
             return clean;
         }, done);
     }

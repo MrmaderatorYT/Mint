@@ -303,8 +303,9 @@ public class ProjectArchiveTest {
     /** The file of a project, as Mint keeps it in the folder of the user. */
     private byte[] saved() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        String[] hashes = ProjectArchive.writeProject(bytes, project.toFile(), metadata(), FACTS, new AtomicBoolean());
-        assertArrayEquals(new String[]{sha(new byte[]{1, 2, 3, 4}), sha(Files.readAllBytes(project.resolve("program.mint")))}, hashes);
+        String[] version = ProjectArchive.writeProject(bytes, project.toFile(), metadata(), FACTS, new AtomicBoolean());
+        assertArrayEquals(new String[]{sha(new byte[]{1, 2, 3, 4}), ProjectArchive.edits(project.toFile())}, version);
+        assertTrue(version[1].startsWith(sha(Files.readAllBytes(project.resolve("program.mint")))));
         return bytes.toByteArray();
     }
 
@@ -329,9 +330,8 @@ public class ProjectArchiveTest {
 
         ProjectArchive.Restored result = ProjectArchive.restore(new ByteArrayInputStream(archive), restored.toFile(), null, null);
         assertEquals(FACTS, result.facts);
-        assertEquals(header.binary(), result.binaryHash);
-        assertEquals(header.program(), result.programHash);
         Path directory = result.binary.toPath().getParent();
+        assertEquals("the project is the version of its file", header.edits(), ProjectArchive.edits(directory.toFile()));
         assertArrayEquals(analysis, Files.readAllBytes(directory.resolve("program.mint.analysis")));
         assertEquals("input, edits, analysis, debug file and its binding", 5, neighbours(directory).size());
     }

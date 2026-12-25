@@ -48,7 +48,7 @@ public final class WorkspaceViewModel extends ViewModel {
         OpenStage(@StringRes int label) { this.label = label; }
     }
 
-    private record PreparedProject(MintSession session, ProjectStore.Lease lease) {
+    private record PreparedProject(MintSession session, ProjectStore.Lease lease, OpenRequest request) {
         void close() {
             try { session.close(); }
             finally {
@@ -61,6 +61,8 @@ public final class WorkspaceViewModel extends ViewModel {
     private static final class OpenRequest {
         final AtomicBoolean cancelled = new AtomicBoolean();
         volatile OpenStage stage = OpenStage.WAITING;
+        /** Known as soon as the project can be opened again from its private directory alone. */
+        @Nullable volatile String project;
         private MintSession candidate;
         private ProjectStore.Lease lease;
         private boolean prepared;
@@ -87,7 +89,7 @@ public final class WorkspaceViewModel extends ViewModel {
 
         synchronized PreparedProject takePrepared() {
             if (!prepared) return null;
-            PreparedProject ready = new PreparedProject(candidate, lease);
+            PreparedProject ready = new PreparedProject(candidate, lease, this);
             detach();
             prepared = false;
             return ready;
@@ -138,6 +140,8 @@ public final class WorkspaceViewModel extends ViewModel {
 
     private volatile MintSession session;
     private PreparedProject activeProject;
+    /** Closes the window of this workspace. */
+    private Runnable close = () -> {};
     // Held only while the document picker is open, including rotation.
     String pendingPseudoCExport;
     WorkspaceActivity.PatchReview pendingReviewedExport;
@@ -254,13 +258,27 @@ public final class WorkspaceViewModel extends ViewModel {
         return binary == null ? null : projectId(binary);
     }
 
+    /**
+     * What to open when Android ends the process and the user comes back: also a project whose first analysis still runs,
+     * because the request that made it would make a second one.
+     */
+    @Nullable @MainThread
+    String projectToRestore() {
+        OpenRequest opening = pendingOpen;
+        return binaryFile == null && opening != null ? opening.project : openedProjectId();
+    }
+
     void openSavedProject(Context context, String id) {
         openInternal(context, OpenStage.READING_PROJECT, (application, request) -> savedProject(application, id, request));
     }
 
-    /** Opens a file of the folder with the projects that was not opened on this device yet. */
+    /** Opens a file of the folder with the projects. */
     void openProjectFile(Context context, File file) {
-        openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, request) -> projectFile(application, file, request));
+        openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, request) -> {
+            // The list that showed it as new can be older than its project.
+            String known = Projects.owner(application, file);
+            return known == null ? projectFile(application, file, null, request) : savedProject(application, known, request);
+        });
     }
 
     /**
@@ -271,10 +289,9 @@ public final class WorkspaceViewModel extends ViewModel {
         openInternal(context, OpenStage.IMPORTING, (application, request) -> {
             ProjectArchive.Header header = config == null ? projectHeader(application, uri) : null;
             if (header != null) {
-                String known = Projects.holding(application, header);
-                if (known != null) return savedProject(application, known, request);
-                File file = Projects.unopened(application, header);
-                return file != null ? projectFile(application, file, request) : foreignProject(application, uri, request);
+                ProjectList.Entry known = Projects.known(application, displayName(application, uri), header);
+                return known == null ? foreignProject(application, uri, request)
+                        : known.id == null ? projectFile(application, known.file, null, request) : savedProject(application, known.id, request);
             }
             File binary = ProjectStore.importBinary(application, uri, request.cancelled, config);
             boolean started = ProjectStore.isStarted(binary.getParentFile());
@@ -309,13 +326,15 @@ public final class WorkspaceViewModel extends ViewModel {
         ProjectFiles.Place place = Projects.place(binary.getParentFile());
         if (place.state() == ProjectFiles.State.REPLACED) {
             try {
-                OpenInput input = projectFile(application, place.file(), request);
-                input.earlier = id;
-                return input;
+                return projectFile(application, place.file(), id, request);
             } catch (IOException damaged) {
                 request.checkCancelled();
                 request.stage = OpenStage.READING_PROJECT;
             }
+        } else if (place.state() == ProjectFiles.State.NONE) {
+            // The process ended while the later version was opening. It is a project already, and it has the file.
+            for (ProjectStore.SavedProject later : ProjectStore.listSavedProjects(application))
+                if (id.equals(later.replaces)) return savedProject(application, later.id, request);
         }
         SharedPreferences preferences = projectPreferences(application, id);
         RawImportConfig config = ProjectStore.savedImportConfig(preferences, id);
@@ -324,9 +343,10 @@ public final class WorkspaceViewModel extends ViewModel {
         return new OpenInput(binary, config, name, preferences.getString("input", name), null, true, false);
     }
 
-    private static OpenInput projectFile(Context application, File file, OpenRequest request) throws Exception {
+    /** A file of the folder, which can be a later version of a project that is here already. */
+    private static OpenInput projectFile(Context application, File file, @Nullable String replaced, OpenRequest request) throws Exception {
         request.stage = OpenStage.RESTORING_ARCHIVE;
-        ProjectArchive.Restored restored = Projects.read(application, file, request.cancelled);
+        ProjectArchive.Restored restored = Projects.read(application, file, replaced, request.cancelled);
         return OpenInput.created(restored.binary, restored.metadata.raw, ProjectFiles.name(file), restored.facts.input(), restored.metadata);
     }
 
@@ -334,7 +354,9 @@ public final class WorkspaceViewModel extends ViewModel {
     private static OpenInput foreignProject(Context application, Uri uri, OpenRequest request) throws Exception {
         request.stage = OpenStage.RESTORING_ARCHIVE;
         ProjectArchive.Restored restored = restoreArchive(application, uri, request.cancelled, ProjectArchive.Checkpoint.NONE);
-        return OpenInput.created(restored.binary, restored.metadata.raw, Projects.freeName(application, restored.metadata.name),
+        String file = displayName(application, uri);
+        return OpenInput.created(restored.binary, restored.metadata.raw,
+                Projects.freeName(application, ProjectFiles.isProjectName(file) ? file : restored.metadata.name),
                 restored.facts.input(), restored.metadata);
     }
 
@@ -416,8 +438,6 @@ public final class WorkspaceViewModel extends ViewModel {
         final boolean savedProject;
         /** Made for this opening, so nothing of it stays when the opening fails. */
         final boolean created;
-        /** The project that this one replaces as soon as it is open. */
-        @Nullable String earlier;
 
         OpenInput(File binary, RawImportConfig config, String name, String file, ProjectArchive.Metadata restoredArchive,
                   boolean savedProject, boolean created) {
@@ -442,11 +462,12 @@ public final class WorkspaceViewModel extends ViewModel {
         OpenRequest request = new OpenRequest();
         pendingOpen = request;
         final Context application = context.getApplicationContext();
-        worker.execute(() -> prepareOpen(application, request, initialStage, source));
+        final File shown = binaryFile;
+        worker.execute(() -> prepareOpen(application, request, initialStage, source, shown));
         state.setValue(new State(Phase.OPENING, null, null));
     }
 
-    private void prepareOpen(Context application, OpenRequest request, OpenStage initialStage, InputSource source) {
+    private void prepareOpen(Context application, OpenRequest request, OpenStage initialStage, InputSource source, @Nullable File shown) {
         MintSession opened = null;
         ProjectStore.Lease lease = null;
         OpenInput input = null;
@@ -456,24 +477,31 @@ public final class WorkspaceViewModel extends ViewModel {
             request.stage = initialStage;
             input = source.prepare(application, request);
             request.checkCancelled();
+            if (input.binary.equals(shown)) {
+                main.post(() -> stay(request));
+                return;
+            }
+            request.stage = OpenStage.WAITING;
+            lease = ProjectStore.acquire(application, input.binary, request.cancelled, () -> main.post(() -> giveAway(request)));
             request.stage = OpenStage.OPENING_IMAGE;
-            lease = ProjectStore.acquire(application, input.binary);
             String path = input.binary.getAbsolutePath();
             opened = input.config == null ? MintSession.open(path) : input.config.open(path);
             request.attach(opened, lease);
             request.stage = OpenStage.READING_PROGRAM;
+            // Attaching writes the Program, and then the list has the project. If the process ends before the analysis does,
+            // it must have its name and its mapping.
+            SharedPreferences preferences = projectPreferences(application, projectId(input.binary));
+            ProjectArchive.Facts learned = facts(opened, input);
+            saveConfiguration(input, learned, preferences);
+            request.project = projectId(input.binary);
             opened.attachProject(new File(input.binary.getParentFile(), "program.mint").getAbsolutePath());
             request.checkCancelled();
             request.stage = OpenStage.ANALYZING;
             opened.analyze();
             request.checkCancelled();
             request.stage = OpenStage.PREPARING;
-            SharedPreferences preferences = projectPreferences(application, projectId(input.binary));
-            ProjectArchive.Facts learned = facts(opened, input);
-            saveConfiguration(input, learned, preferences);
             request.handOff();
             handedOff = true;
-            if (input.earlier != null) discard(application, input.earlier);
             final OpenInput ready = input;
             if (!main.post(() -> publishOpen(application, request, ready, learned, preferences))) {
                 PreparedProject abandoned = request.takePrepared();
@@ -494,15 +522,56 @@ public final class WorkspaceViewModel extends ViewModel {
                 finally {
                     if (lease != null) lease.close();
                     if (input != null && input.created) discard(application, projectId(input.binary));
+                    // The list can have read the project while it was still opening.
+                    Projects.changed();
                 }
             }
         }
     }
 
-    /** Removes what would only be a row in the list that leads nowhere: a project that never opened, or an earlier version. */
+    @MainThread
+    void whenGivenAway(Runnable close) { this.close = close; }
+
+    /**
+     * The user opens the project of this request in another window. That is also the case when this window was left a
+     * moment ago and Android has not removed it yet. The other one waits until the project is closed here.
+     */
+    @MainThread
+    private void giveAway(OpenRequest request) {
+        if (cleared) return;
+        if (pendingOpen == request) {
+            pendingOpen = null;
+            discardOpen(request);
+        } else if (activeProject != null && activeProject.request() == request) {
+            final PreparedProject given = activeProject;
+            activeProject = null;
+            binaryFile = null;
+            synchronized (workspaceLock) { projectPreferences = null; }
+            // Edits that still wait for the worker come first, and they are made only while this is the session.
+            worker.execute(() -> {
+                session = null;
+                given.close();
+            });
+        } else {
+            return;
+        }
+        // While it was opening, the window can have shown another project, and then it goes on with that one.
+        state.setValue(new State(activeProject == null ? Phase.EMPTY : Phase.CANCELED, name, null));
+        if (activeProject == null) close.run();
+    }
+
+    /** The user picked the project that this workspace shows. A second session of it would not know the edits of the first. */
+    @MainThread
+    private void stay(OpenRequest request) {
+        if (pendingOpen != request) return;
+        pendingOpen = null;
+        state.setValue(new State(Phase.READY, name, null));
+    }
+
+    /** Removes a project that never opened. It would only be a row in the list that leads nowhere. */
     private static void discard(Context application, String id) {
         try { ProjectStore.deleteProject(application, id); }
-        catch (IOException inUse) { /* Another workspace has it open, so it stays a project of its own. */ }
+        catch (IOException inUse) { /* Another workspace has it open or waits for it. */ }
     }
 
     private static ProjectArchive.Facts facts(MintSession opened, OpenInput input) {
@@ -567,6 +636,9 @@ public final class WorkspaceViewModel extends ViewModel {
         // What the list shows is optional when the saved mapping already exists.
         if (input.savedProject) describe(preferences.edit(), input, learned).apply();
         if (previous != null) worker.execute(previous::close);
+        // After that, because the earlier version can be the project that this workspace had open.
+        String replaced = ProjectStore.replaced(preferences);
+        if (replaced != null) worker.execute(() -> ProjectStore.replace(application, preferences, replaced));
         state.setValue(new State(Phase.READY, input.name, null));
     }
 

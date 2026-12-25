@@ -178,6 +178,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         main.removeCallbacks(showProgress);
         menus.dismiss();
         browser.destroy();
+        session = null;
     }
 
     // ---------------------------------------------------------------- keyboard

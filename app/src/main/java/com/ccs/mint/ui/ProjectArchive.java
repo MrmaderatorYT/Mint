@@ -1,5 +1,7 @@
 package com.ccs.mint.ui;
 
+import androidx.annotation.Nullable;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -187,16 +189,16 @@ public final class ProjectArchive {
     }
 
     /** The first member of a project file: enough for a list, and nothing else was read or checked. */
-    record Header(Metadata metadata, Facts facts, String binary, long binarySize, String program, boolean analyzed) {}
+    record Header(Metadata metadata, Facts facts, String binary, long binarySize, String edits, boolean analyzed) {
+        /** The same program with the same work in it. */
+        boolean isSameVersion(@Nullable Header other) { return other != null && binary.equals(other.binary) && edits.equals(other.edits); }
+    }
 
     public static final class Restored {
         public final File binary;
         public final Metadata metadata;
         final Facts facts;
-        final String binaryHash, programHash;
-        private Restored(File binary, Metadata metadata, Facts facts, String binaryHash, String programHash) {
-            this.binary = binary; this.metadata = metadata; this.facts = facts; this.binaryHash = binaryHash; this.programHash = programHash;
-        }
+        private Restored(File binary, Metadata metadata, Facts facts) { this.binary = binary; this.metadata = metadata; this.facts = facts; }
     }
 
     public interface Validator { void validate(File directory, Metadata metadata) throws Exception; }
@@ -645,8 +647,19 @@ public final class ProjectArchive {
         @Override public void close() throws IOException { content.close(); }
     }
 
+    /** Tells the versions of a project apart: the hash of the edits, and of the debug information that somebody loaded. */
+    private static String edits(String program, @Nullable String debug) { return debug == null ? program : program + '+' + debug; }
+
+    /** The same for the private directory of a project. */
+    static String edits(File directory) throws IOException {
+        final String program = checksum(ownedFile(directory, "program.mint", MAX_PROGRAM), null);
+        if (!Files.exists(new File(directory, "program.mint.debug").toPath(), LinkOption.NOFOLLOW_LINKS)) return program;
+        final File binding = ownedFile(directory, "program.mint.debug", 256);
+        return edits(program, debugBinding(new String(Files.readAllBytes(binding.toPath()), StandardCharsets.US_ASCII))[1]);
+    }
+
     /** Writes the file of a project with its saved analysis, when it has one, and returns the
-     * hashes of the binary and of the edits. Edits that arrive meanwhile are not in the file. */
+     * hash of the binary and what the version is known by. Edits that arrive meanwhile are not in the file. */
     static String[] writeProject(OutputStream destination, File directory, Metadata metadata, Facts facts,
                                  AtomicBoolean cancel) throws IOException {
         final List<Member> members = new ArrayList<>();
@@ -679,7 +692,7 @@ public final class ProjectArchive {
                 cancelled(cancel);
                 zip.finish();
             }
-            return new String[]{binary.hash, program.hash};
+            return new String[]{binary.hash, edits(program.hash, debug == null ? null : debug.hash)};
         } finally {
             for (Member member : members) member.close();
         }
@@ -723,7 +736,7 @@ public final class ProjectArchive {
         }
         final String[] values = parse(text.toString(StandardCharsets.UTF_8.name()));
         try {
-            return new Header(metadata(values), facts(values), values[0], Long.parseLong(values[1]), values[2], values[ANALYSIS] != null);
+            return new Header(metadata(values), facts(values), values[0], Long.parseLong(values[1]), edits(values[2], values[13]), values[ANALYSIS] != null);
         } catch (NumberFormatException invalid) {
             throw new IOException("Invalid project size", invalid);
         }
@@ -964,12 +977,12 @@ public final class ProjectArchive {
             checkpoint.reached(Stage.RESTORE_PUBLISHED, id);
             try { Files.deleteIfExists(journal); }
             catch (IOException ignored) { /* The next sweep removes a journal of a published project. */ }
-            return new Restored(destination.resolve("input.bin").toFile(), metadata, facts, values[0], values[2]);
+            return new Restored(destination.resolve("input.bin").toFile(), metadata, facts);
         } finally {
             try {
                 if (!published) {
                     // These are the only files we create in the exact owned staging directory.
-                    for (String name : new String[]{"input.bin", "program.mint","debug.metadata","external-debug.bin","program.mint.debug",SAVED_ANALYSIS,ANALYSIS_FILE}) Files.deleteIfExists(stage.resolve(name));
+                    for (String name : new String[]{"input.bin", "program.mint","debug.metadata","external-debug.bin","program.mint.debug",SAVED_ANALYSIS,ANALYSIS_FILE,ProjectFiles.LINK,ProjectFiles.NEXT_LINK}) Files.deleteIfExists(stage.resolve(name));
                     if(restoredDebugName!=null)Files.deleteIfExists(stage.resolve(restoredDebugName));
                     Files.deleteIfExists(stage);
                     if (prepared != null) adoption.abandon(prepared);
