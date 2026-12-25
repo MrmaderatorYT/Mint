@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Each project's private input remains available after its document grant ends. */
 final class ProjectStore {
     private static final String INPUT_NAME = "input.bin";
+    static final String PROGRAM_NAME = "program.mint";
     private static final String LESSON_PREFIX = "lesson-";
     private static final String CLONE_PREFIX = "clone-";
     private static final Map<File, Integer> openProjects = new HashMap<>();
@@ -40,13 +40,19 @@ final class ProjectStore {
         final String id;
         final String name;
         final ProjectDetails details;
+        /** What Mint learned about the binary when it opened it. Projects of older versions do not have it yet. */
+        final ProjectArchive.Facts facts;
+        final long openedAt;
         final boolean canOpen;
         final boolean open;
 
-        SavedProject(String id, String name, ProjectDetails details, boolean canOpen, boolean open) {
+        SavedProject(String id, String name, ProjectDetails details, ProjectArchive.Facts facts, long openedAt,
+                     boolean canOpen, boolean open) {
             this.id = id;
             this.name = name;
             this.details = details;
+            this.facts = facts;
+            this.openedAt = openedAt;
             this.canOpen = canOpen;
             this.open = open;
         }
@@ -54,8 +60,10 @@ final class ProjectStore {
 
     static final class ProjectDetails {
         long bytes;
+        long inputBytes;
         long savedAt;
         boolean unusableProgram;
+        boolean analyzed;
     }
 
     /** Prevent removal while a pending or displayed workspace owns the files. */
@@ -182,13 +190,16 @@ final class ProjectStore {
                 File binary = findProject(context, id);
                 SharedPreferences preferences = context.getSharedPreferences("project-" + id, Context.MODE_PRIVATE);
                 String name;
+                long openedAt;
                 try { name = preferences.getString("name", null); }
                 catch (ClassCastException badName) { name = null; }
+                try { openedAt = preferences.getLong("last_opened", 0); }
+                catch (ClassCastException badTime) { openedAt = 0; }
                 ProjectDetails details = inspectProject(binary.getParentFile().toPath());
                 boolean canOpen = !details.unusableProgram;
                 try { savedImportConfig(preferences, id); }
                 catch (IOException | ClassCastException | IllegalArgumentException badMapping) { canOpen = false; }
-                projects.add(new SavedProject(id, name, details, canOpen, isOpen(binary)));
+                projects.add(new SavedProject(id, name, details, savedFacts(preferences), openedAt, canOpen, isOpen(binary)));
             } catch (IOException inaccessible) {
                 // A directory without a private input is not a saved project.
             }
@@ -197,6 +208,15 @@ final class ProjectStore {
                 .reversed().thenComparing(project -> project.name == null ? "" : project.name)
                 .thenComparing(project -> project.id));
         return projects;
+    }
+
+    static ProjectArchive.Facts savedFacts(SharedPreferences preferences) {
+        try {
+            return ProjectArchive.Facts.of(preferences.getString("input", ""), preferences.getString("format", ""),
+                    preferences.getString("arch", ""), 0);
+        } catch (ClassCastException damaged) {
+            return ProjectArchive.Facts.NONE;
+        }
     }
 
     static RawImportConfig savedImportConfig(SharedPreferences preferences, String id) throws IOException {
@@ -222,8 +242,13 @@ final class ProjectStore {
                 } catch (NoSuchFileException removed) {
                     continue; // The cache or a temporary file can disappear during an open.
                 }
-                if (attributes.isRegularFile()) details.bytes += attributes.size();
-                if ("program.mint".equals(file.getFileName().toString())) {
+                String name = file.getFileName().toString();
+                if (attributes.isRegularFile()) {
+                    details.bytes += attributes.size();
+                    if (INPUT_NAME.equals(name)) details.inputBytes = attributes.size();
+                    if (ProjectArchive.ANALYSIS_FILE.equals(name)) details.analyzed = true;
+                }
+                if (PROGRAM_NAME.equals(name)) {
                     details.unusableProgram = !attributes.isRegularFile();
                     if (!details.unusableProgram) details.savedAt = attributes.lastModifiedTime().toMillis();
                 }
@@ -272,20 +297,18 @@ final class ProjectStore {
         }
     }
 
-    static File importBinary(Context context, Uri uri, AtomicBoolean cancelled) throws Exception {
-        return importBinary(context, uri, cancelled, null);
-    }
-
+    /** The project of this file, which is the present one when there is one. */
     static File importBinary(Context context, Uri uri, AtomicBoolean cancelled,
                              @Nullable RawImportConfig rawConfig) throws Exception {
         return copyInput(projectRoot(context), () -> context.getContentResolver().openInputStream(uri),
                 cancelled, null, mappingSuffix(rawConfig));
     }
 
-    static File importClone(Context context, Uri uri, AtomicBoolean cancelled,
-                            @Nullable RawImportConfig rawConfig) throws Exception {
-        return copyInput(projectRoot(context), () -> context.getContentResolver().openInputStream(uri),
-                cancelled, CLONE_PREFIX + UUID.randomUUID(), mappingSuffix(rawConfig));
+    /** A new project of this file, also when it has others already. */
+    static File importAnother(Context context, Uri uri, AtomicBoolean cancelled,
+                              @Nullable RawImportConfig rawConfig) throws Exception {
+        return copyAnother(projectRoot(context), () -> context.getContentResolver().openInputStream(uri),
+                cancelled, mappingSuffix(rawConfig));
     }
 
     static File importLesson(Context context, String id, String assetPath,
@@ -307,6 +330,15 @@ final class ProjectStore {
 
     static File copyInput(File root, InputSource source, AtomicBoolean cancelled,
                           @Nullable String projectId, String mappingSuffix) throws Exception {
+        return copyInput(root, source, cancelled, projectId, mappingSuffix, false);
+    }
+
+    static File copyAnother(File root, InputSource source, AtomicBoolean cancelled, String mappingSuffix) throws Exception {
+        return copyInput(root, source, cancelled, null, mappingSuffix, true);
+    }
+
+    private static File copyInput(File root, InputSource source, AtomicBoolean cancelled, @Nullable String projectId,
+                                  String mappingSuffix, boolean another) throws Exception {
         checkCancelled(cancelled);
         if (!root.mkdirs() && !root.isDirectory()) throw new IOException("Cannot create projects directory");
         File temporary = File.createTempFile("import-", ".bin", root);
@@ -325,9 +357,11 @@ final class ProjectStore {
                 output.getFD().sync();
             }
             if (digest != null) {
-                StringBuilder hash = new StringBuilder();
-                for (byte value : digest.digest()) hash.append(String.format(Locale.US, "%02x", value & 255));
-                projectId = hash.toString();
+                projectId = ProjectArchive.hex(digest.digest());
+                File present = another ? null : newestOf(root, projectId, mappingSuffix);
+                if (present != null) return requirePrivateInput(root, new File(present, INPUT_NAME));
+                // A project that was never open holds nothing but the same bytes, so it is as good as a new one.
+                if (another && isStarted(new File(root, projectId + mappingSuffix))) projectId = CLONE_PREFIX + UUID.randomUUID();
             }
             // Identical bytes at different bases or under different ISAs keep separate edits.
             return publishInput(root, temporary, projectId + mappingSuffix, cancelled);
@@ -336,6 +370,33 @@ final class ProjectStore {
             temporary.delete();
         }
     }
+
+    /** A binary can have several projects. The one with the latest edits is the one to go on with. */
+    @Nullable private static File newestOf(File root, String hash, String mappingSuffix) {
+        File newest = null;
+        File[] projects = root.listFiles(File::isDirectory);
+        if (projects != null) for (File project : projects) {
+            String id = project.getName();
+            boolean sameMapping = mappingSuffix.isEmpty() ? !id.contains("-raw-") && !id.contains("-macho-") : id.endsWith(mappingSuffix);
+            if (id.startsWith(".") || !listable(id) || !sameMapping || !isStarted(project) || !hash.equals(ProjectFiles.binary(project))) continue;
+            if (newest == null || new File(project, PROGRAM_NAME).lastModified() > new File(newest, PROGRAM_NAME).lastModified())
+                newest = project;
+        }
+        return newest;
+    }
+
+    /** A program that is only compared gets a project too. Without a name nobody would know what it is. */
+    static void nameWhenNew(Context context, File binary, String file, @Nullable RawImportConfig config) {
+        SharedPreferences settings = context.getSharedPreferences("project-" + binary.getParentFile().getName(), Context.MODE_PRIVATE);
+        if (settings.contains("name")) return;
+        SharedPreferences.Editor editor = settings.edit().putString("name", ProjectFiles.fileName(file)).putString("input", file);
+        if (config != null) editor.putString("raw_arch", config.architecture)
+                .putLong("raw_base", config.baseAddress).putLong("raw_entry", config.entryAddress);
+        editor.apply();
+    }
+
+    /** The engine accepted the binary once and wrote its state. */
+    static boolean isStarted(File project) { return new File(project, PROGRAM_NAME).exists(); }
 
     private static synchronized File publishInput(File root, File temporary, String id,
                                                   AtomicBoolean cancelled) throws IOException {
@@ -351,7 +412,7 @@ final class ProjectStore {
         return requirePrivateInput(root, binary);
     }
 
-    private static File projectRoot(Context context) throws IOException {
+    static File projectRoot(Context context) throws IOException {
         File root = new File(context.getFilesDir(), "projects");
         if (Files.isSymbolicLink(root.toPath())) throw new IOException("Invalid projects directory");
         return root.getCanonicalFile();

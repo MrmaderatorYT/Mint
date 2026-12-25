@@ -64,7 +64,6 @@
     <string name="ws_open_cancelled">Відкриття скасовано</string>
     <string name="ws_phase_waiting">Очікування робочої області…</string>
     <string name="ws_phase_importing">Копіювання вибраного бінарного файла…</string>
-    <string name="ws_phase_cloning">Клонування вибраного бінарного файла…</string>
     <string name="ws_phase_opening_lesson">Відкриття навчального прикладу…</string>
     <string name="ws_phase_reading_project">Читання даних збереженого проєкту…</string>
     <string name="ws_phase_restoring_archive">Відновлення проєкту з архіву…</string>

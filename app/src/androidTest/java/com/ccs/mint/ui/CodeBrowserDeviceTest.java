@@ -90,6 +90,7 @@ public final class CodeBrowserDeviceTest {
     /** An instruction of walk that jumps, and where it goes. */
     private static final String BRANCH = "00004360", BRANCH_TARGET = "00004398";
     @Rule public final LookRule look = new LookRule(WorkspaceLook.GHIDRA);
+    @Rule public final ProjectFolderRule folder = new ProjectFolderRule();
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
     private final String id = "windows";
@@ -117,6 +118,7 @@ public final class CodeBrowserDeviceTest {
     @After public void removeProject() throws Exception {
         assertTrue(target.getSharedPreferences("mint", Context.MODE_PRIVATE).edit().putString("beta_notice_seen", previousNotice).commit());
         if (model != null) assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
+        ProjectFolderRule.await();
         target.deleteSharedPreferences(prefix + "project-" + id);
         target.deleteSharedPreferences(prefix + "projects");
         try (Stream<Path> files = Files.walk(root)) {

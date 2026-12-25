@@ -298,6 +298,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         switch (action) {
             case IMPORT_FILE -> activity.pickFile();
             case LOAD_DEBUG -> activity.pickDocument(WorkspaceActivity.DEBUG_IMPORT_REQUEST);
+            case SAVE_PROJECT -> activity.saveProject(true);
+            case SHARE_PROJECT -> activity.shareProject();
             case EXPORT_PROGRAM -> createDocument("application/octet-stream", "mint-patched.bin", WorkspaceActivity.EXPORT_REQUEST);
             case EXPORT_C -> activity.preparePseudoCExport();
             case ARCHIVE_PROJECT -> createDocument("application/zip", "mint-project.mintproj", WorkspaceActivity.PROJECT_SAVE_REQUEST);

@@ -73,20 +73,24 @@ import java.util.concurrent.ExecutorService;
  */
 public final class WorkspaceActivity extends MintActivity {
 
-    private static final String ACTION_CLONE = "com.ccs.mint.action.CLONE_BINARY";
+    private static final String ACTION_CREATE = "com.ccs.mint.action.CREATE_PROJECT";
     private static final String ACTION_LEARN = "com.ccs.mint.action.OPEN_LESSON";
     private static final String ACTION_PROJECT = "com.ccs.mint.action.OPEN_PROJECT";
-    private static final String ACTION_IMPORT_OPTIONS = "com.ccs.mint.action.IMPORT_OPTIONS";
+    private static final String ACTION_PROJECT_FILE = "com.ccs.mint.action.OPEN_PROJECT_FILE";
     private static final String EXTRA_INPUT = "input_uri";
     private static final String EXTRA_ID = "project_id";
+    private static final String EXTRA_NAME = "project_name", EXTRA_ARCHITECTURE = "architecture", EXTRA_BASE = "base", EXTRA_ENTRY = "entry";
     private static final String STATE_PROJECT = "opened_project_id";
 
     static Intent openFileIntent(Context context, Uri uri) {
         return inputIntent(context, Intent.ACTION_VIEW, uri);
     }
 
-    static Intent cloneFileIntent(Context context, Uri uri) {
-        return inputIntent(context, ACTION_CLONE, uri);
+    /** A new project with this name. Without a configuration Mint finds out itself what the file is. */
+    static Intent createProjectIntent(Context context, Uri uri, String name, @Nullable RawImportConfig config) {
+        Intent intent = inputIntent(context, ACTION_CREATE, uri).putExtra(EXTRA_NAME, name);
+        return config == null ? intent : intent.putExtra(EXTRA_ARCHITECTURE, config.architecture)
+                .putExtra(EXTRA_BASE, config.baseAddress).putExtra(EXTRA_ENTRY, config.entryAddress);
     }
 
     private static Intent inputIntent(Context context, String action, Uri uri) {
@@ -106,12 +110,9 @@ public final class WorkspaceActivity extends MintActivity {
         return new Intent(context, WorkspaceActivity.class).setAction(ACTION_PROJECT).putExtra(EXTRA_ID, projectId);
     }
 
-    static Intent resumeIntent(Context context) {
-        return openProjectIntent(context, WorkspaceViewModel.lastProjectId(context));
-    }
-
-    static Intent importOptionsIntent(Context context) {
-        return new Intent(context, WorkspaceActivity.class).setAction(ACTION_IMPORT_OPTIONS);
+    /** A file in the folder of the projects that was not opened here yet. */
+    static Intent openProjectFileIntent(Context context, java.io.File file) {
+        return new Intent(context, WorkspaceActivity.class).setAction(ACTION_PROJECT_FILE).putExtra(EXTRA_NAME, file.getName());
     }
 
     private static final int PAGE = 512;
@@ -132,6 +133,9 @@ public final class WorkspaceActivity extends MintActivity {
     private static final int PSEUDO_C_EXPORT_REQUEST = 13;
     private static final int REVIEWED_PATCH_EXPORT_REQUEST = 14;
     private static final int SOURCE_FOLDER_REQUEST = 15;
+    private static final int STORAGE_REQUEST = 16;
+    /** How the engine says that it does not know a file. */
+    private static final String UNKNOWN_FORMAT = "unrecognised native container";
     /** What the editor of a Lua script starts with. */
     static final String SCRIPT_EXAMPLE = "for _, f in ipairs(mint.functions()) do\n  print(f.entry, f.name, f.origin)\nend";
     private static final String STATE_SOURCE_ADDRESS = "source-address";
@@ -393,6 +397,7 @@ public final class WorkspaceActivity extends MintActivity {
                 empty.setVisibility(View.GONE);
                 content.setVisibility(View.VISIBLE);
                 screen.show(Pane.LOG);
+                showOpenFailure(current.message);
             } else if (current.phase == WorkspaceViewModel.Phase.CANCELED) {
                 if (active == null) returnToWelcome(false);
                 else screen.log(getString(R.string.ws_open_cancelled));
@@ -402,7 +407,7 @@ public final class WorkspaceActivity extends MintActivity {
         if (model.claimInitialLaunch()) {
             String savedProject = state == null ? null : state.getString(STATE_PROJECT);
             if (savedProject != null) model.openSavedProject(this, savedProject);
-            else handleLaunchIntent(getIntent(), state == null);
+            else handleLaunchIntent(getIntent());
         }
     }
 
@@ -527,16 +532,26 @@ public final class WorkspaceActivity extends MintActivity {
         });
     }
 
-    private void handleLaunchIntent(@Nullable Intent intent, boolean newActivity) {
+    private void handleLaunchIntent(@Nullable Intent intent) {
         if (intent == null || intent.getAction() == null) return;
         switch (intent.getAction()) {
             case Intent.ACTION_VIEW:
-            case ACTION_CLONE:
+            case ACTION_CREATE:
                 Uri uri = intent.getData();
                 if (uri == null) uri = IntentCompat.getParcelableExtra(intent, EXTRA_INPUT, Uri.class);
                 if (uri == null) return;
-                if (ACTION_CLONE.equals(intent.getAction())) model.openClone(this, uri);
-                else open(uri, null);
+                if (!ACTION_CREATE.equals(intent.getAction())) {
+                    open(uri, null);
+                    break;
+                }
+                final String architecture = intent.getStringExtra(EXTRA_ARCHITECTURE);
+                model.create(this, uri, intent.getStringExtra(EXTRA_NAME), architecture == null ? null : new RawImportConfig(
+                        architecture, intent.getLongExtra(EXTRA_BASE, 0), intent.getLongExtra(EXTRA_ENTRY, 0)));
+                break;
+            case ACTION_PROJECT_FILE:
+                final String file = intent.getStringExtra(EXTRA_NAME);
+                if (file != null && ProjectFiles.isProjectName(file) && file.equals(new java.io.File(file).getName()))
+                    model.openProjectFile(this, new java.io.File(Projects.folder, file));
                 break;
             case ACTION_PROJECT:
                 String id = intent.getStringExtra(EXTRA_ID);
@@ -544,9 +559,6 @@ public final class WorkspaceActivity extends MintActivity {
                 break;
             case ACTION_LEARN:
                 if (lesson != null) model.openLesson(this, lesson.id, lesson.asset);
-                break;
-            case ACTION_IMPORT_OPTIONS:
-                if (newActivity) pickFile();
                 break;
             default:
                 break;
@@ -562,7 +574,54 @@ public final class WorkspaceActivity extends MintActivity {
     @Override
     protected void onStop() {
         main.removeCallbacks(progressPoll);
+        if (!isChangingConfigurations()) saveProject(false);
         super.onStop();
+    }
+
+    /** Writes the changes into the project file. When the user {@code asked}, it always answers. */
+    void saveProject(boolean asked) {
+        final String id = model.openedProjectId();
+        if (session == null || id == null) return;
+        if (ProjectStore.isLessonProject(id)) {
+            if (asked) showProjectError(getString(R.string.project_lesson));
+        } else if (Projects.allowed(this)) {
+            Projects.save(model.storage(), id, (file, failure) -> {
+                if (isDestroyed() || !id.equals(model.openedProjectId())) return;
+                final String message = failure == null ? getString(R.string.project_saved, Projects.path(file))
+                        : getString(R.string.project_save_failed, Projects.failure(id));
+                final boolean news = !message.equals(model.projectFileMessage);
+                model.projectFileMessage = message;
+                if (asked || news) screen.log(message);
+                if (asked || news && failure != null) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+            });
+        } else if (asked) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_REQUEST);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, @NonNull String[] permissions, @NonNull int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != STORAGE_REQUEST) return;
+        if (Projects.allowed(this)) saveProject(true);
+        else showProjectError(getString(R.string.project_folder_denied));
+    }
+
+    /** Gives the project with its analysis to another app. */
+    void shareProject() {
+        final String id = model.openedProjectId();
+        if (session == null || id == null) return;
+        if (ProjectStore.isLessonProject(id)) {
+            showProjectError(getString(R.string.project_lesson));
+            return;
+        }
+        busy(true);
+        Projects.share(model.storage(), id, null, (uri, failure) -> {
+            if (isDestroyed()) return;
+            busy(false);
+            if (failure == null) Projects.send(this, uri);
+            else showProjectError(getString(R.string.project_save_failed, ProjectTransfer.saveMessage(this, failure)));
+        });
     }
 
     @Override
@@ -790,6 +849,14 @@ public final class WorkspaceActivity extends MintActivity {
 
     // ------------------------------------------------------------------ opening
 
+    /** Nothing is open, so the way back to the projects is the useful one. */
+    private void showOpenFailure(@NonNull String reason) {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.project_open_failed)
+                .setMessage(reason.contains(UNKNOWN_FORMAT) ? getString(R.string.project_unknown_format) : reason)
+                .setPositiveButton(R.string.project_back_to_list, (dialog, button) -> returnToWelcome(false))
+                .setNegativeButton(R.string.project_stay, null).show();
+    }
+
     void pickFile() {
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_import_title)
                 .setItems(new String[]{getString(R.string.ws_import_auto), getString(R.string.ws_import_raw), getString(R.string.ws_import_archive), getString(R.string.ws_import_macho)},(d,which) -> {
@@ -807,8 +874,7 @@ public final class WorkspaceActivity extends MintActivity {
         try { architectures = MintSession.rawArchitectures(); RawImportConfig.installArchitectures(architectures); }
         catch (RuntimeException | LinkageError error) { showProjectError(getString(R.string.ws_decoder_error, error.getMessage())); return; }
         final String[] labels = new String[architectures.length];
-        for (int i = 0; i < labels.length; ++i) labels[i] = architectures[i].name + " — " + (architectures[i].pointerSize * 8) + "-bit" +
-                (architectures[i].numericId >= 128 ? (architectures[i].hasLifter?" (plugin decoder + semantic lifter)":" (plugin decoder; no lifter)") : "");
+        for (int i = 0; i < labels.length; ++i) labels[i] = NewProjectDialog.label(architectures[i]);
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_raw_arch)
                 .setItems(labels,(d,which) -> {
                     LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
@@ -907,6 +973,7 @@ public final class WorkspaceActivity extends MintActivity {
         screen.log(session.warnings());
         screen.open(session, program);
         loadSupport(session);
+        saveProject(false);
     }
 
     /**
@@ -1966,6 +2033,7 @@ public final class WorkspaceActivity extends MintActivity {
         else if(which==27)confirmDiscardDerivedCache();
         else if(which==28)showSuggestedLayouts();
         else if(which==29)chooseLook();
+        else if(which==30)shareProject();
     }
 
     // The derived cache is the only state thrown away here, and a full analysis
@@ -2047,6 +2115,7 @@ public final class WorkspaceActivity extends MintActivity {
         worker.execute(()->{
             String result;try {
                 java.io.File input=ProjectStore.importBinary(this,uri,new java.util.concurrent.atomic.AtomicBoolean(false),raw);
+                ProjectStore.nameWhenNew(this,input,WorkspaceViewModel.displayName(this,uri),raw);
                 String project=new java.io.File(input.getParentFile(),"program.mint").getAbsolutePath();
                 result=raw!=null && raw.machOSlice?active.openComparisonMachO(input.getAbsolutePath(),project):active.openComparison(input.getAbsolutePath(),project,raw!=null);
             }catch(Exception e){result=e.getMessage();}
@@ -2882,7 +2951,7 @@ public final class WorkspaceActivity extends MintActivity {
                         startActivityForResult(intent, PSEUDO_C_EXPORT_REQUEST);
                     } catch (android.content.ActivityNotFoundException e) {
                         model.pendingPseudoCExport = null;
-                        showProjectError(getString(R.string.welcome_no_picker));
+                        showProjectError(getString(R.string.projects_no_picker));
                     }
                 });
             } catch (RuntimeException e) {

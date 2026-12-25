@@ -24,7 +24,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 /** The help of the look with the windows of Ghidra. {@link WorkspaceHelpTest} is about that of the tabs. */
 public final class GhidraHelpTest {
-    private static final int TOPICS = 25;
+    private static final int TOPICS = 26;
 
     @Test
     public void everyTopicIsReachableOnce() {

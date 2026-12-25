@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 /** In-app guide. Mock displays are explanatory text, not captured app data. */
 final class WorkspaceHelp {
     static final int[][] GROUPS = {
-            {0, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
+            {0, 20, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
             {10, 11, 12, 13, 14}, {15, 16, 17, 18}
     };
     private static final int[] GROUP_TITLES = {
@@ -47,7 +47,7 @@ final class WorkspaceHelp {
     private static final int FROM_GHIDRA = 20;
     /** The topics for the look with the windows of Ghidra: the same ones, and those from {@link #FROM_GHIDRA} on. */
     static final int[][] GHIDRA_GROUPS = {
-            {0, 24, FROM_GHIDRA, 19}, {1, 21, 2, 4, 5, 3, 6, 23, 7, 8, 15, 22, 9},
+            {0, 25, 24, FROM_GHIDRA, 19}, {1, 21, 2, 4, 5, 3, 6, 23, 7, 8, 15, 22, 9},
             {10, 11, 12, 13, 14}, {16, 17, 18}
     };
     /** The topic that explains each window of that look, by the numbers of {@link Pane}. */

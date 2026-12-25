@@ -226,6 +226,64 @@ never overwrites a live project. Archive write streams into the caller's
 destination, so the caller stages through a temporary file; a full destination
 propagates and leaves the project files untouched.
 
+### Project files in Documents/Mint
+
+`ProjectFiles` keeps one file for each project in a folder that the user sees. The
+private directory stays authoritative; the file is a derived copy of it, written as a
+whole. Its format is version 2 of the archive: the manifest is always the first member
+and additionally names the source file, the container format, the architecture and the
+time, so `ProjectArchive.peek` can describe a file for the list without reading the
+rest. The optional member `analysis.mint` is `program.mint.analysis` byte for byte.
+Version 1 is unchanged and is what **Back up complete project** writes, because Mint
+0.9 reads only that. An unknown version is refused as such, not as damage.
+
+**Writing.** `ProjectFiles.save` opens all members first and keeps them open. The
+engine replaces its files by a rename, so an edit during the write cannot mix two
+states: the file has the state from the beginning of the write, and the project stays
+marked as changed. The archive goes to `mint-<uuid>.mintproj.part` in the same folder,
+is synced, and takes the name of the project by `ATOMIC_MOVE`. All writes of the
+process run one after another on one thread (`Projects`), apart from the lifetime of
+an activity.
+
+**The link.** `project.link` in the private directory holds the file name, its size and
+time, the hashes of the binary and the Program in it, and the sizes and times of the
+private files that went into it. It is replaced by a rename after the file. Comparing
+it with what is there gives the state:
+
+| State | Condition | Next save | Next open |
+| --- | --- | --- | --- |
+| `NEW` | no link | a new file | private directory |
+| `SAVED` | the file is as described, the private files too | nothing | private directory |
+| `BEHIND` | the file is as described, the private files changed | replaces the file | private directory |
+| `REPLACED` | the file has the same binary with other edits, `program.mint` still has the hash of the link | nothing | the file becomes the project, the private directory goes |
+| `NONE` | the file is gone or holds another binary, or both sides changed | a new file under a free name | private directory |
+
+A file that was only renamed is found by size, time and hashes, and the link follows
+it. Mint therefore never replaces a version that it did not write, and a conflict ends
+in two files instead of a merge.
+
+| Death at | What stays | What the next launch does |
+| --- | --- | --- |
+| while the `.part` is written | the earlier file; a `.part` | the list removes the `.part` and writes the file again |
+| after the rename, before the link | the new file; the old link | the file has the hash of `program.mint`, so the link is renewed and the next save replaces the file |
+| after the link | the new file | nothing |
+
+**Reading.** A file of the folder goes through the same restore as an archive: allowed
+names, bounds, hashes, end records, native validation, atomic publication. The analysis
+is staged under its own bounds and moved to `program.mint.analysis`. It is as untrusted
+as any derived cache: `AnalysisCache::load` checks it and `restoreAnalysisCache` compares
+the dependency identity, so an analysis of another build, input or overlay is a miss and
+the program is analysed again (section 3).
+
+**Android.** Since API 30 an app reads and writes its own files in `Documents` without a
+permission. It cannot see files of other apps or of an earlier installation, so those
+are opened through the document picker. On API 26 to 29 `WRITE_EXTERNAL_STORAGE` is
+needed; without it the projects stay private and sharing goes through
+`cache/shared-projects`.
+
+Tests: `ProjectFilesTest`, `ProjectListTest` and `ProjectArchiveTest` on the JVM;
+`ProjectFilesDeviceTest` for the shared storage of a device.
+
 ### Interrupted transfers
 
 A backup or a restore can stop at any point: Mint's process is killed, the
@@ -382,13 +440,13 @@ Limits:
 
 ### What the entry names may be
 
-An archive entry is accepted under its **exact** name. The five names Mint writes
+An archive entry is accepted under its **exact** name. The six names Mint writes
 are the whole vocabulary, and a name is either one of them or the entry is
 refused — it is never resolved and repaired first:
 
 | Form | Outcome | Reason |
 | --- | --- | --- |
-| `input.bin` and the other four | accepted | written by Mint |
+| `input.bin` and the other five | accepted; `analysis.mint` only in version 2 | written by Mint |
 | `../escape`, `../../escape` | refused | traversal; the file would land outside the stage |
 | `/absolute/input.bin` | refused | absolute; the stage is not consulted |
 | `sub/input.bin` | refused | nested; the archive has no directory layout |
@@ -421,7 +479,8 @@ Three limits, in the order they apply:
 
 1. **Declared ceiling** — the size in the local header is compared to the
    per-entry limit (`manifest.mint` 16 KiB, `input.bin` 512 MiB,
-   `program.mint` 16 MiB, `debug.metadata` 256 B, `external-debug.bin` 128 MiB)
+   `program.mint` 16 MiB, `analysis.mint` 128 MiB, `debug.metadata` 256 B,
+   `external-debug.bin` 128 MiB)
    *before* the first inflated byte, so a bomb costs nothing to refuse.
 2. **Streaming ceiling** — the bytes actually inflated are counted and the read
    stops at the limit. This is the guard that bounds work: it holds even when the

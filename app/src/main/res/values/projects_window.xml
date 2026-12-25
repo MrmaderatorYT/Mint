@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- True when the actions stand beside the list and a row has room for the button that shares. -->
+    <bool name="projects_wide">false</bool>
+    <dimen name="projects_panel">0dp</dimen>
+    <dimen name="project_row">72dp</dimen>
+</resources>

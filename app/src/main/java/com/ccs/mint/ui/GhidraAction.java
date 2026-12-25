@@ -18,6 +18,8 @@ import java.util.List;
 enum GhidraAction {
     IMPORT_FILE(R.string.menu_import_file, KEYCODE_I, 0),
     LOAD_DEBUG(R.string.menu_load_debug),
+    SAVE_PROJECT(R.string.menu_save_project, KEYCODE_S, META_CTRL_ON),
+    SHARE_PROJECT(R.string.menu_share_project),
     EXPORT_PROGRAM(R.string.menu_export_program, KEYCODE_O, 0),
     EXPORT_C(R.string.menu_export_c),
     ARCHIVE_PROJECT(R.string.menu_archive_project),
@@ -95,7 +97,7 @@ enum GhidraAction {
 
     /** The menu bar from left to right. A line separates the groups of a menu. */
     enum Menu {
-        FILE(R.string.menu_file, new GhidraAction[][]{{IMPORT_FILE, LOAD_DEBUG}, {EXPORT_PROGRAM, EXPORT_C},
+        FILE(R.string.menu_file, new GhidraAction[][]{{IMPORT_FILE, LOAD_DEBUG}, {SAVE_PROJECT, SHARE_PROJECT}, {EXPORT_PROGRAM, EXPORT_C},
                 {ARCHIVE_PROJECT, RESTORE_PROJECT}, {CLOSE_PROGRAM}}),
         EDIT(R.string.ws_group_edit, new GhidraAction[][]{{UNDO, REDO}, {EDIT_LABEL, SET_COMMENT, BOOKMARK},
                 {CREATE_FUNCTION, EDIT_SIGNATURE, DATA_TYPE}, {PATCH_INSTRUCTION, PATCH_BYTES},

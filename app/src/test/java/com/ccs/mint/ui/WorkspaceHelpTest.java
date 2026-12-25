@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public final class WorkspaceHelpTest {
     @Test public void everyHelpTopicIsReachableOnce() {
-        boolean[] seen = new boolean[20];
+        boolean[] seen = new boolean[21];
         for (int[] group : WorkspaceHelp.GROUPS) {
             assertTrue(group.length > 0);
             for (int topic : group) {

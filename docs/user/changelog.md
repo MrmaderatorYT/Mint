@@ -11,10 +11,21 @@ repository README as it stood, `update_0_4.md`, the
 [0.6 baseline report](../../quality/releases/0.6-preview/report.md) and the
 [known-issues register](../production/known-issues.md). Dates are tag dates.
 
-## Unreleased
+## 0.10 Preview — not released yet
 
-Towards 1.0, in progress — nothing here is released:
+The development tree has this version number (`versionCode` 10). There is no tag
+and no published build of it.
 
+- The start screen is a list of projects. **New project** makes one for a program and asks for its name; a program can
+  have several. **Open file** opens a program or a project file. The list shows format, processor, size and state, and it
+  searches, sorts, renames, copies, shares and deletes. See [Projects and their files](projects.md).
+- Every project has a file of its own, `Documents/Mint/<name>.mintproj`, with the program, the edits and the finished
+  analysis. Mint writes it after the analysis and when you leave the program. The project opens from it without a new
+  analysis, also on another device with the same version of Mint. Projects of 0.9 get their files when the list is shown
+  for the first time. 0.9 cannot open these files; **Back up complete project** still writes a file that it can.
+- The workspace can share the project too: **Workspace tools → Project & files → Share project** in the tabs, **File →
+  Share Project…** in the Ghidra-style windows, which also have **Save Project** (`Ctrl+S`).
+- Raw code: the dialog names what is wrong with an address, next to the field.
 - Recovered C is compared with its source for AArch64 and x86-64 at five
   optimization levels. This fixed wrong output for `tbz` targets, `imul` flags,
   16-byte stack stores, SSE comparisons, float locals and loops that start at
@@ -217,7 +228,7 @@ Tag `0.2-preview`.
 
 ## Version and build identity
 
-`versionName` is `0.9 Preview`, `versionCode` 9, application id `com.ccs.mint`,
+`versionName` is `0.10 Preview`, `versionCode` 10, application id `com.ccs.mint`,
 minimum API 26. Artifacts embed the source revision in
 `META-INF/version-control-info.textproto`; the 0.9-preview artifact carries the
 `0.9-preview` tag commit.

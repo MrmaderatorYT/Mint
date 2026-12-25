@@ -13,6 +13,8 @@
     <string name="menu_help">Help</string>
     <string name="menu_import_file">Import File…</string>
     <string name="menu_load_debug">Load PDB or DWARF File…</string>
+    <string name="menu_save_project">Save Project</string>
+    <string name="menu_share_project">Share Project…</string>
     <string name="menu_export_program">Export Program…</string>
     <string name="menu_export_c">Export Function to C…</string>
     <string name="menu_archive_project">Archive Current Project…</string>

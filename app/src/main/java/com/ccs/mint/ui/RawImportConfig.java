@@ -41,6 +41,22 @@ public final class RawImportConfig {
         }
         registered = Collections.unmodifiableMap(next);
     }
+    enum AddressProblem { NOT_HEXADECIMAL, BELOW_BASE, NOT_ALIGNED, TOO_LARGE }
+
+    /** An address that cannot be used, with what a screen needs to say it in the words of the user. */
+    static final class BadAddress extends IllegalArgumentException {
+        final AddressProblem problem;
+        final boolean base;
+        final int alignment;
+
+        private BadAddress(AddressProblem problem, boolean base, int alignment, String message) {
+            super(message);
+            this.problem = problem;
+            this.base = base;
+            this.alignment = alignment;
+        }
+    }
+
     public final String architecture;
     public final long baseAddress;
     public final long entryAddress;
@@ -67,13 +83,15 @@ public final class RawImportConfig {
         if(slice && (!normalized.equals("aarch64") && !normalized.equals("x86-64") && !normalized.equals("x86-32") && !normalized.equals("arm") || baseAddress!=0 || entryAddress!=0))throw new IllegalArgumentException("Mach-O slice selection requires a supported CPU and container-provided addresses");
         long canonicalEntry = descriptor.thumbAddressTag ? entryAddress & ~1L : entryAddress;
         if (Long.compareUnsigned(canonicalEntry, baseAddress) < 0) {
-            throw new IllegalArgumentException("Entry address must be at or above the base address");
+            throw new BadAddress(AddressProblem.BELOW_BASE, false, 0, "Entry address must be at or above the base address");
         }
         int alignment = descriptor.thumbAddressTag && (entryAddress & 1) != 0 ? 2 : descriptor.instructionAlignment;
-        if ((canonicalEntry & (alignment - 1L)) != 0 || (descriptor.thumbAddressTag && (baseAddress & 1) != 0))
-            throw new IllegalArgumentException("Entry address must align to " + alignment + " bytes (ARM mappings also require an even base)");
+        boolean entryAligned = (canonicalEntry & (alignment - 1L)) == 0;
+        if (!entryAligned || (descriptor.thumbAddressTag && (baseAddress & 1) != 0))
+            throw new BadAddress(AddressProblem.NOT_ALIGNED, entryAligned, entryAligned ? 2 : alignment,
+                    "Entry address must align to " + alignment + " bytes (ARM mappings also require an even base)");
         if(descriptor.pointerSize == 4 && (Long.compareUnsigned(baseAddress,0xffffffffL)>0 || Long.compareUnsigned(entryAddress,0xffffffffL)>0))
-            throw new IllegalArgumentException("32-bit decoder requires 32-bit addresses");
+            throw new BadAddress(AddressProblem.TOO_LARGE, Long.compareUnsigned(baseAddress,0xffffffffL)>0, 0, "32-bit decoder requires 32-bit addresses");
         this.architecture = (slice?"macho:":"")+normalized+(big?":be":"");this.machOSlice=slice;this.bigEndian=big;
         this.baseAddress = baseAddress;
         this.entryAddress = entryAddress;
@@ -94,13 +112,9 @@ public final class RawImportConfig {
         String digits = text.trim();
         if (digits.startsWith("0x") || digits.startsWith("0X")) digits = digits.substring(2);
         if (digits.isEmpty() || digits.length() > 16 || !digits.matches("[0-9a-fA-F]+")) {
-            throw new IllegalArgumentException(label + " address must be a 64-bit hexadecimal value");
+            throw new BadAddress(AddressProblem.NOT_HEXADECIMAL, label.equals("Base"), 0, label + " address must be a 64-bit hexadecimal value");
         }
-        try {
-            return Long.parseUnsignedLong(digits, 16);
-        } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException(label + " address must be a 64-bit hexadecimal value", exception);
-        }
+        return Long.parseUnsignedLong(digits, 16);
     }
 
     /** Stable identity fragment keeps alternate mappings of identical bytes separate. */

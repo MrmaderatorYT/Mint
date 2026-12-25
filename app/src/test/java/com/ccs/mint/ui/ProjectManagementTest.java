@@ -60,6 +60,49 @@ public class ProjectManagementTest {
         assertFalse(new File(clone.getParentFile(), "program.mint").exists());
     }
 
+    @Test public void aNewProjectOfTheSameFileStartsWithoutTheEditsOfTheOthers() throws Exception {
+        File root = folder.newFolder("projects");
+        byte[] original = {3, 1, 4};
+        ProjectStore.InputSource data = () -> new ByteArrayInputStream(original);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        File first = ProjectStore.copyAnother(root, data, cancelled, "");
+        assertFalse(ProjectStore.isStarted(first.getParentFile()));
+        // Nobody opened it yet, so it is as good as a new one.
+        assertEquals(first, ProjectStore.copyAnother(root, data, cancelled, ""));
+        Path edits = Files.write(first.getParentFile().toPath().resolve("program.mint"), new byte[]{5});
+        Files.setLastModifiedTime(edits, FileTime.fromMillis(10000));
+
+        File second = ProjectStore.copyAnother(root, data, cancelled, "");
+        assertNotEquals(first, second);
+        assertArrayEquals(original, Files.readAllBytes(second.toPath()));
+        assertFalse(ProjectStore.isStarted(second.getParentFile()));
+        File mapped = ProjectStore.copyAnother(root, data, cancelled, "-raw-x86-64-0-0");
+        assertTrue(mapped.getParentFile().getName().endsWith("-raw-x86-64-0-0"));
+        assertEquals(4, root.listFiles().length + 1);
+        assertArrayEquals(new byte[]{5}, Files.readAllBytes(edits));
+    }
+
+    @Test public void openingAFileGoesOnWithItsProjectOfTheLatestEdits() throws Exception {
+        File root = folder.newFolder("projects");
+        byte[] original = {3, 1, 4};
+        ProjectStore.InputSource data = () -> new ByteArrayInputStream(original);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        File first = ProjectStore.copyInput(root, data, cancelled, null, "");
+        Path edits = Files.write(first.getParentFile().toPath().resolve("program.mint"), new byte[]{5});
+        Files.setLastModifiedTime(edits, FileTime.fromMillis(10000));
+        // A project from a file has the bytes under a name of its own.
+        Path restored = Files.createDirectory(root.toPath().resolve(first.getParentFile().getName() + "-restored-1"));
+        Files.write(restored.resolve("input.bin"), original);
+        Path later = Files.write(restored.resolve("program.mint"), new byte[]{6});
+        Files.setLastModifiedTime(later, FileTime.fromMillis(20000));
+        assertEquals(restored.resolve("input.bin").toFile().getCanonicalFile(), ProjectStore.copyInput(root, data, cancelled, null, ""));
+        Files.setLastModifiedTime(edits, FileTime.fromMillis(30000));
+        assertEquals(first, ProjectStore.copyInput(root, data, cancelled, null, ""));
+        // Another mapping of the same bytes is another program.
+        assertTrue(ProjectStore.copyInput(root, data, cancelled, null, "-raw-arm-0-0").getParentFile().getName().endsWith("-raw-arm-0-0"));
+        assertEquals("nothing is left of the copies", 3, root.listFiles().length);
+    }
+
     @Test public void deletionWaitsForEveryWorkspaceAndKeepsOtherProjectsAndReferences() throws Exception {
         File root = folder.newFolder("projects");
         Path active = Files.createDirectory(root.toPath().resolve("active"));

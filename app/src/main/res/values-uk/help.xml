@@ -29,9 +29,10 @@
         <item>Як користуватися debugger?</item>
         <item>Як працюють native-плагіни?</item>
         <item>Як імпортувати raw AArch64?</item>
+        <item>@string/help_projects</item>
     </string-array>
     <string-array name="help_bodies">
-        <item>Натисніть Open і виберіть ELF, PE, Mach-O, APK або задайте raw mapping. Або натисніть Open the bundled example. Дочекайтеся аналізу й виберіть функцію у Functions. Вкладки внизу перемикають перегляди. Довге натискання на функцію або рядок відкриває редагування.</item>
+        <item>На стартовому екрані натисніть «Новий проєкт» або «Відкрити файл» і виберіть файл ELF, PE, Mach-O чи APK, або відкрийте приклад у розділі «Навчання». Дочекайтеся аналізу й виберіть функцію у Functions. Вкладки внизу перемикають перегляди. Довге натискання на функцію або рядок відкриває редагування.</item>
         <item>Functions містить знайдені точки входу функцій. Фільтруйте за назвою або адресою та натисніть рядок, щоб відкрити функцію. Чипи над вмістом зберігають відкриті функції: натисніть чип для перемикання або кнопку закриття для повернення до програми.</item>
         <item>Disasm показує декодовані машинні інструкції та байти. Виберіть функцію для її лістингу або переглядайте програму без вибраної функції. Натисніть розпізнану адресу для переходу; довге натискання відкриває редагування рядка.</item>
         <item>IR — проміжне представлення Mint: вибрану функцію перетворено на операції з регістрами, тимчасовими значеннями й пам’яттю. Без вибраної функції показується звіт про покриття всієї програми. Блоки показують наступників керування. Непідтримані інструкції залишаються явними intrinsic.</item>
@@ -45,15 +46,16 @@
         <item>Розкрийте Edit в інструментах. Edit current address змінює підтримані анотації, типи, рішення код/дані або байти. Undo edit і Redo edit переміщуються історією сесії. Assemble patch at current address показує та застосовує підтриманий асемблер. Edit local variables називає або типізує перевірені локальні змінні. Suggested structure layouts показує поля, до яких код звертається через вказівник; прийміть структуру, щоб бачити поля за назвами.</item>
         <item>Розкрийте Analyze в інструментах. Memory blocks показує діапазони та порядок байтів; Navigate to block переходить до сегмента. Data Type Manager редагує типи. Function provenance пояснює походження функції. C++ RTTI / vtables і DWARF / source information показують метадані. Interprocedural prototype constraints і Function ABI storage показують свідчення про виклики та розміщення. Import external / split DWARF імпортує відповідні debug-дані.</item>
         <item>Розкрийте Automate &amp; debug. Lua script editor відкриває редактор скриптів; Open Lua script імпортує скрипт. External debugger підключається до наявного RSP або DAP backend. Native plugins відкриває команди довірених та ізольованих плагінів. Скрипти типово лише читають дані; права плагіна залежать від режиму.</item>
-        <item>Розкрийте Project &amp; files. Reanalyze повторює пошук коду. Export patched copy записує новий бінарний файл. Compare another binary / version tracking відкриває порівняння. Back up complete project експортує input і Program; Restore project archive створює незалежний проєкт.</item>
+        <item>Розкрийте Project &amp; files. Reanalyze повторює пошук коду. Export patched copy записує новий бінарний файл. Compare another binary / version tracking відкриває порівняння. «Поділитися проєктом» надсилає файл проєкту з Documents/Mint разом зі збереженим аналізом. Back up complete project експортує input і Program без нього; Restore project archive створює незалежний проєкт.</item>
         <item>Відкрийте інструменти → Analyze → Data Type Manager. View definitions показує типи; Add or replace definition зберігає опис; Remove definition видаляє його. Exportable GNU C11 type header показує оголошення. Import type / signature library імпортує відповідну бібліотеку; View imported signatures показує її вміст.</item>
         <item>Відкрийте інструменти → Project &amp; files → Compare another binary / version tracking. Open comparison binary створює окремий проєкт порівняння; Function-level diff показує кандидатів. Confirm function pair записує ваш вибір; Confirmed pairs його перелічує. Preview annotation transfer показує перенесення; Apply transfer записує анотації до проєкту порівняння. Save і Load confirmed pairs зберігають ці рішення.</item>
         <item>Відкрийте інструменти → Automate &amp; debug → External debugger. Connect debugger обирає RSP або DAP; Status показує стан; Attach LLDB DAP to PID приєднує наявний процес. Read registers і Read 256 bytes читають дані. Set / Remove mapped breakpoint, Step, Continue, Interrupt і Wait керують виконанням. Threads показує ідентифікатори процесу й потоку, наприклад p1.2 та p2.2, якщо сервер їх підтримує; оберіть рядок для роботи саме з цією парою. При зміні процесу зіставлення адрес і опис регістрів очищаються, їх потрібно задати знову. Stack frames і Loaded modules показують runtime-стан. Map current binary to runtime base задає явне перетворення адрес; Go to mapped PC переходить до PC. Read RSP register layout отримує опис регістрів; Clear address mapping і Disconnect очищають стан сесії.</item>
         <item>Відкрийте інструменти → Automate &amp; debug → Native plugins. Load trusted .so plugin завантажує native-код із повними правами застосунку; List commands показує команди; Run plugin command запускає команду з необов’язковими API-змінами. Run isolated plugin command використовує окремий ізольований Android-процес на підтриманих пристроях із read-only input і без поточних змін проєкту.</item>
-        <item>Натисніть Open → Raw binary → AArch64. Введіть шістнадцяткові base та entry, за потреби увімкніть Big-endian data і натисніть Choose file. Mint зберігає вибране зіставлення разом із проєктом. Для інших raw-архітектур наразі доступні little-endian дані.</item>
+        <item>На стартовому екрані натисніть «Новий проєкт» і виберіть файл. Виберіть тип файла «Сирий код без формату» і процесор AArch64. Введіть шістнадцяткові адреси: першого байта і тієї, з якої починається код. За потреби ввімкніть «Дані в порядку big-endian» і натисніть «Створити». У відкритій програмі: Open → Raw binary. Mint зберігає вибране зіставлення разом із проєктом. Для інших raw-архітектур наразі доступні little-endian дані.</item>
+        <item>@string/help_projects_body</item>
     </string-array>
     <string-array name="help_examples">
-        <item>"Open → вибрати файл → Functions\n00001000  example    3 insn\nDisasm | IR | Pseudo-C | CFG"</item>
+        <item>"Новий проєкт → вибрати файл → Створити\nFunctions\n00001000  example    3 insn\nDisasm | IR | Pseudo-C | CFG"</item>
         <item>"Functions\n00001000  add_numbers    3 insn\n00001020  check_value   7 insn"</item>
         <item>"00001000  20 00 80 d2   mov x0, #1\n00001004  c0 03 5f d6   ret"</item>
         <item>"block 0 [0x1000..0x1008)\n  0x1000: x0 = copy 1:8\n  0x1004: return x30"</item>
@@ -67,12 +69,13 @@
         <item>"Workspace tools → Edit\n  Edit current address\n  Undo edit / Redo edit\n  Assemble patch at current address\n  Edit local variables\n  Suggested structure layouts"</item>
         <item>"Workspace tools → Analyze\n  Memory blocks\n  Data Type Manager\n  C++ RTTI / vtables\n  DWARF / source information\n  Function ABI storage"</item>
         <item>"Workspace tools → Automate &amp; debug\n  Lua script editor\n  Open Lua script\n  External debugger\n  Native plugins"</item>
-        <item>"Workspace tools → Project &amp; files\n  Reanalyze\n  Export patched copy\n  Compare another binary\n  Back up / Restore project"</item>
+        <item>"Workspace tools → Project &amp; files\n  Reanalyze\n  Export patched copy\n  Compare another binary\n  Поділитися проєктом\n  Back up / Restore project"</item>
         <item>"Packet=struct{length:u32;flags:u32}\n\nstruct Packet {\n  uint32_t length;\n  uint32_t flags;\n};"</item>
         <item>"Початкова функція    Порівняння\n0x1000 parse   →    0x2200 parse\nConfirm → Preview → Apply"</item>
         <item>"Image base 0x1000 → runtime 0x70001000\nThreads: 1\nPC: 0x70001020"</item>
         <item>"Native plugins\n  Load trusted .so plugin\n  List commands\n  Run plugin command\n  Run isolated plugin command"</item>
-        <item>"Raw memory mapping\nBase:  0x1000\nEntry: 0x1000\n[x] Big-endian data"</item>
+        <item>"Тип файла:  Сирий код без формату\nПроцесор:   AArch64\nАдреса першого байта:            0x1000\nАдреса, з якої починається код:  0x1000\n[x] Дані в порядку big-endian"</item>
+        <item>@string/help_projects_example</item>
     </string-array>
     <string-array name="help_explanations">
         <item>Це умовний приклад. Ім’я, адреса та кількість інструкцій залежать від вашого бінарного файлу.</item>
@@ -94,7 +97,8 @@
         <item>Пара й адреси умовні. Перевірте відповідність і preview перед застосуванням; недоведені збіги не дозволяють перенесення.</item>
         <item>Перед операціями з адресами явно зіставте той самий бінарний файл. Можливості backend відрізняються; переносний RSP stack unwinding недоступний.</item>
         <item>Довірені плагіни мають доступ до дозволів застосунку. Ізольовані команди виконуються окремим обмеженим шляхом і отримують лише вибрані дані.</item>
-        <item>Base — адреса розміщення байтів; entry — перша інструкція для аналізу. Прапорець обирає порядок байтів даних; байти інструкцій AArch64 залишаються little-endian.</item>
+        <item>Перша адреса — це адреса першого байта файла, друга — перша інструкція для аналізу. Прапорець обирає порядок байтів даних; байти інструкцій AArch64 залишаються little-endian.</item>
+        <item>@string/help_projects_explanation</item>
     </string-array>
     <string name="help_expanded">Розгорнуто</string>
     <string name="help_collapsed">Згорнуто</string>

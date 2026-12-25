@@ -45,6 +45,7 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceOpeningUiTest {
     @Rule public final LookRule look = new LookRule(WorkspaceLook.TABS);
+    @Rule public final ProjectFolderRule folder = new ProjectFolderRule();
 
     @Test public void luaEditsRequireOptInAndStopCancelsTheQueuedRun() throws Exception {
         try (Fixture fixture = new Fixture();
@@ -197,15 +198,14 @@ public final class WorkspaceOpeningUiTest {
             try {
                 scenario.onActivity(activity -> fixture.open(activity, fixture.blocked));
                 fixture.awaitVisiblePhase(scenario);
-                welcome = instrumentation.addMonitor(WelcomeActivity.class.getName(), null, false);
+                // Only the call of the start window: it is about the projects of the user, and no test may touch them.
+                welcome = instrumentation.addMonitor(WelcomeActivity.class.getName(), null, true);
                 scenario.onActivity(activity -> {
                     assertFalse(activity.findViewById(R.id.content).isShown());
                     assertTrue(activity.findViewById(R.id.cancel_analysis).performClick());
                     assertTrue(activity.isFinishing());
                 });
-                var returned = instrumentation.waitForMonitorWithTimeout(welcome, 5_000);
-                assertNotNull("Cancel did not return to Welcome", returned);
-                instrumentation.runOnMainSync(returned::finish);
+                assertEquals("Cancel did not return to the projects", 1, welcome.getHits());
             } finally {
                 fixture.release.countDown();
                 if (welcome != null) instrumentation.removeMonitor(welcome);
@@ -326,6 +326,7 @@ public final class WorkspaceOpeningUiTest {
             release.countDown();
             assertTrue(welcome.edit().putString("beta_notice_seen", previousBetaNotice).commit());
             if (model != null) assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
+            ProjectFolderRule.await();
             for (String id : new String[]{original, blocked}) target.deleteSharedPreferences(prefix + "project-" + id);
             target.deleteSharedPreferences(prefix + "projects");
             try (Stream<Path> files = Files.walk(root)) {

@@ -13,6 +13,8 @@
     <string name="menu_help">Довідка</string>
     <string name="menu_import_file">Імпортувати файл…</string>
     <string name="menu_load_debug">Завантажити файл PDB або DWARF…</string>
+    <string name="menu_save_project">Зберегти проєкт</string>
+    <string name="menu_share_project">Поділитися проєктом…</string>
     <string name="menu_export_program">Експортувати програму…</string>
     <string name="menu_export_c">Експортувати функцію в C…</string>
     <string name="menu_archive_project">Архівувати поточний проєкт…</string>

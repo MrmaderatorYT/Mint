@@ -5,7 +5,7 @@ Entry point for the `docs/user/` tree. Engineering references live under
 source.
 
 Mint is an Android binary-analysis workspace for native binaries, currently a
-`0.9 Preview`. This tree describes what the shipped build does today, including
+`0.10 Preview`. This tree describes what the shipped build does today, including
 the parts that are partial, experimental or absent.
 
 ## Status markers
@@ -29,11 +29,12 @@ status, only the [support matrix](../production/support-matrix.json) counts.
 | [Installation and prerequisites](installation.md) | What to install, where data lives, how to upgrade | `documented, unverified here` |
 | [Quick start](quick-start.md) | One supported file from import to a first patch, Android and host | `mixed` |
 | [Tutorials](tutorials.md) | Four guided exercises: read, edit, back up, automate | `mixed` |
+| [Projects and their files](projects.md) | The start screen, what a project file in `Documents/Mint` holds, when it is written, how to give a project to somebody | `mixed` |
 | [Coming from Ghidra](from-ghidra.md) | The Ghidra-style windows: names, keys, what differs and what is missing | `mixed` |
 | [What each window shows](windows.md), [Що показує кожне вікно](windows-uk.md) | Every window in simple words: what it is, what it is for, how to read it; also IR, Memory Writes and Memory Map | `mixed` |
 | [How to read the support matrix](support-matrix.md) | Which cells are production, exactly, and why partial is not complete | `documented from the matrix` |
 | [Unknown and fallback behaviour](unknown-and-fallback.md) | What partial, unsupported, budget-exhausted, cancelled and error look like | `verified here` |
-| [Backup and recovery](backup-and-recovery.md) | What a `.mintproj` holds, what restore refuses, how recovery degrades | `documented, unverified here` |
+| [Backup and recovery](backup-and-recovery.md) | What a backup holds, what restore refuses, how recovery degrades | `documented, unverified here` |
 | [Patch limitations](patch-limitations.md) | File-backed-only patching, zero-fill, assembler bounds, export, patched-bytes vs. metadata boundary | `mixed` |
 | [Headless and SDK contracts](headless-and-sdk.md) | CLI grammar, exit codes, DSL, batch, merge, Lua, plugins | `mixed` |
 | [Known issues](known-issues.md) | Open findings, workarounds, gaps that are not defects | `restated` |

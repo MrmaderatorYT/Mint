@@ -60,6 +60,7 @@ public final class CodeNavigationDeviceTest {
     private static final String STORE = "*(uint64_t*)(object + 0x10) = ";
     private static final Uri CONTROL = Uri.parse("content://com.ccs.mint.test.faultcontrol");
     @Rule public final LookRule look = new LookRule(WorkspaceLook.TABS);
+    @Rule public final ProjectFolderRule folder = new ProjectFolderRule();
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
     private final String id = "navigation";
@@ -92,6 +93,7 @@ public final class CodeNavigationDeviceTest {
         } catch (SecurityException neverTaken) { /* The test failed before the folder was used. */ }
         if (sourceDocument != null) target.getContentResolver().call(CONTROL, "delete", sourceDocument, null);
         if (model != null) assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
+        ProjectFolderRule.await();
         target.deleteSharedPreferences(prefix + "project-" + id);
         target.deleteSharedPreferences(prefix + "projects");
         try (Stream<Path> files = Files.walk(root)) {

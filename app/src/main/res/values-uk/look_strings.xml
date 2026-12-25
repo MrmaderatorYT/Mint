@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="look_title">Вигляд робочого екрана</string>
-    <string name="look_current">Вигляд робочого екрана · %1$s</string>
+    <string name="look_current">Вигляд · %1$s</string>
     <string name="look_tabs">Вкладки Mint</string>
     <string name="look_tabs_views">Функції, Асемблер, Pseudo-C: по одній вкладці</string>
     <string name="look_ghidra">Вікна, як у Ghidra</string>

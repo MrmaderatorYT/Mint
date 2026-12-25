@@ -13,15 +13,17 @@ see is representative — not a best case.
 
 The workspace has two looks. **Mint tabs** is the default and shows one view at a
 time. **Ghidra-style windows** shows them side by side on a tablet and has the
-names, menus and keys of Ghidra. Choose one with **Workspace look** on the
-Welcome screen; [Coming from Ghidra](from-ghidra.md) describes the second one.
+names, menus and keys of Ghidra. Choose one with **Look** on the start screen;
+[Coming from Ghidra](from-ghidra.md) describes the second one.
 
-1. Open Mint. The Welcome screen offers **Open from device**, **Clone binary**,
-   **Learn**, **Saved projects**, **Import options**, **Language**,
-   **Workspace look** and the **?** help.
-2. Choose **Open from device**, pick `libmintdemo.so`, allow the file access the
-   system asks for. Mint copies the file into app-private storage and reopens the
-   existing project if the bytes were imported before.
+1. Open Mint. It starts with the list of your projects, which is empty at first.
+   On a phone **Learn**, **Look**, **Language** and **Help** are in the menu in
+   the upper right corner.
+2. Choose **New project**, pick `libmintdemo.so`, keep the proposed name and
+   choose **Create**. Mint copies the file, analyses it and writes the project
+   with the finished analysis to `Documents/Mint/libmintdemo.so.mintproj`. Next
+   time touch the project in the list: nothing is analysed again.
+   [Projects and their files](projects.md) explains the list and the files.
 3. The Functions pane lists the symbols the loader seeded. Tap one, or tap a
    Disasm row, to select a function. In the Ghidra-style windows they are in
    **Symbol Tree → Functions**.
@@ -50,7 +52,7 @@ The same views in the two looks:
 | Messages | **Log** | **Console** |
 | Search and address | **Workspace tools → Navigate** | menus **Search** and **Navigation** |
 | Edits | long press, **Workspace tools → Edit** | long press, menu **Edit** |
-| Export and backup | **Workspace tools → Project & files** | menu **File** |
+| Project file, export and backup | **Workspace tools → Project & files** | menu **File** |
 
 [What each window shows](windows.md) explains every one of them in simple words,
 also in [Ukrainian](windows-uk.md): what it is, what it is for and how to read it.
@@ -133,4 +135,5 @@ not silent handling.
 
 Interrupted work is recoverable: committed edits stay undoable for the session,
 and a failed save never replaces the live model. [Backup and recovery](backup-and-recovery.md)
-describes the durable copy.
+describes the durable copy, and [Projects and their files](projects.md) the file
+that you can give to somebody.

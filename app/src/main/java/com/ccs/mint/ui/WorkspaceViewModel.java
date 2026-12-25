@@ -38,7 +38,7 @@ public final class WorkspaceViewModel extends ViewModel {
 
     private enum OpenStage {
         WAITING(R.string.ws_phase_waiting), IMPORTING(R.string.ws_phase_importing),
-        CLONING(R.string.ws_phase_cloning), OPENING_LESSON(R.string.ws_phase_opening_lesson),
+        OPENING_LESSON(R.string.ws_phase_opening_lesson),
         READING_PROJECT(R.string.ws_phase_reading_project), RESTORING_ARCHIVE(R.string.ws_phase_restoring_archive),
         OPENING_IMAGE(R.string.ws_phase_opening_image), READING_PROGRAM(R.string.ws_phase_reading_program),
         ANALYZING(R.string.ws_phase_analyzing), PREPARING(R.string.ws_phase_preparing);
@@ -51,7 +51,10 @@ public final class WorkspaceViewModel extends ViewModel {
     private record PreparedProject(MintSession session, ProjectStore.Lease lease) {
         void close() {
             try { session.close(); }
-            finally { lease.close(); }
+            finally {
+                lease.close();
+                Projects.changed();
+            }
         }
     }
 
@@ -138,10 +141,13 @@ public final class WorkspaceViewModel extends ViewModel {
     // Held only while the document picker is open, including rotation.
     String pendingPseudoCExport;
     WorkspaceActivity.PatchReview pendingReviewedExport;
+    /** What was said last about the project file, so that every pause and every rotation does not say it again. */
+    @Nullable String projectFileMessage;
     private volatile String name;
     private volatile RawImportConfig rawConfig;
     private volatile java.io.File binaryFile;
     private SharedPreferences projectPreferences;
+    private Context storage;
 
     // Workspace navigation is state too. Keeping it here makes a recreated
     // Activity a new view over the same workspace, rather than a fresh browser.
@@ -238,27 +244,9 @@ public final class WorkspaceViewModel extends ViewModel {
                 .putLong("listing",listingAddress).putInt("pane",pane).apply();
     }
 
-    @Nullable
-    static String lastProjectId(Context context) {
-        try {
-            String path = context.getSharedPreferences("projects", Context.MODE_PRIVATE).getString("last", null);
-            if (path == null) return null;
-            return projectId(ProjectStore.requirePrivateInput(context, new File(path)));
-        } catch (IOException | ClassCastException ignored) {
-            return null;
-        }
-    }
-
-    @Nullable
-    static String lastProjectName(Context context) {
-        String id = lastProjectId(context);
-        if (id == null) return null;
-        try {
-            return projectPreferences(context, id).getString("name", null);
-        } catch (ClassCastException ignored) {
-            return null;
-        }
-    }
+    /** The application whose private storage the opened project is in. */
+    @Nullable @MainThread
+    Context storage() { return storage; }
 
     @Nullable
     String openedProjectId() {
@@ -267,39 +255,97 @@ public final class WorkspaceViewModel extends ViewModel {
     }
 
     void openSavedProject(Context context, String id) {
-        openInternal(context, OpenStage.READING_PROJECT, (application, cancel) -> {
-            File binary = ProjectStore.findProject(application, id);
-            SharedPreferences preferences = projectPreferences(application, id);
-            RawImportConfig config = ProjectStore.savedImportConfig(preferences, id);
-            return new OpenInput(binary, config, preferences.getString("name", "input.bin"), null, true);
+        openInternal(context, OpenStage.READING_PROJECT, (application, request) -> savedProject(application, id, request));
+    }
+
+    /** Opens a file of the folder with the projects that was not opened on this device yet. */
+    void openProjectFile(Context context, File file) {
+        openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, request) -> projectFile(application, file, request));
+    }
+
+    /**
+     * Opens what the user picked: a project file, or the project of a binary, which is new when there is none yet.
+     * Null configuration performs native container detection; non-null is explicit raw.
+     */
+    public void open(@NonNull Context context, @NonNull Uri uri, @Nullable RawImportConfig config) {
+        openInternal(context, OpenStage.IMPORTING, (application, request) -> {
+            ProjectArchive.Header header = config == null ? projectHeader(application, uri) : null;
+            if (header != null) {
+                String known = Projects.holding(application, header);
+                if (known != null) return savedProject(application, known, request);
+                File file = Projects.unopened(application, header);
+                return file != null ? projectFile(application, file, request) : foreignProject(application, uri, request);
+            }
+            File binary = ProjectStore.importBinary(application, uri, request.cancelled, config);
+            boolean started = ProjectStore.isStarted(binary.getParentFile());
+            if (started && projectPreferences(application, projectId(binary)).contains("name"))
+                return savedProject(application, projectId(binary), request);
+            String file = displayName(application, uri);
+            return new OpenInput(binary, config, Projects.freeName(application, file), file, null, false, !started);
         });
     }
 
-    /** Null configuration performs native container detection; non-null is explicit raw. */
-    public void open(@NonNull Context context, @NonNull Uri uri, @Nullable RawImportConfig config) {
-        openInternal(context, OpenStage.IMPORTING, (application, cancel) -> new OpenInput(
-                ProjectStore.importBinary(application, uri, cancel, config), config,
-                displayName(application, uri), null));
-    }
-
-    void openClone(Context context, Uri uri) {
-        openInternal(context, OpenStage.CLONING, (application, cancel) -> new OpenInput(
-                ProjectStore.importClone(application, uri, cancel, null), null,
-                MintActivity.localized(application).getString(R.string.binary_clone_name,
-                        displayName(application, uri)), null));
+    /** Makes a new project of a binary, also when the binary has others already. */
+    void create(Context context, Uri uri, String name, @Nullable RawImportConfig config) {
+        openInternal(context, OpenStage.IMPORTING, (application, request) -> OpenInput.created(
+                ProjectStore.importAnother(application, uri, request.cancelled, config), config,
+                Projects.freeName(application, name), displayName(application, uri), null));
     }
 
     void openLesson(Context context, String id, String asset) {
-        openInternal(context, OpenStage.OPENING_LESSON, (application, cancel) -> new OpenInput(
-                ProjectStore.importLesson(application, id, asset, cancel), null,
-                asset.substring(asset.lastIndexOf('/') + 1), null));
+        openInternal(context, OpenStage.OPENING_LESSON, (application, request) -> {
+            String file = asset.substring(asset.lastIndexOf('/') + 1);
+            return new OpenInput(ProjectStore.importLesson(application, id, asset, request.cancelled), null, file, file, null, false, false);
+        });
     }
 
     public void importProjectArchive(@NonNull Context context, @NonNull Uri uri) {
-        openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, cancel) -> {
-            ProjectArchive.Restored restored = restoreArchive(application, uri, cancel, ProjectArchive.Checkpoint.NONE);
-            return new OpenInput(restored.binary, restored.metadata.raw, restored.metadata.name, restored.metadata);
-        });
+        openInternal(context, OpenStage.RESTORING_ARCHIVE, (application, request) -> foreignProject(application, uri, request));
+    }
+
+    /** A project of this device. When its file was replaced and nothing was changed here since, the file is what counts. */
+    private static OpenInput savedProject(Context application, String id, OpenRequest request) throws Exception {
+        File binary = ProjectStore.findProject(application, id);
+        ProjectFiles.Place place = Projects.place(binary.getParentFile());
+        if (place.state() == ProjectFiles.State.REPLACED) {
+            try {
+                OpenInput input = projectFile(application, place.file(), request);
+                try { ProjectStore.deleteProject(application, id); }
+                catch (IOException inUse) { /* The earlier version stays a project of its own. */ }
+                return input;
+            } catch (IOException damaged) {
+                request.checkCancelled();
+                request.stage = OpenStage.READING_PROJECT;
+            }
+        }
+        SharedPreferences preferences = projectPreferences(application, id);
+        RawImportConfig config = ProjectStore.savedImportConfig(preferences, id);
+        String name = place.file() != null ? ProjectFiles.name(place.file()) : preferences.getString("name", "input.bin");
+        // A project of an older version has only the name of its binary.
+        return new OpenInput(binary, config, name, preferences.getString("input", name), null, true, false);
+    }
+
+    private static OpenInput projectFile(Context application, File file, OpenRequest request) throws Exception {
+        request.stage = OpenStage.RESTORING_ARCHIVE;
+        ProjectArchive.Restored restored = Projects.read(application, file, request.cancelled);
+        return OpenInput.created(restored.binary, restored.metadata.raw, ProjectFiles.name(file), restored.facts.input(), restored.metadata);
+    }
+
+    /** A project from anywhere else. It gets a file of its own in the folder. */
+    private static OpenInput foreignProject(Context application, Uri uri, OpenRequest request) throws Exception {
+        request.stage = OpenStage.RESTORING_ARCHIVE;
+        ProjectArchive.Restored restored = restoreArchive(application, uri, request.cancelled, ProjectArchive.Checkpoint.NONE);
+        return OpenInput.created(restored.binary, restored.metadata.raw, Projects.freeName(application, restored.metadata.name),
+                restored.facts.input(), restored.metadata);
+    }
+
+    /** Null when the file is not a project. */
+    @Nullable private static ProjectArchive.Header projectHeader(Context application, Uri uri) throws IOException {
+        try (InputStream input = application.getContentResolver().openInputStream(uri)) {
+            return input == null ? null : ProjectArchive.peek(input);
+        } catch (ProjectArchive.UnsupportedVersion newer) {
+            throw new IOException(MintActivity.localized(application).getString(R.string.project_newer), newer);
+        }
     }
 
     /** The native engine must accept the staged binary and Program before publication. */
@@ -339,7 +385,7 @@ public final class WorkspaceViewModel extends ViewModel {
         return context.getSharedPreferences("project-" + id, Context.MODE_PRIVATE);
     }
 
-    private static String displayName(Context context, Uri uri) {
+    static String displayName(Context context, Uri uri) {
         if ("content".equals(uri.getScheme())) {
             try (Cursor cursor = context.getContentResolver().query(uri,
                     new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -357,27 +403,34 @@ public final class WorkspaceViewModel extends ViewModel {
     }
 
     private interface InputSource {
-        OpenInput prepare(Context context, AtomicBoolean cancel) throws Exception;
+        OpenInput prepare(Context context, OpenRequest request) throws Exception;
     }
 
     private static final class OpenInput {
         final File binary;
         final RawImportConfig config;
         final String name;
+        /** The name of the binary where it came from. */
+        final String file;
         final ProjectArchive.Metadata restoredArchive;
+        /** Its settings are there already. */
         final boolean savedProject;
+        /** Made for this opening, so nothing of it stays when the opening fails. */
+        final boolean created;
 
-        OpenInput(File binary, RawImportConfig config, String name, ProjectArchive.Metadata restoredArchive) {
-            this(binary, config, name, restoredArchive, false);
-        }
-
-        OpenInput(File binary, RawImportConfig config, String name, ProjectArchive.Metadata restoredArchive,
-                  boolean savedProject) {
+        OpenInput(File binary, RawImportConfig config, String name, String file, ProjectArchive.Metadata restoredArchive,
+                  boolean savedProject, boolean created) {
             this.binary = binary;
             this.config = config;
             this.name = name;
+            this.file = file;
             this.restoredArchive = restoredArchive;
             this.savedProject = savedProject;
+            this.created = created;
+        }
+
+        static OpenInput created(File binary, RawImportConfig config, String name, String file, ProjectArchive.Metadata restoredArchive) {
+            return new OpenInput(binary, config, name, file, restoredArchive, false, true);
         }
     }
 
@@ -395,11 +448,12 @@ public final class WorkspaceViewModel extends ViewModel {
     private void prepareOpen(Context application, OpenRequest request, OpenStage initialStage, InputSource source) {
         MintSession opened = null;
         ProjectStore.Lease lease = null;
+        OpenInput input = null;
         boolean handedOff = false;
         try {
             request.checkCancelled();
             request.stage = initialStage;
-            OpenInput input = source.prepare(application, request.cancelled);
+            input = source.prepare(application, request);
             request.checkCancelled();
             request.stage = OpenStage.OPENING_IMAGE;
             lease = ProjectStore.acquire(application, input.binary);
@@ -414,10 +468,12 @@ public final class WorkspaceViewModel extends ViewModel {
             request.checkCancelled();
             request.stage = OpenStage.PREPARING;
             SharedPreferences preferences = projectPreferences(application, projectId(input.binary));
-            saveConfiguration(input, preferences);
+            ProjectArchive.Facts learned = facts(opened, input);
+            saveConfiguration(input, learned, preferences);
             request.handOff();
             handedOff = true;
-            if (!main.post(() -> publishOpen(application, request, input, preferences))) {
+            final OpenInput ready = input;
+            if (!main.post(() -> publishOpen(application, request, ready, learned, preferences))) {
                 PreparedProject abandoned = request.takePrepared();
                 if (abandoned != null) abandoned.close();
             }
@@ -433,15 +489,42 @@ public final class WorkspaceViewModel extends ViewModel {
             if (!handedOff) {
                 request.detach();
                 try { if (opened != null) opened.close(); }
-                finally { if (lease != null) lease.close(); }
+                finally {
+                    if (lease != null) lease.close();
+                    if (input != null && input.created) discard(application, projectId(input.binary));
+                }
             }
         }
     }
 
-    private static void saveConfiguration(OpenInput input, SharedPreferences preferences) throws IOException {
+    /** A project that never opened would only be a row in the list that leads nowhere. */
+    private static void discard(Context application, String id) {
+        try { ProjectStore.deleteProject(application, id); }
+        catch (IOException inUse) { /* Another workspace opened the same binary meanwhile. */ }
+    }
+
+    private static ProjectArchive.Facts facts(MintSession opened, OpenInput input) {
+        String format = "", architecture = "";
+        if (input.config != null && !input.config.machOSlice) {
+            format = "raw";
+            architecture = input.config.decoderId();
+        } else {
+            for (String row : opened.imageSummary().split("\n")) {
+                if (row.startsWith("format=")) format = row.substring("format=".length()).trim();
+                else if (row.startsWith("arch=")) architecture = row.substring("arch=".length()).trim();
+            }
+        }
+        return ProjectArchive.Facts.of(input.file, format, architecture, 0);
+    }
+
+    private static SharedPreferences.Editor describe(SharedPreferences.Editor editor, OpenInput input, ProjectArchive.Facts facts) {
+        return editor.putLong("last_opened", System.currentTimeMillis()).putString("name", input.name)
+                .putString("input", facts.input()).putString("format", facts.format()).putString("arch", facts.architecture());
+    }
+
+    private static void saveConfiguration(OpenInput input, ProjectArchive.Facts facts, SharedPreferences preferences) throws IOException {
         if (input.savedProject) return;
-        SharedPreferences.Editor editor = preferences.edit().putLong("last_opened", System.currentTimeMillis());
-        editor.putString("name", input.name);
+        SharedPreferences.Editor editor = describe(preferences.edit(), input, facts);
         RawImportConfig config = input.config;
         if (config == null) editor.remove("raw_arch").remove("raw_base").remove("raw_entry");
         else editor.putString("raw_arch", config.architecture)
@@ -453,7 +536,7 @@ public final class WorkspaceViewModel extends ViewModel {
     }
 
     @MainThread
-    private void publishOpen(Context application, OpenRequest request, OpenInput input,
+    private void publishOpen(Context application, OpenRequest request, OpenInput input, ProjectArchive.Facts learned,
                              SharedPreferences preferences) {
         if (pendingOpen != request) return;
         PreparedProject candidate = request.takePrepared();
@@ -462,8 +545,10 @@ public final class WorkspaceViewModel extends ViewModel {
         activeProject = candidate;
         session = candidate.session();
         name = input.name;
+        projectFileMessage = null;
         rawConfig = input.config;
         binaryFile = input.binary;
+        storage = application;
         synchronized (workspaceLock) {
             projectPreferences = preferences;
             try {
@@ -477,12 +562,8 @@ public final class WorkspaceViewModel extends ViewModel {
             }
             clearHistory();
         }
-        // A recency timestamp is optional when the saved mapping already exists.
-        if (input.savedProject) preferences.edit().putLong("last_opened", System.currentTimeMillis()).apply();
-        if (!ProjectStore.isLessonProject(projectId(input.binary))) {
-            application.getSharedPreferences("projects", Context.MODE_PRIVATE).edit()
-                    .putString("last", input.binary.getAbsolutePath()).apply();
-        }
+        // What the list shows is optional when the saved mapping already exists.
+        if (input.savedProject) describe(preferences.edit(), input, learned).apply();
         if (previous != null) worker.execute(previous::close);
         state.setValue(new State(Phase.READY, input.name, null));
     }

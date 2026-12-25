@@ -79,11 +79,12 @@ $ ls -l t2.mint out.so
   bytes. No names, no types, no patch list.
 - `t2.mint` is the overlay: everything you decided.
 
-In the workspace, **Back up complete project** (**File → Archive Current
-Project…**) writes a `.mintproj` containing the original input plus `t2.mint`,
-checksums and optional debug sidecar. Restore
-it and you get a new independent project — never an overwrite of the current
-one.
+On the device Mint keeps both in the project file `Documents/Mint/<name>.mintproj`,
+together with the finished analysis; see [Projects and their files](projects.md).
+**Back up complete project** (**File → Archive Current Project…**) writes a
+`.mintproj` without the analysis to a place that you choose: the original input
+plus `t2.mint`, checksums and optional debug sidecar. Restore it and you get a new
+independent project — never an overwrite of the current one.
 
 Break it on purpose: restore a truncated archive. It is rejected before anything
 is published; the current project is intact.

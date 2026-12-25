@@ -298,6 +298,103 @@ public class ProjectArchiveTest {
         RawImportConfig slice=RawImportConfig.machOSlice("x86-64");ProjectArchive.Restored result=ProjectArchive.restore(new ByteArrayInputStream(archive(new ProjectArchive.Metadata("fat slice",slice,1,1,0))),restored.toFile(),null,null);
         assertTrue(result.metadata.raw.machOSlice);assertEquals("x86-64",result.metadata.raw.decoderId());assertTrue(result.binary.getParentFile().getName().endsWith("-macho-x86-64"));
     }
+    private static final ProjectArchive.Facts FACTS = new ProjectArchive.Facts("Файл ☘.so", "ELF64", "arm64", 1234);
+
+    /** The file of a project, as Mint keeps it in the folder of the user. */
+    private byte[] saved() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        String[] hashes = ProjectArchive.writeProject(bytes, project.toFile(), metadata(), FACTS, new AtomicBoolean());
+        assertArrayEquals(new String[]{sha(new byte[]{1, 2, 3, 4}), sha(Files.readAllBytes(project.resolve("program.mint")))}, hashes);
+        return bytes.toByteArray();
+    }
+
+    private String manifest(byte[] archive) throws Exception {
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(archive))) {
+            assertEquals("manifest.mint", input.getNextEntry().getName());
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test public void aProjectFileCarriesItsAnalysisAndWhatAListShows() throws Exception {
+        byte[] analysis = "derived state".getBytes(StandardCharsets.UTF_8);
+        Files.write(project.resolve("program.mint.analysis"), analysis);
+        addDebug();
+        byte[] archive = saved();
+        ProjectArchive.Header header = ProjectArchive.peek(new ByteArrayInputStream(archive));
+        assertEquals("Проєкт ☘", header.metadata().name);
+        assertEquals(FACTS, header.facts());
+        assertEquals(sha(new byte[]{1, 2, 3, 4}), header.binary());
+        assertEquals(4, header.binarySize());
+        assertTrue(header.analyzed());
+
+        ProjectArchive.Restored result = ProjectArchive.restore(new ByteArrayInputStream(archive), restored.toFile(), null, null);
+        assertEquals(FACTS, result.facts);
+        assertEquals(header.binary(), result.binaryHash);
+        assertEquals(header.program(), result.programHash);
+        Path directory = result.binary.toPath().getParent();
+        assertArrayEquals(analysis, Files.readAllBytes(directory.resolve("program.mint.analysis")));
+        assertEquals("input, edits, analysis, debug file and its binding", 5, neighbours(directory).size());
+    }
+
+    @Test public void aProjectFileNeedsNoAnalysis() throws Exception {
+        byte[] archive = saved();
+        assertFalse(ProjectArchive.peek(new ByteArrayInputStream(archive)).analyzed());
+        accepts(archive);
+    }
+
+    /** Version 0.9 reads only the first version, and people keep such backups. */
+    @Test public void aBackupStaysReadableByEarlierVersions() throws Exception {
+        Files.write(project.resolve("program.mint.analysis"), new byte[]{1});
+        byte[] archive = archive(metadata());
+        assertTrue(manifest(archive).startsWith("MINT_PROJECT 1\n"));
+        assertFalse(manifest(archive).contains("analysis"));
+        accepts(archive);
+        ProjectArchive.Header header = ProjectArchive.peek(new ByteArrayInputStream(archive));
+        assertEquals(ProjectArchive.Facts.NONE, header.facts());
+        assertFalse(header.analyzed());
+    }
+
+    @Test public void anAnalysisThatDoesNotFitTheProjectFileIsRefused() throws Exception {
+        Files.write(project.resolve("program.mint.analysis"), new byte[]{1, 2, 3});
+        byte[] archive = saved();
+        rejectsWith(changed(archive, "analysis.mint", new byte[]{1, 2, 4}), "Saved analysis checksum mismatch");
+        rejectsWith(changed(archive, "analysis.mint", new byte[]{1, 2}), "Saved analysis size mismatch");
+        String manifest = manifest(archive);
+        String unannounced = manifest.replaceAll("analysis-[a-z0-9]+=.*\n", "");
+        rejectsWith(changed(archive, "manifest.mint", unannounced.getBytes(StandardCharsets.UTF_8)), "Saved analysis does not match");
+        rejectsWith(changed(archive, "manifest.mint", manifest.replaceAll("analysis-size=.*\n", "").getBytes(StandardCharsets.UTF_8)), "Missing project metadata");
+        rejectsWith(changed(archive, "manifest.mint", manifest.replaceAll("format=.*\n", "").getBytes(StandardCharsets.UTF_8)), "Missing project metadata");
+        rejectsWith(changed(archive, "manifest.mint", manifest.replace("PROJECT 2", "PROJECT 1").getBytes(StandardCharsets.UTF_8)), "Unknown or duplicate");
+        rejectsWith(changed(archive, "manifest.mint", manifest.replace("format=ELF64", "format=<b>").getBytes(StandardCharsets.UTF_8)), "Invalid project description");
+    }
+
+    @Test public void aNewerProjectFileIsNamedAsSuch() throws Exception {
+        byte[] newer = changed(saved(), "manifest.mint", "MINT_PROJECT 3\n".getBytes(StandardCharsets.UTF_8));
+        assertThrows(ProjectArchive.UnsupportedVersion.class, () -> ProjectArchive.peek(new ByteArrayInputStream(newer)));
+        rejectsWith(newer, "Unsupported project archive version");
+    }
+
+    @Test public void otherFilesAreNoProjects() throws Exception {
+        ByteArrayOutputStream apk = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(apk)) {
+            zip.putNextEntry(new ZipEntry("AndroidManifest.xml"));
+            zip.write(new byte[100]);
+            zip.closeEntry();
+        }
+        for (byte[] other : new byte[][]{apk.toByteArray(), {}, {0x7f, 'E', 'L', 'F', 2, 1, 1}, {'P', 'K', 3, 4}, new byte[4096]})
+            assertNull(ProjectArchive.peek(new ByteArrayInputStream(other)));
+        byte[] archive = saved();
+        assertThrows(ProjectArchive.IncompleteArchive.class, () -> ProjectArchive.peek(new ByteArrayInputStream(archive, 0, 120)));
+    }
+
+    @Test public void aDescriptionLeavesOutWhatAManifestCannotHold() {
+        assertEquals(new ProjectArchive.Facts("a.so", "Mach-O64", "", 0), ProjectArchive.Facts.of("a.so", "Mach-O64", "two words", -5));
+        assertEquals(ProjectArchive.Facts.NONE, ProjectArchive.Facts.of(null, null, null, 0));
+        assertEquals(ProjectArchive.Facts.NONE, ProjectArchive.Facts.of("a\0b", "line\nbreak", "x".repeat(33), 0));
+        assertEquals("", ProjectArchive.Facts.of("ї".repeat(1025), "", "", 0).input());
+        assertThrows(IllegalArgumentException.class, () -> new ProjectArchive.Facts("", "a b", "", 0));
+    }
+
     @Test public void repeatedImportNeverOverwritesExistingProject() throws Exception {
         byte[] bytes = archive(metadata());
         ProjectArchive.Restored first = ProjectArchive.restore(new ByteArrayInputStream(bytes), restored.toFile(), null, null);

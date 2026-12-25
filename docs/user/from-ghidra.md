@@ -19,7 +19,8 @@ files of its `stable` branch as of 2026-12-24.
 
 ## Choose the look
 
-- On the start screen: **Workspace look**, then **Ghidra-style windows**.
+- On the start screen: **Look**, then **Ghidra-style windows**. On a phone it is
+  in the menu in the upper right corner.
 - In an open program: **Workspace tools → Project & files → Workspace look**.
 - Back to the tabs: **Edit → Workspace Look…**, then **Mint tabs**.
 
@@ -93,6 +94,7 @@ the key П, `;` is Ж and `Shift+[` is Shift and Х.
 | Action | Menu | Key |
 | --- | --- | --- |
 | Import File… | File | `I` |
+| Save Project | File | `Ctrl+S` |
 | Export Program… | File | `O` |
 | Undo | Edit | `Ctrl+Z` |
 | Redo | Edit | `Ctrl+Shift+Z` |
@@ -142,8 +144,13 @@ start screen, open **Trace a loop** and close its guide with **Cancel**.
 
 ## What works differently
 
-- There is no Save. Mint stores every change at once, and Undo and Redo go
+- Mint stores every change at once, so nothing waits for a Save. **Save Project**
+  writes the file of the project in `Documents/Mint`, and Mint does that by
+  itself after the analysis and when you leave the program. Undo and Redo go
   through the changes since the program was opened.
+- A project is one program with one file, `<name>.mintproj`, not a folder with
+  many programs. The start screen lists the projects, and **Share Project…**
+  gives the file to another app. See [Projects and their files](projects.md).
 - Mint analyzes a program as soon as you open it. **Auto Analyze** looks for code
   again and has no options.
 - **Create Function** removes a function that you created, after a question.
@@ -154,8 +161,8 @@ start screen, open **Trace a loop** and close its guide with **Cancel**.
 - **Patch Instruction…** and **Patch Bytes…** change the project only.
   **Export Program…** writes a new file with the patches. See
   [Patch limitations](patch-limitations.md).
-- **Archive Current Project…** writes a `.mintproj` file. See
-  [Backup and recovery](backup-and-recovery.md).
+- **Archive Current Project…** writes a copy without the analysis to a place
+  that you choose. See [Backup and recovery](backup-and-recovery.md).
 - The first line of Decompile says whether the result is complete, and a button
   above the code explains why it is partial. See
   [Unknown and fallback behaviour](unknown-and-fallback.md).
