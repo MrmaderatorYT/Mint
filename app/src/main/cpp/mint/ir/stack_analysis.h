@@ -61,6 +61,10 @@ struct StackAnalysis {
 // unknown-effect intrinsics conservatively invalidate all stack memory facts.
 // Only non-overlapping negative-offset leaf slots with no escapes/barriers and
 // writes before every read can be promoted into independent source C locals.
-Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result);
+//
+// An instruction without a model can change every register, so one of them leaves the
+// whole frame unknown. With `opaqueKeepsFrame` it is taken to leave the stack and frame
+// pointers alone, as compiled code does. That is no proof: it serves to look for candidates.
+Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bool opaqueKeepsFrame = false);
 
 }  // namespace mint

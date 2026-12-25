@@ -1112,7 +1112,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     if (ownWide || !computed || (own.kind != ResultKind::kInteger && own.kind != ResultKind::kUnknown)) continue;
                 }
                 roots.values.push_back(entry.value);
-                if (!userPrototype.valid() && function.values[id].def == SsaDef::kInsn && function.values[id].storage != result) expr.materialize(id);
+                if (!userPrototype.valid() && function.values[id].def == SsaDef::kInsn && function.values[id].storage != result && !expr.isKnown(id)) expr.materialize(id);
             }
         }
         roots.ignored.resize(function.insns.size());
@@ -1693,7 +1693,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         const auto* term = block.insnCount ? &function.insns[block.firstInsn + block.insnCount - 1] : nullptr;
         // An indexed table or a finite target set has a proved domain. Its
         // defensive default is not a real path of the original program.
-        if (switchDefault && term && (!term->switchCases.empty() || term->targetsProven)) {
+        if (switchDefault && term && ((!term->switchCases.empty() && !term->openEnded) || term->targetsProven)) {
             out << indent << "__builtin_unreachable(); /* outside proven "
                 << (term->switchCases.empty() ? "target set" : "switch domain") << " */\n";
             return;
@@ -1707,7 +1707,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             : "Missing continuation after recovered block";
         note(DecompileStatus::kPartial, reason, term ? term->address : block.start,
              "cfg", DecompileAction::kInspectCfg);
-        out << indent << "/* " << reason << " */\n";
+        out << indent << "/* " << reason << (switchDefault ? ": nothing proves that the jump has no other target" : "") << " */\n";
         if (term && !switchDefault && (term->op == MintOp::kBranchInd || term->op == MintOp::kBranch))
             out << indent << "(void)(" << expr.value(term->use[0]) << "); /* transfer target */\n";
         if (computed) out << indent << "(void)(" << expr.value(term->use[1]) << "); /* transfer target */\n";
@@ -2233,8 +2233,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         const auto& block = function.blocks[id];
         if (!block.exceptionSuccessors.empty() ||
             (id < exceptionPredecessors.size() && exceptionPredecessors[id] != 0)) return false;
-        for (u32 at = block.firstInsn; at + 1 < block.firstInsn + block.insnCount; ++at) {
+        for (u32 at = block.firstInsn; at < block.firstInsn + block.insnCount; ++at) {
             const auto& insn = function.insns[at];
+            if (at + 1 == block.firstInsn + block.insnCount && opInfo(insn.op).terminator) break;
             if (insn.op == MintOp::kUndefined ? insn.dest != kNoValue && function.values[insn.dest].uses != 0
                                               : !isPure(insn.op) && !insn.dead) return false;
             if (insn.dest != kNoValue && (expr.needsStatement(insn.dest) || (insn.dead && function.values[insn.dest].uses))) return false;

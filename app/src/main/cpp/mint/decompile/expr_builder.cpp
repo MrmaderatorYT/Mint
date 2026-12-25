@@ -105,12 +105,12 @@ void ExprBuilder::setDeclared(SsaId id, const std::string& type) { declared_[id]
 
 void ExprBuilder::setKnown(SsaId id, const std::string& code, const std::string& type) {
     known_[id] = typed(code, type, valueWidth(id));
-    if (!materialized_.count(id)) names_[id] = code;
 }
 
 std::string ExprBuilder::name(SsaId id) const {
     id = source(id);
     if (id == kNoValue || id >= function_.values.size()) return "?";
+    if (const auto known = known_.find(id); known != known_.end() && !materialized_.count(id)) return known->second.code;
     const auto override = names_.find(id);
     if (override != names_.end()) return override->second;
     const SsaValue& v = function_.values[id];

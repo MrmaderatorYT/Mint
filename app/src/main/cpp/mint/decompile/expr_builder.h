@@ -47,6 +47,7 @@ public:
     /// `id` is `code`, an expression of the C type `type` without effects whose value never changes.
     /// It takes the place of the instruction, and of the name unless that is materialized.
     void setKnown(SsaId id, const std::string& code, const std::string& type);
+    bool isKnown(SsaId id) const { return known_.count(id) != 0; }
 
     /// Renders an address value as a struct field access — `p->field_18` — instead
     /// of `(p + 0x18)`.

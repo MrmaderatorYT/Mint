@@ -64,6 +64,7 @@ struct SsaInsn {
     u8 laneWidth = 0;
     std::vector<IrSwitchCase> switchCases; // use[1] is the captured table index.
     bool targetsProven = false; // Block successors are every target of this kBranchInd.
+    bool openEnded = false;     // The table index can have values without a case.
     std::vector<SsaId> callInputs; // Explicit uses; positional for kTailCall.
     u64 kept = 0;        // See IrInsn. A kept register has no entry in `clobbers`.
     bool checks = false;

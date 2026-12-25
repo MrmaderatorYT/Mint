@@ -17,7 +17,7 @@ OllvmUnrollResult unrollOllvm(IrFunction* function) {
         for (u32 succ : function->blocks[id].successors) work.push(succ);
     }
     for (IrBlock& block : function->blocks) {
-        if (block.successors.size() >= 4) ++result.dispatcherBlocks;
+        if (isFlattenedDispatcher(*function, block)) ++result.dispatcherBlocks;
         if (!reachable[block.id]) { ++result.unreachableBlocks; result.removedBlocks.push_back(block.id); }
     }
     // Keep block indices stable for cached IR. Consumers can skip removed ids and

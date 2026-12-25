@@ -1,5 +1,7 @@
 // Checks recovered jump tables by execution. Input lines: function, selector, value, expected result, recovered
 // index or -1, number of cases. The interpreter runs the lifted code; it knows nothing about the range proof.
+// A function with an unproved jump is reported with the labels that the table names. It runs as well, and a run
+// may end at a jump whose targets are not known.
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -18,11 +20,12 @@ namespace {
 constexpr Address kStack = 0x6000000, kBuffer = 0x6100000;
 
 struct Body { const Function* function = nullptr; IrFunction ir; std::string text; };
+struct Open { bool claimed = false, indexed = false; size_t labels = 0; unsigned stopped = 0; };
 
 std::vector<u64> argumentRegisters(Arch arch, bool windows) {
     if (arch == Arch::kAArch64) return {arm64::kXn(0), arm64::kXn(1), arm64::kXn(2)};
-    if (arch == Arch::kArm32 || arch == Arch::kThumb) return {arm32::kRn(0), arm32::kRn(1), arm32::kRn(2)};
-    if (arch == Arch::kRiscV32 || arch == Arch::kRiscV64) return {riscv::kXn(10), riscv::kXn(11), riscv::kXn(12)};
+    if (arch == Arch::kArm32 || arch == Arch::kThumb) return {arm32::kRn(0), arm32::kRn(1), arm32::kRn(2), arm32::kRn(3)};
+    if (arch == Arch::kRiscV32 || arch == Arch::kRiscV64) return {riscv::kXn(10), riscv::kXn(11), riscv::kXn(12), riscv::kXn(13)};
     if (arch == Arch::kX86_64 && windows) return {x86::kRcx, x86::kRdx, x86::kGpr(8)};
     if (arch == Arch::kX86_64) return {x86::kRdi, x86::kRsi, x86::kRdx};
     return {};
@@ -47,6 +50,7 @@ int main(int argc, char** argv) {
     }
     unsigned runs = 0, failures = 0;
     std::map<std::string, std::set<u64>> seen;
+    std::map<std::string, Open> left;
     std::set<std::string> reported;
     std::ifstream table(argv[2]);
     for (std::string line; std::getline(table, line);) {
@@ -63,17 +67,23 @@ int main(int argc, char** argv) {
         if (found == bodies.end()) { fail("function not lifted"); continue; }
         const Body& body = found->second;
         const ResolvedIndirectJump* jump = nullptr;
-        for (const auto& item : body.function->resolvedIndirectJumps) if (item.switchCases.size() == cases) jump = &item;
-        if (!jump || body.function->incomplete) {
-            // Nothing may be claimed about a table without a proof.
-            if (reported.insert(name).second) std::cout << "open\t" << name << '\t' << (body.text.find("proven table indices") != std::string::npos ? "CLAIMED" : "partial") << '\n';
-            continue;
+        size_t labels = 0;
+        for (const auto& item : body.function->resolvedIndirectJumps) {
+            labels = std::max(labels, item.targets.size());
+            if (item.switchCases.size() == cases) jump = &item;
         }
-        if (body.text.find("proven table indices") == std::string::npos) fail("no indexed switch in pseudo-C");
+        if (!jump && body.function->indirectJumps == 0) continue;  // The compiler made a call of it.
+        const bool proven = jump && !body.function->incomplete;
+        // Nothing may be claimed about a table without a proof.
+        if (!proven) left.insert({name, {!body.function->incomplete || body.text.find("proven table indices") != std::string::npos, jump != nullptr, labels, 0}});
+        else if (body.text.find("proven table indices") == std::string::npos) fail("no indexed switch in pseudo-C");
         const Arch arch = body.function->decodeArch;
         Emulator emulator(arch);
         InterpState& state = emulator.state();
         state.memory().map(session.image().memory());
+        for (const ElfRelocation& relocation : session.image().relocations())
+            if (Address pointer = 0; session.image().resolvePointer(relocation.offset, &pointer))
+                state.memory().write(relocation.offset, InterpValue::concrete(pointer, session.image().pointerSize()), session.image().pointerSize());
         for (u64 at = 0; at < registerFileSize(arch); ++at) state.setRegister(at, 0, 1);
         const u8 word = session.image().pointerSize();
         const u64 stack = arch == Arch::kAArch64 ? arm64::kSp : arch == Arch::kArm32 || arch == Arch::kThumb ? arm32::kSp :
@@ -82,9 +92,10 @@ int main(int argc, char** argv) {
         for (u64 at = 0; at < 0x200; ++at) state.memory().writeByte(kStack - 0x100 + at, 0);
         for (u64 n = 0; n < 8; ++n)
             state.memory().write(kBuffer + n * 4, InterpValue::concrete(static_cast<u32>((selector + i64(n) * 3) & 31), 4), 4);
-        const u64 values[] = {static_cast<u64>(selector), static_cast<u64>(value), kBuffer};
+        std::vector<u64> values{static_cast<u64>(selector), static_cast<u64>(value), kBuffer};
+        if (word == 4 && name == "wide") values.insert(values.begin() + 1, static_cast<u64>(selector) >> 32);
         const auto registers = argumentRegisters(arch, session.image().memory().windowsAbi());
-        for (unsigned n = 0; n < 3; ++n) {
+        for (unsigned n = 0; n < values.size(); ++n) {
             // The upper half of a 32-bit argument is not defined by any 64-bit convention here.
             const bool narrow = word == 8 && n < 2 && name != "wide";
             const u64 bits = arch == Arch::kRiscV64 && narrow ? u64(i64(static_cast<i32>(values[n])))
@@ -97,6 +108,7 @@ int main(int argc, char** argv) {
         options.enteredBlocks = &entered;
         InterpResult result;
         const Status status = emulator.run(body.ir, options, &result);
+        if (!proven && status.ok() && !result.returned && result.stopReason == "indirect branch") { ++left[name].stopped; continue; }
         ++runs;
         if (!status.ok() || !result.returned) { fail("did not return: " + result.stopReason); continue; }
         const bool x86 = arch == Arch::kX86_32 || arch == Arch::kX86_64;
@@ -105,11 +117,13 @@ int main(int argc, char** argv) {
         const auto visits = [&](Address address) {
             return std::any_of(entered.begin(), entered.end(), [&](u32 id) { return body.ir.blocks[id].start == address; });
         };
-        if (index < 0) continue;
-        const auto& arm = jump->switchCases[static_cast<size_t>(index)];
-        if (arm.value != static_cast<u64>(index) || !visits(arm.target)) fail("the label of this index names another block");
+        if (index < 0 || !proven) continue;
+        const auto arm = std::find_if(jump->switchCases.begin(), jump->switchCases.end(), [&](const auto& item) { return item.value == static_cast<u64>(index); });
+        if (arm == jump->switchCases.end() || !visits(arm->target)) { fail("the label of this index names another block"); continue; }
         seen[name].insert(static_cast<u64>(index));
     }
+    for (const auto& [name, open] : left)
+        std::cout << "open\t" << name << '\t' << (open.claimed ? "CLAIMED" : "partial") << '\t' << open.labels << '\t' << (open.indexed ? "indexed" : "by address") << '\t' << open.stopped << '\n';
     unsigned labels = 0;
     for (const auto& [name, indices] : seen) labels += static_cast<unsigned>(indices.size());
     std::cout << "passed\t" << runs << '\t' << labels << '\t' << seen.size() << '\n';

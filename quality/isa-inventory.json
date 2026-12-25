@@ -243,7 +243,7 @@
   "aarch64": {
    "integer": {
     "mnemonics": 45,
-    "uses": 20317,
+    "uses": 21629,
     "shown": {
      "widths": [
       4,
@@ -356,7 +356,7 @@
    },
    "address": {
     "mnemonics": 2,
-    "uses": 984,
+    "uses": 996,
     "shown": {
      "widths": [
       8
@@ -373,7 +373,7 @@
    },
    "control": {
     "mnemonics": 23,
-    "uses": 12476,
+    "uses": 13308,
     "shown": {
      "widths": [
       4,
@@ -418,8 +418,8 @@
     }
    },
    "compare_select": {
-    "mnemonics": 11,
-    "uses": 3962,
+    "mnemonics": 12,
+    "uses": 4288,
     "shown": {
      "widths": [
       4,
@@ -439,10 +439,12 @@
       "cset",
       "csinc",
       "csinv",
+      "csneg",
       "tst"
      ],
      "verified": [
-      "ccmn"
+      "ccmn",
+      "csneg"
      ]
     }
    },
@@ -503,7 +505,7 @@
    },
    "scalar_float": {
     "mnemonics": 25,
-    "uses": 611,
+    "uses": 870,
     "shown": {
      "widths": [
       4,
@@ -550,7 +552,7 @@
    },
    "memory": {
     "mnemonics": 20,
-    "uses": 15543,
+    "uses": 16378,
     "shown": {
      "widths": [
       1,
@@ -592,7 +594,7 @@
   "arm32": {
    "integer": {
     "mnemonics": 46,
-    "uses": 24334,
+    "uses": 24261,
     "shown": {
      "widths": [
       4
@@ -815,7 +817,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 10939,
+    "uses": 10893,
     "shown": {
      "widths": [
       4
@@ -975,7 +977,7 @@
    },
    "compare": {
     "mnemonics": 4,
-    "uses": 4529,
+    "uses": 4515,
     "shown": {
      "widths": [
       4
@@ -996,7 +998,7 @@
    },
    "memory": {
     "mnemonics": 16,
-    "uses": 16876,
+    "uses": 16749,
     "shown": {
      "widths": [
       1,
@@ -1294,7 +1296,7 @@
    },
    "float_memory": {
     "mnemonics": 6,
-    "uses": 639,
+    "uses": 636,
     "shown": {
      "widths": [
       4,
@@ -1322,7 +1324,7 @@
   "riscv32": {
    "integer": {
     "mnemonics": 25,
-    "uses": 3706,
+    "uses": 3726,
     "shown": {
      "widths": [
       4
@@ -1408,7 +1410,7 @@
    },
    "control": {
     "mnemonics": 16,
-    "uses": 1281,
+    "uses": 1288,
     "shown": {
      "widths": [
       4
@@ -1543,7 +1545,7 @@
    },
    "memory": {
     "mnemonics": 8,
-    "uses": 3607,
+    "uses": 3636,
     "shown": {
      "widths": [
       1,
@@ -1559,7 +1561,7 @@
   "riscv64": {
    "integer": {
     "mnemonics": 38,
-    "uses": 24124,
+    "uses": 26364,
     "shown": {
      "widths": [
       4,
@@ -1600,7 +1602,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 35,
-    "uses": 912,
+    "uses": 1054,
     "shown": {
      "widths": [
       1,
@@ -1741,7 +1743,7 @@
    },
    "address": {
     "mnemonics": 1,
-    "uses": 1227,
+    "uses": 1282,
     "shown": {
      "widths": [
       8
@@ -1753,7 +1755,7 @@
    },
    "control": {
     "mnemonics": 17,
-    "uses": 11931,
+    "uses": 12915,
     "shown": {
      "widths": [
       8
@@ -1820,7 +1822,7 @@
    },
    "multiply_divide": {
     "mnemonics": 12,
-    "uses": 140,
+    "uses": 151,
     "shown": {
      "widths": [
       4,
@@ -1848,7 +1850,7 @@
    },
    "scalar_float": {
     "mnemonics": 49,
-    "uses": 1135,
+    "uses": 1628,
     "shown": {
      "widths": [
       4,
@@ -1941,7 +1943,7 @@
    },
    "memory": {
     "mnemonics": 11,
-    "uses": 18183,
+    "uses": 19197,
     "shown": {
      "widths": [
       1,
@@ -1955,8 +1957,8 @@
     "missing": {}
    },
    "vector": {
-    "mnemonics": 68,
-    "uses": 671,
+    "mnemonics": 69,
+    "uses": 679,
     "shown": {
      "widths": [],
      "flags": "",
@@ -2021,6 +2023,7 @@
       "vslidedown.vi",
       "vslideup.vi",
       "vsll.vi",
+      "vsoxei64.v",
       "vsra.vi",
       "vsrl.vi",
       "vsse64.v",
@@ -2091,6 +2094,7 @@
       "vslidedown.vi",
       "vslideup.vi",
       "vsll.vi",
+      "vsoxei64.v",
       "vsra.vi",
       "vsrl.vi",
       "vsse64.v",
@@ -2161,6 +2165,7 @@
       "vslidedown.vi",
       "vslideup.vi",
       "vsll.vi",
+      "vsoxei64.v",
       "vsra.vi",
       "vsrl.vi",
       "vsse64.v",
@@ -2231,6 +2236,7 @@
       "vslidedown.vi",
       "vslideup.vi",
       "vsll.vi",
+      "vsoxei64.v",
       "vsra.vi",
       "vsrl.vi",
       "vsse64.v",
@@ -2301,6 +2307,7 @@
       "vslidedown.vi",
       "vslideup.vi",
       "vsll.vi",
+      "vsoxei64.v",
       "vsra.vi",
       "vsrl.vi",
       "vsse64.v",
@@ -2319,7 +2326,7 @@
   "thumb": {
    "integer": {
     "mnemonics": 78,
-    "uses": 24415,
+    "uses": 24347,
     "shown": {
      "widths": [
       4
@@ -2629,7 +2636,7 @@
    },
    "control": {
     "mnemonics": 35,
-    "uses": 11411,
+    "uses": 11367,
     "shown": {
      "widths": [
       1,
@@ -2839,7 +2846,7 @@
    },
    "compare": {
     "mnemonics": 6,
-    "uses": 3437,
+    "uses": 3432,
     "shown": {
      "widths": [
       4
@@ -2895,7 +2902,7 @@
    },
    "memory": {
     "mnemonics": 26,
-    "uses": 17201,
+    "uses": 17101,
     "shown": {
      "widths": [
       1,
@@ -3246,7 +3253,7 @@
    },
    "float_memory": {
     "mnemonics": 6,
-    "uses": 589,
+    "uses": 586,
     "shown": {
      "widths": [
       4,
@@ -3274,7 +3281,7 @@
   "x86_32": {
    "integer": {
     "mnemonics": 29,
-    "uses": 37361,
+    "uses": 42064,
     "shown": {
      "widths": [
       1,
@@ -3317,7 +3324,7 @@
    },
    "packed_float": {
     "mnemonics": 24,
-    "uses": 317,
+    "uses": 353,
     "shown": {
      "widths": [
       4,
@@ -3373,7 +3380,7 @@
    },
    "scalar_float": {
     "mnemonics": 26,
-    "uses": 1295,
+    "uses": 1683,
     "shown": {
      "widths": [
       4,
@@ -3429,7 +3436,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 5,
-    "uses": 38,
+    "uses": 46,
     "shown": {
      "widths": [
       4
@@ -3452,7 +3459,7 @@
    },
    "control": {
     "mnemonics": 19,
-    "uses": 15041,
+    "uses": 16125,
     "shown": {
      "widths": [
       4
@@ -3485,8 +3492,8 @@
     }
    },
    "compare_select": {
-    "mnemonics": 29,
-    "uses": 4870,
+    "mnemonics": 30,
+    "uses": 5341,
     "shown": {
      "widths": [
       1,
@@ -3523,7 +3530,8 @@
       "setnp",
       "setns",
       "seto",
-      "setp"
+      "setp",
+      "sets"
      ],
      "verified": [
       "cmovge",
@@ -3531,13 +3539,14 @@
       "cmovns",
       "setg",
       "setle",
-      "setns"
+      "setns",
+      "sets"
      ]
     }
    },
    "x87": {
     "mnemonics": 5,
-    "uses": 238,
+    "uses": 384,
     "shown": {
      "widths": [],
      "flags": "",
@@ -3608,7 +3617,7 @@
    },
    "packed_integer": {
     "mnemonics": 34,
-    "uses": 673,
+    "uses": 693,
     "shown": {
      "widths": [
       4,
@@ -3663,7 +3672,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 13606,
+    "uses": 14067,
     "shown": {
      "widths": [
       4
@@ -3677,7 +3686,7 @@
   "x86_64": {
    "integer": {
     "mnemonics": 32,
-    "uses": 31845,
+    "uses": 34171,
     "shown": {
      "widths": [
       1,
@@ -3721,8 +3730,8 @@
     }
    },
    "packed_float": {
-    "mnemonics": 23,
-    "uses": 404,
+    "mnemonics": 24,
+    "uses": 478,
     "shown": {
      "widths": [
       8,
@@ -3745,6 +3754,7 @@
       "movapd",
       "movaps",
       "movhlps",
+      "movlpd",
       "movshdup",
       "movups",
       "mulps",
@@ -3759,7 +3769,8 @@
      ],
      "verified": [
       "cmplepd",
-      "cmpltpd"
+      "cmpltpd",
+      "movlpd"
      ],
      "executed": [
       "divps"
@@ -3768,7 +3779,7 @@
    },
    "scalar_float": {
     "mnemonics": 28,
-    "uses": 800,
+    "uses": 1040,
     "shown": {
      "widths": [
       4,
@@ -3817,7 +3828,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 8,
-    "uses": 42,
+    "uses": 46,
     "shown": {
      "widths": [
       4,
@@ -3841,7 +3852,7 @@
    },
    "control": {
     "mnemonics": 19,
-    "uses": 11759,
+    "uses": 12461,
     "shown": {
      "widths": [
       8
@@ -3876,8 +3887,8 @@
     }
    },
    "compare_select": {
-    "mnemonics": 29,
-    "uses": 5086,
+    "mnemonics": 30,
+    "uses": 5446,
     "shown": {
      "widths": [
       1,
@@ -3915,13 +3926,15 @@
       "setnp",
       "setns",
       "seto",
-      "setp"
+      "setp",
+      "sets"
      ],
      "verified": [
       "cmovge",
       "cmovle",
       "setle",
-      "setns"
+      "setns",
+      "sets"
      ]
     }
    },
@@ -3952,7 +3965,7 @@
    },
    "packed_integer": {
     "mnemonics": 32,
-    "uses": 569,
+    "uses": 578,
     "shown": {
      "widths": [
       4,
@@ -4004,7 +4017,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 5109,
+    "uses": 5121,
     "shown": {
      "widths": [
       8

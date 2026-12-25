@@ -96,9 +96,25 @@ struct InsnRecord {
     u16 id = 0;
     u8 size = 0;
     FlowKind flow = FlowKind::kInvalid;
+    /// A conditional jump that can only go one way has the flow of that way: kJump or kNormal. The
+    /// target stays the encoded one. See DecidedBranch.
+    bool decided = false;
 
     Address next() const { return address + size; }
     bool hasKnownTarget() const { return target != kNoAddress; }
+    void decide(bool taken) {
+        flow = taken ? FlowKind::kJump : FlowKind::kNormal;
+        decided = true;
+    }
+    /// True for a jump that never leads to its target.
+    bool neverTaken() const { return decided && flow == FlowKind::kNormal; }
+    /// The instruction as it is encoded.
+    InsnRecord undecided() const {
+        InsnRecord record = *this;
+        if (decided) record.flow = FlowKind::kCondJump;
+        record.decided = false;
+        return record;
+    }
 };
 static_assert(sizeof(InsnRecord) <= 24, "InsnRecord must stay small; we hold many");
 

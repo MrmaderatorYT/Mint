@@ -53,6 +53,10 @@ struct IndirectFlowOptions {
     size_t maxIterations = 256;
     size_t maxWork = 4000000; ///< Includes Cartesian products, not only SSA nodes.
 };
+/// True when the jump at `address`, which is Thumb code, stays in Thumb state whatever the lowest bit of its
+/// target is: `mov pc, rN`, `add pc, rN`, `tbb` and `tbh`. Tables for them can hold plain addresses.
+bool staysInThumb(const ElfImage& image, Address address);
+
 /// Folds one integer operation. `a` and `b` are `width` bytes wide. Returns false
 /// for an unsupported operation and for a trapping division.
 bool foldIntegerBinary(MintOp op, u64 a, u64 b, u8 width, u8 outputWidth, u64* result);

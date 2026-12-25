@@ -70,6 +70,32 @@ the targets of 1 computed jump(s) or call(s) did not settle and stay unresolved 
 
 Such an analysis is not reused, so the project takes longer to open.
 
+### A jump through a table of labels
+
+An interpreter often ends each step with `goto *labels[*code++]`. The next number comes from the interpreted program, and
+nothing tests it. Mint reads the table until something shows that it is over, and every label in it becomes a case:
+
+```text
+/* partial: Indirect branch target unproven: nothing limits the index of the table; its 85 labels in this function are possible targets, not a proven list (0x469a0) */
+```
+
+All cases that Mint shows are in the table, but the program could have more, or never use some of them. A number without
+a case ends at `__builtin_trap()`, and the function stays `partial`. A `switch` with such a remark says
+`table indices, not a proven list`. One with `proven table indices` has all its cases.
+
+### A condition that never changes
+
+Obfuscated code can jump on a condition that always gives the same answer, for example right after it has set a register
+to zero. The bytes that such a jump skips are often no code at all. Mint follows the way that the program takes and says so:
+
+```text
+/* Jumps whose condition never changes: 0x4379 never. The code right before them decides that, and their other way is not followed. */
+```
+
+The listing shows `never taken` or `always taken` next to the jump. If you want to see the other way, go to its address there.
+Only the few instructions in front of the jump count. A condition that needs arithmetic, such as an even `x * (x + 1)`,
+keeps both ways.
+
 ## A call without a declaration
 
 A machine call does not say which arguments it has. When you have not declared the called function, Mint finds

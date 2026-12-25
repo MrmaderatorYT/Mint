@@ -154,7 +154,7 @@ std::string slotName(i64 offset, u8 width) {
 
 }  // namespace
 
-Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
+Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bool opaqueKeepsFrame) {
     if (!result) return Status::error(ErrorCode::kInternalError, "missing stack analysis output");
     *result = {};
     u64 sp = 0, fp = 0;
@@ -227,7 +227,7 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result) {
     for (const SsaInsn& insn : function.insns) {
         if (!insn.dead && insn.block < reachable.size() && reachable[insn.block] && insn.op == MintOp::kIntrinsic) unknownRegisterEffect = true;
     }
-    if (unknownRegisterEffect) {
+    if (unknownRegisterEffect && !opaqueKeepsFrame) {
         for (size_t id = 0; id < facts.size(); ++id) if (facts[id].kind == FactKind::kStack) {
             facts[id] = unknown(true);
             prepared.values[id] = {StackValueKind::kUnknown, 0, true};

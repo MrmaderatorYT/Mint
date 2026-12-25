@@ -235,8 +235,12 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
     Addresses owned(function.instructions.begin(), function.instructions.end());
     if (owned.count(entry) == 0) return;
     CodeMap body;
-    std::vector<Address> behind;  // Code that follows a call without return.
+    std::vector<Address> behind;  // Code that 0.9 read as well: behind a call without return, or where a jump never leads.
     const auto add = [&](InsnRecord record) {
+        if (record.decided) {
+            record = record.undecided();
+            behind.insert(behind.end(), {record.next(), record.target});
+        }
         if (arch == Arch::kAArch64 && record.flow == FlowKind::kCondJump && testsBit(wordAt(image, record.address)))
             record.target = kNoAddress;
         if ((record.flow == FlowKind::kCall || record.flow == FlowKind::kIndirectCall) && owned.count(record.next()) == 0)

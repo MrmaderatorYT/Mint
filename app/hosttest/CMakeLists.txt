@@ -102,6 +102,7 @@ mint_tool(mint_isa_inventory isa_inventory_main.cpp)
 mint_tool(mint_machine_execution_test machine_execution_main.cpp)
 mint_tool(mint_abi_matrix_test abi_matrix_main.cpp)
 mint_tool(mint_switch_matrix_test switch_matrix_main.cpp)
+mint_tool(mint_decided_branches_test decided_branches_main.cpp)
 mint_tool(mint_signature_inference_test signature_inference_main.cpp)
 mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_ssa_depth_test ssa_depth_main.cpp)
@@ -461,6 +462,9 @@ if(MINT_HOST_CORPUS)
     # Jumps into the middle of an instruction: the recovered functions run and return what the assembly returns.
     add_test(NAME overlapping_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/overlapping_code_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
+    # Conditions that the code in front of a jump decides: recovered functions, saved projects, edits, and random code in the interpreter.
+    add_test(NAME decided_branches COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/decided_branches_test.py"
+        $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_decided_branches_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
     # Calls through the pointers the loader fills, for ELF, PE and Mach-O, against the same source linked with stubs.
     add_test(NAME import_slots COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/import_slots_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/import_slots.c")
@@ -470,7 +474,7 @@ if(MINT_HOST_CORPUS)
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

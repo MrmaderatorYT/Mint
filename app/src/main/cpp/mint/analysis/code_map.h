@@ -34,6 +34,9 @@ public:
     bool empty() const { return records_.empty(); }
     const std::vector<InsnRecord>& instructions() const { return records_; }
 
+    /// Gives the conditional jump at `jump` the one way that it goes. Requires finalize().
+    void decide(Address jump, bool taken);
+
     /// The instruction starting exactly at `addr`, or nullptr. Requires finalize().
     const InsnRecord* find(Address addr) const;
 
@@ -42,6 +45,9 @@ public:
     /// is one of the ways obfuscated code hides an instruction stream inside
     /// another. Requires finalize().
     const InsnRecord* covering(Address addr) const;
+
+    /// The instruction that runs straight into `addr`. Null when none does, or more than one. Requires finalize().
+    const InsnRecord* before(Address addr) const;
 
     /// Index of the first instruction at or after `addr`, for range walks.
     /// Requires finalize().

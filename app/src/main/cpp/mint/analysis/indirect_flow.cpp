@@ -75,6 +75,22 @@ private:
         return id < facts_.size() ? facts_[id] : unknown;
     }
     Fact evaluate(SsaId id);
+    /// Goes over the values in order and evaluates those with an operand that has changed since their last time.
+    /// The others would give the same again, so the result is that of a sweep over all of them.
+    template<class Next> bool sweep(const Next& next);
+    void collectUsers();
+    std::vector<u32> firstUser_;std::vector<SsaId> users_;  // The values computed from value n: users_[firstUser_[n]] up to firstUser_[n+1].
+    std::vector<u8> stale_,slides_;
+    /// Of a set with more values than fit the smallest ones stay. A loop that counts down has a smaller one each
+    /// time, so such a set would change forever. There are others in any case: after a while it keeps what it has.
+    bool slides(SsaId id,const Fact& next){
+        constexpr u8 kMostSlides=64;
+        const auto full=[&](const Fact& fact){return fact.unknown && fact.values.size()>=o_.maxSetSize;};
+        if(!full(next) || !full(facts_[id]))return false;
+        if(slides_[id]>=kMostSlides)return true;
+        ++slides_[id];return false;
+    }
+    void touch(SsaId id){for(u32 n=firstUser_[id];n<firstUser_[id+1];++n)stale_[users_[n]]=1;}
     Fact operation(const SsaInsn& instruction,u8 width);
     bool readOnly(Address at,u8 width,u64* output,bool* relocated);
 };
@@ -159,12 +175,35 @@ Fact Recovery::evaluate(SsaId id){
     if(value.def!=SsaDef::kInsn || value.defIndex>=f_.insns.size() || f_.insns[value.defIndex].dest!=id)return Fact{{},{},0,true};
     return operation(f_.insns[value.defIndex],width);
 }
+void Recovery::collectUsers(){
+    const auto each=[&](const auto& visit){
+        for(const auto& phi:f_.phis)if(phi.dest<facts_.size())for(SsaId argument:phi.args)if(argument<facts_.size())visit(argument,phi.dest);
+        for(const auto& instruction:f_.insns)if(instruction.dest<facts_.size())for(SsaId operand:instruction.use)if(operand<facts_.size())visit(operand,instruction.dest);
+    };
+    firstUser_.assign(facts_.size()+1,0);
+    each([&](SsaId from,SsaId){++firstUser_[from+1];});
+    for(size_t n=1;n<firstUser_.size();++n)firstUser_[n]+=firstUser_[n-1];
+    users_.resize(firstUser_.back());
+    std::vector<u32> next(firstUser_.begin(),firstUser_.end()-1);
+    each([&](SsaId from,SsaId to){users_[next[from]++]=to;});
+    stale_.assign(facts_.size(),1);slides_.assign(facts_.size(),0);
+}
+template<class Next> bool Recovery::sweep(const Next& next){
+    bool changed=false;
+    for(SsaId id=0;id<facts_.size();++id){
+        if(!stale_[id])continue;
+        if(!work())break;
+        stale_[id]=0;Fact fact=next(id);
+        if(!same(fact,facts_[id]) && !slides(id,fact)){facts_[id]=std::move(fact);changed=true;touch(id);}
+    }
+    return changed;
+}
 Status Recovery::run(IndirectFlowReport* output){
     IndirectFlowReport report;report.functionEntry=f_.entry;
+    collectUsers();
     bool changed=true;
     for(size_t iteration=0;iteration<o_.maxIterations && changed;++iteration){
-        changed=false;
-        for(SsaId id=0;id<facts_.size();++id){if(!work())break;Fact next=evaluate(id);if(!same(next,facts_[id])){facts_[id]=std::move(next);changed=true;}}
+        changed=sweep([&](SsaId id){return evaluate(id);});
         report.iterations=iteration+1;
         if(workLimit_)break;
     }
@@ -172,12 +211,11 @@ Status Recovery::run(IndirectFlowReport* output){
     // A seedless cyclic component is not a proven empty set. Promote bottom to
     // unknown, then propagate it into mixed known/unknown phi paths.
     bool seededUnknown=false;
-    if(report.converged)for(auto& fact:facts_)if(fact.values.empty() && !fact.unknown){fact.unknown=true;seededUnknown=true;}
+    if(report.converged)for(SsaId id=0;id<facts_.size();++id)if(facts_[id].bottom()){facts_[id].unknown=true;seededUnknown=true;touch(id);}
     if(seededUnknown){
         changed=true;
         while(changed && report.iterations<o_.maxIterations){
-            changed=false;
-            for(SsaId id=0;id<facts_.size();++id){if(!work())break;Fact next=evaluate(id);if(next.values.empty() && !next.unknown)next.unknown=true;if(!same(next,facts_[id])){facts_[id]=std::move(next);changed=true;}}
+            changed=sweep([&](SsaId id){Fact fact=evaluate(id);fact.unknown|=fact.values.empty();return fact;});
             ++report.iterations;
             if(workLimit_)break;
         }
@@ -202,8 +240,9 @@ Status Recovery::run(IndirectFlowReport* output){
             }
         }
         site.complete=report.converged && !fact.unknown && !fact.values.empty();
+        const bool thumb=f_.arch==Arch::kThumb && !site.call && staysInThumb(image_,site.address);
         for(u64 raw:tagged.values){
-            const Address address=image_.canonicalAddress(raw);const Arch mode=arm?((raw&1)?Arch::kThumb:Arch::kArm32):image_.architectureAt(address);
+            const Address address=image_.canonicalAddress(raw);const Arch mode=arm?((raw&1)||thumb?Arch::kThumb:Arch::kArm32):image_.architectureAt(address);
             ArchitectureDescription description;
             if(!image_.memory().isExecutable(address) || !architectureDescription(mode,&description) || address%description.instructionAlignment!=0){site.complete=false;continue;}
             site.targets.push_back({address,raw,mode});
@@ -251,6 +290,14 @@ Status Recovery::run(IndirectFlowReport* output){
     }
     *output=std::move(report);return Status::success();
 }
+}
+
+bool staysInThumb(const ElfImage& image, Address address) {
+    const ByteView code = image.memory().viewAt(address, 4);
+    if (code.size() < 2) return false;
+    const unsigned first = code.data()[0] | code.data()[1] << 8;
+    if ((first & 0xfd87) == 0x4487) return true;
+    return (first & 0xfff0) == 0xe8d0 && code.size() == 4 && code.data()[3] == 0xf0 && (code.data()[2] & 0xe0) == 0;
 }
 
 bool foldIntegerBinary(MintOp op,u64 a,u64 b,u8 width,u8 outputWidth,u64* result){

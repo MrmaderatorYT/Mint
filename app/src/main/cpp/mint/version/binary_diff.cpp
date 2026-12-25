@@ -81,7 +81,9 @@ Status fingerprint(const Session& session,const Function& function,const Symbols
         DecodedInsn decoded;if(!decoder.decodeVerbose(address,bytes,&decoded)||decoded.record.size!=record->size||decoded.record.id!=record->id){result.eligible=false;decoded.mnemonic="invalid";decoded.operands="";}
         result.instructions.push_back({address,record->size});raw.number(record->size);raw.bytes(bytes.data(),bytes.size());
         std::string operands=decoded.operands,targetName;
-        if(record->hasKnownTarget()){
+        if(record->neverTaken()){
+            targetName="never";const auto comma=operands.find_last_of(',');operands=comma==std::string::npos?std::string():operands.substr(0,comma+1);
+        } else if(record->hasKnownTarget()){
             const auto internal=ordinal.find(record->target);const auto external=linkage.find(record->target);
             if(internal!=ordinal.end())targetName="instruction:"+std::to_string(internal->second);
             else if(external!=linkage.end())targetName="symbol:"+external->second;
@@ -159,7 +161,8 @@ Status correspondInstructions(const Session& source,const Session& target,Addres
                 // Only the encoded branch address is normalized, never data
                 // constants or RIP/PC-relative memory operands.
                 const auto comma=operands.find_last_of(',');operands=comma==std::string::npos?std::string():operands.substr(0,comma+1);
-                if(std::binary_search(function.instructions.begin(),function.instructions.end(),record->target))targetKey="internal";
+                if(record->neverTaken())targetKey="never";
+                else if(std::binary_search(function.instructions.begin(),function.instructions.end(),record->target))targetKey="internal";
                 else {const auto external=linkage.find(record->target);targetKey=external!=linkage.end()?"symbol:"+external->second:"address:"+hex(record->target);}
             }
             result->push_back({address,record->target,record->size,record->flow,std::to_string(record->id)+":"+std::to_string(record->size)+":"+std::to_string(static_cast<unsigned>(record->flow))+":"+decoded.mnemonic+":"+operands+":"+targetKey,decoded.mnemonic=="nop"&&record->flow==FlowKind::kNormal});

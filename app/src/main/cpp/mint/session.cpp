@@ -315,6 +315,11 @@ bool Session::renderInstruction(Address addr, DecodedInsn* out) {
 }
 
 std::string Session::commentFor(const InsnRecord& record) const {
+    if (record.neverTaken()) return "never taken";
+    if (record.decided) {
+        const std::string name = commentFor(record.undecided());
+        return "always taken" + (name.empty() ? name : "; " + name);
+    }
     if (!record.hasKnownTarget()) {
         if (record.flow != FlowKind::kIndirectCall && record.flow != FlowKind::kIndirectJump) return {};
         const Function* owner = analyzer_.functionContaining(record.address);
@@ -468,11 +473,7 @@ DecompileReport Session::renderReport(Address address) {
         const auto sourceBytes = result.cSource.size();
         result.report.stampScope(completenessScope("decompile"));
         result.report.note(DecompileStatus::kPartial, "Dalvik lifting models only selected instructions", address);
-        if (!obfuscation.findings.empty()) {
-            result.cSource = "/* OLLVM findings: " + std::to_string(obfuscation.findings.size()) +
-                             ", dispatcher blocks: " + std::to_string(obfuscation.unroll.dispatcherBlocks) +
-                             " */\n" + result.cSource;
-        }
+        result.cSource = controlFlowComment(obfuscation.findings) + result.cSource;
         result.report.sourcePrefixBytes = result.cSource.size() - sourceBytes;
         result.report.sourceRanges.clear(); // Dalvik uses a different listing address space.
         result.report.cSource = std::move(result.cSource);
@@ -560,16 +561,15 @@ DecompileReport Session::renderReport(Address address) {
         size_t at = 0; while ((at = list.find("*/", at)) != std::string::npos) { list.replace(at, 2, "* /"); at += 3; }
         result.cSource = "/* Imports the loader binds: " + list + ". It decides what these calls reach. */\n" + result.cSource;
     }
+    if (const auto& decided = function->cfg.decidedJumps(); !decided.empty())
+        result.cSource = "/* Jumps whose condition never changes: " + decidedJumpsText(decided, 32) +
+                         ". The code right before them decides that, and their other way is not followed. */\n" + result.cSource;
     std::string userComment=program_.get(function->entry,"comment");
     if (!userComment.empty()) {
         size_t at=0; while ((at=userComment.find("*/",at))!=std::string::npos) {userComment.replace(at,2,"* /");at+=3;}
         result.cSource="/* User comment: "+userComment+" */\n"+result.cSource;
     }
-    if (!obfuscation.findings.empty()) {
-        result.cSource = "/* OLLVM findings: " + std::to_string(obfuscation.findings.size()) +
-                         ", dispatcher blocks: " + std::to_string(obfuscation.unroll.dispatcherBlocks) +
-                         " */\n" + result.cSource;
-    }
+    result.cSource = controlFlowComment(obfuscation.findings) + result.cSource;
     if(image_.format()==ImageFormat::kPe64)result.cSource="/* PE: authoritative prototypes use explicit target ABI storage; undeclared signatures remain uncertain. Unmodeled instructions and exception semantics require listing/IR verification. */\n"+result.cSource;
     else if(image_.format()==ImageFormat::kMachO64)result.cSource="/* EXPERIMENTAL Mach-O: dyld fixups and platform exception/ABI metadata are incomplete. */\n"+result.cSource;
     const auto source=sourceLocationText(function->entry);

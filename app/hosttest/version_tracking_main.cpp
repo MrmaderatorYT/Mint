@@ -256,8 +256,8 @@ void transferContract() {
     require(annotationSet(atomicTarget) == beforeAtomic, "undo after a retry restores the pre-apply set");
 
     // ---- a patch needs its own proof: an anchored neighbour and the same original bytes
-    // Two blocks, so the patched block keeps a proved anchor in the other one.
-    const std::vector<u8> branchy = {0xb8, 7, 0, 0, 0, 0x85, 0xc0, 0x74, 1, 0xc3, 0xc3};
+    // Two blocks, so the patched block keeps a proved anchor in the other one. The jump tests what the caller gives.
+    const std::vector<u8> branchy = {0xb8, 7, 0, 0, 0, 0x85, 0xff, 0x74, 1, 0xc3, 0xc3};
     Session patchSource, patchTarget;
     raw(&patchSource, &files, 0x1000, branchy);
     raw(&patchTarget, &files, 0x2000, branchy);
@@ -319,8 +319,9 @@ void insertedInstructions(){
 }
 void movedBlocks(){
     Files files;Session source,target,changed;
-    const std::vector<u8> a={0xb8,0,0,0,0,0x85,0xc0,0x74,6,0xb8,11,0,0,0,0xc3,0xb8,7,0,0,0,0xc3};
-    std::vector<u8> b(31,0);const std::vector<u8> taken={0xb8,7,0,0,0,0xc3},entry={0xb8,0,0,0,0,0x85,0xc0,0x74,0xe7,0xb8,11,0,0,0,0xc3};std::copy(taken.begin(),taken.end(),b.begin());std::copy(entry.begin(),entry.end(),b.begin()+16);
+    // `test edi, edi`: what the code itself puts into the register would decide the jump.
+    const std::vector<u8> a={0xb8,0,0,0,0,0x85,0xff,0x74,6,0xb8,11,0,0,0,0xc3,0xb8,7,0,0,0,0xc3};
+    std::vector<u8> b(31,0);const std::vector<u8> taken={0xb8,7,0,0,0,0xc3},entry={0xb8,0,0,0,0,0x85,0xff,0x74,0xe7,0xb8,11,0,0,0,0xc3};std::copy(taken.begin(),taken.end(),b.begin());std::copy(entry.begin(),entry.end(),b.begin()+16);
     success(source.openRawPath(files.make(a),Arch::kX86_64,0x1000,0x1000),"open moved-CFG source");success(source.attachProject(files.make({},true)),"attach moved-CFG source");success(source.analyze(),"analyze moved-CFG source");
     success(target.openRawPath(files.make(b),Arch::kX86_64,0x2000,0x2010),"open block-reordered target");success(target.attachProject(files.make({},true)),"attach block-reordered target");success(target.analyze(),"analyze block-reordered target");
     std::vector<InstructionCorrespondence> pairs;success(correspondInstructions(source,target,0x1000,0x2010,&pairs),"correspond actual reordered CFG");

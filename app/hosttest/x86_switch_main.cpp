@@ -72,7 +72,8 @@ Fixture fixture(Variant variant=Variant::kNormal){
     return result;
 }
 const Function& entryFunction(const CodeAnalyzer& analyzer){const auto* function=analyzer.functionAt(0x1000);require(function!=nullptr,"entry function discovered");return *function;}
-const ResolvedIndirectJump* switchAt(const Function& function,Address branch){const auto found=std::find_if(function.resolvedIndirectJumps.begin(),function.resolvedIndirectJumps.end(),[&](const auto& jump){return jump.branch==branch&&!jump.switchCases.empty();});return found==function.resolvedIndirectJumps.end()?nullptr:&*found;}
+/// A proved switch. Cases without a proof are marked as an open list.
+const ResolvedIndirectJump* switchAt(const Function& function,Address branch){const auto found=std::find_if(function.resolvedIndirectJumps.begin(),function.resolvedIndirectJumps.end(),[&](const auto& jump){return jump.branch==branch&&!jump.switchCases.empty()&&!jump.openEnded;});return found==function.resolvedIndirectJumps.end()?nullptr:&*found;}
 CodeAnalyzer::Options analysisOptions(){CodeAnalyzer::Options options;options.linearSweepFallback=false;return options;}
 void positiveAndBounds(){
     const auto input=fixture();ElfImage image;okay(image.load(view(input.bytes)),"load native ELF64 rel32 fixture");CodeAnalyzer analyzer;okay(analyzer.analyze(image,analysisOptions()),"discover native PIC switch");const auto& function=entryFunction(analyzer);const auto* jump=switchAt(function,input.branch);
@@ -121,10 +122,10 @@ void rejectedInputs(){
         require(function.incomplete&&!switchAt(function,input.branch),"absent/bypassed guard, changed index or invalid/bounded table cannot complete the CFG (variant "+std::to_string(static_cast<unsigned>(variant))+")");
     }
     const auto input=fixture();ElfImage image;okay(image.load(view(input.bytes)),"load instruction-budget fixture");CodeAnalyzer analyzer;auto options=analysisOptions();options.maxInstructions=5;okay(analyzer.analyze(image,options),"analyze under discovery instruction budget");require(entryFunction(analyzer).incomplete,"truncated discovery cannot promote a provisional switch to a complete CFG");
-    CodeAnalyzer partiallyDiscovered;options.maxInstructions=11;okay(partiallyDiscovered.analyze(image,options),"bound discovery after the full dispatcher");const auto& partial=entryFunction(partiallyDiscovered);require(partiallyDiscovered.code().find(input.branch)&&(!partiallyDiscovered.code().find(0x10a0)||!partiallyDiscovered.code().find(0x10b0)),"budget fixture reaches the indirect jump but omits at least one case body");require(partial.incomplete&&!switchAt(partial,input.branch),"fully decoded dispatcher cannot export metadata while case discovery is incomplete");
+    CodeAnalyzer partiallyDiscovered;options.maxInstructions=11;okay(partiallyDiscovered.analyze(image,options),"bound discovery after the full dispatcher");const auto& partial=entryFunction(partiallyDiscovered);require(partiallyDiscovered.code().find(input.branch)&&(!partiallyDiscovered.code().find(0x10a0)||!partiallyDiscovered.code().find(0x10b0)),"budget fixture reaches the indirect jump but omits at least one case body");require(partial.incomplete&&!switchAt(partial,input.branch),"fully decoded dispatcher claims no proved cases while case discovery is incomplete");
 }
 /// The table is proved but the function around it is not closed: its targets are
-/// followed as candidates, without case labels and without a claim of completeness.
+/// followed as candidates, and its cases are marked as a list without a proof.
 void openCases() {
     for (const auto variant : {Variant::kUnknownCaseExit, Variant::kReenter}) {
         const auto input = fixture(variant);
@@ -134,9 +135,10 @@ void openCases() {
         okay(analyzed.analyze(image, analysisOptions()), "analyze guarded switch in an open function");
         const auto check = [&](const CodeAnalyzer& analyzer) {
             const auto& function = entryFunction(analyzer);
-            require(function.incomplete && !switchAt(function, input.branch), "an open function exports no case label");
+            require(function.incomplete && !switchAt(function, input.branch), "an open function claims no proved case label");
             require(function.resolvedIndirectJumps.size() == 1 && !function.resolvedIndirectJumps[0].targetsProven &&
-                    function.resolvedIndirectJumps[0].targets == std::vector<Address>({0x10a0, 0x10b0}),
+                    function.resolvedIndirectJumps[0].targets == std::vector<Address>({0x10a0, 0x10b0}) &&
+                    function.resolvedIndirectJumps[0].openEnded && function.resolvedIndirectJumps[0].switchCases.size() == 3,
                 "case bodies are discovered as candidates");
         };
         check(analyzed);

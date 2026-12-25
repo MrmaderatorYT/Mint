@@ -68,12 +68,14 @@ private:
         const SsaInsn* term = terminator(index);
         out_.nodes[id].block = index;
         out_.nodes[id].ends = graph_[index].empty() && term && stops(term->op);
+        out_.nodes[id].statementFree = facts_.statementFree && facts_.statementFree(index);
         out_.blockOwner[index] = id;
     }
     void switchLabels(u32 id, const SsaInsn& term) {
         if (term.switchCases.empty()) return;
         auto& branch = out_.nodes[id];
         branch.indexedSwitch = true;
+        branch.openEnded = term.openEnded;
         branch.condition.value = term.use[1];
         for (auto& arm : branch.arms)
             for (const auto& label : term.switchCases)
@@ -743,14 +745,21 @@ private:
         for (size_t n = first; n + dropped < all.size(); ++n) node(all[n], depth);
     }
     void block(u32 index, unsigned depth) {
-        if (!ast_.structured || labelled_[index] || (cb_.keepLabel && cb_.keepLabel(index)))
+        if (!ast_.structured || hasLabel(index))
             out_ << '\n' << cb_.label(index) << ":;\n";
         indented(depth, [&] { cb_.block(index); });
     }
+    bool hasLabel(u32 block) const { return labelled_[block] || (cb_.keepLabel && cb_.keepLabel(block)); }
+    /// The node renders nothing, and what comes behind it runs next.
     bool silent(u32 id) const {
         const auto& at = ast_.nodes[id];
-        return at.kind == Kind::kEdge ? at.copyFree
-            : at.kind == Kind::kSequence && std::all_of(at.children.begin(), at.children.end(), [&](u32 child) { return silent(child); });
+        switch (at.kind) {
+            case Kind::kEdge: return at.copyFree;
+            case Kind::kBlock: return at.statementFree && !at.ends && !hasLabel(at.block);
+            case Kind::kSequence: case Kind::kIf:
+                return std::all_of(at.children.begin(), at.children.end(), [&](u32 child) { return silent(child); });
+            default: return false;
+        }
     }
     /// Control never runs past the end of the node.
     bool leaves(u32 id) const {
@@ -808,6 +817,7 @@ void Renderer::choice(const ControlFlowAstNode& node, unsigned depth) {
     bool negated = false;
     const auto swap = [&] { std::swap(first, second); negated = !negated; };
     if (!ast_.structured) { /* the fallback keeps both arms as they are */ }
+    else if (silent(first) && silent(second)) return;  // Both ways go on behind it.
     else if (silent(first)) swap();
     else if (!silent(second) && leaves(second) && (!leaves(first) || weight(second) < weight(first))) swap();
     out_ << indent << "if (" << condition(node, negated) << ") {\n";
@@ -854,7 +864,8 @@ void Renderer::dispatch(const ControlFlowAstNode& node, unsigned depth) {
     const auto indent = margin(depth);
     out_ << indent << "switch ((" << (node.indexedSwitch ? "uint64_t" : "uintptr_t") << ")("
          << (node.indexedSwitch ? cb_.value(node.condition.value) : cb_.indirectTarget(node.condition.block)) << ")) { /* "
-         << (node.indexedSwitch ? "proven table indices" : "computed target addresses, not case indices") << " */\n";
+         << (!node.indexedSwitch ? "computed target addresses, not case indices"
+             : node.openEnded ? "table indices, not a proven list" : "proven table indices") << " */\n";
     for (const auto& arm : node.arms) {
         if (node.indexedSwitch) for (u64 value : arm.caseValues) out_ << indent << "case " << value << "ULL:\n";
         else out_ << indent << "case 0x" << std::hex << arm.targetAddress << std::dec << "ULL:\n";

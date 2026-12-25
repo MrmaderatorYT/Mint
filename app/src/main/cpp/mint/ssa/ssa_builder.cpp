@@ -519,6 +519,7 @@ void Builder::renameBlock(u32 block) {
         insn.laneWidth = inputInsn.laneWidth;
         insn.switchCases = inputInsn.switchCases;
         insn.targetsProven = inputInsn.targetsProven;
+        insn.openEnded = inputInsn.openEnded;
         insn.block = block;
         for (unsigned slot = 0; slot < 3; ++slot) {
             const SsaId use = read(inputInsn.source(slot));

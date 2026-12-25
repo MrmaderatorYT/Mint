@@ -120,9 +120,10 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     }
     Status status = disassembler_.open(image.arch());
     if (!status.ok()) return status;
-    code_ = CodeMap{};
+    code_ = CodeMap{}; decidedBranches_.clear();
     functions_.clear(); knownEntries_.clear(); analyzed_.clear();
     functionBoundaries_.clear(); sortedFunctionBoundaries_.clear();
+    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear();
     functionByEntry_.clear(); functionByInstruction_.clear(); callers_.clear();
     warnings_.clear(); stats_ = Stats{}; hasState_ = false;
     discardedSwitchProposals_ = false;
@@ -177,7 +178,7 @@ CodeAnalyzer::Snapshot CodeAnalyzer::snapshot() const {
         function.exitedTo.clear();
         function.entryEvidence = EntryEvidence::kCandidate;
         for(auto& jump:function.resolvedIndirectJumps) {
-            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=false;
+            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=jump.openEnded=false;
         }
     }
     result.warnings = warnings_;
@@ -207,6 +208,8 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     addressEvidence_ = std::move(state.addressEvidence_);
     labels_ = std::move(state.labels_);
     unwindExtents_ = std::move(state.unwindExtents_);
+    symbolExtents_ = std::move(state.symbolExtents_);
+    foundedEntries_ = std::move(state.foundedEntries_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
     followedCalls_ = state.followedCalls_;
@@ -272,11 +275,28 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         }
         InsnRecord decoded;
         prepared.decodeRecord(image, record.address, &decoded);
+        if (decoded.flow == FlowKind::kCondJump && (record.flow == FlowKind::kJump || record.flow == FlowKind::kNormal)) {
+            const bool taken = record.flow == FlowKind::kJump;
+            prepared.decidedBranches_.emplace(record.address, DecidedBranch{decoded, kNoAddress, taken});
+            decoded.decide(taken);
+        }
         if (!sameRecord(record, decoded)) return invalidState("instruction does not match current bytes");
         previous = record.address;
-        prepared.code_.insert(record);
+        prepared.code_.insert(decoded);
     }
     prepared.code_.finalize();
+    for (auto& [address, branch] : prepared.decidedBranches_) {
+        const auto runsInto = [&](const InsnRecord& record) {
+            const InsnRecord* before = prepared.code_.before(record.address);
+            return before != nullptr && (before->flow == FlowKind::kNormal || before->flow == FlowKind::kCondJump) ? before : nullptr;
+        };
+        const auto mode = prepared.instructionArchitectures_.find(address);
+        DecidedBranch again;
+        if (mode == prepared.instructionArchitectures_.end() ||
+            !prepared.branchJudge_.decide(image.memory(), mode->second, branch.jump, runsInto, &again) || again.taken != branch.taken)
+            return invalidState("the code in front of a jump does not decide it");
+        branch = again;
+    }
     // Recompute the body cuts ordinary analysis makes before the membership is
     // checked. Without them a body that correctly stops at a neighbour's entry
     // would read as "instructions the flow does not reach".
@@ -303,6 +323,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (entrySet.count(address) != 0) cutSets[fi].insert(address);
         }
     }
+    prepared.rememberEntries(state.functions);
     std::unordered_map<Address, Root> automatic;
     for (const Root& root : roots) automatic.emplace(root.address, root);
     size_t memberships = 0, relations = 0, resolvedRecords = 0;
@@ -380,7 +401,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             relations += jump.targets.size();
         }
         for(auto& jump:function.resolvedIndirectJumps) {
-            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=false;
+            jump.switchCases.clear();jump.selectorAddress=kNoAddress;jump.selectorRegister=0;jump.selectorWidth=0;jump.table=kNoAddress;jump.targetsProven=jump.openEnded=false;
         }
         // Saved targets only describe a candidate CFG. Re-lift exact current
         // bytes and prove its finite target sets before any cached edge or
@@ -395,15 +416,8 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         // Selector/case metadata is transient. Even an in-memory snapshot may
         // not supply trusted labels; reconstruct them from the same fresh proof.
         for(auto& jump:function.resolvedIndirectJumps) {
-            for(const auto& site:proof.sites)if(site.complete&&!site.call&&site.address==jump.branch) {
-                jump.targetsProven = !site.candidate;
-                if(site.switchTable.switchCases.empty())break;
-                const auto& table = site.switchTable;
-                jump.switchCases = table.switchCases;
-                jump.selectorAddress = table.selectorAddress;
-                jump.selectorRegister = table.selectorRegister;
-                jump.selectorWidth = table.selectorWidth;
-                jump.table = table.table;
+            for(const auto& site:proof.sites)if((site.complete||site.candidate)&&!site.call&&site.address==jump.branch) {
+                describeJump(site, &jump);
                 break;
             }
         }
@@ -510,6 +524,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         prepared.functions_.push_back(std::move(function));
     }
     if (std::find(owners.begin(), owners.end(), u8(0)) != owners.end()) return invalidState("unowned global code record");
+    if (!prepared.settleBranches()) return invalidState("something else leads into the code that decides a jump");
     prepared.warnings_ = state.warnings;
     prepared.stats_ = Stats{};
     for (const Function& function : prepared.functions_) {
@@ -663,6 +678,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     // holds the affected functions here, which is exactly the set to revisit.
     prepared.decodeExceptionHandlers(image, options);
     prepared.code_.finalize();
+    if (!prepared.settleBranches()) return fallback("another way into the code that decides a jump");
     // The re-descended bodies have to stop at the same neighbours as before, or a
     // correct cut elsewhere would read as a topology change.
     prepared.detachAbsorbedEntries(image);
@@ -753,6 +769,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         }
     }
     prepared.hasState_ = true;
+    prepared.rememberEntries(prepared.functions_);
     prepared.discardedSwitchProposals_ = discardedSwitchProposals_;
     prepared.buildIndexes();
     prepared.classifyEntries(image);

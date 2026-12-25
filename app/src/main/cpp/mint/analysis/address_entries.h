@@ -1,10 +1,14 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "mint/analysis/code_map.h"
+#include "mint/analysis/reference_analysis.h"
 #include "mint/ir/ir_function.h"
+#include "mint/ir/stack_analysis.h"
 #include "mint/loader/elf_image.h"
 #include "mint/ssa/ssa_function.h"
 
@@ -30,10 +34,42 @@ std::vector<HandedOnAddress> handedOnAddresses(const ElfImage& image, const Code
 /// True when the word that the relocation corrects holds an address once the image is loaded.
 bool holdsPointer(const ElfImage& image, const ElfRelocation& relocation);
 
-/// The tables of corrected words that `targets`, the targets of indirect jumps, are loaded from. Where the
-/// index is not known, the table starts at the part of the address that is. Several ways can lead to that part
-/// and do not have to agree: a table that is found only says that its words are not functions.
-std::vector<Address> targetTables(const ElfImage& image, const SsaFunction& ssa, const std::vector<SsaId>& targets);
+/// True when that address is one of this image and the file gives it: no symbol and no function
+/// that chooses the address takes part.
+bool placesOwnAddress(const ElfImage& image, const ElfRelocation& relocation);
+
+/// The tables that `targets`, the targets of indirect jumps, are loaded from. Where the index is not known, the
+/// table starts at the part of the address that is. Several ways can lead to that part and do not have to agree:
+/// a table that is found only says that its words are not functions. A table starts with a word that the loader
+/// corrects, or without `relocated` also with any other word that the program cannot write.
+class TargetTables {
+public:
+    TargetTables(const ElfImage& image, const SsaFunction& ssa) : image_(image), ssa_(ssa), constants_(ssa, image) {}
+    std::vector<Address> of(const std::vector<SsaId>& targets, bool relocated = true);
+    /// The one number that the value holds on every way that is understood, also when it was kept in the frame.
+    /// No proof: a way that is not understood is left out.
+    bool assume(SsaId id, u64* number);
+
+private:
+    /// The values that a phi or a load from the frame can give.
+    std::vector<SsaId> sources(const SsaValue& value);
+    /// Adds up what is known of an address: one sum for every way, or none.
+    SsaConstants::Values known(SsaId id, unsigned depth);
+    /// True when the word at `address` is the address of code.
+    bool leadsToCode(u64 address) const;
+
+    const ElfImage& image_;
+    const SsaFunction& ssa_;
+    SsaConstants constants_;
+    StackAnalysis stack_;
+    enum class Frame { kUnread, kUnknown, kRead } frame_ = Frame::kUnread;
+    std::unordered_map<SsaId, SsaConstants::Values> sums_;  ///< Of the merges in the address that is added up.
+    std::unordered_map<SsaId, std::pair<bool, u64>> assumed_;
+};
+
+/// The constants that the code of a function names. One that an address is only added up from is none of
+/// them, such as the page of `adrp` and the first sums of a linker stub.
+std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ssa);
 
 /// What shows that a body is not entered by a call: it uses a register that no caller fills or a
 /// condition nobody set, or it returns to an address from a place where no caller leaves one.

@@ -138,6 +138,78 @@ void separateEntryBlock(IrFunction* function, u32 entry) {
     blocks.insert(blocks.begin(), std::move(front));
 }
 
+void shareComputedJumps(IrFunction* function) {
+    constexpr size_t kMostCopiedEdges = 256;
+    std::vector<IrBlock>& blocks = function->blocks;
+    const auto last = [&](u32 block) -> IrInsn& { return function->insns[blocks[block].firstInsn + blocks[block].insnCount - 1]; };
+    const auto alike = [&](u32 a, u32 b) {
+        const IrInsn &first = last(a), &second = last(b);
+        return blocks[a].successors == blocks[b].successors && first.targetsProven == second.targetsProven && first.openEnded == second.openEnded &&
+            first.a.size == second.a.size && first.b.size == second.b.size &&
+            std::equal(first.switchCases.begin(), first.switchCases.end(), second.switchCases.begin(), second.switchCases.end(),
+                       [](const IrSwitchCase& x, const IrSwitchCase& y) { return x.value == y.value && x.target == y.target; });
+    };
+    std::vector<std::vector<u32>> groups;
+    for (const IrBlock& block : blocks) {
+        if (block.insnCount == 0 || block.successors.size() < 2 || last(block.id).op != MintOp::kBranchInd) continue;
+        const auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& members) { return alike(members[0], block.id); });
+        if (group == groups.end()) groups.push_back({block.id}); else group->push_back(block.id);
+    }
+    bool changed = false;
+    for (const std::vector<u32>& members : groups) {
+        const bool proven = last(members[0]).targetsProven || (!last(members[0]).switchCases.empty() && !last(members[0]).openEnded);
+        if (members.size() < 2 || (proven && members.size() * blocks[members[0]].successors.size() <= kMostCopiedEdges)) continue;
+        IrBlock shared;
+        shared.id = static_cast<u32>(blocks.size());
+        shared.successors = blocks[members[0]].successors;
+        IrInsn jump = last(members[0]);
+        for (u32 member : members) jump.address = std::min(jump.address, last(member).address);
+        shared.start = shared.end = jump.address;
+        const Varnode index = jump.b.valid() ? Varnode::temp(function->tempCount++, jump.b.size) : Varnode::invalid();
+        const Varnode target = Varnode::temp(function->tempCount++, jump.a.size);
+        // A copy takes the place of each jump. The one of the index has none, so it goes to the end of the list with its block.
+        for (u32 member : members) {
+            IrInsn& insn = last(member);
+            IrInsn copy;
+            copy.op = MintOp::kCopy;
+            copy.address = insn.address;
+            copy.dest = target;
+            copy.a = insn.a;
+            const Varnode selector = insn.b;
+            insn = copy;
+            blocks[member].successors = {shared.id};
+            if (!index.valid()) continue;
+            copy.dest = index;
+            copy.a = selector;
+            const auto first = function->insns.begin() + blocks[member].firstInsn;
+            const std::vector<IrInsn> body(first, first + blocks[member].insnCount);
+            blocks[member].firstInsn = static_cast<u32>(function->insns.size());
+            ++blocks[member].insnCount;
+            function->insns.insert(function->insns.end(), body.begin(), body.end());
+            function->insns.push_back(copy);
+        }
+        jump.a = target;
+        jump.b = index;
+        shared.firstInsn = static_cast<u32>(function->insns.size());
+        shared.insnCount = 1;
+        function->insns.push_back(std::move(jump));
+        blocks.push_back(std::move(shared));
+        changed = true;
+    }
+    if (!changed) return;
+    // The blocks have to tile the instructions in order.
+    std::vector<IrInsn> insns;
+    insns.reserve(function->insns.size());
+    for (IrBlock& block : blocks) {
+        const auto first = function->insns.begin() + block.firstInsn;
+        block.firstInsn = static_cast<u32>(insns.size());
+        insns.insert(insns.end(), first, first + block.insnCount);
+        block.predecessors.clear();
+    }
+    function->insns = std::move(insns);
+    for (const IrBlock& block : blocks) for (u32 next : block.successors) if (next < blocks.size()) blocks[next].predecessors.push_back(block.id);
+}
+
 u32 separateProtectedCalls(IrFunction* function, u32 entry) {
     std::vector<IrBlock>& blocks = function->blocks;
     std::vector<u8> pad(blocks.size(), 0);

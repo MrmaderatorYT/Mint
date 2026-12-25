@@ -590,6 +590,8 @@ std::string Session::provenanceText(Address address) const {
         ? " (a word of the data that the loader corrects)\n" : " (code that only a computed goto leads to)\n");
     out+="Confidence: "+std::string(fn->origin==FunctionOrigin::kLinearSweep || byAddress?"heuristic":"metadata, direct reachability, or explicit user decision")+" (not a proof of semantics)\n";
     out+="Incomplete flow: "+std::string(fn->incomplete?"yes":"no")+"\nIndirect jumps: "+std::to_string(fn->indirectJumps)+"; recovered sites: "+std::to_string(fn->resolvedIndirectJumps.size())+"\nUndecodable sites: "+std::to_string(fn->undecodableSites)+"\n";
+    if(const auto& decided=fn->cfg.decidedJumps();!decided.empty())
+        out+="Jumps whose condition never changes: "+std::to_string(decided.size())+" ("+decidedJumpsText(decided,64)+"); their other way is not followed\n";
     const auto evidence=analyzer_.indirectFlowReports().find(fn->entry);
     if(evidence!=analyzer_.indirectFlowReports().end())for(const auto& site:evidence->second.sites) {
         out+="\n0x"+hex(site.address)+(site.call?" indirect call":" indirect branch")+": "+(site.complete?"closed static target set":site.importSlot!=kNoAddress?"import":"partial / unresolved")+"\n";
@@ -766,7 +768,7 @@ Program::ReferenceGroup Session::functionReferences(const Function& function) {
     }
     for(auto address:function.instructions)if(const auto* insn=analyzer_.code().find(address)) {
         group.dependencies.push_back({address,address+insn->size});
-        if(insn->hasKnownTarget())group.references.push_back({address,image_.canonicalAddress(insn->target),insn->flow==FlowKind::kCall?"call":"branch"});
+        if(insn->hasKnownTarget())group.references.push_back({address,image_.canonicalAddress(insn->target),insn->flow==FlowKind::kCall?"call":insn->neverTaken()?"branch (never taken)":"branch"});
     }
     if(!lifter_.ready() || lifter_.arch()!=function.decodeArch) {
         if(!lifter_.open(function.decodeArch).ok()){group.conservative=true;return group;}

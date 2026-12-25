@@ -189,9 +189,47 @@ std::vector<u8> deflatedPayload(const std::string& content, size_t keep = 0) {
     return out;
 }
 
+/// The header of a function names signs of obfuscation. What every compiler writes is none.
+bool controlFlowShapes() {
+    if (!check(detectOllvm(liftX86Bytes({0x31, 0xc0, 0xc3})).empty() && controlFlowComment({}).empty(), "xor eax, eax is nothing special")) return false;
+    const auto choices = [](const std::vector<std::vector<u32>>& graph) {
+        IrFunction function;
+        function.entry = 0x1000; function.name = "choice"; function.arch = Arch::kX86_64;
+        for (u32 id = 0; id < graph.size(); ++id) {
+            IrBlock block;
+            block.id = id; block.start = 0x1000 + id * 0x10; block.end = block.start + 0x10; block.firstInsn = id; block.insnCount = 1;
+            block.successors = graph[id];
+            function.blocks.push_back(block);
+            function.insns.push_back({graph[id].empty() ? MintOp::kReturn : graph[id].size() == 1 ? MintOp::kBranch : MintOp::kBranchInd, {},
+                                      graph[id].size() == 1 ? Varnode::constant(0x1000 + graph[id][0] * 0x10, 8) : Varnode::reg(0, 8), {}, {}, block.start, 0});
+        }
+        for (const IrBlock& block : function.blocks) for (u32 next : block.successors) function.blocks[next].predecessors.push_back(block.id);
+        return detectOllvm(function);
+    };
+    if (!check(choices({{1, 2, 3, 4}, {5}, {5}, {5}, {5}, {}}).empty(), "a switch that goes on behind itself is nothing special")) return false;
+    const auto flattened = choices({{1, 2, 3, 4}, {0}, {0}, {0}, {5}, {}});
+    if (!check(controlFlowComment(flattened) == "/* Control flow: nearly every way leads back to the choice at 0x1000, "
+                                                "as in an interpreter, a state machine or flattened code */\n",
+               "a block that nearly every way returns to is named")) return false;
+    const auto copies = choices({{1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}, {4}});
+    if (!check(controlFlowComment(copies) == "/* Control flow: nearly every way leads back to the choice at 0x1010, "
+                                             "as in an interpreter, a state machine or flattened code; the loop at 0x1040 has no end */\n",
+               "copies of one choice are named once")) return false;
+    IrFunction jump;
+    jump.entry = 0x1000; jump.name = "jump"; jump.arch = Arch::kX86_64;
+    jump.insns.push_back({MintOp::kXor, Varnode::temp(0, 1), Varnode::reg(0, 1), Varnode::reg(0, 1), {}, 0x1000, 0});
+    jump.insns.push_back({MintOp::kCondBranch, {}, Varnode::temp(0, 1), Varnode::constant(0x1010, 8), {}, 0x1002, 0});
+    IrBlock block;
+    block.start = 0x1000; block.end = 0x1004; block.insnCount = 2;
+    jump.blocks.push_back(block);
+    return check(controlFlowComment(detectOllvm(jump)) == "/* Control flow: the condition at 0x1002 never changes */\n",
+                 "a jump that rests on xor r, r is named");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (!controlFlowShapes()) return 1;
     char projectPath[] = "/tmp/mint-project-test-XXXXXX";
     int projectFd = mkstemp(projectPath);
     if (!check(projectFd >= 0,"project test temporary")) return 1;

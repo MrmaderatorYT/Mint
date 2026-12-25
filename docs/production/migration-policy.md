@@ -52,9 +52,9 @@ A rejected open leaves the saved Program and the current workspace available. To
 
 `app/hosttest/program_migration_main.cpp` (CTest `program_migration`, plus `program_migration_debug` with an external debug sidecar) migrates a whole project per revision and per identity class — explicit raw mapping and an explicitly selected non-first fat Mach-O slice. Each fixture carries a patch, a type library with a typed data object, a name, a comment, a bookmark, a function seed, a local binding, a prototype, the source binding and an external debug binding, and each asserts that the parsed records are byte-identical afterwards, that every payload is readable, that analysis equals an independent clean analysis of the same source, and that a later edit, undo and redo still lands.
 
-`app/hosttest/release09_names_test.py` (CTest `release09_names`) opens six projects that the 0.9 release wrote, one for each
-of AArch64, x86-64, 32-bit x86, ARM, Thumb and RISC-V. Each of the 967 names in them says where 0.9 saw the variable. The
-test compares that with the place where the name stands now, checks the report and the unchanged file, saves and reopens the
-project, and patches one instruction.
+`app/hosttest/release09_names_test.py` (CTest `release09_names`) opens eight projects that the 0.9 release wrote: one for each
+of AArch64, x86-64, 32-bit x86, ARM, Thumb and RISC-V, and two of an interpreter whose labels 0.9 took for functions. Each of
+the 1213 names in them says where 0.9 saw the variable. The test compares that with the place where the name stands now,
+checks the report and the unchanged file, saves and reopens the project, and patches one instruction.
 
 The recovery suite additionally checks read-only reopening of a current bound Program under injected write failure, rollback before publication, a failed migration against an incompatible mapping, and rejection of a newer header. Android update qualification still requires creating work with the oldest supported signed app and confirming reopen, edit and export after an in-place upgrade on the same data directory.

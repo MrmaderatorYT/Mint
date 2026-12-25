@@ -44,10 +44,39 @@ FUNCTIONS = {
     "in_memory": (16, [(n, (n + 6) & 31 if (n + 6) & 31 < 16 else -1) for n in range(32)]), "in_loop": (16, [(n, n if n < 16 else -1) for n in range(32)]),
     "two_tables": (16, [(n, -1) for n in range(32)]), "unreachable_default": (16, [(n, n) for n in range(16)]),
     "through_thunk": first(4), "two_level": (10, first(10)[1]),
+    # The upper half of the register of a 32-bit parameter holds anything.
+    **{name: (4, [(n | 0x5a << 32, n if n < 4 else -1) for n in range(8)]) for name in ("extended_byte", "extended_half", "extended_word")},
+    # The first byte of program n is n.
+    "threaded": (5, [(n, n) for n in range(4)]), "threaded_with_test": (5, [(n, n) for n in range(4)]), "threaded_by_byte": (256, [(n, n) for n in range(4)]),
+    "two_label_tables": (6, [(n, -1) for n in range(16)]), "through_handlers": (3, [(n, -1) for n in range(8)]),
 }
-ONLY = {"through_thunk": ("x86_32",), "two_level": ("x86_32-static",)}
-# Without a range test there is no proof. A 64-bit selector is tested by a subtraction chain on 32-bit targets.
-OPEN = {name: {"unreachable_default"} | ({"wide"} if name.split("-")[0] in WORD32 else set()) for name in TARGETS}
+ARM64 = ("aarch64", "aarch64_be")
+ONLY = {"through_thunk": ("x86_32",), "two_level": ("x86_32-static",), "extended_byte": ARM64, "extended_half": ARM64, "extended_word": ARM64}
+
+
+def unproved(target, level):
+    """The functions that stay open, with the labels that are shown all the same and how: by index or by address."""
+    # The compiler leaves out the frame, and PE does not say where such a function ends. Its jumps can be calls.
+    unknown = target.startswith("windows") and level != "O0"
+    # In position-independent code a table has distances. Behind its end other numbers follow that lead somewhere, too.
+    absolute = target.endswith("-static") or target == "windows32"
+    listed = (16, "indexed") if absolute and not unknown else (0, "by address")
+    # Without a range test there is no proof. A 64-bit selector is tested by a subtraction chain on 32-bit targets.
+    left = {"unreachable_default": listed, "two_label_tables": (0 if unknown else 6, "by address"),
+            "threaded": (5, "indexed")}
+    if target.split("-")[0] in WORD32:
+        left["wide"] = listed
+    if level != "O0" and target.split("-")[0] not in ("x86_32", "windows32"):
+        left["through_handlers"] = (0, "by address")  # Elsewhere it is a call.
+    if target == "thumb" and level != "O0":
+        left["threaded_with_test"] = (5, "indexed")  # The test makes the load conditional, not the jump alone.
+    if target == "windows64" and unknown:
+        # Only the first index is known to be small: it comes from the first byte of four programs.
+        left["threaded"] = left["threaded_by_byte"] = (4, "by address")
+    if level == "O0":
+        # There is one jump, and every place that leads to it has its own index.
+        left.update(threaded=(5, "by address"), threaded_with_test=(5, "by address"), threaded_by_byte=(6, "by address"))
+    return left
 
 
 def run(*command):
@@ -98,13 +127,16 @@ def main():
         jobs = [(target, level) for target in TARGETS for level in ("O0", "O1", "O2", "Os") if not arguments.only or target.startswith(arguments.only)]
         for target, level, chosen, lines in pool.map(one, jobs):
             rows_ = [line.split("\t") for line in lines]
-            left = {row[1]: row[2] for row in rows_ if row[0] == "open"}
+            left = {row[1]: (int(row[3]), row[4]) for row in rows_ if row[0] == "open"}
+            expected = unproved(target, level)
             passed = next((row[1:] for row in rows_ if row[0] == "passed"), ["0", "0", "0"])
             print(f"{target:14} {level}: {len(chosen) - len(left)} of {len(chosen)} functions proved, {passed[1]} labels entered, {passed[0]} runs agree")
             wrong = [" ".join(row[1:]) for row in rows_ if row[0] == "wrong"]
-            if set(left) != OPEN[target]:
-                wrong.append(f"open tables {sorted(left)}, expected {sorted(OPEN[target])}")
-            wrong += [f"{name} shows an unproved table as proved" for name, state in left.items() if state != "partial"]
+            wrong += [f"{name} is {left.get(name, 'proved')}, expected {expected.get(name, 'a proof')}"
+                      for name in sorted(set(left) | set(expected)) if left.get(name) != expected.get(name)]
+            wrong += [f"{row[1]} shows an unproved table as proved" for row in rows_ if row[0] == "open" and row[2] != "partial"]
+            wrong += [f"{row[1]}: {row[5]} runs end at a jump that names every label" for row in rows_
+                      if row[0] == "open" and row[5] != "0" and int(row[3]) > 4]
             for problem in wrong:
                 print(f"switch matrix: {target} {level}: {problem}", file=sys.stderr)
             failures += len(wrong)

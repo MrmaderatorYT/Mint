@@ -92,9 +92,9 @@
    "complete": 5,
    "partial": 55,
    "none": 0,
-   "lines": 5034,
-   "gotos": 171,
-   "casts": 1785
+   "lines": 13453,
+   "gotos": 538,
+   "casts": 3777
   },
   "upstream/lua-x86_64-stripped.elf": {
    "functions": 777,
@@ -112,7 +112,7 @@
    "complete": 1,
    "partial": 59,
    "none": 0,
-   "lines": 10222,
+   "lines": 10221,
    "gotos": 344,
    "casts": 3361
   },
@@ -122,9 +122,9 @@
    "complete": 12,
    "partial": 48,
    "none": 0,
-   "lines": 9462,
-   "gotos": 281,
-   "casts": 2833
+   "lines": 9184,
+   "gotos": 255,
+   "casts": 2795
   },
   "upstream/llvm-libcxx-aarch64-packaged.elf": {
    "functions": 2878,
@@ -149,28 +149,28 @@
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 30337304493,
-   "peak_bytes": 26772416
+   "instructions": 29113689128,
+   "peak_bytes": 41649088
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 43369775302,
-   "peak_bytes": 30688128
+   "instructions": 34058627406,
+   "peak_bytes": 31835072
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 56121165066,
-   "peak_bytes": 51561408
+   "instructions": 44229054707,
+   "peak_bytes": 50987968
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 72842188760,
-   "peak_bytes": 57050112
+   "instructions": 50026454413,
+   "peak_bytes": 55264192
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 29482198118,
+   "instructions": 30190394578,
    "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 43833619885,
-   "peak_bytes": 118457472
+   "instructions": 34732695372,
+   "peak_bytes": 118441024
   }
  },
  "changes": [
@@ -250,6 +250,18 @@
     "coverage upstream/llvm-openmp-aarch64-packaged.elf casts: 3359 -> 3361"
    ],
    "other": 18
+  },
+  {
+   "date": "2026-12-25",
+   "reason": "Tables of labels are read to the end, conditions that never change have one way, and the remark about obfuscation describes the control flow (BLK-27, BLK-32, BLK-33, BLK-38)",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "coverage upstream/lua-aarch64-stripped.elf casts: 1785 -> 3777",
+    "coverage upstream/lua-aarch64-stripped.elf gotos: 171 -> 538",
+    "coverage upstream/lua-aarch64-stripped.elf lines: 5034 -> 13453",
+    "cost Darwin-arm64 upstream/lua-aarch64-stripped.elf peak_bytes: 26772416 -> 41649088"
+   ],
+   "other": 9
   }
  ]
 }

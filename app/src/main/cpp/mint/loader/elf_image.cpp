@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <utility>
 
 #include "mint/base/log.h"
@@ -526,6 +527,18 @@ void ElfImage::indexRelocations() {
         if (!relocations_[i].symbolName.empty() && (first.symbolName.empty() || first.symbolName != relocations_[i].symbolName ||
             first.library != relocations_[i].library)) contestedSlots_.insert(relocations_[i].offset);
     }
+    relocationOrder_.resize(relocations_.size());
+    std::iota(relocationOrder_.begin(), relocationOrder_.end(), 0u);
+    std::stable_sort(relocationOrder_.begin(), relocationOrder_.end(),
+                     [&](u32 a, u32 b) { return relocations_[a].offset < relocations_[b].offset; });
+}
+
+std::vector<const ElfRelocation*> ElfImage::relocationsIn(Address start, Address end) const {
+    std::vector<const ElfRelocation*> result;
+    auto next = std::lower_bound(relocationOrder_.begin(), relocationOrder_.end(), start,
+                                 [&](u32 index, Address place) { return relocations_[index].offset < place; });
+    for (; next != relocationOrder_.end() && relocations_[*next].offset < end; ++next) result.push_back(&relocations_[*next]);
+    return result;
 }
 
 const ElfRelocation* ElfImage::relocationAt(Address address) const {
@@ -594,10 +607,16 @@ bool ElfImage::importBehind(Address slot, ImportBinding* out) const {
     return true;
 }
 
+bool ElfImage::fixedOnceLoaded(Address address, u64 size) const {
+    const u64 last = address + (size - 1);
+    if (size == 0 || last < address) return false;
+    for (const auto& [start, end] : loaderData_) if (address >= start && last < end) return true;
+    const MemorySegment* segment = memory_.segmentAt(address);
+    return segment != nullptr && !segment->writable();
+}
+
 bool ElfImage::loaderFills(Address slot) const {
-    const u64 last = slot + (pointerSize() - 1);
-    for (const auto& [start, end] : loaderData_) if (slot >= start && last >= slot && last < end) return true;
-    if (const MemorySegment* segment = memory_.segmentAt(slot); segment != nullptr && !segment->writable()) return true;
+    if (fixedOnceLoaded(slot, pointerSize())) return true;
     // RISC-V has one relocation type for the global offset table and for a variable.
     const ElfSection* table = format_ == ImageFormat::kElf64 || format_ == ImageFormat::kElf32 ? findSection(".got") : nullptr;
     return table != nullptr && slot >= table->addr && slot - table->addr < table->size;

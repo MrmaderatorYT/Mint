@@ -32,9 +32,11 @@ struct ControlFlowAstNode {
     std::vector<u32> alsoFrom;         ///< kEdge: other blocks whose edge makes the same copies.
     bool copyFree = false;             ///< kEdge: known to make no copies.
     bool ends = false;                 ///< kBlock: control never continues past the block.
+    bool statementFree = false;        ///< kBlock: known to render nothing but its branch.
     bool headTest = false;             ///< kLoop: `while (condition)` instead of `while (true)`.
     bool postTest = false;             ///< kLoop: `do ... while (condition)`.
     bool indexedSwitch = false;
+    bool openEnded = false;  ///< Nothing proves that the index has only the values of the arms.
 };
 struct ControlFlowAst {
     u32 root = kNoAstNode;

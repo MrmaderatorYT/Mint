@@ -85,14 +85,40 @@ the same instruction defines now. The rules are in the
   AArch64 `libc++_shared.so` was made after that: 312 are recognised and 292 names are carried over, which adds 1.1 s to
   the opening on the host.
 - **What is lost.** In a recognised function 83 to 98 % of all variables still exist. Most of the others are registers
-  that a call may change and nobody reads, and steps of expressions that are written in a shorter way now. Labels of a
-  computed `goto`, which 0.9 listed as functions, are lost too (85 in each Lua file, see BLK-27). The Log counts the names
-  that were not found and lists the functions; they stay in the project.
+  that a call may change and nobody reads, and steps of expressions that are written in a shorter way now. The Log counts
+  the names that were not found and lists the functions; they stay in the project.
+- **Labels.** 0.9 listed the labels of a computed `goto` as functions of their own. Since BLK-27 was fixed they belong to
+  the function around them, and names given there are carried over to it. Most labels of `luaV_execute` never had one,
+  because 0.9 refused names in a function whose code goes on in front of its start.
 - **Functions that began too late.** On AArch64 0.9 began some functions at the instruction that makes the frame, and on
   32-bit x86 behind `call next`: 126 of 1019 functions in Lua for AArch64, more than 500 of 1594 for 32-bit x86. A name,
   prototype or comment given there was attached to an address inside the function. It moves to the start now.
 
 Regressions: `release09_names`, `analysis_depth`, `call_signatures`.
+
+**BLK-27, BLK-32 and BLK-33 are fixed in the development tree, and so is BLK-38, which was found on the way.** The rules
+and their limits are in the ABI contract, in [jumps inside a function](abi-binding-contract.md#jumps-inside-a-function).
+
+- **BLK-27.** The labels of a table without a limit are cases of a `switch` that says that the list is not proven.
+  `luaV_execute` of stripped Lua has all its 85 labels on six targets, in 9,000 to 17,000 lines; before, the text ended
+  after some 100 lines. On 32-bit x86 28 of its jumps are still open, because Mint does not know what the x87
+  instructions in front of them write (BLK-13). A function that only code behind a label calls is a proven call target
+  now. Three more defects came up in such large functions. A loop that counts down never settled, so the analysis of the
+  whole function ran out of its budget. A number that the function used itself was shown as its result when a call
+  without a result stood in front of the return. On 32-bit x86 a parameter could be declared twice.
+- **BLK-32.** Of 160 functions in the generated x86-64 file 1 is incomplete, before 44. The 14 measured libraries have 116
+  such jumps in 98 functions, most of them in OpenMP for x86-64; all were compared with the instructions in front of
+  them. The interpreter ran 36,000 random sequences of instructions for each of six targets and found no wrong decision.
+  An `if` without anything in it is left out now.
+- **BLK-33.** The index may stand in the lower part of the register. Tables of bytes, half words and words are covered.
+  A table in a function with another open jump shows its cases, marked as a list that is not proven.
+- **BLK-38.** The first lines of a text said `OLLVM findings` for ordinary code: every `xor eax, eax` and every `switch`
+  counted as one. Now they describe three shapes and name the places: a choice that nearly every way leads back to, a
+  condition that never changes and a loop without an end. An interpreter has the first one too, and the text says that.
+  It stands above 11 of 691 functions of Lua for x86-64, before above 422.
+
+Regressions: `address_entries`, `switch_matrix`, `decided_branches`, `computed_transfers`, `control_flow_ast`,
+`function_results`, `call_signatures`, `release09_names`, `feature_demo`.
 
 ## Reproduced findings
 
@@ -132,6 +158,7 @@ Regressions: `release09_names`, `analysis_depth`, `call_signatures`.
 | BLK-35 | P2 · Conditional instructions in a row, ISA-04 / DECOMP-01 | ARM and Thumb code can end a function under a condition, as in `itt eq; ldreq r11, [sp], #4; popeq {r4, r5, r7, pc}`. Each of these instructions is lifted with a condition of its own, so the second one seems to run with two different stack pointers. The way out is then reported as `Branch leaves the recovered function` when it is a jump to another function, and the status is `partial`. For the same reason one conditional `mov` in front of a call can leave the arguments of both calls behind it unclear. In stripped Lua for Thumb 6 functions are affected, for example `luaL_checktype`. Results do not change. | Neighbours with the same condition are one block. A compiled fixture covers a conditional return and a conditional tail call for ARM and Thumb. |
 | BLK-36 | P1 · Results of a function that can end in a call that never returns, ABI-03 / DECOMP-01 | The pseudo-C shows `void` for a function that returns a value on one path and ends in such a call on another. Lua for ARM, `luaL_checktype` and 13 others. The status can be `complete`. | The paths that come back decide. A fixture has such a function on every supported convention. |
 | BLK-37 | P2 · x86 instructions without a model, ISA-02 | Some common instructions end the pseudo-C with `Instruction semantics are unmodeled`: `leave`, `enter`, `xchg` of two registers, the string instructions with and without `rep`, `clc`, `stc`, `cmc`, `cld`, `std`, `lahf`, `sahf`, `pushf`, `popf`, `rcl`, `rcr`, `loop`, `jecxz`, `bts` on memory, BMI1 and BMI2, `movbe`, `crc32`, `cmpxchg8b`, `cmpxchg16b`, `ldmxcsr`, `stmxcsr` and AVX. GCC ends functions that have a frame pointer with `leave`. Reproduced with small assembly files. The status is `partial`. | The instructions that compilers use have a model, checked against the processor. The rest is listed. |
+| BLK-38 | P2 · Remarks above the pseudo-C, DECOMP-01 | The first lines name obfuscation that is not there, as in `OLLVM findings: 3, dispatcher blocks: 0`. An instruction that clears a register, `xor eax, eax`, counts as an opaque predicate and every `switch` as a flattened dispatcher. In stripped Lua for x86-64 422 of 691 functions have such a line, in `libc++` 958 of 2384. | The remark names a place and a shape that is really there, and does not call ordinary code obfuscated. |
 
 ## Qualification gaps
 

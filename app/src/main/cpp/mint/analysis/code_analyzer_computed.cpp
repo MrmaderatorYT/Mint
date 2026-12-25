@@ -16,7 +16,7 @@ namespace {
 using Reports = std::map<Address, IndirectFlowReport>;
 
 /// How far in front of a computed transfer its address is looked for.
-constexpr size_t kLongestRun = 32;
+constexpr size_t kLongestRun = BranchWalk::kLongestRun;
 
 /// Passes over the program that always happen when they are needed. Further ones happen while the two
 /// budgets of instructions last, so a small program can have more. After that the sites that still
@@ -36,7 +36,7 @@ constexpr unsigned kLosses = 2;
 bool followed(const IndirectFlowSite& site) { return (site.complete || site.candidate) && !site.targets.empty(); }
 
 bool guardedTable(const IndirectFlowSite& site) {
-    return (site.complete || site.candidate) && !site.switchTable.switchCases.empty();
+    return (site.complete || site.candidate) && !site.switchTable.switchCases.empty() && !site.switchTable.openEnded;
 }
 
 const IndirectFlowSite* siteAt(const IndirectFlowReport& report, Address address, bool call) {
@@ -68,13 +68,6 @@ bool CodeAnalyzer::hasComputedFlow(const ElfImage& image, const Function& functi
         return record != nullptr && (record->flow == FlowKind::kIndirectCall || record->flow == FlowKind::kIndirectJump ||
             (tails && record->flow == FlowKind::kJump && record->target != function.entry && functionBoundaries_.count(record->target) != 0));
     });
-}
-
-void CodeAnalyzer::extendRun(std::vector<InsnRecord>* run, const InsnRecord& record) {
-    if (!run->empty() && (run->back().flow != FlowKind::kNormal || run->back().next() != record.address)) run->clear();
-    // Straight code can be long. One instruction more than proveFromRun() looks at shows it that this is not all.
-    if (run->size() > 2 * kLongestRun) run->erase(run->begin(), run->end() - static_cast<std::ptrdiff_t>(kLongestRun));
-    run->push_back(record);
 }
 
 std::vector<InsnRecord> CodeAnalyzer::runBefore(const Function& function, const InsnRecord& record) const {
@@ -191,6 +184,7 @@ void CodeAnalyzer::settleAlone(const ElfImage& image, const Options& options, co
     const size_t most = std::min(kMostWorkAlone, flow->aloneWork + kMostWorkForOne);
     while (flow->aloneWork < most && (options.cancel == nullptr || !options.cancel->load(std::memory_order_relaxed))) {
         code_ = CodeMap{};
+        decidedBranches_.clear();
         functions_.clear();
         instructionArchitectures_.clear();
         warnings_.clear();
@@ -203,8 +197,9 @@ void CodeAnalyzer::settleAlone(const ElfImage& image, const Options& options, co
         code_.finalize();
         if (functions_.size() != 1) return;
         Function& body = functions_.front();
-        body.cfg = ControlFlowGraph::build(code_, body.instructions, body.entry, body.resolvedIndirectJumps, body.exceptionRegions);
         flow->aloneWork += body.instructions.size();
+        if (!settleBranches()) continue;
+        body.cfg = ControlFlowGraph::build(code_, body.instructions, body.entry, body.resolvedIndirectJumps, body.exceptionRegions);
         IndirectFlowReport next;
         proveIndirectFlow(image, body, &next);
         withholdAnswers(*flow, root.address, &body, &next);
@@ -317,6 +312,9 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
                 if (!(status = alone->prepareState(image, options, &roots)).ok()) return status;
                 alone->functionBoundaries_ = functionBoundaries_;
             }
+            alone->foundedEntries_ = foundedEntries_;
+            alone->openBranches_ = openBranches_;
+            alone->decidesBranches_ = decidesBranches_;
             alone->settleAlone(image, options, *function, flow, &report->second);
         }
         flow->proofs = std::move(current);

@@ -73,6 +73,44 @@ FUNCTION(two_tables) {
     return 0;
 }
 
+// Computed gotos. Only the data says that every index is below the number of labels.
+static const u8 programs[4][8] = {{0, 1, 2, 3, 4}, {1, 1, 0, 2, 3, 0, 4}, {2, 0, 0, 3, 1, 4}, {3, 2, 1, 4}}, choice[8] = {2, 0, 1, 1, 0, 2, 1, 0};
+#define HANDLERS(NEXT) NEXT; add: x += 7; NEXT; mul: x *= 5; NEXT; mix: x ^= 60; NEXT; neg: x = 3 - x; NEXT; end: return x;
+#define LABELS &&add, &&mul, &&mix, &&neg, &&end
+FUNCTION(threaded) {
+    static const void *const labels[] = {LABELS};
+    const u8 *at = programs[n & 3];
+    HANDLERS(goto *labels[*at++])
+}
+FUNCTION(threaded_with_test) {
+    static const void *const labels[] = {LABELS};
+    const u8 *at = programs[n & 3];
+    HANDLERS(if (*at > 4) return -5; goto *labels[*at++])
+}
+// The table has a label for every byte, so nothing has to test the index.
+FUNCTION(threaded_by_byte) {
+    static const void *const labels[256] = {LABELS, [5 ... 255] = &&other};
+    const u8 *at = programs[n & 3];
+    HANDLERS(goto *labels[*at++])
+other: return -6;
+}
+FUNCTION(two_label_tables) {
+    static const void *const even[] = {&&a, &&b, &&c}, *const odd[] = {&&d, &&e, &&f};
+    goto *(n & 1 ? odd : even)[choice[n >> 1 & 7]];
+a: return x + 1; b: return x * 3; c: return x - 9; d: return x ^ 17; e: return ~x; f: return x | 5;
+}
+// The targets of this jump are functions.
+#ifdef _WIN32
+#define HANDLER __declspec(dllexport) __attribute__((noinline))
+#else
+#define HANDLER static __attribute__((noinline))
+#endif
+HANDLER int first_handler(int x) { return x + 5; }
+HANDLER int second_handler(int x) { return x * 9; }
+HANDLER int third_handler(int x) { return x ^ 21; }
+static int (*const handlers[])(int) = {first_handler, second_handler, third_handler};
+FUNCTION(through_handlers) { return handlers[choice[n & 7]](x); }
+
 #if defined(__i386__) && defined(__ELF__) && !defined(HOST)
 #ifdef __PIC__
 // GCC form: the program counter comes from a shared thunk and the table holds GOT offsets.
@@ -87,7 +125,20 @@ __asm__(".text\n.globl two_level\n.type two_level,@function\ntwo_level: movl 4(%
         " movzbl 5f(%ecx),%ecx\n jmp *6f(,%ecx,4)\n1: addl $1,%eax\n ret\n2: subl $7,%eax\n ret\n3: xorl $9,%eax\n ret\n4: xorl %eax,%eax\n ret\n"
         ".section .rodata\n5: .byte 0,3,1,3,3,2,0,3,1,2\n.p2align 2\n6: .long 1b, 2b, 3b, 4b\n.text\n");
 #endif
+#elif defined(__aarch64__) && defined(__ELF__) && !defined(HOST)
+// GCC form: the parameter is not copied, only the table read extends it, and an entry counts instructions.
+#define EXTENDED(name, load, extend, entry) \
+    __asm__(".text\n.globl " name "\n.type " name ",@function\n" name ": cmp w0,#3\n b.hi 5f\n adrp x2,6f\n add x2,x2,:lo12:6f\n" \
+            " " load "\n adr x3,1f\n add x2,x3,w2," extend " #2\n br x2\n" \
+            "1: add w0,w1,#1\n ret\n2: sub w0,w1,#7\n ret\n3: eor w0,w1,#6\n ret\n4: mvn w0,w1\n ret\n5: mov w0,#0\n ret\n" \
+            ".section .rodata\n.p2align 2\n6: " entry " (1b-1b)/4, (2b-1b)/4, (3b-1b)/4, (4b-1b)/4\n.text\n")
+EXTENDED("extended_byte", "ldrb w2,[x2,w0,uxtw]", "sxtb", ".byte");
+EXTENDED("extended_half", "ldrh w2,[x2,w0,uxtw #1]", "sxth", ".hword");
+EXTENDED("extended_word", "ldr w2,[x2,w0,uxtw #2]", "sxtw", ".word");
 #else
 FUNCTION(through_thunk) { return n == 0 ? x + 1 : n == 1 ? x - 7 : n == 2 ? x ^ 9 : n == 3 ? ~x : 0; }
 FUNCTION(two_level) { return n == 0 || n == 6 ? x + 1 : n == 2 || n == 8 ? x - 7 : n == 5 || n == 9 ? x ^ 9 : 0; }
+FUNCTION(extended_byte) { return n == 0 ? x + 1 : n == 1 ? x - 7 : n == 2 ? x ^ 6 : n == 3 ? ~x : 0; }
+FUNCTION(extended_half) { return extended_byte(n, x, p); }
+FUNCTION(extended_word) { return extended_byte(n, x, p); }
 #endif

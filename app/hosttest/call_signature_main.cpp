@@ -1107,6 +1107,20 @@ void results() {
         code.enter(other); code.to(kTarget); code.op(MintOp::kCopy, v8, v0); code.to(kSecond); code.op(MintOp::kCopy, v0, v8); code.jump(out);
         code.enter(out);
     }, {{kTarget, Kind::kFloat}}), "float", "also when another way leaves the register alone");
+    // Another way ends behind a call.
+    const auto behind = [&](const std::function<void(Code&)>& body, Kind last) {
+        return a64([&](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); body(code); code.done();
+            code.enter(out); code.to(kSecond);
+        }, {{kTarget, Kind::kDouble}, {kSecond, last}});
+    };
+    const auto calls = [](Code& code) { code.to(kTarget); };
+    const auto copies = [&](Code& code) { code.op(MintOp::kCopy, v0, v1); };
+    same<std::string>(behind(calls, Kind::kNone) + " " + behind(copies, Kind::kNone), "none none", "where that has no result, the number of another call and a copy are scratch data");
+    same<std::string>(behind([&](Code& code) { number(code, 8); }, Kind::kNone), "double", "unless nobody but the caller can want the number");
+    same<std::string>(behind(calls, Kind::kInteger) + " " + behind(copies, Kind::kUnknown), "double double", "a word in the other register says nothing about it");
     const auto halves = [&](unsigned count) {
         return a64([&](Code& code) {
             const Varnode low = code.temp(16);
@@ -1215,8 +1229,8 @@ void results() {
     program[2].absent = true;
     check(resolved(1) == Kind::kNone && resolved(2) == Kind::kNone, "unless that one has a way without a result");
     program.clear();
-    for (Address n = 1; n <= 200; ++n) body(n).calls = {{0, n + 1}};
-    body(201).computed = true;
+    for (Address n = 1; n <= 400; ++n) body(n).calls = {{0, n + 1}};
+    body(401).computed = true;
     check(resolved(1) == Kind::kUnknown && resolved(180) == Kind::kInteger, "a long chain is not followed to its end");
     program[1].calls = {{0, kNoAddress}};
     check(resolved(1) == Kind::kUnknown, "a pointer can name any function");

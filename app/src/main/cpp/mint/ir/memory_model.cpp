@@ -53,7 +53,7 @@ u64 fingerprint(const SsaFunction& function) {
         pair(static_cast<u32>(value.def)|static_cast<u32>(value.storage.space)<<8|static_cast<u32>(value.storage.size)<<16,value.defIndex);mix(value.storage.offset);
     }
     for(const auto& insn:function.insns) {
-        pair(static_cast<u32>(insn.op)|static_cast<u32>(insn.dead)<<8|static_cast<u32>(insn.targetsProven)<<9|static_cast<u32>(insn.laneWidth)<<16,insn.dest);
+        pair(static_cast<u32>(insn.op)|static_cast<u32>(insn.dead)<<8|static_cast<u32>(insn.targetsProven)<<9|static_cast<u32>(insn.openEnded)<<10|static_cast<u32>(insn.laneWidth)<<16,insn.dest);
         pair(insn.use[0],insn.use[1]);pair(insn.use[2],insn.block);
         // At most 256 cases and fewer inputs: `verify` refuses more.
         pair(insn.clobbers.size(),insn.callInputs.size()|insn.switchCases.size()<<16);

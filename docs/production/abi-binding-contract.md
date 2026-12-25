@@ -266,6 +266,37 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
   edits, because one of them may repair it.
 - A declaration is evidence about the default result register only when it returns there.
 
+## Jumps inside a function
+
+Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` and `decided_branch.cpp`. Suites:
+`switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`.
+
+- **Proven targets.** The list of targets is a proof when every way to the jump gives an address out of a finite set, or
+  when something limits the index of its table: a comparison in front of it, a mask, the remainder in `byte % 7`, or a
+  byte that chooses among 256 whole addresses. The compared value may be the lower part of a register whose upper part
+  nobody knows, as long as only the table read extends it: `cmp w0, #3; b.hi 9f; ldrb w1, [x1, w0, uxtw]`. The table lies
+  in memory that nobody writes, or that the loader makes read-only after it has corrected the words in it. If the
+  function has another jump with an unknown target, the list is a possible one, because that jump could lead between the
+  comparison and the table. Its cases are shown and marked.
+- **Tables of labels without a limit.** `goto *labels[*code++]` tests nothing. Mint reads the table that the jump loads
+  its target from, up to the first word that is no code address, the next address that the function names in the data, or
+  4096 words. Labels of the function become cases with their index and other words are left out; a table that starts with
+  such a word, or that names more than 256 labels, is not used. This is no proof: the index can go past the end, and
+  another table can follow without a gap. So the text says `possible targets, not a proven list`, any other value stops at
+  `__builtin_trap()`, and the function stays incomplete. A label lies between the ends that a symbol or unwind data gives
+  the function. Without them it has to lie in front of the next function, and the code has to have made a frame, because
+  a function without one can also jump through a table of other functions.
+- **Conditions that never change.** Obfuscated code jumps over bytes that are no code, as in `xor ecx, ecx; je 1f`. A
+  jump gets one way when the up to eleven instructions right in front of it set everything that its condition needs. A
+  jump that was not taken in front of it counts too, so `jz 1f; jnz 1f` always ends up at the label. The other way is not
+  followed. The listing says `always taken` or `never taken`, and the pseudo-C lists such jumps in its first lines. When
+  anything else leads between those instructions, the jump keeps both ways. Memory, calls, ranges of values and arithmetic
+  such as an even `x * (x + 1)` decide nothing, and neither does an earlier jump with two ways. The decision belongs to
+  the instruction: if one function jumps in between, the jump has two ways in every function that contains it.
+
+Not solved: tables of distances (`tbb`, `add pc, rN, rM` and other offsets) without a limit; a table whose address
+unoptimized 32-bit x86 code keeps in a frame with a rounded stack pointer; conditions inside a Thumb `IT` block.
+
 ## Transfers that leave a function
 
 - **Calls that do not return.** `deriveNoReturn` starts by assuming that no body has a normal exit
@@ -306,7 +337,8 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
   caller fills, or it returns from a frame it did not make. The jump can get the address of the table on several ways or
   from the frame. A table ends where the code names another address in the data; a step on the way to an address, such
   as the page that `adrp` gives, names nothing. What a label calls is a function, also when that call does not return
-  and data follows it.
+  and data follows it. It is a proven one when the code behind the label belongs to a function, see
+  [jumps inside a function](#jumps-inside-a-function), and a candidate otherwise.
 
 Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `callee_cleanup`, `memory_trace`,
 `import_slots`, `invalidation` (a callee stops returning, undo, reopen), `semantic_differential`.

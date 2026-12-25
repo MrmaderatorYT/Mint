@@ -256,6 +256,8 @@ public:
     const ElfSymbol* findSymbol(const std::string& name) const;
     /// The first relocation recorded for a slot, or null if none exists.
     const ElfRelocation* relocationAt(Address address) const;
+    /// The relocations whose place is in [start, end), in the order of their places.
+    std::vector<const ElfRelocation*> relocationsIn(Address start, Address end) const;
 
     /// Reads a pointer-sized value at `at`, taking relocations into account.
     ///
@@ -268,6 +270,9 @@ public:
     /// MemoryMap::readInt, or it will read a file full of zeroes and conclude
     /// there is nothing there.
     bool resolvePointer(Address at, Address* out) const;
+    /// True when nothing but the loader writes to these bytes: the segment is read-only, or it is
+    /// once the loader is done with it.
+    bool fixedOnceLoaded(Address address, u64 size) const;
 
     /// The PLT stub stride recovered for this image, or 0 if there is no PLT.
     /// Not a constant: a BTI-enabled AArch64 library uses 24-byte stubs where a
@@ -401,6 +406,7 @@ private:
 
     /// Patch address to relocation, for resolvePointer().
     std::unordered_map<Address, size_t> relocationByOffset_;
+    std::vector<u32> relocationOrder_;  ///< Every relocation, by its place.
     /// Slots named by two symbol records that disagree.
     std::unordered_set<Address> contestedSlots_;
     /// Data that only the loader writes: read-only once it is done, or a pointer table the linker made for it.

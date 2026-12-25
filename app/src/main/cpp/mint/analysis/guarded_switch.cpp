@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <limits>
 
+#include "mint/analysis/address_entries.h"
+#include "mint/analysis/label_tables.h"
 #include "mint/ir/memory_analysis.h"
 #include "mint/ir/registers.h"
 
@@ -73,6 +75,21 @@ public:
         return Status::success();
     }
 
+    std::vector<ResolvedIndirectJump> describe(const std::vector<ResolvedIndirectJump>& jumps,
+                                               const std::function<bool(SsaId, u64*)>& assume) {
+        std::vector<ResolvedIndirectJump> result;
+        assume_ = &assume;
+        for (const SsaBlock& block : f_.blocks) {
+            const SsaInsn* last = block.insnCount ? &f_.insns[block.firstInsn + block.insnCount - 1] : nullptr;
+            if (!last || last->dead || last->op != MintOp::kBranchInd) continue;
+            for (const ResolvedIndirectJump& jump : jumps) {
+                ResolvedIndirectJump found = jump;
+                if (jump.branch == last->address && describe(block, &found)) result.push_back(std::move(found));
+            }
+        }
+        return result;
+    }
+
 private:
     static constexpr u8 kUnset = 0xff, kActive = 0xfe;
 
@@ -84,7 +101,8 @@ private:
     std::vector<SsaId> forwarded_;  ///< Per instruction: the stored value a load is proven to read.
     std::vector<Guard> guards_;
     std::vector<Fact> facts_;
-    size_t work_ = 0;
+    size_t work_ = 0, reduceWork_ = 0;
+    const std::function<bool(SsaId, u64*)>* assume_ = nullptr;  ///< Only for an open table, which is no proof.
 
     // State of the evaluation in progress.
     Low bound_;
@@ -426,19 +444,55 @@ private:
         return false;
     }
 
+    // --- open table -------------------------------------------------------------
+
+    bool describe(const SsaBlock& block, ResolvedIndirectJump* jump) {
+        const SsaInsn& branch = f_.insns[block.firstInsn + block.insnCount - 1];
+        const auto& cases = jump->switchCases;
+        if (cases.empty() || cases.size() > 256) return false;
+        std::vector<Low> tried;
+        for (const SsaId id : slice(branch.use[0])) {
+            bound_ = low(id);
+            if (std::any_of(tried.begin(), tried.end(), [&](const Low& other) { return same(other, bound_); })) continue;
+            tried.push_back(bound_);
+            if (!std::all_of(cases.begin(), cases.end(), [&](const SwitchCaseTarget& item) {
+                    u64 address = 0;
+                    index_ = item.value;
+                    reads_.clear();
+                    return target(branch, &address) && address == item.target;
+                })) continue;
+            GuardedSwitch found;
+            found.jump = *jump;
+            found.jump.openEnded = true;
+            if (!selector(block, cases.back().value, &found)) continue;
+            *jump = std::move(found.jump);
+            return true;
+        }
+        return false;
+    }
+
     // --- table ------------------------------------------------------------------
 
+    /// The word that corrects a whole entry when the loader places the image, or null.
+    const ElfRelocation* corrected(Address address, unsigned size) const {
+        const ElfRelocation* relocation = size == image_.pointerSize() ? image_.relocationAt(address) : nullptr;
+        return relocation && placesOwnAddress(image_, *relocation) ? relocation : nullptr;
+    }
     bool readImmutable(Address address, unsigned size, u64* out) {
         if (!size || size > 8 || address > std::numeric_limits<Address>::max() - size) return false;
         const MemorySegment* segment = image_.memory().segmentAt(address);
-        if (!segment || segment->writable() || !(segment->flags & kMemRead) ||
+        if (!segment || !image_.fixedOnceLoaded(address, size) || !(segment->flags & kMemRead) ||
             image_.memory().viewAt(address, size).size() != size ||
-            !image_.memory().readUnsigned(address, static_cast<u8>(size), out)) return false;
+            !(corrected(address, size) ? image_.resolvePointer(address, out)
+                                       : image_.memory().readUnsigned(address, static_cast<u8>(size), out))) return false;
         reads_.push_back({address, address + size});
         return true;
     }
 
     bool evaluate(SsaId id, u64* out, bool useIndex, unsigned depth = 0) {
+        return compute(id, out, useIndex, depth) || (assume_ && (*assume_)(id, out));
+    }
+    bool compute(SsaId id, u64* out, bool useIndex, unsigned depth) {
         const unsigned size = width(id);
         if (!size || size > 8 || depth > kMaxDepth || !tick()) return false;
         if (constant(id, out)) return true;
@@ -487,7 +541,7 @@ private:
     }
 
     /// Where the lifter can copy the index: the last instruction of the dispatcher that
-    /// reads a register holding exactly the index, for every value the guard admits.
+    /// reads a register whose low half is exactly the index, for every value the guard admits.
     bool selector(const SsaBlock& block, u64 bound, GuardedSwitch* result) {
         const unsigned word = f_.arch == Arch::kAArch64 || f_.arch == Arch::kX86_64 || f_.arch == Arch::kRiscV64 ? 8 : 4;
         for (auto read = registers_.rbegin(); read != registers_.rend(); ++read) {
@@ -495,8 +549,13 @@ private:
             if (read->block != block.id || read->address < block.start || read->address > result->jump.branch ||
                 held != word || read->storage.size != word) continue;
             const unsigned bytes = bound_.bits > 32 ? held : 4;
+            // The register that the guard tested. A caller can leave anything above a 32-bit parameter,
+            // and the selector does not read that half either.
+            Low part = low(read->value);
+            part.bits = std::min(part.bits, bytes * 8);
+            const bool tested = same(part, bound_);
             bool exact = true;
-            for (index_ = 0; index_ <= bound && exact; ++index_) {
+            for (index_ = 0; index_ <= bound && exact && !tested; ++index_) {
                 u64 value = 0;
                 loads_.clear();
                 exact = evaluate(read->value, &value, true) && loads_.empty() && (value & mask(bytes * 8)) == index_;
@@ -535,11 +594,38 @@ private:
         loads_.clear();
         if (!evaluate(id, out, true) || loads_.empty()) return false;
         // The case has to be decoded in the mode of the dispatcher.
-        if (interworking && (*out & 1) != (f_.arch == Arch::kThumb ? 1u : 0u)) return false;
+        if (interworking && (*out & 1) != (f_.arch == Arch::kThumb ? 1u : 0u) &&
+            (f_.arch != Arch::kThumb || !staysInThumb(image_, branch.address))) return false;
         if (interworking) *out &= ~u64{1};
         const unsigned align = f_.arch == Arch::kAArch64 || f_.arch == Arch::kArm32 ? 4
             : f_.arch == Arch::kThumb || f_.arch == Arch::kRiscV32 || f_.arch == Arch::kRiscV64 ? 2 : 1;
         return *out % align == 0 && image_.memory().isExecutable(*out);
+    }
+
+    /// What arithmetic leaves of a byte next to the table, such as `byte % 7`. The table then has a word for each
+    /// value of that and not for each byte. Has its own budget: without this fact the byte still works.
+    bool reduce(const Low& byte, const std::vector<SsaId>& used, Fact* fact) {
+        std::swap(work_, reduceWork_);
+        bool found = false;
+        for (size_t n = 0; n < used.size() && !found; ++n) {
+            const SsaInsn* insn = definition(used[n]);
+            const Low value = low(used[n]);
+            if (!insn || insn->op == MintOp::kLoad || insn->op == MintOp::kShl || same(value, byte)) continue;
+            std::vector<u8> seen(255, 0);
+            u64 most = 0;
+            bound_ = byte;
+            for (index_ = 0; index_ < 256 && most < seen.size(); ++index_) {
+                u64 rest = 0;
+                loads_.clear();
+                if (!evaluate(used[n], &rest, true) || !loads_.empty()) rest = seen.size();
+                if (rest < seen.size()) seen[rest] = 1;
+                most = std::max(most, rest);
+            }
+            found = most >= 1 && most < seen.size() && std::count(seen.begin(), seen.end(), 1) == static_cast<std::ptrdiff_t>(most + 1);
+            if (found) *fact = {value, most, nullptr, {}};
+        }
+        std::swap(work_, reduceWork_);
+        return found;
     }
 
     bool recover(const SsaBlock& block, const SsaInsn& branch, GuardedSwitch* result) {
@@ -551,8 +637,22 @@ private:
             if (std::find(used.begin(), used.end(), fact.value.root) != used.end()) order.push_back(&fact);
         std::stable_sort(order.begin(), order.end(),
                          [](const Fact* a, const Fact* b) { return a->bound < b->bound; });
+        // Behind the end of a table of distances other numbers follow that lead somewhere too.
+        std::vector<Fact> bytes;
+        if (isTableWord(f_, branch.use[0], image_.pointerSize())) for (const SsaId id : used) {
+            const Low value = low(id);
+            if (value.bits == 8 && std::none_of(bytes.begin(), bytes.end(), [&](const Fact& fact) { return same(fact.value, value); }))
+                bytes.push_back({value, 255, nullptr, {}});
+        }
+        Fact rest;
+        if (std::any_of(bytes.begin(), bytes.end(), [&](const Fact& fact) { return reduce(fact.value, used, &rest); }))
+            bytes.insert(bytes.begin(), std::move(rest));
+        for (const Fact& fact : bytes) order.push_back(&fact);
+        std::vector<const Fact*> failed;
         for (const Fact* fact : order) {
-            if (fact->bound < 1) continue;
+            // A wider bound of the same value has the same cases and more.
+            if (fact->bound < 1 || std::any_of(failed.begin(), failed.end(), [&](const Fact* other) {
+                    return other->bound <= fact->bound && same(other->value, fact->value); })) continue;
             // Try the value first: it is cheaper than the reachability cut.
             bound_ = fact->value;
             index_ = 0;
@@ -560,16 +660,19 @@ private:
             u64 first = 0;
             if (!target(branch, &first)) continue;
             if (fact->guard && reachable(block.id, fact->guard->from, fact->guard->to)) continue;
-            return table(block, branch, *fact, result);
+            if (!table(block, branch, *fact, result)) { failed.push_back(fact); continue; }
+            result->byteIndex = !bytes.empty() && fact >= &bytes.front() && fact <= &bytes.back();
+            return true;
         }
         return false;
     }
 
-    /// A PE base relocation moves a table entry together with the image, so the entry
-    /// names the same code wherever the image is loaded. It must cover one whole entry
+    /// The loader moves a table entry together with the image, so the entry names the
+    /// same code wherever the image is loaded. The correction must cover one whole entry
     /// or lie entirely outside the table.
     bool slides(const ElfRelocation& relocation, const IndirectFlowDependency& range) const {
-        const unsigned size = relocation.type == 0x80000103u ? 4 : relocation.type == 0x8000010au ? 8 : 0;
+        const unsigned size = relocation.type == 0x80000103u ? 4 : relocation.type == 0x8000010au ? 8
+            : placesOwnAddress(image_, relocation) ? image_.pointerSize() : 0;
         if (!size) return false;
         if (relocation.offset + size <= range.start) return true;
         return std::any_of(reads_.begin(), reads_.end(), [&](const IndirectFlowDependency& read) {
@@ -606,12 +709,9 @@ private:
         }
         // A runtime fixup may replace bytes the file shows. No relocation writes more
         // than 16 bytes, so anything that can reach the table disqualifies it.
-        for (const auto& relocation : image_.relocations()) {
-            if (!tick()) return false;
-            for (const IndirectFlowDependency& read : prepared.dependencies)
-                if (relocation.offset < read.end && relocation.offset + 16 > read.start && !slides(relocation, read))
-                    return false;
-        }
+        for (const IndirectFlowDependency& read : prepared.dependencies)
+            for (const ElfRelocation* relocation : image_.relocationsIn(read.start - std::min<Address>(read.start, 15), read.end))
+                if (!tick() || !slides(*relocation, read)) return false;
         for (const Guard* guard : fact.evidence)
             prepared.dependencies.push_back({std::min(guard->range.address, f_.blocks[guard->from].start),
                                              f_.blocks[guard->from].end});
@@ -634,6 +734,15 @@ Status recoverGuardedSwitches(const ElfImage& image, const SsaFunction& function
         function.insns.size() > options.maxInstructions)
         return Status::error(ErrorCode::kTooLarge, "guarded switch function bounds exceeded");
     return Recovery(image, function, registers, options).run(output);
+}
+
+std::vector<ResolvedIndirectJump> indexOpenTables(const ElfImage& image, const SsaFunction& function,
+                                                  const std::vector<SsaRegisterRead>& registers,
+                                                  const std::vector<ResolvedIndirectJump>& jumps,
+                                                  const std::function<bool(SsaId, u64*)>& assume) {
+    if (function.blocks.empty() || image.memory().hasOverlaps()) return {};
+    const GuardedSwitchOptions options;
+    return Recovery(image, function, registers, options).describe(jumps, assume);
 }
 
 }  // namespace mint

@@ -30,7 +30,6 @@ uint32_t short_circuit(uint32_t a, uint32_t b) {
 }
 
 /* Decompilation status: complete */
-/* OLLVM findings: 1, dispatcher blocks: 0 */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
@@ -76,7 +75,6 @@ uint32_t loop_exits(uint32_t a, uint32_t b) {
 }
 
 /* Decompilation status: complete */
-/* OLLVM findings: 1, dispatcher blocks: 1 */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
@@ -155,7 +153,6 @@ block_10:;
 }
 
 /* Decompilation status: complete */
-/* OLLVM findings: 1, dispatcher blocks: 0 */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 0 exact store/load dependencies; 0 alias barriers; 1 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
@@ -274,7 +271,6 @@ int32_t signed_divide(int32_t a, int32_t b) {
 }
 
 /* Decompilation status: complete */
-/* OLLVM findings: 1, dispatcher blocks: 0 */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */
@@ -365,7 +361,6 @@ uint32_t tail_framed(uint32_t a, uint32_t b) {
 }
 
 /* Decompilation status: complete */
-/* OLLVM findings: 1, dispatcher blocks: 0 */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 0 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 0 calls that write only what they can reach. 0 dependencies and 0 calls assume the calling convention. */

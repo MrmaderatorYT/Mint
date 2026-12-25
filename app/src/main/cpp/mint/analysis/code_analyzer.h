@@ -12,6 +12,7 @@
 
 #include "mint/analysis/cfg.h"
 #include "mint/analysis/code_map.h"
+#include "mint/analysis/decided_branch.h"
 #include "mint/analysis/function.h"
 #include "mint/analysis/indirect_flow.h"
 #include "mint/base/status.h"
@@ -20,6 +21,8 @@
 #include "mint/loader/elf_image.h"
 
 namespace mint {
+
+struct SsaRegisterRead;
 
 /// Finds and disassembles the code in a loaded image.
 ///
@@ -229,6 +232,10 @@ private:
     void publishWarnings();
 
     bool excluded(Address address) const;
+    /// What unwind data, or else a symbol with a size, says about the function that `address` lies in, or null.
+    const AddressRange* extentAround(Address address) const;
+    /// True inside such a function but not at its start: a label of it, unless a call or a symbol says otherwise.
+    bool insideExtent(Address address) const;
     size_t decodeLimit(Address address, size_t requested) const;
     /// A jump cannot change the mode without leaving the function, so its body is decoded in the mode of
     /// its entry, whatever the symbols around say. Without `functionArch` the mode of an earlier look counts.
@@ -242,8 +249,10 @@ private:
     /// True for a call of an import that never returns: discovery stops there, because what
     /// follows may be padding, a PLT or another function.
     bool callEndsPath(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
-    /// `run` ends with the jump. See extendRun().
+    /// `run` ends with the jump. See BranchWalk::run().
     std::vector<Address> leaveIndirectly(const ElfImage& image, Function* function, const std::vector<InsnRecord>& run);
+    /// Gives a jump of the graph what the answer says about it: the index, its cases and how sure they are.
+    static void describeJump(const IndirectFlowSite& site, ResolvedIndirectJump* jump);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
     const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;
@@ -254,10 +263,19 @@ private:
     /// The proof over all paths of the function. Null, or what makes it impossible. `weakened` is set
     /// when a jump that the graph has targets for is no longer proved.
     const char* proveOverPaths(const ElfImage& image, const Function& function, IndirectFlowReport* report, bool* weakened) const;
+    /// The code that can hold a label of a function. `certain` when a symbol or unwind data says where it
+    /// ends. Otherwise it ends at the next function.
+    struct Labels { AddressRange code; bool certain = false; Arch arch = Arch::kUnknown; unsigned alignment = 1; };
+    Labels labelsOf(const Function& function) const;
+    bool isLabel(const Labels& labels, Address address) const;
+    /// Gives the open jumps of the function the labels that their tables name. No proof stands behind that
+    /// list, so the function stays open. The addresses of the jumps that got one.
+    std::vector<Address> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
+                                    const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
+    /// Keeps the entries that do not rest on an address or on the sweep, for labelsOf().
+    void rememberEntries(const std::vector<Function>& functions);
 
-    /// Adds an instruction to the ones that ran straight into it, or starts again with it.
-    static void extendRun(std::vector<InsnRecord>* run, const InsnRecord& record);
-    /// The same for an instruction of a finished body: what its block runs right before it.
+    /// The run of an instruction in a finished body: what its block runs right before it.
     std::vector<InsnRecord> runBefore(const Function& function, const InsnRecord& record) const;
     /// Answers a computed transfer from the instructions right before it alone. When they give every
     /// target, nothing else in the function can change the answer, whatever is open or unknown there.
@@ -276,6 +294,14 @@ private:
     Status analyzeDiscovery(const ElfImage& image, const Options& options,
                            const std::map<Address, IndirectFlowReport>& proven,
                            const std::map<Address, AddressEvidence>& named);
+    /// Its first part: the functions and their instructions.
+    Status findCode(const ElfImage& image, const Options& options,
+                    const std::map<Address, IndirectFlowReport>& proven,
+                    const std::map<Address, AddressEvidence>& named);
+    /// Gives the jumps that the walks have decided the one way they go. False when something in the code found
+    /// leads into the instructions behind such a decision. Those jumps then are in `openBranches_`, and the
+    /// code has to be found again. Requires a finalized code map.
+    bool settleBranches();
     /// What the passes of one analysis have learned about computed transfers. A site is named by the
     /// entry of its function and its address.
     struct ComputedFlow {
@@ -364,8 +390,9 @@ private:
     std::map<Address, AddressEvidence> addressEvidence_;
     /// Targets of relocations that a computed goto of a function takes. They are no entries.
     std::set<Address> labels_;
-    /// Validated extents from unwind tables: an address inside one is a label of that function.
-    std::vector<AddressRange> unwindExtents_;
+    /// Validated extents of functions from unwind tables and from symbols, in order. See insideExtent().
+    std::vector<AddressRange> unwindExtents_, symbolExtents_;
+    std::vector<Address> foundedEntries_;  ///< See rememberEntries(). In order.
     /// Per-entry LSDA evidence, keyed by function entry. Captured with the unwind
     /// frames in `collectRoots`, so no path re-parses `.eh_frame` for it.
     std::map<Address, ExceptionEvidence> exceptionEvidence_;
@@ -378,6 +405,11 @@ private:
     bool hasState_ = false;
     bool discardedSwitchProposals_ = false;
     bool answersFromRuns_ = true;  ///< See answerFromRun().
+    BranchJudge* branchJudge() { return decidesBranches_ ? &branchJudge_ : nullptr; }
+    BranchJudge branchJudge_;
+    bool decidesBranches_ = true;
+    DecidedBranches decidedBranches_;   ///< What the walks have decided. The code map has it once it is complete.
+    std::set<Address> openBranches_;    ///< Conditional jumps that go both ways, whatever is in front of them.
     Stats stats_;
 };
 

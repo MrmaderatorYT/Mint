@@ -275,6 +275,7 @@ Status decompileIr(const IrFunction& input, DecompileResult* result,
     Status status = verifyIrBoundary(input, kStageIr, "the raw IR/SSA listing", &result->report);
     if (!status.ok()) return status;
     IrFunction normalized = input;
+    shareComputedJumps(&normalized);
     bindCallInputs(&normalized, prototypes, typeLayouts);
     result->normalize = normalizeRegisterAccesses(&normalized);
     CallSignatureOptions callOptions = signatures;

@@ -116,7 +116,7 @@ void unmodelledConditions() {
 }
 
 // adr x9, A; adr x10, B; cmp x0, #0; csel x9, x9, x10, eq; br x9; A; B
-std::vector<u8> selection(bool openElsewhere, bool otherFunction) {
+std::vector<u8> selection(bool openElsewhere, bool otherFunction, bool countdown = false) {
     std::vector<u8> bytes(0x34);
     const auto put = [&](size_t at, u32 value) { std::memcpy(bytes.data() + at, &value, 4); };
     for (size_t at = 0; at < 0x10; at += 4) put(at, 0xd503201f);  // nop
@@ -125,7 +125,14 @@ std::vector<u8> selection(bool openElsewhere, bool otherFunction) {
         put(8, 0xd61f0040);  // br x2
     }
     const auto adr = [](u32 from, u32 to, u32 reg) { return 0x10000000u | (((to - from) >> 2) << 5) | reg; };
-    put(0x10, adr(0x10, 0x24, 9)); put(0x14, adr(0x14, 0x2c, 10));
+    const u32 first = countdown ? 0 : 0x10;
+    put(first, adr(first, 0x24, 9)); put(first + 4, adr(first + 4, 0x2c, 10));
+    if (countdown) {
+        put(0x08, 0xd2c2000b);  // mov x11, #0x100000000000, so far that no analysis walks down to zero
+        put(0x0c, 0xd100056b);  // sub x11, x11, #1
+        put(0x10, 0xb5ffffeb);  // cbnz x11, 100c
+        put(0x14, 0xd503201f);  // nop
+    }
     put(0x18, 0xf100001f);  // cmp x0, #0
     put(0x1c, 0x9a8a0129);  // csel x9, x9, x10, eq
     put(0x20, 0xd61f0120);  // br x9
@@ -143,6 +150,11 @@ void provenTargetSets() {
         check(has(out.c, "__builtin_unreachable();") && !has(out.c, "__builtin_trap();") &&
               !has(out.c, "Unresolved indirect transfer") && out.status == DecompileStatus::kComplete,
               "closed target set" + mode + ": the invented default is unreachable", out.c);
+        // The numbers of a loop that counts down never settle by themselves. That must not cost the jump its proof.
+        out = decompile(Arch::kAArch64, selection(false, false, true), "loop that counts down" + mode, restore);
+        check(!out.incomplete && out.status == DecompileStatus::kComplete && has(out.c, "case 0x1024ULL") && has(out.c, "case 0x102cULL") &&
+              has(out.c, "__builtin_unreachable();") && !has(out.c, "__builtin_trap();"),
+              "loop that counts down" + mode + ": the target set is still proved", out.c);
         out = decompile(Arch::kAArch64, selection(true, false), "open function" + mode, restore);
         check(out.incomplete && !has(out.c, "__builtin_unreachable();") && count(out.c, "__builtin_trap();") == 2,
               "open function" + mode + ": neither transfer claims a proved set", out.c);

@@ -4,8 +4,9 @@ A callback, a handler or the entry of a table is a function that the code or a w
 The same source is linked for every container, its symbols are the truth, and an image without symbols is analyzed: the
 test counts the functions that are found, missed and invented, and knows the few misses by name. Such a function has to
 stay a candidate, its details have to say what names it, and its code has to be complete. The recovered code runs and does
-what the source says. A saved project, a patch that takes the address away and a patch that brings it back have to give the
-list that a new analysis gives. The images are only read.
+what the source says. The labels of the computed gotos are shown, too, and only a list that something limits is called a
+proof (BLK-27). A saved project, a patch that takes the address away and a patch that brings it back have to give the list
+that a new analysis gives. The images are only read.
 """
 
 import argparse
@@ -22,18 +23,20 @@ from semantic_differential_test import IMAGE_BASE, PRELUDE, mapped_image, recove
 NAMED = ("aarch64", "x86_64", "x86_32", "riscv64", "riscv32", "arm", "thumb", "pe64", "pe32", "pe64_arm")
 EXPORTED = ("use", "perform", "expire", "dispatch", "interpret", "repeat", "noted", "length", "second", "chosen", "start")
 CALLED = ("by_call", "by_chain_call", "by_last_call")
-# What names the others: an instruction, a word of the data that the loader corrects, or a call in code that only a
-# computed goto leads to.
+# What names the others: an instruction or a word of the data that the loader corrects. Only a label calls the last ones.
 BY_CODE = ("by_argument", "by_store", "by_return", "by_choice_a", "by_choice_b", "by_field", "by_compare", "by_chain",
            "by_chain_argument", "by_chain_store", "by_tail", "by_switch")
 BY_DATA = ("by_table_a", "by_table_b", "by_jump_a", "by_jump_b", "by_jump_c")
 BY_LABEL = ("by_label_call", "by_label_end", "by_label_switch", "by_label_behind")
-EVIDENCE = {**dict.fromkeys(BY_CODE, ("address", "Named by: 0x")), **dict.fromkeys(BY_DATA, ("relocation", "Named by: 0x")),
-            **dict.fromkeys(BY_LABEL, ("call-target", "Called from: 0x"))}
-# Missed and invented functions. Unoptimized 32-bit x86 keeps the base of the image in the frame, where a call could
-# change it, so neither the addresses nor the tables of the computed gotos are known.
-LIMITS = {("x86_32", "O0"): ({"by_argument", "by_choice_a", "by_choice_b", "by_compare", "by_chain", "by_chain_call", "by_chain_argument",
-                              "by_chain_store", "by_tail", "by_switch"}, 11)}
+EVIDENCE = {**dict.fromkeys(BY_CODE, ("address", "Named by: 0x")), **dict.fromkeys(BY_DATA, ("relocation", "Named by: 0x"))}
+# The functions with a computed goto and the number of their labels.
+GOTOS = {"interpret": 7, "repeat": 4}
+# Missed functions. Unoptimized 32-bit x86 keeps the base of the image in the frame, where a call could change it, and it
+# rounds the stack pointer. So neither the addresses nor the tables of the computed gotos are known.
+LIMITS = {("x86_32", "O0"): {"by_argument", "by_choice_a", "by_choice_b", "by_compare", "by_chain", "by_chain_call", "by_chain_argument",
+                             "by_chain_store", "by_tail", "by_switch"}}
+# Without optimization every way to the one jump has its own index, and 32-bit x86 has this base in the frame at -Os, too.
+UNPROVED = {*((target, "O0") for target in NAMED), ("x86_32", "Os")}
 # Where the recovered code runs: the registers it is written for, and the one with the argument.
 EXECUTED = {"aarch64": ("aarch64", "a_x0"), "x86_64": ("x86_64", "a_rdi"), "pe64": ("x86_64", "a_rcx")}
 PLAIN = re.compile(r"(?m)^HIDDEN int (by_\w+)\(int v\) \{ seen = v(?: \* (\d+))?; return v \+ (\d+); \}$")
@@ -60,7 +63,7 @@ def build(clang, fixture, target, level, directory):
         symbols = {name: int(address, 16) for address, name in re.findall(r"(?m)^(\w+) \w (\S+)$", run(clang.parent / "llvm-nm", whole))}
     mode = 1 if target == "thumb" else 0
     # The compiler can make a copy of a function for one of its arguments.
-    names = [*EXPORTED, *CALLED, *EVIDENCE, *(name for name in symbols if re.fullmatch(r"\w+\.specialized\.\d+", name))]
+    names = [*EXPORTED, *CALLED, *BY_LABEL, *EVIDENCE, *(name for name in symbols if re.fullmatch(r"\w+\.specialized\.\d+", name))]
     return image, {name: symbols[name] & ~mode for name in names}, symbols["seen"]
 
 
@@ -69,31 +72,49 @@ def listed(text):
     return {int(address, 16): (origin, proof) for address, _, origin, proof in rows}
 
 
-def compared(tool, image, truth, limits, directory):
+def compared(tool, image, truth, expected, directory):
     """The functions found, what is wrong with them, and what the details of each say."""
     functions = listed(run(tool, image, "functions"))
-    expected, labels = limits
     missed = {name for name, address in truth.items() if address not in functions}
     invented = sorted(set(functions) - set(truth.values()))
     problems = [f"{name} is missing" for name in sorted(missed - expected)]
     problems += [f"{name} is found now, so it is no limit any more" for name in sorted(expected - missed)]
-    if len(invented) != labels:
-        problems.append(f"{len(invented)} invented instead of {labels}: " + ", ".join(f"{address:#x} by {functions[address][0]}" for address in invented))
-    # A label that is taken for a function calls the functions of BY_LABEL like any other.
-    names = [name for name in EVIDENCE if name not in missed and not (labels and name in BY_LABEL)]
+    problems += [f"{address:#x} is no function, but it is listed by {functions[address][0]}" for address in invented]
+    # Where the labels of a jump are not known, the calls behind them are only a hint.
+    known = CALLED if expected else (*CALLED, *BY_LABEL)
+    why = {**EVIDENCE, **dict.fromkeys(BY_LABEL if expected else (), ("call-target", "Called from: 0x"))}
+    names = [name for name in why if name not in missed]
     script = directory / f"{image.stem}-details.txt"
     script.write_text("".join(f"provenance {truth[name]:#x}\n" for name in names), encoding="utf-8")
     details = dict(zip(names, re.split(r"(?m)^(?=Function: )", run(tool, image, "--script", script))[1:]))
     for name in names:
-        origin, evidence = EVIDENCE[name]
+        origin, evidence = why[name]
         if functions[truth[name]] != (origin, "candidate"):
             problems.append(f"{name} has to be a candidate by {origin}: {functions[truth[name]]}")
         if evidence not in details[name]:
             problems.append(f"{name}: the details do not say what names it\n{details[name]}")
-        if "Incomplete flow: no" not in details[name]:
+        if "Incomplete flow: no" not in details[name] and not (expected and name == "by_label_switch"):
             problems.append(f"{name}: a part of its code is not known")
-    problems += [f"{name} is called: {functions[truth[name]]}" for name in CALLED if name not in missed and functions[truth[name]] != ("call-target", "proven")]
+    problems += [f"{name} is called: {functions[truth[name]]}" for name in known if name not in missed and functions[truth[name]] != ("call-target", "proven")]
     return len(truth) - len(missed), len(invented), problems, details
+
+
+def computed_gotos(tool, image, job, truth, directory, *options):
+    """The texts of the functions with a computed goto, and what is wrong with the labels in them."""
+    script = directory / f"{image.stem}-gotos.txt"
+    script.write_text("".join(f"decompile {truth[name]:#x}\n" for name in GOTOS), encoding="utf-8")
+    texts = re.split(r"(?m)^(?=/\* Decompilation status: )", run(tool, image, *options, "--script", script))[1:]
+    problems, unknown = [], job in LIMITS
+    for (name, labels), text in zip(GOTOS.items(), texts):
+        switches, cases = len(re.findall(r"\bswitch \(", text)), len(re.findall(r"(?m)^ *case ", text))
+        proved, open_ = "proven table indices" in text, "Unresolved indirect transfer" in text
+        # The first one reduces a byte to its index, so the index has a limit. The table of the other one is too long.
+        wanted = (0, False) if unknown else (labels, name == "interpret" and job not in UNPROVED)
+        if not (cases == wanted[0] * switches and bool(switches) != unknown and proved == wanted[1] and open_ != wanted[1]):
+            problems.append(f"{name}: {switches} switches with {cases} cases for {labels} labels, proved: {proved}, open: {open_}")
+        if open_ and switches and "nothing proves that the jump has no other target" not in text:
+            problems.append(f"{name} does not say that the list of labels is no proof")
+    return texts, problems + ([] if len(texts) == len(GOTOS) else ["not every computed goto has a text"])
 
 
 def execute(tool, compiler, fixture, target, image, truth, seen, directory):
@@ -123,9 +144,12 @@ def saved(tool, image, target, truth, details, directory):
     project, other, script = (directory / f"{image.stem}{end}" for end in (".mint", "-patched.mint", "-patch.txt"))
     patched = directory / f"{image.stem}-patched{image.suffix}"
     whole, problems = run(tool, image, "functions"), []
+    texts, _ = computed_gotos(tool, image, (target, "O2"), truth, directory)
     for step in ("the new project", "the saved project"):
         if run(tool, image, "--project", project, "functions") != whole:
             problems.append(f"{step} has another list")
+        if computed_gotos(tool, image, (target, "O2"), truth, directory, "--project", project)[0] != texts:
+            problems.append(f"{step} shows the computed gotos in another way")
     if "mode=restored" not in run(tool, image, "--project", project, "summary"):
         problems.append("the saved analysis is not used")
     # Without the instruction that completes the address nothing leads to the function.
@@ -166,7 +190,8 @@ def main():
             found, invented, executed, truth = 0, 0, 0, {}
             try:
                 image, truth, seen = build(args.clang, args.fixture, target, level, directory)
-                found, invented, problems, details = compared(args.tool, image, truth, LIMITS.get(job, (set(), 0)), directory)
+                found, invented, problems, details = compared(args.tool, image, truth, LIMITS.get(job, set()), directory)
+                problems += computed_gotos(args.tool, image, job, truth, directory)[1]
                 if target in EXECUTED and not problems:
                     executed, problems = execute(args.tool, args.compiler, args.fixture, target, image, truth, seen, directory)
                 if level == "O2" and target in NOP and "by_store" in details:

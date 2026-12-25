@@ -36,6 +36,7 @@ struct ResultEvidence {
     struct Exit {
         u32 instruction = 0;
         Address target = kNoAddress;  ///< kNoAddress: not a known function.
+        bool moved = false;           ///< Only a value that was copied there comes from it. The path to the return is another one.
     };
     bool returns = false;     ///< A path leads back to the caller.
     bool computed = false;    ///< The function computes a value for the integer register, and only its caller can read it.
@@ -45,6 +46,7 @@ struct ResultEvidence {
     bool open = false;        ///< It also ends in code that is not known.
     bool separate = false;    ///< The convention returns floating-point values in a register of their own.
     u8 floating = 0;          ///< Bytes of a value in that register that only the caller can read. 1: a scalar of any width.
+    u8 floatingMoved = 0;     ///< The same for a copy of another register. The function itself can have read that, too.
     std::vector<Exit> calls, tails;
     /// Calls that can have left a floating-point value: the last ones, and those a moved value comes from.
     std::vector<Exit> floatingCalls;

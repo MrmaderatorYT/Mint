@@ -1,6 +1,7 @@
 #include "mint/analysis/cfg.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <unordered_set>
 
 #include "mint/analysis/code_map.h"
@@ -21,6 +22,22 @@ const char* edgeKindName(EdgeKind kind) {
 u32 ControlFlowGraph::blockAt(Address addr) const {
     auto it = blockByStart_.find(addr);
     return it == blockByStart_.end() ? kNoBlock : it->second;
+}
+
+std::string decidedJumpsText(const std::vector<DecidedJump>& jumps, size_t most) {
+    std::string text;
+    for (size_t n = 0; n < jumps.size() && n < most; ++n) {
+        char jump[32];
+        std::snprintf(jump, sizeof(jump), "0x%llx", static_cast<unsigned long long>(jumps[n].address));
+        text += (n == 0 ? "" : ", ") + std::string(jump) + (jumps[n].taken ? " always" : " never");
+    }
+    return jumps.size() > most ? text + ", ..." : text;
+}
+
+const DecidedJump* ControlFlowGraph::decidedJumpAt(Address address) const {
+    const auto found = std::lower_bound(decidedJumps_.begin(), decidedJumps_.end(), address,
+        [](const DecidedJump& jump, Address value) { return jump.address < value; });
+    return found != decidedJumps_.end() && found->address == address ? &*found : nullptr;
 }
 
 void ControlFlowGraph::addEdge(u32 from, u32 to, EdgeKind kind) {
@@ -83,6 +100,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
     for (size_t i = 0; i < addresses.size(); ++i) {
         const InsnRecord* insn = code.find(addresses[i]);
         if (insn == nullptr) continue;
+        if (insn->decided) cfg.decidedJumps_.push_back({insn->address, !insn->neverTaken()});
 
         // Two paths can decode the same bytes from different addresses and meet again:
         // `je 1f; lock; 1: cmpxchg [m], r` runs into the same instruction with the prefix

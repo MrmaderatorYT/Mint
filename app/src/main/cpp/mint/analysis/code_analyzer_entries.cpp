@@ -104,7 +104,8 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     // An address says more than a prologue that the sweep has met.
     const auto weak = [&](const Function& function) { return knownByAddressOnly(function) || function.origin == FunctionOrigin::kLinearSweep; };
 
-    // Code that no better-founded function owns, without the fill between functions.
+    // `left` is the code that no better-founded function owns, without the fill between functions. An unknown
+    // function can only start in `open`, the part of it that lies in no known function.
     const std::vector<AddressRange> code = codeRanges(image);
     std::vector<u8> owned(code_.size(), 0);
     for (const Function& function : functions_) {
@@ -115,22 +116,18 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             if (n < code_.size() && code_.instructions()[n].address == address) owned[n] = 1;
         }
     }
-    std::vector<AddressRange> taken = unwindExtents_;
-    taken.insert(taken.end(), excludedRanges_.begin(), excludedRanges_.end());
-    for (size_t n = 0; n < code_.size(); ++n)
-        if (owned[n]) taken.push_back({code_.instructions()[n].address, code_.instructions()[n].next()});
-    taken = merged(std::move(taken));
-    std::vector<AddressRange> open;
-    const auto leave = [&](Address start, Address end) {
-        const Arch arch = image.arch();
-        while (start < end) {
-            const size_t length = fillerLength(arch, image.memory().viewAt(start, static_cast<size_t>(std::min<Address>(end - start, 16))));
-            if (length == 0 || length > end - start) break;
-            start += length;
-        }
-        if (start < end) open.push_back({start, end});
-    };
-    {
+    const auto without = [&](std::vector<AddressRange> taken) {
+        std::vector<AddressRange> rest;
+        const auto leave = [&](Address start, Address end) {
+            const Arch arch = image.arch();
+            while (start < end) {
+                const size_t length = fillerLength(arch, image.memory().viewAt(start, static_cast<size_t>(std::min<Address>(end - start, 16))));
+                if (length == 0 || length > end - start) break;
+                start += length;
+            }
+            if (start < end) rest.push_back({start, end});
+        };
+        taken = merged(std::move(taken));
         size_t n = 0;
         for (const AddressRange& range : code) {
             Address at = range.start;
@@ -141,7 +138,14 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             }
             if (at < range.end) leave(at, range.end);
         }
-    }
+        return rest;
+    };
+    std::vector<AddressRange> taken = excludedRanges_;
+    for (size_t n = 0; n < code_.size(); ++n)
+        if (owned[n]) taken.push_back({code_.instructions()[n].address, code_.instructions()[n].next()});
+    const std::vector<AddressRange> left = without(taken);
+    for (const std::vector<AddressRange>* extents : {&unwindExtents_, &symbolExtents_}) taken.insert(taken.end(), extents->begin(), extents->end());
+    const std::vector<AddressRange> open = without(std::move(taken));
 
     // In an ELF file every relocated pointer to code starts as the entry of a function. The ones
     // that nothing calls can still turn out to be labels.
@@ -150,7 +154,16 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         if (function.origin == FunctionOrigin::kRelocation && !knownByAddressOnly(function)) uncertain.insert(function.entry);
     if (!uncertain.empty())
         for (const InsnRecord& record : code_.instructions()) if (record.flow == FlowKind::kCall) uncertain.erase(record.target);
-    if (open.empty() && uncertain.empty() && labels_.empty()) return Status::success();
+    // A word can name a label although nothing tells which jump reads it, or whether any does.
+    std::vector<Address> unread;
+    const bool elf = image.format() == ImageFormat::kElf64 || image.format() == ImageFormat::kElf32;
+    if (elf && (!unwindExtents_.empty() || !symbolExtents_.empty())) for (const ElfRelocation& relocation : image.relocations()) {
+        Address pointer = 0;
+        if (!relocation.symbolName.empty() || !holdsPointer(image, relocation) || !image.resolvePointer(relocation.offset, &pointer)) continue;
+        const Address target = image.canonicalAddress(pointer);
+        if (insideExtent(target) && functionContaining(target) == nullptr && functionBoundaries_.count(target) == 0 && rangeAt(code, target) != nullptr) unread.push_back(pointer);
+    }
+    if (open.empty() && uncertain.empty() && labels_.empty() && unread.empty()) return Status::success();
 
     const auto founded = [&](Address entry) {
         if (functionBoundaries_.count(entry) != 0) return true;
@@ -164,6 +177,8 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
 
     Disassembler decoder;
     Lifter lifter;
+    BranchJudge judge;
+    const std::set<Address> nothing;
     struct Body {
         Function function;
         CodeMap code;
@@ -208,6 +223,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         std::vector<Behind> calls{{0, false}};
         std::unordered_set<Address> seen;
         std::vector<Step> pending{{entry, 0, {}}}, steps;
+        BranchWalk walk(&judge, image.memory(), function.decodeArch, entry, nothing);
         size_t behind = 0;
         bool possible = true, leaves = false, turns = false;
         // A jump may end at the start of a function, and code may run into one only behind a call that does not return.
@@ -215,11 +231,21 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             if (to == entry || seen.count(to)) { turns = turns || jump; return; }
             if (jump && (founded(to) || passesOn(to))) { leaves = true; return; }
             if (founded(to)) { possible = false; return; }
-            if (rangeAt(open, to) == nullptr && fillerLength(function.decodeArch, image.memory().viewAt(to, 16)) == 0) {
+            if (rangeAt(look == Look::kLabel ? left : open, to) == nullptr && fillerLength(function.decodeArch, image.memory().viewAt(to, 16)) == 0) {
                 possible = possible && look == Look::kLabel;
                 return;
             }
             pending.push_back({to, behind, {}});
+        };
+        const auto jumpTo = [&](Address target) {
+            const size_t own = behind;
+            for (const DecidedBranch& both : walk.enter(target)) {
+                const auto jump = std::find_if(steps.begin(), steps.end(), [&](const Step& done) { return done.at == both.jump.address; });
+                behind = jump == steps.end() ? own : jump->behind;
+                enter(both.otherWay(), !both.taken);
+            }
+            behind = own;
+            enter(target, true);
         };
         // Data read as code calls places where no instruction starts. The other way round, the instruction there can be
         // data when its function has run into bytes that are none.
@@ -239,12 +265,14 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         };
         const auto step = [&](Step* next) {
             const Address at = next->at;
-            InsnRecord& record = next->record;
+            InsnRecord& decoded = next->record;
             if (excluded(at) || rangeAt(code, at) == nullptr) return false;
             const ByteView bytes = image.memory().viewAt(at, decodeLimit(at, decoder.maxInstructionSize()));
-            if (bytes.empty() || !decoder.decode(at, bytes, &record) || record.size == 0) return false;
-            const Address named = record.target;
-            if (record.hasKnownTarget()) record.target = image.canonicalAddress(record.target);
+            if (bytes.empty() || !decoder.decode(at, bytes, &decoded) || decoded.size == 0) return false;
+            const Address named = decoded.target;
+            if (decoded.hasKnownTarget()) decoded.target = image.canonicalAddress(decoded.target);
+            InsnRecord record = decoded;
+            walk.add(&record);
             switch (record.flow) {
                 case FlowKind::kNormal:
                     enter(record.next(), false);
@@ -265,7 +293,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
                     [[fallthrough]];
                 case FlowKind::kJump:
                     if (!record.hasKnownTarget()) return false;
-                    enter(record.target, true);
+                    jumpTo(record.target);
                     break;
                 case FlowKind::kCall: case FlowKind::kIndirectCall: {
                     bool ends = callEndsPath(image, entry, record);
@@ -309,6 +337,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         }
         std::sort(function.instructions.begin(), function.instructions.end());
         body->code.finalize();
+        for (const auto& [address, branch] : walk.decided()) body->code.decide(address, branch.taken);
         function.cfg = ControlFlowGraph::build(body->code, function.instructions, entry);
         return true;
     };
@@ -321,31 +350,12 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     const u64 width = image.pointerSize();
     const auto pointerRelocation = [&](const ElfRelocation& relocation) { return relocation.symbolName.empty() && holdsPointer(image, relocation); };
     const auto readsTables = [&](const Body& body) {
-        SsaConstants constants(body.ssa, image);
-        SsaConstants::Values values;
-        // What an address is only added up from names nothing: the page of `adrp`, the first sums of a linker stub.
-        std::vector<u8> step(body.ssa.values.size(), 0), named(body.ssa.values.size(), 0);
-        for (const SsaInsn& insn : body.ssa.insns) {
-            if (insn.dead) continue;
-            const bool sum = insn.op == MintOp::kAdd || insn.op == MintOp::kSub || insn.op == MintOp::kOr;
-            std::vector<u8>& used = sum && constants.resolve(insn.dest, &values) ? step : named;
-            for (SsaId id : insn.use) if (id < used.size()) used[id] = 1;
-        }
-        for (const SsaPhi& phi : body.ssa.phis) for (SsaId id : phi.args) if (id < named.size()) named[id] = 1;
-        const auto note = [&](SsaId id) {
-            if ((step[id] && !named[id]) || !constants.resolve(id, &values)) return;
-            for (u64 value : values) if (image.relocationAt(value) != nullptr) starts.insert(value);
-        };
-        for (SsaId id = 0; id < body.ssa.values.size(); ++id)
-            if (body.ssa.values[id].def == SsaDef::kConstant && body.ssa.values[id].uses != 0) note(id);
+        for (Address value : namedAddresses(image, body.ssa)) if (image.relocationAt(value) != nullptr) starts.insert(value);
         std::vector<SsaId> targets;
-        for (const SsaInsn& insn : body.ssa.insns) {
-            if (insn.dead) continue;
-            if (insn.op == MintOp::kAdd && constants.resolve(insn.dest, &values)) note(insn.dest);
+        for (const SsaInsn& insn : body.ssa.insns)
             // Without a frame the jump can be a tail call, and its targets functions.
-            if (insn.op == MintOp::kBranchInd && !leavesFrame(body.ir, insn.address)) targets.push_back(insn.use[0]);
-        }
-        Tables found{body.function.entry, targetTables(image, body.ssa, targets)};
+            if (!insn.dead && insn.op == MintOp::kBranchInd && !leavesFrame(body.ir, insn.address)) targets.push_back(insn.use[0]);
+        Tables found{body.function.entry, TargetTables(image, body.ssa).of(targets)};
         starts.insert(found.tables.begin(), found.tables.end());
         if (!found.tables.empty()) jumps.push_back(std::move(found));
     };
@@ -389,7 +399,8 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
                     if (relocation == nullptr || !pointerRelocation(*relocation) || !image.resolvePointer(slot, &pointer)) break;
                     const Address target = image.canonicalAddress(pointer);
                     if (rangeAt(code, target) == nullptr) break;
-                    if (target > jump.entry && target < end && inside.insert(target).second) visitLabel(pointer);
+                    // The walk can have followed the jump to it, so its function already names what it calls.
+                    if (target > jump.entry && target < end && inside.insert(target).second && functionContaining(target) == nullptr) visitLabel(pointer);
                 }
         }
     };
@@ -444,7 +455,6 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         }
         return false;
     };
-    const bool elf = image.format() == ImageFormat::kElf64 || image.format() == ImageFormat::kElf32;
     for (const Function& function : functions_) {
         if (cancelled()) return stopped();
         const bool jumpsByTable = elf ? function.indirectJumps != 0 && (!uncertain.empty() || !labels_.empty())
@@ -458,6 +468,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     }
 
     readLabels();
+    for (Address pointer : unread) if (inside.insert(image.canonicalAddress(pointer)).second) visitLabel(pointer);
 
     // What a new body names or calls can lead to more of them.
     while (!queue.empty()) {

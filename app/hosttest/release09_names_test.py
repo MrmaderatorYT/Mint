@@ -1,7 +1,8 @@
 """Names that release 0.9 saved for variables stand on the same variables (BLK-17).
 
-fixtures/release09 holds six small libraries and the projects that the mint_headless of release 0.9
-wrote for them. Every name in them says where 0.9 saw the variable:
+fixtures/release09 holds small libraries and the projects that the mint_headless of release 0.9 wrote
+for them: names.cpp for six targets and labels.c, an interpreter whose steps 0.9 took for functions,
+for two. Every name in them says where 0.9 saw the variable:
 
     i16d0_trunc_4_3   the result of `trunc` at 0x16d0, 4 bytes wide
     i174c_r108_1_1c   the register at offset 0x108, written by the instruction at 0x174c
@@ -41,6 +42,8 @@ CASES = {
     "arm": (115, 87, 0x13D8, "030050e3", "020050e3", {}),
     "thumb": (131, 113, 0x13DE, "0328", "0228", {}),
     "riscv64": (102, 102, 0x16FC, "1506", "1906", {}),
+    "labels-aarch64": (124, 109, 0x13E8, "1f0c0071", "1f080071", {}),
+    "labels-x86_64": (122, 96, 0x13E0, "83ff03", "83ff02", {}),
 }
 
 
@@ -203,7 +206,7 @@ def main():
         extra = pool.submit(damaged, directory)
         rows = list(pool.map(lambda name: case(name, directory), CASES))
         extra.result()
-    print(f"{sum(row[0] for row in rows)} names of 0.9 on {len(rows)} targets, at least {sum(row[1] for row in rows)} on the same variable")
+    print(f"{sum(row[0] for row in rows)} names of 0.9 in {len(rows)} projects, at least {sum(row[1] for row in rows)} on the same variable")
 
 
 main()

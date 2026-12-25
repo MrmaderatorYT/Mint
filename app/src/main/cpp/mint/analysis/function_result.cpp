@@ -15,7 +15,7 @@ namespace {
 
 constexpr u32 kFromCaller = ~u32{0};
 constexpr u8 kAnyWidth = 1;  // A scalar, and the code does not say how wide it is.
-constexpr size_t kMaxFunctions = 64;  // Functions one result is followed through.
+constexpr size_t kMaxFunctions = 256;  // Functions one result is followed through. An interpreter loop alone calls a hundred.
 
 bool isCall(MintOp op) { return op == MintOp::kCall || op == MintOp::kCallInd; }
 
@@ -360,7 +360,8 @@ private:
         if (value.def == SsaDef::kConstant ? usedConstant(value.storage) : here && readElsewhere(index)) return false;
         std::vector<SsaId> seen;
         const u8 bytes = scalar(insn.dest, &seen);
-        out_.floating = std::max(out_.floating, bytes != 0 ? bytes : f_.values[insn.dest].storage.size);
+        u8& found = here || value.def == SsaDef::kConstant ? out_.floating : out_.floatingMoved;
+        found = std::max(found, bytes != 0 ? bytes : f_.values[insn.dest].storage.size);
         return value.def == SsaDef::kInsn;
     }
     /// The part of a whole register that other instructions read.
@@ -392,6 +393,7 @@ private:
         if (insn.dest != id) {
             if (!isCall(insn.op)) return 0;
             saved_.push_back(exit(value.defIndex));
+            saved_.back().moved = true;
             return readPart(id);
         }
         const auto part = [&](SsaId operand) -> u8 {
@@ -455,13 +457,17 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
         const std::optional<ResultKind> kind = callee(exit.target);
         return kind && floatingBytes(*kind) != 0 && !evidence.separate ? ResultKind::kUnknown : kind;
     };
-    u8 floating = evidence.floating;
-    bool hidden = false;
+    u8 floating = evidence.floatingMoved;
+    bool hidden = false, left = false;
     for (const auto* exits : {&evidence.floatingCalls, &evidence.tails}) for (const auto& exit : *exits) {
-        const ResultKind kind = ask(exit).value_or(ResultKind::kNone);
-        floating = std::max(floating, floatingBytes(kind));
+        const std::optional<ResultKind> kind = ask(exit);
+        floating = std::max(floating, floatingBytes(kind.value_or(ResultKind::kNone)));
         hidden |= kind == ResultKind::kUnknown && !evidence.separate && exits == &evidence.floatingCalls;
+        left |= kind == ResultKind::kNone && !exit.moved;
     }
+    // Behind a call that has no result there is no value for the caller. What the other ways left in the register
+    // is scratch data then, unless nobody else can want it.
+    floating = left && evidence.floating == 0 ? 0 : std::max(floating, evidence.floating);
     // A copy of a whole register does not say how wide the number is. Then the other ways do, and a `double` is most likely.
     if (floating != 0) return floating == 4 ? ResultKind::kFloat : floating == 16 ? ResultKind::kVector : ResultKind::kDouble;
     if (evidence.moved) return integerKind(evidence, callee);

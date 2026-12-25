@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -113,6 +114,8 @@ struct ResolvedIndirectJump {
     // The targets are the whole finite set the branch can take. Transient like
     // the case metadata: only a fresh proof over effective bytes sets it.
     bool targetsProven=false;
+    // The index can have values without a case: nothing proves where the table ends.
+    bool openEnded=false;
 };
 
 /// Drops every instruction that is only reachable through one of `cut`.
@@ -170,6 +173,15 @@ struct BasicBlock {
     bool contains(Address addr) const { return addr >= start && addr < end; }
 };
 
+/// A conditional jump that only goes one way, so the graph has one edge for it. See DecidedBranch.
+struct DecidedJump {
+    Address address = 0;
+    bool taken = false;
+};
+
+/// The first `most` of them as text: `0x1040 always, 0x1052 never`.
+std::string decidedJumpsText(const std::vector<DecidedJump>& jumps, size_t most);
+
 /// The control-flow graph of one function.
 ///
 /// Blocks are stored in ascending address order, which makes the common
@@ -190,6 +202,11 @@ public:
     }
     /// The block starting exactly at `addr`.
     u32 blockAt(Address addr) const;
+
+    /// In address order.
+    const std::vector<DecidedJump>& decidedJumps() const { return decidedJumps_; }
+    /// The one at `address`, or null.
+    const DecidedJump* decidedJumpAt(Address address) const;
 
     /// Builds the graph for the instructions listed in `addresses`, which must all
     /// be present in `code`. `entryAddress` becomes the entry block.
@@ -233,6 +250,7 @@ private:
 
     std::vector<BasicBlock> blocks_;
     std::unordered_map<Address, u32> blockByStart_;
+    std::vector<DecidedJump> decidedJumps_;
     u32 entry_ = kNoBlock;
     u32 unresolvedExceptionEdges_ = 0;
     u32 fallbackExceptionEdges_ = 0;

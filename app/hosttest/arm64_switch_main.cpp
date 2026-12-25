@@ -217,9 +217,10 @@ const ResolvedIndirectJump* edgesAt(const Function& function, Address branch) {
     for (const auto& jump : function.resolvedIndirectJumps) if (jump.branch == branch) return &jump;
     return nullptr;
 }
+/// A proved switch. Cases without a proof are marked as an open list.
 const ResolvedIndirectJump* switchAt(const Function& function, Address branch) {
     const auto* jump = edgesAt(function, branch);
-    return jump && !jump->switchCases.empty() ? jump : nullptr;
+    return jump && !jump->switchCases.empty() && !jump->openEnded ? jump : nullptr;
 }
 SsaFunction ssaOf(const ElfImage& image, const Function& function, IrFunction* ir,
                   std::vector<SsaRegisterRead>* registers = nullptr) {
@@ -324,14 +325,16 @@ void openFunction() {
         const auto* edges = edgesAt(function, input.branch);
         check(function.incomplete, label + ": function stays incomplete");
         check(edges && edges->targets == std::vector<Address>({kCaseA, kCaseB}), label + ": case bodies are discovered");
-        check(edges && edges->switchCases.empty(), label + ": no case label is claimed as proved");
+        check(edges && edges->openEnded && !edges->targetsProven && edges->switchCases.size() == 3, label + ": the cases are not claimed as proved");
         bool complete = false;
         for (const auto& report : analyzer.indirectFlowReports()) for (const auto& site : report.second.sites)
             complete |= site.address == input.branch && site.complete;
         check(!complete, label + ": evidence says partial");
         CodeAnalyzer restored;
         okay(restored.restore(image, analysisOptions(), analyzer.snapshot()), "restore " + label);
-        check(entryFunction(restored).incomplete && edgesAt(entryFunction(restored), input.branch),
+        const auto* again = edgesAt(entryFunction(restored), input.branch);
+        check(entryFunction(restored).incomplete && edges && again && again->targets == edges->targets && again->openEnded &&
+              again->switchCases.size() == edges->switchCases.size(),
               label + ": restore keeps candidate edges and the incomplete status");
         check(!analyzer.discardedSwitchProposals(), label + ": the derived cache stays usable");
     }

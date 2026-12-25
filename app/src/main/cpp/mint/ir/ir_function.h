@@ -57,6 +57,8 @@ struct IrInsn {
     std::vector<IrSwitchCase> switchCases{};
     // kBranchInd only: the block's successors are every target the branch can take.
     bool targetsProven = false;
+    // kBranchInd with switchCases only: the index can have values without a case.
+    bool openEnded = false;
     // Argument registers a declared callee reads (and the stack pointer when it reads
     // stack arguments). They are ordinary uses, so SSA merges them where paths join.
     // Empty alone never establishes a zero-argument source signature.
@@ -189,6 +191,15 @@ void separateEntryBlock(IrFunction* function, u32 entry = 0);
 ///
 /// An edge whose protected range holds no lifted call stays on the last piece of its block.
 u32 separateProtectedCalls(IrFunction* function, u32 entry = 0);
+
+/// Lets computed jumps with the same choice of targets go through one block that decides.
+///
+/// The compiler can end every case of an interpreter loop with its own copy of the jump to the next
+/// one. Each copy leads to every case, so a function with 80 cases has 6400 edges and as many labels
+/// in its text. The new block has no code of its own. It lies at the first of the jumps and gets the
+/// target, and the index where there is one, in a temporary. Copies of a proven choice stay
+/// as long as they are few.
+void shareComputedJumps(IrFunction* function);
 
 /// Position in a block of the instruction that exception edge `edge` leaves from: the call
 /// the edge names, the first call when it names none here, or `count` without a call.

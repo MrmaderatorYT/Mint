@@ -192,6 +192,9 @@ void indexedSwitches(){
     require(text.find("case 0ULL:\n")<text.find("case 2ULL:\n")&&text.find("case 2ULL:\n")<text.find("edge_copies(0,1)"),"duplicate target labels share one arm body");
     require(occurrences(text,"edge_copies(0,1)")==1&&occurrences(text,"edge_copies(0,2)")==1&&occurrences(text,"side_effect(1)")==1,"duplicate labels never duplicate edge copies or target side effects");
     require(text.find("goto unresolved_indirect;")!=std::string::npos,"unmatched table indices remain unresolved");
+    auto open=f;open.insns[1].openEnded=true;auto openText=render(build(open));
+    require(openText.find("/* table indices, not a proven list */")!=std::string::npos&&openText.find("proven table indices")==std::string::npos,"a list without a proof is not called proven");
+    openText.replace(openText.find("table indices, not a proven list"),32,"proven table indices");require(openText==text,"a list without a proof has the same cases");
     auto malformed=f;malformed.insns[1].switchCases[2].value=0;ControlFlowAst sentinel;sentinel.ifCount=99;
     require(!buildControlFlowAst(malformed,&sentinel).ok()&&sentinel.ifCount==99,"duplicate case value rejected without changing AST output");
     malformed=f;malformed.insns[1].switchCases[2].target=0x7777;

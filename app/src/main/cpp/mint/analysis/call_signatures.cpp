@@ -566,7 +566,10 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;
     options.convention = layout.convention;
-    options.returned = [&](Address) { return facts->result->floating == 16 ? ResultKind::kVector : facts->result->floating == 4 ? ResultKind::kFloat : ResultKind::kUnknown; };
+    options.returned = [&](Address) {
+        const u8 bytes = std::max(facts->result->floating, facts->result->floatingMoved);
+        return bytes == 16 ? ResultKind::kVector : bytes == 4 ? ResultKind::kFloat : ResultKind::kUnknown;
+    };
     options.handed = true;
     if (layout.word == 0 || !inferInterproceduralPrototypes({&body}, {}, {}, &report, options).ok() || report.functions.empty()) return;
     const auto found = std::find_if(report.functions.begin(), report.functions.end(), [&](const auto& item) { return item.entry == body.entry; });

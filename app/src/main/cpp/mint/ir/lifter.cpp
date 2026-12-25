@@ -321,13 +321,29 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 ++out->machineInsnCount;
                 break;
             }
+            // A decided jump has one edge, and what it tests has no effect.
+            if (!out->insns.empty() && out->insns.back().op == MintOp::kCondBranch && out->insns.back().address == cursor)
+                if (const DecidedJump* jump = function.cfg.decidedJumpAt(cursor)) {
+                    IrInsn& branch = out->insns.back();
+                    if (jump->taken) { branch.op = MintOp::kBranch; branch.a = branch.b; branch.b = Varnode::invalid(); }
+                    else out->insns.pop_back();
+                }
             const auto resolved=switches.find(cursor);
             const auto selector=selectors.find(cursor);
             if(resolved!=switches.end() && selector!=selectors.end() && !out->insns.empty()) {
                 auto& branch=out->insns.back();
                 if(branch.op==MintOp::kBranchInd && branch.address==cursor) {
-                    branch.b=selector->second;
-                    for(const auto& arm:resolved->second->switchCases)branch.switchCases.push_back({arm.value,arm.target});
+                    const auto leads=[&](Address target) {
+                        return std::any_of(machineBlock.successors.begin(),machineBlock.successors.end(),
+                            [&](const CfgEdge& edge) { return function.cfg.blocks()[edge.target].start==target; });
+                    };
+                    // Nothing says that every label of an open table is code that the graph has.
+                    for(const auto& arm:resolved->second->switchCases)
+                        if(!resolved->second->openEnded || leads(arm.target))branch.switchCases.push_back({arm.value,arm.target});
+                    if(!branch.switchCases.empty()) {
+                        branch.b=selector->second;
+                        branch.openEnded=resolved->second->openEnded;
+                    }
                 }
             }
             // A default is unreachable only when every proved target is an edge here

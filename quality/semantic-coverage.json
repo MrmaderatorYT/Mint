@@ -208,7 +208,11 @@
   },
   "address_entries": {
    "kind": "recovered-c",
-   "proof": "counts functions that only their address leads to against the symbols of ten kinds of files and runs their recovered code on three"
+   "proof": "counts functions that only their address leads to against the symbols of ten kinds of files, compares the labels of computed gotos and runs the recovered code on three"
+  },
+  "decided_branches": {
+   "kind": "recovered-c",
+   "proof": "interprets random code in front of conditional jumps and compares each decided one, and runs the recovered functions beside the assembly they come from"
   }
  },
  "classes": [
@@ -416,6 +420,9 @@
   "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp": [
    "address_entries"
   ],
+  "app/src/main/cpp/mint/analysis/decided_branch.cpp": [
+   "decided_branches"
+  ],
   "app/src/main/cpp/mint/analysis/function_result.cpp": [
    "function_results",
    "call_signatures"
@@ -447,6 +454,10 @@
   "app/src/main/cpp/mint/analysis/kept_registers.cpp": [
    "function_results",
    "call_signatures"
+  ],
+  "app/src/main/cpp/mint/analysis/label_tables.cpp": [
+   "address_entries",
+   "switch_matrix"
   ],
   "app/src/main/cpp/mint/analysis/local_variables.cpp": [
    "semantic_differential",
@@ -637,6 +648,7 @@
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer_entries.cpp",
+  "app/src/main/cpp/mint/analysis/decided_branch.cpp",
   "app/src/main/cpp/mint/analysis/function_result.cpp",
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp",
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp",

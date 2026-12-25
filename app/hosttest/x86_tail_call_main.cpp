@@ -50,7 +50,8 @@ Fixture fixture(Variant variant=Variant::kNormal){
 }
 const Function& dispatcher(const CodeAnalyzer& analyzer){const auto* function=analyzer.functionAt(0x1000);require(function!=nullptr,"dispatcher discovered");return *function;}
 CodeAnalyzer::Options options(){CodeAnalyzer::Options result;result.linearSweepFallback=false;return result;}
-bool hasSwitch(const Function& function){return std::any_of(function.resolvedIndirectJumps.begin(),function.resolvedIndirectJumps.end(),[](const auto& jump){return !jump.switchCases.empty();});}
+/// Whether a switch is proved. Cases without a proof are marked as an open list.
+bool hasSwitch(const Function& function){return std::any_of(function.resolvedIndirectJumps.begin(),function.resolvedIndirectJumps.end(),[](const auto& jump){return !jump.switchCases.empty()&&!jump.openEnded;});}
 void machineAndIr(){
     for(auto variant:{Variant::kNormal,Variant::kFrame,Variant::kSavedRestore}){const auto input=fixture(variant);ElfImage image;okay(image.load(view(input.bytes)),"load symbol-bound tail fixture");CodeAnalyzer analyzer;okay(analyzer.analyze(image,options()),"discover verified tail exits");const auto& function=dispatcher(analyzer);
         require(!function.incomplete&&hasSwitch(function)&&function.tailCalls.size()==2,"verified local tail exits preserve complete switch coverage");
@@ -63,7 +64,7 @@ void machineAndIr(){
     for(auto variant:{Variant::kBadSp,Variant::kUnknownSp,Variant::kReturnSlot,Variant::kBadSaved,Variant::kAliasWrite,Variant::kPriorCall,Variant::kBadTarget}){const auto input=fixture(variant);ElfImage image;okay(image.load(view(input.bytes)),"load unsafe tail fixture");CodeAnalyzer analyzer;okay(analyzer.analyze(image,options()),"analyze unproved tail state");const auto& function=dispatcher(analyzer);
         // The labels rest on the guard and the table, which an exit cannot change: it
         // never comes back into this body. What stays unproved is the exit itself.
-        const auto label=" (variant "+std::to_string(unsigned(variant))+")";require(hasSwitch(function)==!function.incomplete,"labels are exported exactly when every case is decoded"+label);
+        const auto label=" (variant "+std::to_string(unsigned(variant))+")";require(hasSwitch(function)==!function.incomplete,"cases are proved exactly when every one is decoded"+label);
         Lifter lifter;IrFunction ir;okay(lifter.open(Arch::kX86_64),"open tail lifter");okay(lifter.liftFunction(function,image.memory(),&ir),"lift unproved exit");normalizeRegisterAccesses(&ir);
         DecompileResult result;okay(decompileIr(ir,&result),"decompile unproved exit");require(result.report.status==DecompileStatus::kPartial&&result.cSource.find("Branch leaves the recovered function")!=std::string::npos,"an unproved exit is reported, not hidden"+label);
         require(std::none_of(function.tailCalls.begin(),function.tailCalls.end(),[&](const auto& tail){return tail.branch==input.tail;}),"unsafe exit never becomes a verified tail site");}

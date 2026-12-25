@@ -53,7 +53,12 @@ Towards 1.0, in progress — nothing here is released:
   from address `0x28`. One unusual operand no longer stops the Pseudo-C of a whole function.
 - Functions that jump into the middle of an instruction keep all their paths.
 - Obfuscated programs: long chains of computed jumps and calls are followed and read as straight code. Before,
-  one function with eight such jumps in a row left the computed jumps of the whole program unresolved.
+  one function with eight such jumps in a row left the computed jumps of the whole program unresolved. A jump with a
+  condition that never changes has one way, so the bytes that it skips are not read as code.
+- Interpreter loops with a computed `goto` are shown to the end. The labels of the table are the cases of a `switch`,
+  marked as possible targets when nothing proves the list. The interpreter of Lua grew from some 100 lines to 9,000 and more.
+- The line `OLLVM findings` no longer stands above ordinary code. Mint describes what it sees instead: a choice that
+  nearly every way leads back to, a condition that never changes, a loop without an end.
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
   `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.

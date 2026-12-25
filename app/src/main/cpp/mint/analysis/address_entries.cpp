@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <set>
+#include <unordered_set>
 #include <utility>
 
 #include "mint/analysis/abi_model.h"
@@ -229,70 +230,145 @@ bool holdsPointer(const ElfImage& image, const ElfRelocation& relocation) {
     }
 }
 
-std::vector<Address> targetTables(const ElfImage& image, const SsaFunction& ssa, const std::vector<SsaId>& targets) {
+bool placesOwnAddress(const ElfImage& image, const ElfRelocation& relocation) {
+    if (!relocation.symbolName.empty() || !holdsPointer(image, relocation)) return false;
+    if (image.format() != ImageFormat::kElf64 && image.format() != ImageFormat::kElf32) return true;
+    switch (image.arch()) {
+        case Arch::kAArch64: return relocation.type != elf::kRAArch64IRelative;
+        case Arch::kX86_64: return relocation.type != elf::kRX86_64IRelative;
+        case Arch::kX86_32: return relocation.type != 42;
+        case Arch::kArm32: case Arch::kThumb: return relocation.type != 160;
+        default: return relocation.type != 58;
+    }
+}
+
+std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ssa) {
     SsaConstants constants(ssa, image);
-    StackAnalysis stack;
-    const bool framed = !targets.empty() && analyzeStackMemory(ssa, &stack).ok();
-    // The values that a phi or a load from the frame can give.
-    const auto sources = [&](const SsaValue& value) {
-        if (value.def == SsaDef::kPhi && value.defIndex < ssa.phis.size()) return ssa.phis[value.defIndex].args;
-        std::vector<SsaId> result;
-        const u32 index = value.def == SsaDef::kInsn && framed && value.defIndex < stack.accessByInstruction.size() ? stack.accessByInstruction[value.defIndex] : kNoValue;
-        if (index == kNoValue || stack.accesses[index].store) return result;
-        const StackAccess& read = stack.accesses[index];
-        if (read.reachingStore != kNoValue) return std::vector<SsaId>{ssa.insns[read.reachingStore].use[1]};
-        for (const StackAccess& access : stack.accesses)
-            if (access.store && access.slot == read.slot) result.push_back(ssa.insns[access.instruction].use[1]);
-        return result;
+    SsaConstants::Values values;
+    std::vector<u8> step(ssa.values.size(), 0), named(ssa.values.size(), 0);
+    for (const SsaInsn& insn : ssa.insns) {
+        if (insn.dead) continue;
+        const bool sum = insn.op == MintOp::kAdd || insn.op == MintOp::kSub || insn.op == MintOp::kOr;
+        std::vector<u8>& used = sum && constants.resolve(insn.dest, &values) ? step : named;
+        for (SsaId id : insn.use) if (id < used.size()) used[id] = 1;
+    }
+    for (const SsaPhi& phi : ssa.phis) for (SsaId id : phi.args) if (id < named.size()) named[id] = 1;
+    std::vector<Address> result;
+    const auto note = [&](SsaId id) {
+        if ((!step[id] || named[id]) && constants.resolve(id, &values)) result.insert(result.end(), values.begin(), values.end());
     };
-    // Adds up what is known of an address.
-    std::vector<SsaId> merges;
-    const auto known = [&](auto&& self, SsaId id, unsigned depth, bool* any) -> u64 {
-        SsaConstants::Values values;
-        if (id >= ssa.values.size() || depth > 32) return 0;
-        if (constants.resolve(id, &values)) {
-            *any = *any || values.size() == 1;
-            return values.size() == 1 ? values[0] : 0;
-        }
-        const SsaValue& value = ssa.values[id];
-        if (const std::vector<SsaId> ways = sources(value); !ways.empty()) {
-            // The register with the table is often filled on several ways, and a loop leads back to the jump.
-            // Unoptimized code keeps it in the frame.
-            if (std::find(merges.begin(), merges.end(), id) != merges.end()) return 0;
-            merges.push_back(id);
-            for (SsaId way : ways) {
-                bool found = false;
-                const u64 part = self(self, way, depth + 1, &found);
-                if (found) { *any = true; return part; }
-            }
-            return 0;
-        }
-        if (value.def != SsaDef::kInsn || value.defIndex >= ssa.insns.size()) return 0;
-        const SsaInsn& insn = ssa.insns[value.defIndex];
-        if (insn.op == MintOp::kCopy) return self(self, insn.use[0], depth + 1, any);
-        if (insn.op == MintOp::kAdd) return self(self, insn.use[0], depth + 1, any) + self(self, insn.use[1], depth + 1, any);
-        if (insn.op == MintOp::kSub && constants.resolve(insn.use[1], &values) && values.size() == 1) return self(self, insn.use[0], depth + 1, any) - values[0];
-        return 0;
+    for (SsaId id = 0; id < ssa.values.size(); ++id)
+        if (ssa.values[id].def == SsaDef::kConstant && ssa.values[id].uses != 0) note(id);
+    for (const SsaInsn& insn : ssa.insns)
+        if (!insn.dead && insn.op == MintOp::kAdd && constants.resolve(insn.dest, &values)) note(insn.dest);
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
+std::vector<SsaId> TargetTables::sources(const SsaValue& value) {
+    if (value.def == SsaDef::kPhi && value.defIndex < ssa_.phis.size()) return ssa_.phis[value.defIndex].args;
+    std::vector<SsaId> result;
+    if (value.def != SsaDef::kInsn || value.defIndex >= ssa_.insns.size() || ssa_.insns[value.defIndex].op != MintOp::kLoad) return result;
+    if (frame_ == Frame::kUnread) frame_ = analyzeStackMemory(ssa_, &stack_, true).ok() ? Frame::kRead : Frame::kUnknown;
+    const u32 index = frame_ == Frame::kRead && value.defIndex < stack_.accessByInstruction.size() ? stack_.accessByInstruction[value.defIndex] : kNoValue;
+    if (index == kNoValue || stack_.accesses[index].store) return result;
+    const StackAccess& read = stack_.accesses[index];
+    if (read.reachingStore != kNoValue) return {ssa_.insns[read.reachingStore].use[1]};
+    for (const StackAccess& access : stack_.accesses)
+        if (access.store && access.slot == read.slot) result.push_back(ssa_.insns[access.instruction].use[1]);
+    return result;
+}
+
+bool TargetTables::leadsToCode(u64 address) const {
+    Address pointer = 0;
+    return image_.resolvePointer(address, &pointer) && image_.memory().isExecutable(image_.canonicalAddress(pointer));
+}
+
+SsaConstants::Values TargetTables::known(SsaId id, unsigned depth) {
+    constexpr size_t kMostSums = 8;
+    SsaConstants::Values sums;
+    if (id >= ssa_.values.size() || depth > 32) return sums;
+    const auto merge = [&](const SsaConstants::Values& more) {
+        for (u64 sum : more) if (sums.size() < kMostSums && std::find(sums.begin(), sums.end(), sum) == sums.end()) sums.push_back(sum);
     };
+    if (constants_.resolve(id, &sums)) {
+        // Of several numbers only tables count: the others can be the positions in one.
+        if (sums.size() > 1) sums.erase(std::remove_if(sums.begin(), sums.end(), [&](u64 sum) { return !leadsToCode(sum); }), sums.end());
+        return sums;
+    }
+    sums.clear();
+    const SsaValue& value = ssa_.values[id];
+    std::vector<SsaId> ways = sources(value);
+    const SsaInsn* insn = value.def == SsaDef::kInsn && value.defIndex < ssa_.insns.size() ? &ssa_.insns[value.defIndex] : nullptr;
+    if (ways.empty() && insn != nullptr && insn->op == MintOp::kSelect) ways = {insn->use[1], insn->use[2]};
+    if (!ways.empty()) {
+        // The register with the table is often filled on several ways, and a loop leads back to the jump.
+        // Unoptimized code keeps it in the frame.
+        const auto [seen, first] = sums_.emplace(id, sums);
+        if (!first) return seen->second;
+        for (SsaId way : ways) merge(known(way, depth + 1));
+        return sums_[id] = sums;
+    }
+    if (insn == nullptr) return sums;
+    if (insn->op == MintOp::kCopy) return known(insn->use[0], depth + 1);
+    SsaConstants::Values values;
+    if (insn->op == MintOp::kSub && constants_.resolve(insn->use[1], &values) && values.size() == 1) {
+        sums = known(insn->use[0], depth + 1);
+        for (u64& sum : sums) sum -= values[0];
+    } else if (insn->op == MintOp::kAdd) {
+        sums = known(insn->use[0], depth + 1);
+        const SsaConstants::Values more = known(insn->use[1], depth + 1);
+        if (sums.empty()) return more;
+        const SsaConstants::Values one = more.empty() ? sums : std::exchange(sums, {});
+        for (u64 part : more) for (u64 other : one) merge({part + other});
+    }
+    return sums;
+}
+
+bool TargetTables::assume(SsaId id, u64* number) {
+    const auto [known, added] = assumed_.emplace(id, std::make_pair(false, u64{0}));
+    if (added) {
+        std::vector<SsaId> pending{id}, seen;
+        std::set<u64> found;
+        while (!pending.empty() && found.size() < 2 && seen.size() < 256) {
+            const SsaId next = pending.back();
+            pending.pop_back();
+            if (next >= ssa_.values.size() || std::find(seen.begin(), seen.end(), next) != seen.end()) continue;
+            seen.push_back(next);
+            SsaConstants::Values values;
+            if (constants_.resolve(next, &values)) { found.insert(values.begin(), values.end()); continue; }
+            const SsaValue& value = ssa_.values[next];
+            const std::vector<SsaId> ways = sources(value);
+            pending.insert(pending.end(), ways.begin(), ways.end());
+            if (value.def == SsaDef::kInsn && value.defIndex < ssa_.insns.size() && ssa_.insns[value.defIndex].op == MintOp::kCopy)
+                pending.push_back(ssa_.insns[value.defIndex].use[0]);
+        }
+        if (pending.empty() && found.size() == 1) known->second = {true, *found.begin()};
+    }
+    *number = known->second.second;
+    return known->second.first;
+}
+
+std::vector<Address> TargetTables::of(const std::vector<SsaId>& targets, bool relocated) {
     std::vector<Address> tables;
-    std::vector<u8> seen(ssa.values.size(), 0);
+    std::unordered_set<SsaId> seen;
     std::vector<SsaId> pending = targets;
     while (!pending.empty()) {
         const SsaId id = pending.back();
         pending.pop_back();
-        if (id >= seen.size() || seen[id]) continue;
-        seen[id] = 1;
-        const SsaValue& value = ssa.values[id];
+        if (id >= ssa_.values.size() || !seen.insert(id).second) continue;
+        const SsaValue& value = ssa_.values[id];
         if (const std::vector<SsaId> ways = sources(value); !ways.empty()) {
             pending.insert(pending.end(), ways.begin(), ways.end());
-        } else if (value.def == SsaDef::kInsn && value.defIndex < ssa.insns.size()) {
-            const SsaInsn& insn = ssa.insns[value.defIndex];
+        } else if (value.def == SsaDef::kInsn && value.defIndex < ssa_.insns.size()) {
+            const SsaInsn& insn = ssa_.insns[value.defIndex];
             if (insn.op != MintOp::kLoad) { pending.insert(pending.end(), std::begin(insn.use), std::end(insn.use)); continue; }
-            bool any = false;
-            merges.clear();
-            u64 table = known(known, insn.use[0], 0, &any);
-            if (image.pointerSize() == 4) table &= 0xffffffffu;
-            if (any && image.relocationAt(table) != nullptr) tables.push_back(table);
+            sums_.clear();
+            for (u64 table : known(insn.use[0], 0)) {
+                if (image_.pointerSize() == 4) table &= 0xffffffffu;
+                if (image_.relocationAt(table) != nullptr || (!relocated && image_.fixedOnceLoaded(table, image_.pointerSize()))) tables.push_back(table);
+            }
         }
     }
     std::sort(tables.begin(), tables.end());
