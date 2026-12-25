@@ -1,6 +1,8 @@
 #include "mint/analysis/call_signatures.h"
 
 #include <algorithm>
+#include <set>
+#include <tuple>
 
 #include "mint/analysis/abi_model.h"
 #include "mint/analysis/interprocedural_prototypes.h"
@@ -62,8 +64,8 @@ u32 provenRegisters(const CallRegisters& site, const CalleeSignature& callee, co
 
 struct Entry { u32 unit; bool pair; };
 
-/// The register entries of the argument list, in order. `cut` is set when one of them cannot be shown.
-std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, const ArgumentLayout& layout, bool* cut) {
+/// The register entries of the argument list, in order.
+std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, const ArgumentLayout& layout) {
     const u32 total = static_cast<u32>(layout.units.size());
     const u32 shown = (proven | callee.read) & low(total);
     std::vector<Entry> list;
@@ -76,8 +78,10 @@ std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, con
         return list;
     }
     const u32 integers = length(shown & low(layout.integers));
+    // RISC-V32 aligns only the unnamed arguments of a variadic function.
+    const u32 aligned = layout.pairs ? 0 : callee.variadic && layout.word == 4 && layout.integers == 8 ? length(callee.read & low(layout.integers)) : layout.integers;
     for (u32 n = 0; n < integers; ++n) {
-        if (layout.pairs && n % 2 == 1 && n + 2 < layout.integers && !(shown >> n & 1) && (shown >> (n + 1) & 3) == 3) {
+        if (n >= aligned && n % 2 == 1 && n + 2 < layout.integers && !(shown >> n & 1) && (shown >> (n + 1) & 3) == 3) {
             list.push_back({n + 1, true});
             n += 2;
         } else {
@@ -85,12 +89,74 @@ std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, con
         }
     }
     const u32 floating = layout.integers < 32 && !layout.packed ? length(shown >> layout.integers) : 0;
-    for (u32 n = 0; n < floating; ++n) {
-        // A vector has no scalar type, and what follows it would move to its register.
-        if (callee.vectors >> (layout.integers + n) & 1) { *cut = true; break; }
-        list.push_back({layout.integers + n, false});
-    }
+    for (u32 n = 0; n < floating; ++n) list.push_back({layout.integers + n, false});
     return list;
+}
+
+const std::string& wordType(const ArgumentLayout& layout) {
+    static const std::string narrow = "uint32_t", wide = "uint64_t";
+    return layout.word == 4 ? narrow : wide;
+}
+
+/// Appends the parameters for `entries` and, in front of the unnamed ones, the words the callee loads from the
+/// stack. `bind` gets every register of a parameter. False when there are such words and they are not shown.
+template <typename Bind>
+bool addParameters(const std::vector<Entry>& entries, const CalleeSignature& callee, const ArgumentLayout& layout, bool declared,
+                   CallSignature* signature, const Bind& bind) {
+    UserPrototype& prototype = signature->prototype;
+    const auto parameter = [&](const Entry& entry) -> UserParameter {
+        if (entry.pair) return {"uint64_t", {}};
+        if (entry.unit < layout.integers) return {wordType(layout), {}};
+        if (callee.vectors >> entry.unit & 1) return {"__uint128_t", {}, true};
+        return {callee.single >> entry.unit & 1 ? "float" : "double", {}};
+    };
+    bool words = callee.stackWords == 0;
+    // The parameters of a variadic function come first, whatever register they travel in.
+    for (const bool first : {true, false}) {
+        for (const Entry& entry : entries) {
+            const bool named = !callee.variadic || (entry.unit < layout.integers ? low(length(callee.read & low(layout.integers))) : callee.read) >> entry.unit & 1;
+            if (named != first) continue;
+            if (named && declared) continue;  // Its declaration has them.
+            prototype.parameters.push_back(parameter(entry));
+            prototype.parameters.back().unnamed = !named;
+            if (named) ++signature->named;
+            bind(entry.unit);
+            if (entry.pair) bind(entry.unit + 1);
+        }
+        // Words on the stack follow a full set of registers, or a 64-bit argument that finds
+        // no even register any more. Behind fewer of them lies an argument that is no scalar.
+        u32 filled = 0;
+        for (const Entry& entry : entries) if (entry.unit < layout.integers) filled = entry.unit + (entry.pair ? 2 : 1);
+        if (layout.shared) filled = static_cast<u32>(entries.size());
+        const bool wide = layout.pairs && filled + 1 == layout.integers && callee.stackWords >= 2;
+        if (!first || declared || (callee.variadic && callee.source != CalleeSignature::Source::kContract) || (filled < layout.integers && !wide)) continue;
+        words = true;
+        if (wide) { prototype.parameters.push_back({"uint64_t", {}}); ++signature->named; }
+        for (u32 n = wide ? 2 : 0; n < callee.stackWords; ++n) { prototype.parameters.push_back({wordType(layout), {}}); ++signature->named; }
+    }
+    return words;
+}
+
+/// The function itself, from what is known about it as a callee. `results` are the registers it returns a value in.
+CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& results, const ArgumentLayout& standard, const ArgumentLayout& evidence, const ArgumentLayout& clang) {
+    const ArgumentLayout* layout = &standard;
+    // Returning what the caller left there makes that an argument.
+    for (size_t n = 0; n < evidence.units.size(); ++n)
+        if (std::find(results.begin(), results.end(), evidence.units[n]) != results.end()) callee.read |= callee.passedBack & u32{1} << n;
+    if (evidence.local) {
+        if (callee.read != 0) layout = callee.read & 1 ? &evidence : &clang;
+        for (u32* mask : {&callee.read, &callee.single, &callee.vectors, &callee.open}) *mask = moved(*mask, evidence, *layout);
+    }
+    CallSignature signature;
+    signature.source = callee.source == CalleeSignature::Source::kContract ? CallSignature::Source::kContract : CallSignature::Source::kCallee;
+    signature.prototype.returnType = wordType(*layout);
+    signature.prototype.callingConvention = layout->convention;
+    signature.prototype.variadic = callee.variadic;
+    const bool words = addParameters(shownRegisters(0, callee, *layout), callee, *layout, false, &signature, [](u32) {});
+    const bool packed = layout->packed && !callee.variadic && callee.read >> layout->integers != 0;
+    signature.more = callee.more || packed || (!words && !callee.variadic) || callee.open != 0;
+    signature.complete = !signature.more && !callee.variadic;
+    return signature;
 }
 
 /// Nobody counts the unnamed arguments. A value that has another reader too can be one, and behind
@@ -115,9 +181,10 @@ void unnamedCanFollow(const std::vector<Entry>& entries, const CallRegisters& si
 
 ResultKind declaredResult(const AbiModel& model) {
     if (model.result.indirect) return ResultKind::kUnknown;  // Some conventions return the address of the object.
-    if (model.result.pieces.empty()) return ResultKind::kNone;
-    const AbiStoragePiece& piece = model.result.pieces.front();
-    return !piece.floating ? ResultKind::kInteger : piece.width == 4 ? ResultKind::kFloat : ResultKind::kDouble;
+    const std::vector<AbiStoragePiece>& pieces = model.result.pieces;
+    if (pieces.empty()) return ResultKind::kNone;
+    if (pieces.front().floating) return pieces.front().width == 4 ? ResultKind::kFloat : ResultKind::kDouble;
+    return pieces.size() == 2 && !pieces.back().floating ? ResultKind::kWide : ResultKind::kNarrow;
 }
 
 }  // namespace
@@ -189,9 +256,42 @@ SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentL
     facts.own.read |= registers;
     if (contract.floatingBytes == 4) facts.own.single = registers;
     using Returns = MemoryContract::Returns;
-    facts.returned = contract.returns == Returns::kNothing ? ResultKind::kNone : contract.returns == Returns::kWord ? ResultKind::kInteger :
-                     contract.returns == Returns::kFloat ? ResultKind::kFloat : contract.returns == Returns::kDouble ? ResultKind::kDouble : ResultKind::kUnknown;
+    const ResultKind eightBytes = layout.word == 4 ? ResultKind::kWide : ResultKind::kNarrow;
+    // A convention that passes numbers in integer registers returns them there, too.
+    const bool soft = layout.integers != 0 && floating == 0;
+    switch (contract.returns) {
+        case Returns::kUnknown: break;
+        case Returns::kNothing: facts.returned = ResultKind::kNone; break;
+        case Returns::kWord: facts.returned = ResultKind::kNarrow; break;
+        case Returns::kFloat: facts.returned = soft ? ResultKind::kNarrow : ResultKind::kFloat; break;
+        case Returns::kDouble: facts.returned = soft ? eightBytes : ResultKind::kDouble; break;
+        case Returns::kEightBytes: facts.returned = eightBytes; break;
+    }
     return facts;
+}
+
+/// Bytes of the number in a floating-point register. A function that only hands it on does not say.
+static u8 floatingWidth(Address function, u32 unit, const std::function<SignatureFacts(Address)>& facts) {
+    struct Place { Address function; u32 unit; u8 over; };
+    std::set<std::tuple<Address, u32, u8>> asked;
+    std::vector<Place> pending{{function, unit, 0}};
+    u8 width = 4;
+    while (!pending.empty() && width < 16) {
+        const Place at = pending.back();
+        pending.pop_back();
+        if (!asked.insert({at.function, at.unit, at.over}).second) continue;
+        const SignatureFacts known = at.function == kNoAddress || asked.size() > kMaxFunctions ? SignatureFacts{} : facts(at.function);
+        const u32 bit = u32{1} << at.unit;
+        const u8 used = known.own.vectors & bit ? 16 :
+                        known.own.source == CalleeSignature::Source::kNone || (known.own.read & ~known.own.single & bit) ? 8 : 4;
+        if (used > at.over) width = std::max(width, used);
+        for (const auto& item : known.handed)
+            if (item.from == at.unit) pending.push_back({item.target, item.to, std::max(at.over, item.over)});
+        // Left where it was, it is not known to be an argument of a function nobody looked at.
+        for (const auto& item : known.passed)
+            if ((item.registers & bit) && facts(item.target).own.source != CalleeSignature::Source::kNone) pending.push_back({item.target, at.unit, at.over});
+    }
+    return width;
 }
 
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts) {
@@ -208,12 +308,22 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
         }
     };
     pushed(first, ~u32{0});
+    u32 handed = 0;
+    const auto handedOn = [&](const SignatureFacts& from, u32 registers) {
+        for (const auto& item : from.handed) handed |= u32{1} << item.from & registers;
+    };
+    handedOn(first, ~u32{0});
     // The registers each function was asked about. Passing them around in a circle adds nothing.
     std::map<Address, u32> asked{{function, ~u32{0}}};
     std::vector<SignatureFacts::Passed> pending(first.passed.rbegin(), first.passed.rend());
     while (!pending.empty()) {
         SignatureFacts::Passed item = pending.back();
         pending.pop_back();
+        // Arguments have no gaps, except for the registers that an unnamed one leaves out.
+        if ((item.between & ~result.read) != 0 && !facts(item.target).own.variadic) {
+            result.read |= item.between;
+            result.keeps = false;
+        }
         auto known = asked.find(item.target);
         if (known != asked.end()) item.registers &= ~known->second;
         if ((item.registers | item.used) == 0) continue;
@@ -234,10 +344,17 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
         result.vectors |= next.own.vectors & item.registers;
         result.open |= (next.own.variadic ? ~next.own.read : next.own.open) & item.registers;
         pushed(next, item.registers);
+        handedOn(next, item.registers);
         for (auto passed = next.passed.rbegin(); passed != next.passed.rend(); ++passed)
-            if (passed->registers & item.registers) pending.push_back({passed->target, passed->registers & item.registers, passed->used & item.registers});
+            if (passed->registers & item.registers)
+                pending.push_back({passed->target, passed->registers & item.registers, passed->used & item.registers, passed->between & item.registers});
     }
     result.open &= ~result.read;
+    for (u32 n = 0; n < 32; ++n) if (handed & result.read & ~result.vectors & u32{1} << n) {
+        const u8 width = floatingWidth(function, n, facts);
+        if (width > 4) result.single &= ~(u32{1} << n);
+        if (width > 8) result.vectors |= u32{1} << n;
+    }
     return result;
 }
 
@@ -249,36 +366,41 @@ ResultKind resolveResultKind(Address function, const std::function<SignatureFact
     });
 }
 
-void expectResult(IrFunction* function, const Varnode& floating) {
+void expectResult(IrFunction* function, const std::vector<Varnode>& others) {
     const auto registers = abiResultRegisters(function->arch);
     if (!registers.empty()) function->declaredResult = {registers.front()};
-    if (floating.valid()) function->declaredResult.push_back(floating);
+    for (const Varnode& unit : others) if (unit.valid()) function->declaredResult.push_back(unit);
 }
 
 void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options) {
     const auto registers = abiResultRegisters(function->arch);
     if (registers.empty() || !options.effects) return;
-    const Varnode integer = registers.front(), floating = floatingResultRegister(argumentLayout(function->arch, function->windowsAbi, options.convention));
+    const Varnode integer = registers.front(), second = secondResultRegister(function->arch, function->windowsAbi),
+                  floating = floatingResultRegister(argumentLayout(function->arch, function->windowsAbi, options.convention));
     std::vector<Varnode> returned = function->declaredResult, passedBack;
     if (!options.prototypes || !options.prototypes(function->entry).valid()) {
         // Other registers a result could have stay out of it: they would look like arguments that are passed on.
         const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
         returned.clear();
-        if (kind == ResultKind::kInteger || kind == ResultKind::kUnknown) returned.push_back(integer);
+        if (integerResult(kind) || kind == ResultKind::kUnknown) returned.push_back(integer);
+        if (kind == ResultKind::kWide) returned.push_back(second);
         if (floatingBytes(kind) != 0 || !options.results) returned.push_back(floating);
     }
     // `real(double)` on soft-float ARM can leave the upper half of its argument where the one of its result is.
-    const bool two = registers.size() > 1 && !(function->windowsAbi && function->arch == Arch::kX86_64);
     for (const Varnode& unit : evidenceLayout(function->arch, function->windowsAbi, options.convention).units)
-        if (unit == integer || unit == floating || (two && unit == registers[1])) passedBack.push_back(unit);
+        if (unit == integer || unit == floating || unit == second) passedBack.push_back(unit);
     bindKeptRegisters(function, returned, passedBack, options.effects);
+    // A stack check stands behind both halves of a result.
+    const u64 bit = second.valid() ? keptRegisterBit(function->arch, function->windowsAbi, second) : 0;
+    for (IrInsn& insn : function->insns)
+        if (insn.op == MintOp::kCall && insn.checks && (bit & ~insn.kept) != 0)
+            if (const CallEffect effect = options.effects(insn.a.offset, 0, bit); effect.checks) insn.kept |= effect.kept;
 }
 
 CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts) {
     CallSignatures result;
     result.layout = argumentLayout(function->arch, function->windowsAbi, options.convention);
     if (result.layout.word == 0) return result;
-    const std::string word = result.layout.word == 4 ? "uint32_t" : "uint64_t";
     const ArgumentLayout evidence = evidenceLayout(function->arch, function->windowsAbi, options.convention);
     const ArgumentLayout clang = evidence.local ? argumentLayout(function->arch, function->windowsAbi, "clang-local32") : ArgumentLayout{};
     bindKeptRegisters(function, options);
@@ -344,12 +466,12 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         IrInsn& insn = function->insns[call.site.instruction];
         const ArgumentLayout& layout = *call.layout;
         const bool declared = call.declared.valid();
-        u32 bound = 0;
+        u32 bound = 0, between = 0;
         if (!declared || (call.declared.variadic && call.callee.source != CalleeSignature::Source::kNone)) {
             const CalleeSignature& callee = call.callee;
             const u32 written = proven[insn.address];
-            bool cut = call.hidden || (layout.packed && !callee.variadic && (written | callee.read) >> layout.integers);
-            auto entries = shownRegisters(declared ? written & ~callee.read : written, callee, layout, &cut);
+            const bool cut = call.hidden || (layout.packed && !callee.variadic && (written | callee.read) >> layout.integers);
+            auto entries = shownRegisters(declared ? written & ~callee.read : written, callee, layout);
             // What an earlier call left there is not a value of this function.
             const auto lost = [&](const Entry& entry) { return !entry.pair && (call.site.destroyed >> entry.unit & 1) && !(call.site.written >> entry.unit & 1); };
             // At the end of the list it is no argument either, whatever the callee seems to read.
@@ -368,52 +490,30 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             signature.complete = callee.source != CalleeSignature::Source::kNone && callee.open == 0 && !callee.variadic && !dropped;
             UserPrototype& prototype = signature.prototype;
             if (declared) prototype = call.declared;
-            else { prototype.returnType = word; prototype.callingConvention = layout.convention; }
+            else { prototype.returnType = wordType(layout); prototype.callingConvention = layout.convention; }
             signature.named = prototype.parameters.size();
             prototype.variadic = callee.variadic;
-            const auto typeOf = [&](const Entry& entry) -> std::string {
-                if (entry.pair) return "uint64_t";
-                if (entry.unit < layout.integers) return word;
-                return callee.single >> entry.unit & 1 ? "float" : "double";
-            };
-            const auto bind = [&](u32 unit) {
+            const bool words = addParameters(entries, callee, layout, declared, &signature, [&](u32 unit) {
                 if ((call.site.destroyed >> unit & 1) && !(call.site.written >> unit & 1)) return;
                 bound |= u32{1} << unit;
-            };
-            // The parameters of a variadic function come first, whatever register they travel in.
-            bool words = false;
-            for (const bool first : {true, false}) {
-                for (const Entry& entry : entries) {
-                    const bool named = !callee.variadic || (entry.unit < layout.integers ? low(length(callee.read & low(layout.integers))) : callee.read) >> entry.unit & 1;
-                    if (named != first) continue;
-                    if (named && declared) continue;  // Its declaration has them.
-                    prototype.parameters.push_back({typeOf(entry), {}});
-                    if (named) ++signature.named;
-                    bind(entry.unit);
-                    if (entry.pair) bind(entry.unit + 1);
-                }
-                // Words on the stack follow a full set of registers, or a 64-bit argument that finds
-                // no even register any more. Behind fewer of them lies an argument that is no scalar.
-                u32 filled = 0;
-                for (const Entry& entry : entries) if (entry.unit < layout.integers) filled = entry.unit + (entry.pair ? 2 : 1);
-                if (layout.shared) filled = static_cast<u32>(entries.size());
-                const bool wide = layout.pairs && filled + 1 == layout.integers && callee.stackWords >= 2;
-                if (!first || declared || (callee.variadic && callee.source != CalleeSignature::Source::kContract) || (filled < layout.integers && !wide)) continue;
-                words = true;
-                if (wide) { prototype.parameters.push_back({"uint64_t", {}}); ++signature.named; }
-                for (u32 n = wide ? 2 : 0; n < callee.stackWords; ++n) { prototype.parameters.push_back({word, {}}); ++signature.named; }
-                if (callee.stackWords) {
-                    const u64 stack = function->arch == Arch::kAArch64 ? arm64::kSp : layout.pairs ? arm32::kSp :
-                                      function->arch == Arch::kRiscV32 || function->arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
-                    insn.callInputs.push_back(Varnode::reg(stack, layout.word));
-                }
+            });
+            if (words && !declared && callee.stackWords != 0) {
+                const u64 stack = function->arch == Arch::kAArch64 ? arm64::kSp : layout.pairs ? arm32::kSp :
+                                  function->arch == Arch::kRiscV32 || function->arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
+                insn.callInputs.push_back(Varnode::reg(stack, layout.word));
             }
             if (callee.variadic) unnamedCanFollow(entries, call.site, layout, &signature);
-            else signature.more = callee.more || (callee.stackWords != 0 && !words);
+            else signature.more = callee.more || !words;
             if (cut) {
                 signature.more = true;
                 signature.passing = false;
                 signature.complete = false;
+                // Not shown as arguments, but what is computed there has a reader.
+                if (layout.packed) bound |= written & call.site.written & ~low(layout.integers);
+            }
+            if (facts != nullptr && call.direct && callee.source == CalleeSignature::Source::kNone) {
+                between = bound & call.site.untouched & ~written;
+                bound &= ~between;
             }
             for (size_t n = 0; n < layout.units.size(); ++n)
                 if ((bound >> n & 1) && std::find(insn.callInputs.begin(), insn.callInputs.end(), layout.units[n]) == insn.callInputs.end())
@@ -424,7 +524,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         if (facts == nullptr || declared) continue;
         const u32 rest = call.untouched & ~moved(bound, layout, evidence);
         if (rest == 0 || call.callee.source == CalleeSignature::Source::kContract) continue;
-        if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers)});
+        if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers), rest & moved(between, layout, evidence)});
         else if (!evidence.local) facts->own.open |= rest;  // A function whose address is taken has the standard convention.
     }
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
@@ -441,17 +541,33 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         }
         floating |= insn.op == MintOp::kCall && floatingBytes(target->second) != 0;
     }
-    if (!options.prototypes || !options.prototypes(function->entry).valid())
-        expectResult(function, floating ? floatingResultRegister(result.layout) : Varnode{});
+    if (!options.prototypes || !options.prototypes(function->entry).valid()) {
+        const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
+        const Varnode second = kind == ResultKind::kWide ? secondResultRegister(function->arch, function->windowsAbi) : Varnode{};
+        expectResult(function, {floating ? floatingResultRegister(result.layout) : Varnode{}, second});
+        const CalleeSignature own = options.callees ? options.callees(function->entry) : CalleeSignature{};
+        if (own.source != CalleeSignature::Source::kNone) {
+            const auto registers = abiResultRegisters(function->arch);
+            std::vector<Varnode> returned;
+            if (floatingBytes(kind) != 0) returned = {floatingResultRegister(result.layout)};
+            else if (!noResult(kind) && !registers.empty()) returned = {registers.front(), second};
+            result.own = ownSignature(own, returned, result.layout, evidence, clang);
+        }
+    }
+    result.second = secondResult(*function);
+    if (facts != nullptr) facts->second = result.second;
     return result;
 }
 
 void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts) {
     facts->result = resultEvidence(body, floatingResultRegister(argumentLayout(body.arch, body.windowsAbi, convention)));
+    facts->result->second = facts->second;
     const ArgumentLayout layout = evidenceLayout(body.arch, body.windowsAbi, convention);
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;
     options.convention = layout.convention;
+    options.returned = [&](Address) { return facts->result->floating == 16 ? ResultKind::kVector : facts->result->floating == 4 ? ResultKind::kFloat : ResultKind::kUnknown; };
+    options.handed = true;
     if (layout.word == 0 || !inferInterproceduralPrototypes({&body}, {}, {}, &report, options).ok() || report.functions.empty()) return;
     const auto found = std::find_if(report.functions.begin(), report.functions.end(), [&](const auto& item) { return item.entry == body.entry; });
     if (found == report.functions.end()) return;
@@ -484,6 +600,12 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         else facts->pushed.push_back({item.target, u32{1} << item.position, item.word});
     }
     own.open &= ~own.read;
+    const auto unit = [&](u64 storage) {
+        for (u32 n = layout.integers; n < layout.units.size(); ++n) if (layout.units[n].offset == storage) return n;
+        return u32{32};
+    };
+    for (const auto& item : found->handed)
+        if (const u32 from = unit(item.from), to = unit(item.to); from < 32 && to < 32) facts->handed.push_back({item.target, from, to, item.over});
 }
 
 }  // namespace mint

@@ -44,6 +44,10 @@ public:
     /// The C type `id` is declared with. Without it every read of the name is cast.
     void setDeclared(SsaId id, const std::string& type);
 
+    /// `id` is `code`, an expression of the C type `type` without effects whose value never changes.
+    /// It takes the place of the instruction, and of the name unless that is materialized.
+    void setKnown(SsaId id, const std::string& code, const std::string& type);
+
     /// Renders an address value as a struct field access — `p->field_18` — instead
     /// of `(p + 0x18)`.
     ///
@@ -67,6 +71,8 @@ public:
     std::string assigned(SsaId id);
     /// The value as a test, or its negation, without outer parentheses.
     std::string condition(SsaId id, bool negated);
+    /// The number twice as wide whose halves these are, for the right side of an assignment to its unsigned type.
+    std::string joined(SsaId high, SsaId low);
     /// value() for a comment: it needs no statement that computes it.
     std::string describe(SsaId id);
     std::string instruction(const SsaInsn& insn);
@@ -97,6 +103,8 @@ private:
         bool cast = false;  ///< The parentheses hold a cast, which binds tighter than any operator.
     };
     static std::string operand(const Text& text);
+    /// What a C type says about a value of `width` bytes.
+    static Text typed(const std::string& code, const std::string& type, u8 width);
     Text render(SsaId id);
     Text operation(const SsaInsn& insn);
     Text comparison(MintOp op, SsaId a, SsaId b);
@@ -126,6 +134,7 @@ private:
     std::vector<Address> renderedUndefinedValues_;
     std::unordered_map<SsaId, std::string> unwinderValues_;
     std::unordered_map<SsaId, Text> declared_;
+    std::unordered_map<SsaId, Text> known_;
     std::set<SsaId> uncounted_;
     std::set<Address> rendered_;
     const std::vector<bool>* pinned_;

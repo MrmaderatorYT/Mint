@@ -51,6 +51,29 @@ Regressions: `computed_chains`, `computed_chains_generated_c`. BLK-32 and BLK-33
 
 Regressions: `linker_thunks`, `native_isa`. BLK-35 was found on the way.
 
+**BLK-16 and BLK-19 are fixed in the development tree, and so is BLK-36, which was found on the way.** The rules and
+their limits are in the ABI contract: [headers](abi-binding-contract.md#header-of-a-function-without-a-declaration) and
+[results](abi-binding-contract.md#result-of-a-function-without-a-declaration).
+
+- **BLK-16.** The header is written from the same signature as the calls. Stack parameters have a name, registers that
+  are only saved are gone, and a floating-point value that a function only hands on has the width that the last function
+  gives it. When something else can be a parameter too, the text says so. In stripped Lua, headers and calls name a
+  different number of parameters for 4 of 462 called functions on AArch64 (before 36), 9 of 313 on ARM (52) and 6 of 328
+  on 32-bit x86 (327); in googletest for 24 of 395 on AArch64 (77) and 23 of 394 on x86-64 (121). Most of those left have
+  a parameter that they never use, which only their calls show, or hand arguments to a function that nothing names. On
+  32-bit x86, four functions of Lua show `eax` as a parameter because one path leaves it alone.
+- **BLK-19.** A result in two integer registers is one value, `uint64_t` on a 32-bit target and `__uint128_t` elsewhere.
+  In Lua all 12 functions with such a result are found on ARM and all 10 on 32-bit x86, 11 of 12 on Thumb. One function
+  that returns nothing, `luaL_checkversion_`, is shown with one on ARM and Thumb. In 14 libraries `op_undefined()`
+  stands in 12,402 places, before in 31,791.
+- **BLK-36.** A function that returns a value on one path and jumps to a function that never comes back on another, as
+  `return luaL_error(L)` does, was shown as `void`: that a call does not return was read as if it returned nothing. Lua
+  had 14 such functions on ARM, 22 on 32-bit x86 and 17 on RISC-V. A second cause was found here: a result mixed with the
+  address of a local variable, as in `luaL_makeseed` on 32-bit x86, was taken for the number that guards the stack frame.
+
+Regressions: `call_arguments`, `call_signatures`, `function_results`, `library_contracts`, `local_variables`. BLK-37 was
+found on the way.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -87,6 +110,8 @@ Regressions: `linker_thunks`, `native_isa`. BLK-35 was found on the way.
 | BLK-32 | P2 · Conditions that never change, CFG-03 / CFG-05 | Obfuscated code jumps over bytes that are no code with a condition that always holds, as in `xor ecx, ecx; je 1f`. Mint follows both ways, so it reads those bytes too. The pseudo-C has the right code under `if (0x1)` and `__builtin_trap()` behind it, and the function stays incomplete with `Missing conditional successor` or `Instruction could not be lifted`. Reproduced with small assembly files for x86-64 and AArch64. In a generated x86-64 file 44 of 160 functions are incomplete, and nearly all of them show such a condition. | A way that the instructions right before the branch rule out is not followed, and the report says so. A condition that only arithmetic decides, such as an even `x * (x + 1)`, may stay open. A fixture covers both, and a branch that another way can still take. |
 | BLK-33 | P2 · Jump tables over a parameter, CFG-03 | On AArch64 the pseudo-C of a `switch` over a parameter ends at `Unresolved indirect transfer` when the table is read with the register of the parameter itself, as in `cmp w0, #3; b.hi 9f; ldrb w1, [x1, w0, uxtw]`. The caller can leave anything in the upper half of `x0`, so no register holds exactly the index. After a copy, as in `mov w8, w0`, the table is complete, and so is one with an index that the function has computed or loaded. Clang makes such a copy, GCC usually does not. The status is `partial`. Reproduced with a small assembly file; no program built by GCC was checked. | An index that only the table read extends is recognized. A fixture has tables of one and two bytes with the index in a parameter. |
 | BLK-35 | P2 · Conditional instructions in a row, ISA-04 / DECOMP-01 | ARM and Thumb code can end a function under a condition, as in `itt eq; ldreq r11, [sp], #4; popeq {r4, r5, r7, pc}`. Each of these instructions is lifted with a condition of its own, so the second one seems to run with two different stack pointers. The way out is then reported as `Branch leaves the recovered function` when it is a jump to another function, and the status is `partial`. For the same reason one conditional `mov` in front of a call can leave the arguments of both calls behind it unclear. In stripped Lua for Thumb 6 functions are affected, for example `luaL_checktype`. Results do not change. | Neighbours with the same condition are one block. A compiled fixture covers a conditional return and a conditional tail call for ARM and Thumb. |
+| BLK-36 | P1 · Results of a function that can end in a call that never returns, ABI-03 / DECOMP-01 | The pseudo-C shows `void` for a function that returns a value on one path and ends in such a call on another. Lua for ARM, `luaL_checktype` and 13 others. The status can be `complete`. | The paths that come back decide. A fixture has such a function on every supported convention. |
+| BLK-37 | P2 · x86 instructions without a model, ISA-02 | Some common instructions end the pseudo-C with `Instruction semantics are unmodeled`: `leave`, `enter`, `xchg` of two registers, the string instructions with and without `rep`, `clc`, `stc`, `cmc`, `cld`, `std`, `lahf`, `sahf`, `pushf`, `popf`, `rcl`, `rcr`, `loop`, `jecxz`, `bts` on memory, BMI1 and BMI2, `movbe`, `crc32`, `cmpxchg8b`, `cmpxchg16b`, `ldmxcsr`, `stmxcsr` and AVX. GCC ends functions that have a frame pointer with `leave`. Reproduced with small assembly files. The status is `partial`. | The instructions that compilers use have a model, checked against the processor. The rest is listed. |
 
 ## Qualification gaps
 

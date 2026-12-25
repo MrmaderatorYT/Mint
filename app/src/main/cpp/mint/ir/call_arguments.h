@@ -30,4 +30,19 @@ struct CallRegisters {
 /// The search is bounded. What it did not look at is not reported.
 std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers);
 
+/// What stands in the second register of an integer result where a function returns. A number twice as
+/// wide as a register fills both, and so does a small object.
+struct SecondResult {
+    /// A call that wrote the register last.
+    struct Call {
+        Address target = kNoAddress;  ///< kNoAddress: not a known function.
+        bool both = false;            ///< The first register holds what it left there, too.
+    };
+    bool written = false;  ///< The function puts a value there, and only its caller can read it.
+    bool absent = false;   ///< A path returns without one: with what the caller had there, which is no argument.
+    std::vector<Call> calls;
+};
+/// `function` is as for callRegisters(). Every path is looked at.
+SecondResult secondResult(const IrFunction& function);
+
 }  // namespace mint

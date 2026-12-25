@@ -214,6 +214,28 @@ void Inference::demand(Context& c) {
         }
         return id;
     };
+    // The floating-point parameters whose bits a value holds, also when they were in the frame meanwhile.
+    // `over` counts the lower bytes that something else was written to, as x86 does with a scalar.
+    struct Held {u64 storage;u8 over;};
+    const auto held=[&](SsaId root)->std::vector<Held> {
+        std::vector<std::pair<SsaId,u8>> pending{{root,0}};std::set<std::pair<SsaId,u8>> seen;std::vector<Held> found;
+        while(!pending.empty() && seen.size()<64) {
+            const auto [id,over]=pending.back();pending.pop_back();
+            if(id>=f.values.size() || !seen.insert({id,over}).second)continue;
+            const auto& value=f.values[id];Bits lane=1;
+            if(value.def==SsaDef::kEntry && std::any_of(c.abi.slots.begin(),c.abi.slots.end(),[&,at=value.storage.offset](const auto& slot){return slot.floating && slot.kind==AbiStorageKind::kRegister && slot.offset==at;}))found.push_back({value.storage.offset,over});
+            if(value.def==SsaDef::kPhi && value.defIndex<f.phis.size())for(SsaId argument:f.phis[value.defIndex].args)pending.push_back({argument,over});
+            if(value.def!=SsaDef::kInsn || value.defIndex>=f.insns.size() || f.insns[value.defIndex].dest!=id)continue;
+            const auto& insn=f.insns[value.defIndex];const SsaId a=insn.use[0],b=insn.use[1];
+            if(insn.op==MintOp::kCopy || insn.op==MintOp::kTrunc || insn.op==MintOp::kZeroExt || (insn.op==MintOp::kVectorExtract && literal(b,&lane) && lane==0))pending.push_back({a,over});
+            else if(insn.op==MintOp::kVectorInsert && b<f.values.size() && literal(insn.use[2],&lane) && lane==0) {
+                pending.push_back({b,over});pending.push_back({a,std::max(over,f.values[b].storage.size)});
+            }
+            else if(c.carried[value.defIndex]!=kNoValue)pending.push_back({c.carried[value.defIndex],over});
+        }
+        return found;
+    };
+    const std::set<SsaId> reloaded(c.carried.begin(),c.carried.end());
     // The entry values a value consists of: one, or both halves of a double that came in two registers.
     const auto entries=[&](SsaId root)->std::vector<SsaId> {
         if(root>=f.values.size())return {};
@@ -283,22 +305,39 @@ void Inference::demand(Context& c) {
     for(const auto& item:f.returnValues)returns(item.first,item.second,~Bits{0},c.abi.result);
     // The other result registers: optimized code computes a value there only to return it.
     const bool packed=c.abi.convention=="aapcs32-vfp";
+    const ResultKind kind=options_.returned ? options_.returned(f.entry) : ResultKind::kUnknown;
     for(u32 n=0;n<f.insns.size();++n)if(f.insns[n].op==MintOp::kReturn && !f.insns[n].dead)
         for(u64 offset:{c.abi.result,packed ? u64{arm32::kV0} : c.abi.floatingResult,c.abi.secondResult})if(offset!=~u64{0}) {
             const Reach result=reaching(c,f.insns[n].block,n,offset);
             // A register the body never names comes back as it was.
             if(!result.touched)c.back|=positionOf(c.abi,offset);
             // Scalars: x86 keeps old upper bytes, and a float leaves half of a double alone.
-            if(offset!=c.abi.result)for(SsaId id:result.all)returns(n,id,packed ? Bits{~u32{0}} : Bits{~u64{0}},offset);
+            if(offset==c.abi.result)continue;
+            const bool real=offset!=c.abi.secondResult;
+            for(SsaId id:result.all)returns(n,id,real && kind==ResultKind::kVector ? ~Bits{0} : packed || (real && kind==ResultKind::kFloat) ? Bits{~u32{0}} : Bits{~u64{0}},offset);
         }
     follow(std::move(returned),&visited);
+    std::set<SsaId> given; // Call inputs that hold such a parameter. The callee says how much of it is used.
+    if(options_.handed)for(u32 n=0;n<f.insns.size();++n) {
+        const auto& insn=f.insns[n];if(insn.dead || (insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd))continue;
+        const bool direct=insn.op==MintOp::kCall && insn.use[0]<f.values.size() && f.values[insn.use[0]].def==SsaDef::kConstant;
+        for(SsaId id:insn.callInputs) {
+            const auto parameters=held(id);if(parameters.empty())continue;
+            given.insert(id);
+            for(const auto& slot:c.abi.slots)if(slot.floating && slot.kind==AbiStorageKind::kRegister) {
+                const Reach there=reaching(c,insn.block,n,slot.offset);
+                if(std::find(there.all.begin(),there.all.end(),id)!=there.all.end())for(const auto& from:parameters)
+                    evidence_[f.entry].handed.push_back({from.storage,direct ? f.values[insn.use[0]].storage.offset : kNoAddress,slot.offset,from.over});
+            }
+        }
+    }
     for(size_t round=0;round<options_.maxIterations;++round) {
         bool changed=false;
         for(const auto& phi:f.phis)if(!phi.dead)for(SsaId id:phi.args)changed|=need(id,wanted[phi.dest]);
         for(size_t n=f.insns.size();n--;) {
             const auto& insn=f.insns[n];if(insn.dead)continue;if(!work())return;
             // The inputs a call is known to read. Arguments are scalars, whatever else the register holds.
-            for(SsaId id:insn.callInputs)changed|=need(id,~u64{0});
+            for(SsaId id:insn.callInputs)changed|=need(id,given.count(id) ? Bits{~u32{0}} : Bits{~u64{0}});
             const Bits result=insn.dest<wanted.size() ? wanted[insn.dest] : 0;Bits value=0;
             const SsaId a=insn.use[0],b=insn.use[1];
             switch(insn.op) {
@@ -347,7 +386,7 @@ void Inference::demand(Context& c) {
                     changed|=need(a,lanes(result,1,1,from(0)));changed|=need(b,lanes(result,1,1,from(16)));break;
                 }
                 case MintOp::kCall: case MintOp::kCallInd: changed|=need(a,~Bits{0});break;
-                case MintOp::kLoad:
+                case MintOp::kLoad: case MintOp::kVectorLoad:
                     if(c.carried[n]!=kNoValue)changed|=need(c.carried[n],result);
                     changed|=need(a,~Bits{0});break;
                 case MintOp::kStore: case MintOp::kVectorStore: {
@@ -360,7 +399,9 @@ void Inference::demand(Context& c) {
                     // Nothing says how much of a computed value is read back.
                     if(frame) {
                         if(!c.spills[n])break;
-                        const auto parts=entries(b);changed|=need(b,parts.empty() ? 0xff : parts.size()>1 ? ~Bits{0} : Bits{~u64{0}});
+                        const auto parts=entries(b);
+                        const bool wide=access<c.memory.accesses.size() && c.memory.accesses[access].width==16;
+                        changed|=need(b,parts.empty() || (wide && reloaded.count(b)) ? 0xff : parts.size()>1 ? ~Bits{0} : Bits{~u64{0}});
                         for(SsaId part:parts)c.kept|=c.origins[part];
                     }
                     else if(!(c.captures && entry))changed|=need(b,~Bits{0});
@@ -813,7 +854,7 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
     InterproceduralPrototypeReport report;bool changed=true;
     for(size_t iteration=0;changed && !workLimit_ && iteration<options_.maxIterations;++iteration){changed=false;
         for(auto& pair:contexts_){auto& c=pair.second;auto& prototype=evidence_[pair.first];if(prototype.authoritative)continue;
-            if(prototype.returned==ResultKind::kUnknown || prototype.returned==ResultKind::kInteger)for(const auto& returned:c.f->returnValues){std::set<SsaId> visiting;const u8 width=definitionWidth(c,returned.second,evidence_,&visiting);visiting.clear();const bool pointer=definitionPointer(c,returned.second,evidence_,&visiting);changed|=join(&prototype.result,width,pointer,"observed return definition");}
+            if(prototype.returned==ResultKind::kUnknown || integerResult(prototype.returned))for(const auto& returned:c.f->returnValues){std::set<SsaId> visiting;const u8 width=definitionWidth(c,returned.second,evidence_,&visiting);visiting.clear();const bool pointer=definitionPointer(c,returned.second,evidence_,&visiting);changed|=join(&prototype.result,width,pointer,"observed return definition");}
         }
         for(auto& call:calls_){if(!work())break;if(!call.complete)continue;auto& caller=contexts_.at(call.caller);
             for(Address target:call.targets){auto callee=evidence_.find(target);if(callee==evidence_.end())continue;auto& signature=callee->second;

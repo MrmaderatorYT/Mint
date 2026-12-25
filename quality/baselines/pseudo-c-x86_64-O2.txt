@@ -310,11 +310,7 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t in_r12;
     uint64_t in_rbx;
     uint64_t in_rax;
-    uint64_t v1a_2;
-    uint64_t v1e_2;
     uint64_t v22_rax;
-    uint64_t v3d_2;
-    uint64_t v44_2;
     uint64_t *const mint_stack_m38_8 = (uint64_t*)((uintptr_t)in_rsp - 0x38); /* entry SP - 56; memory-backed alias */
     uint64_t *const mint_stack_m30_8 = (uint64_t*)((uintptr_t)in_rsp - 0x30); /* entry SP - 48; memory-backed alias */
     uint64_t *const mint_stack_m28_8 = (uint64_t*)((uintptr_t)in_rsp - 0x28); /* entry SP - 40; memory-backed alias */
@@ -322,14 +318,6 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t *const mint_stack_m18_8 = (uint64_t*)((uintptr_t)in_rsp - 0x18); /* entry SP - 24; memory-backed alias */
     uint64_t *const mint_stack_m10_8 = (uint64_t*)((uintptr_t)in_rsp - 0x10); /* entry SP - 16; memory-backed alias */
     uint64_t *const mint_stack_m8_8 = (uint64_t*)((uintptr_t)in_rsp - 0x8); /* entry SP - 8; memory-backed alias */
-    uint64_t *const mint_stack_p8_8 = (uint64_t*)((uintptr_t)in_rsp + 0x8); /* entry SP + 8; memory-backed alias */
-    uint64_t *const mint_stack_p10_8 = (uint64_t*)((uintptr_t)in_rsp + 0x10); /* entry SP + 16; memory-backed alias */
-    uint64_t *const mint_stack_p18_8 = (uint64_t*)((uintptr_t)in_rsp + 0x18); /* entry SP + 24; memory-backed alias */
-    uint64_t *const mint_stack_p20_8 = (uint64_t*)((uintptr_t)in_rsp + 0x20); /* entry SP + 32; memory-backed alias */
-    *(uint64_t*)((uintptr_t)in_rsp + 8) = g;
-    *(uint64_t*)((uintptr_t)in_rsp + 16) = h;
-    *(uint64_t*)((uintptr_t)in_rsp + 24) = i;
-    *(uint64_t*)((uintptr_t)in_rsp + 32) = j;
     *mint_stack_m8_8 = in_rbp;
     *mint_stack_m10_8 = in_r15;
     *mint_stack_m18_8 = in_r14;
@@ -337,12 +325,8 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     *mint_stack_m28_8 = in_r12;
     *mint_stack_m30_8 = in_rbx;
     *mint_stack_m38_8 = in_rax;
-    v1a_2 = *mint_stack_p18_8;
-    v1e_2 = *mint_stack_p10_8;
-    v22_rax = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(b + v1e_2));
-    v3d_2 = *mint_stack_p8_8;
-    v44_2 = *mint_stack_p20_8;
-    return (uint64_t)(v22_rax + (((((e * f) + (c * d)) + v3d_2) + ((v1a_2 * 0x2) + v1a_2)) + v44_2));
+    v22_rax = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(b + h));
+    return (uint64_t)(v22_rax + (((((e * f) + (c * d)) + g) + ((i * 0x2) + i)) + j));
 }
 
 /* Decompilation status: complete */

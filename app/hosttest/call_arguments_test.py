@@ -1,8 +1,8 @@
-"""The arguments of calls whose callee nobody declared (ABI-03).
+"""The arguments of calls and the headers of functions that nobody declared (ABI-03).
 
-The callers of the fixture are declared, what they call is not. On AArch64 and x86-64 the recovered callers run
-against the original callees, so a lost, moved or invented argument changes a result. On every target the shape
-of each call is compared with the source as well. The images are only read.
+On every target the shape of each call and of each header is compared with the source. On AArch64 and x86-64 the
+recovered code runs as well: the callers against the original callees, and then all recovered functions together,
+where a header that differs from the calls changes a result. The images are only read.
 """
 
 import argparse
@@ -77,9 +77,13 @@ CALLERS = {
     "relay_twice": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["relay . . ."]),
     "relay_real": (REAL, None, ["real2 . ."]),
 }
+KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
+# The parameters of every function in the source.
+SOURCE = {**{name: "".join(KINDS[part.split()[0]] for part in prototype.split("(")[1].split(",")) for name, (prototype, *_) in CALLERS.items()
+             if name != "unknown_target"}, "unknown_target": "www", "collect": "w", **CALLEES}
 INFERRED = "Call signature is inferred from the code of the callee"
 MORE = "A call can have more arguments than are shown"
-SECOND_WORD = "A register the call may overwrite is read afterwards"
+OVERWRITTEN = "A register the call may overwrite is read afterwards"
 
 
 def reasons_for(target, name):
@@ -87,9 +91,10 @@ def reasons_for(target, name):
     required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept") else set()
     if name == "unknown_target":
         return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target"}
+    if target in ARM:
+        # Half of a vector register is written behind the call. The other half stays in it, and nobody uses it.
+        possible.add(OVERWRITTEN)
     if TARGETS[target][1] is not WIDE:
-        # The second word of a 64-bit result is not followed.
-        possible.add(SECOND_WORD)
         if name == "not_counted" or (name == "also_read" and target == "x86_32"):
             required.add(MORE)  # The rest is on the stack.
         if any(kind in "df" and not TARGETS[target][1][kind] for row in CALLERS[name][2] for kind in CALLEES[row.split()[0]]):
@@ -97,11 +102,6 @@ def reasons_for(target, name):
         if name == "real_joined" and target in ARM:
             possible.add("Machine value is undefined or unmodeled")  # Exception flags of a comparison.
     return required, possible
-
-
-def unknown_allowed(target, name):
-    """An argument shown as unknown is accepted where it is a second result word, or a register left out."""
-    return (name == "real_result" and target in ARM) or (name == "not_counted" and target == "riscv32")
 
 
 # How the pseudo-C writes a call through a pointer.
@@ -159,7 +159,7 @@ def compare_calls(target, name, report, units):
         callee, types = match[3], [part.strip() for part in match[2].split(",") if part.strip() not in ("", "void")]
         shown = arguments_at(report, match.end())
         line = report[report.rfind("\n", 0, match.start()) + 1:report.find("\n", match.end())].strip()
-        if any("op_undefined" in part or "op_abi_stack_argument" in part for part in shown) and not unknown_allowed(target, name):
+        if any("op_undefined" in part or "op_abi_stack_argument" in part for part in shown):
             problems.append(f"{name}: an argument is unknown: {line}")
         if callee == "collect":
             # 32-bit x86 passes everything on the stack, so its code does not look different.
@@ -190,6 +190,31 @@ def compare_calls(target, name, report, units):
     return problems
 
 
+HEADER = re.compile(r"(?m)^(\w+) (\w+)\(([^()]*)\) \{$")
+LONGER = "This function can have more parameters than are shown."
+# Optimized code that leaves a register alone does not tell that a parameter is in it: `low_byte` is only a return,
+# and `real1` needs one word of its number.
+UNTOUCHED = {"low_byte": ("aarch64", "aarch64_be"), "real1": ("arm", "thumb")}
+
+
+def compare_header(target, level, name, report):
+    """Problems of the header one function is shown with."""
+    header = HEADER.search(report)
+    if not header or header[2] != name:
+        return [f"{name}: no header"]
+    parts = [part.strip() for part in header[3].split(",") if part.strip() != "void"]
+    if name == "collect":
+        # 32-bit x86 passes everything on the stack, so its code does not look different.
+        return [] if target == "x86_32" or (len(parts) == 2 and parts[1] == "...") else [f"{name}: one parameter and an ellipsis expected: {header[0]}"]
+    found, expected = shape([part.split()[0] for part in parts], TARGETS[target][1]), expected_shape(target, SOURCE[name])
+    if level != "O0" and target in UNTOUCHED.get(name, ()):
+        expected = (expected[0] - 1, expected[1])
+    hidden = any(not TARGETS[target][1][kind] for kind in SOURCE[name])
+    if found != expected or len({part.split()[1] for part in parts}) != len(parts):
+        return [f"{name} takes {SOURCE[name]}: {header[0]}"]
+    return [f"{name}: the header does not say that parameters are missing"] if hidden and LONGER not in report else []
+
+
 def build(clang, fixture, target, level, directory):
     image = directory / f"{target}-{level}.so"
     base = [f"-Wl,--image-base={IMAGE_BASE:#x}"] if target in EXECUTED else []
@@ -197,45 +222,50 @@ def build(clang, fixture, target, level, directory):
     return image
 
 
-def reports_of(tool, image, declared):
-    """The report of every caller, with the callers of `declared` declared and nothing else."""
+def reports_of(tool, image, declared, wanted):
+    """The reports of the functions in `wanted`, with those of `declared` declared and nothing else."""
     symbols = dict(reversed(line.split("\t")[:2]) for line in run(tool, image, "functions").splitlines() if line.startswith("0x"))
-    missing = sorted(set(CALLERS) - set(symbols))
+    missing = sorted(set(wanted) - set(symbols))
     if missing:
         raise RuntimeError(f"{image.stem}: functions not discovered: {missing}")
     lines = [f"edit {symbols[name]} prototype {CALLERS[name][0]}" for name in CALLERS if name in declared]
-    lines += [f"decompile {symbols[name]}" for name in CALLERS]
+    lines += [f"decompile {symbols[name]}" for name in wanted]
     script = image.with_suffix(".txt")
     script.write_text("\n".join(lines) + "\n", encoding="utf-8")
     project = image.with_suffix(".mint")
     project.unlink(missing_ok=True)
     output = run(tool, image, "--project", project, "--allow-edits", "--script", script)
     reports = re.split(r"(?m)^(?=/\* Decompilation status: )", output)[1:]
-    if len(reports) != len(CALLERS):
-        raise RuntimeError(f"{image.stem}: expected {len(CALLERS)} reports, got {len(reports)}")
-    return dict(zip(CALLERS, reports))
+    if len(reports) != len(wanted):
+        raise RuntimeError(f"{image.stem}: expected {len(wanted)} reports, got {len(reports)}")
+    return dict(zip(wanted, reports))
 
 
 def reasons_of(report):
     return set(re.findall(r"(?m)^/\* (?:partial|unsupported|budget-exhausted|error): (.*?) \(0x[0-9a-f]+\)", report))
 
 
-def execute(compiler, fixture, image, reports, directory):
-    """Runs every recovered caller next to the original one. Both call the same callees."""
-    arch, stem = image.stem.rsplit("-", 1)[0], image.stem
+def execute(compiler, fixture, image, reports, directory, together=False):
+    """Runs every recovered caller next to the original one. Both call the same callees. `together`: the recovered
+    callers call the recovered callees, each with the header the engine wrote."""
+    arch, stem = image.stem.rsplit("-", 1)[0], image.stem + ("-together" if together else "")
     names = [name for name, (_, kind, _) in CALLERS.items() if kind and name in reports]
     declarations = "".join(f"extern {p.split('(')[0]} rec_{n}({p.split('(', 1)[1]};\n" for n in names for p in [CALLERS[n][0]])
-    callees = "".join(f"extern void {name}(void);\n" for name in (*CALLEES, "collect"))
     objects, problems = [], []
-    for name in names:
+    for name in reports if together else names:
         source = directory / f"{stem}-{name}.c"
-        source.write_text(PRELUDE + f"#define {name} rec_{name}\n" + declarations + callees + POINTER_CALL + recovered_unit(arch, name, reports[name]), encoding="utf-8")
+        renamed = reports if together else (name,)
+        others = [other for other in dict.fromkeys((*reports, *CALLEES, "collect") if together else (*CALLEES, "collect")) if other != name]
+        source.write_text(PRELUDE + "".join(f"#define {other} rec_{other}\n" for other in renamed) + ("" if together else declarations) +
+                          "".join(f"extern void {other}(void);\n" for other in others) + POINTER_CALL + recovered_unit(arch, name, reports[name]), encoding="utf-8")
         try:
             run(compiler, "-std=gnu11", "-O1", "-w", "-fno-strict-aliasing", "-c", source, "-o", source.with_suffix(".o"))
             objects.append((name, source.with_suffix(".o")))
         except RuntimeError as error:
             problems.append(f"{stem} {name}: does not compile: {str(error)[-900:]}")
-    usable = [name for name, _ in objects]
+    usable = [name for name, _ in objects if name in names]
+    if together and problems:
+        return 0, problems
     harness = directory / f"{stem}-main.c"
     # Local functions of the fixture are called by the recovered code from another file.
     original = fixture.read_text(encoding="utf-8").replace("static __attribute__((noinline)) u32 local", "CALLEE u32 local")
@@ -274,9 +304,13 @@ def main():
             image = build(args.clang, args.fixture, target, level, directory)
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
-            for name, report in reports_of(args.tool, image, ()).items():
+            undeclared = reports_of(args.tool, image, (), (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS)))
+            for name, report in undeclared.items():
                 # The result travels in an x87 register, whose instructions have no model.
-                if target == "x86_32" and name in ("real_result", "real_kept"):
+                if target == "x86_32" and name in ("real_result", "real_kept", "halved", "kept_real"):
+                    continue
+                problems += [f"{target} {level} {row}" for row in compare_header(target, level, name, report)]
+                if name not in CALLERS:
                     continue
                 problems += [f"{target} {level} {row}" for row in compare_calls(target, name, report, TARGETS[target][1])]
                 if name != "unknown_target" and "Inferred call signatures: " not in report:
@@ -286,9 +320,14 @@ def main():
                 if found - required - possible or required - found:
                     problems.append(f"{target} {level} {name}: reasons {sorted(found)}")
             if target in EXECUTED:
-                declared = reports_of(args.tool, image, CALLERS)
+                declared = reports_of(args.tool, image, CALLERS, CALLERS)
                 # A call that says it is incomplete is not run.
                 executed, wrong = execute(args.compiler, args.fixture, image, {name: report for name, report in declared.items() if MORE not in report}, directory)
+                problems += wrong
+                # The variadic one needs the registers of its caller, and one calls a function that is given to it.
+                usable = {name: report for name, report in undeclared.items() if MORE not in report and name not in ("collect", "unknown_target")}
+                again, wrong = execute(args.compiler, args.fixture, image, usable, directory, together=True)
+                executed += again
                 problems += wrong
             return executed, problems
 

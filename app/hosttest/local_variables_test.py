@@ -63,15 +63,27 @@ def compare(arch, stem, texts, directory, label):
         check(state == "ok", f"{stem} {name} {label}: {state}: {detail}", texts[name])
 
 
+def build(triple, level, binary, *more):
+    base.run(CLANG, f"--target={triple}", f"-{level}", "-fPIC", "-shared", "-nostdlib", "-ffreestanding", "-fuse-ld=lld", "-Wl,-Bsymbolic", *more, FIXTURE, "-o", binary)
+    return dict(line.split("\t")[1::-1] for line in base.run(TOOL, binary, "functions").splitlines() if line.startswith("0x"))
+
+
+def stack_parameter(triple, level, directory):
+    """Without a declaration, the name and the type a user gives to a stack argument are those of the parameter."""
+    binary, project = directory / "undeclared.so", directory / "undeclared.mint"
+    entry = build(triple, level, binary)["plain_locals"]
+    place = next(row[0] for row in locals_of(binary, project, entry) if row[4] == "stack 4")
+    text = session(binary, project, [f"local {entry} {place} given i32", f"decompile {entry}"])
+    check(re.search(r"(?m)^\w+ plain_locals\(int32_t given, uint32_t \w+\) \{$", text), "a user name and type in the header", text)
+    check("*const given" not in text, "and no second variable of that name", text)
+
+
 def case(arch, triple, level, directory):
     """One architecture at one level; returns compared bodies, DWARF names and applied user names."""
     compared = named = edited = 0
     stem = f"{arch}-{level}"
     binary, project = directory / f"{stem}.so", directory / f"{stem}.mint"
-    base.run(CLANG, f"--target={triple}", f"-{level}", "-g", "-fPIC", "-shared", "-nostdlib", "-ffreestanding",
-             "-fuse-ld=lld", "-Wl,-Bsymbolic", f"-Wl,--image-base={base.IMAGE_BASE:#x}" if arch in base.ARCHES else "-Wl,-z,now",
-             FIXTURE, "-o", binary)
-    entry = dict(line.split("\t")[1::-1] for line in base.run(TOOL, binary, "functions").splitlines() if line.startswith("0x"))
+    entry = build(triple, level, binary, "-g", f"-Wl,--image-base={base.IMAGE_BASE:#x}" if arch in base.ARCHES else "-Wl,-z,now")
     show = [f"decompile {entry[name]}" for name in FUNCTIONS]
     plain = reports(session(binary, project, [f"edit {entry[name]} prototype {FUNCTIONS[name][0]}" for name in FUNCTIONS] + show), FUNCTIONS)
     variables = {name: locals_of(binary, project, entry[name]) for name in FUNCTIONS}
@@ -83,6 +95,8 @@ def case(arch, triple, level, directory):
             for variable in NAMED.get(name, ()):
                 check(re.search(rf"\b{variable}_* = ", body(plain[name], name)), f"{stem} {name}: {variable} is assigned", plain[name])
                 named += 1
+    if arch == "i386":
+        stack_parameter(triple, level, directory)
     if arch not in base.ARCHES:
         return compared, named, edited
     compare(arch, stem, plain, directory, "with debug names")

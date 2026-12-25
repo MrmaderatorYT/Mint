@@ -277,8 +277,6 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t in_x25;
     uint64_t in_x24;
     uint64_t in_x23;
-    uint64_t v14_2;
-    uint64_t v14_4;
     uint64_t in_x22;
     uint64_t in_x21;
     uint64_t in_x20;
@@ -293,23 +291,17 @@ uint64_t stack_after_call(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     uint64_t *const mint_stack_m18_8 = (uint64_t*)((uintptr_t)in_sp - 0x18); /* entry SP - 24; memory-backed alias */
     uint64_t *const mint_stack_m10_8 = (uint64_t*)((uintptr_t)in_sp - 0x10); /* entry SP - 16; memory-backed alias */
     uint64_t *const mint_stack_m8_8 = (uint64_t*)((uintptr_t)in_sp - 0x8); /* entry SP - 8; memory-backed alias */
-    uint64_t *const mint_stack_p0_8 = (uint64_t*)((uintptr_t)in_sp); /* entry SP + 0; memory-backed alias */
-    uint64_t *const mint_stack_p8_8 = (uint64_t*)((uintptr_t)in_sp + 0x8); /* entry SP + 8; memory-backed alias */
-    *(uint64_t*)((uintptr_t)in_sp + 0) = i;
-    *(uint64_t*)((uintptr_t)in_sp + 8) = j;
     *mint_stack_m50_8 = in_x29;
     *mint_stack_m48_8 = in_x30;
     *mint_stack_m40_8 = in_x25;
     *mint_stack_m30_8 = in_x24;
     *mint_stack_m28_8 = in_x23;
-    v14_2 = *mint_stack_p0_8;
-    v14_4 = *mint_stack_p8_8;
     *mint_stack_m20_8 = in_x22;
     *mint_stack_m18_8 = in_x21;
     *mint_stack_m10_8 = in_x20;
     *mint_stack_m8_8 = in_x19;
     v34_x0 = ((uint64_t(*)(uint64_t, uint64_t))calls_many)((uint64_t)(a), (uint64_t)(h + b));
-    return (uint64_t)(((d * c) + (f * e)) + (((g + (v14_2 + (v14_2 << 1))) + v14_4) + v34_x0));
+    return (uint64_t)(((d * c) + (f * e)) + (((g + (i + (i << 1))) + j) + v34_x0));
 }
 
 /* Decompilation status: complete */

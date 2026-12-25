@@ -13,6 +13,11 @@ std::vector<Varnode> abiResultRegisters(Arch arch) {
     else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)&&custom.return_register_offset!=UINT32_MAX)result.push_back(Varnode::reg(custom.return_register_offset,custom.pointer_size));}
     return result;
 }
+Varnode secondResultRegister(Arch arch, bool windowsAbi) {
+    const std::vector<Varnode> results = abiResultRegisters(arch);
+    const bool none = results.size() < 2 || results[1].size != results[0].size || (windowsAbi && arch == Arch::kX86_64);
+    return none ? Varnode::invalid() : results[1];
+}
 /// The register units a call destroys, as whole storage units.
 ///
 /// Calling conventions are modelled here rather than in the lifter on purpose. A

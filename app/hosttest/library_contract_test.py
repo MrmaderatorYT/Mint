@@ -61,16 +61,16 @@ def elf_cases(arch):
     new = "_Znwm" if arch not in ("arm", "x86_32") else "_Znwj"
     other = "_Znwj" if new == "_Znwm" else "_Znwm"
     text = ["memcpy", "strlen", "malloc", "free"]
-    bionic = {s: f"bionic.libc r1 {s}@LIBC" for s in text}
+    bionic = {s: f"bionic.libc r2 {s}@LIBC" for s in text}
     none = {s: "-" for s in text}
     glibc = "GLIBC_2.27" if arch == "riscv64" else "GLIBC_2.17" if arch == "aarch64" else "GLIBC_2.4" if arch == "arm" else "GLIBC_2.2.5"
     cases = [
         ("reviewed", [("libc.so", {"LIBC": text})], (), bionic),
-        ("later-function", [("libc.so", {"LIBC_N": ["strchrnul"]})], (), {"strchrnul": "bionic.libc r1 strchrnul@LIBC_N"}),
+        ("later-function", [("libc.so", {"LIBC_N": ["strchrnul"]})], (), {"strchrnul": "bionic.libc r2 strchrnul@LIBC_N"}),
         ("later-function-early", [("libc.so", {"LIBC": ["strchrnul"]})], (), {"strchrnul": "-"}),
-        ("math", [("libm.so", {"LIBC": ["cosf", "strlen"]})], (), {"cosf": "-" if arch == "x86_32" else "bionic.libm r1 cosf@LIBC", "strlen": "-"}),
-        ("glibc", [("libc.so.6", {glibc: text})], (), {s: f"glibc.libc r1 {s}@{glibc}" for s in text}),
-        ("glibc-new-symbol-version", [("libc.so.6", {"GLIBC_2.42": text})], (), {s: f"glibc.libc r1 {s}@GLIBC_2.42" for s in text}),
+        ("math", [("libm.so", {"LIBC": ["cosf", "strlen"]})], (), {"cosf": "-" if arch == "x86_32" else "bionic.libm r2 cosf@LIBC", "strlen": "-"}),
+        ("glibc", [("libc.so.6", {glibc: text})], (), {s: f"glibc.libc r2 {s}@{glibc}" for s in text}),
+        ("glibc-new-symbol-version", [("libc.so.6", {"GLIBC_2.42": text})], (), {s: f"glibc.libc r2 {s}@GLIBC_2.42" for s in text}),
         # The same names, but not the reviewed function.
         ("glibc-after-the-review", [("libc.so.6", {"GLIBC_2.43": text})], (), none),
         ("glibc-private", [("libc.so.6", {"GLIBC_PRIVATE": text})], (), none),
@@ -89,20 +89,20 @@ def elf_cases(arch):
         ("returns-twice", [("libhooks.so", {"X": ["setjmp", "_setjmp", "sigsetjmp"]}), ("libc.so", {"LIBC": ["vfork"]})], (), {s: "returns-twice" for s in ("setjmp", "_setjmp", "sigsetjmp", "vfork")}),
         # Android's C++ runtime has no symbol versions. The first library that can provide the name has to be the reviewed one.
         ("runtime", [("libc.so", {"LIBC": ["strlen"]}), ("libc++_shared.so", {"": [new, "_ZdlPv"]})], (),
-         {"strlen": "bionic.libc r1 strlen@LIBC", new: f"llvm.libc++ r1 {new}", "_ZdlPv": "llvm.libc++ r1 _ZdlPv"}),
+         {"strlen": "bionic.libc r2 strlen@LIBC", new: f"llvm.libc++ r2 {new}", "_ZdlPv": "llvm.libc++ r2 _ZdlPv"}),
         ("runtime-behind-a-stranger", [("libhooks.so", {"": ["hook"]}), ("libc++_shared.so", {"": [new, "_ZdlPv"]})], (), {new: "-", "_ZdlPv": "-"}),
         ("runtime-behind-a-versioned-one", [("libstdc++.so.6", {"GLIBCXX_3.4": ["other"]}), ("libc++_shared.so", {"": [new]})], (), {new: "-"}),
         ("runtime-elsewhere", [("libhooks.so", {"": [new, "_ZdlPv"]})], (), {new: "-", "_ZdlPv": "-"}),
         ("runtime-gnu", [("libstdc++.so.6", {"GLIBCXX_3.4": [new, "_ZdlPv"], "CXXABI_1.3": ["__cxa_begin_catch"]})], (),
-         {new: f"gnu.libstdc++ r1 {new}@GLIBCXX_3.4", "_ZdlPv": "gnu.libstdc++ r1 _ZdlPv@GLIBCXX_3.4", "__cxa_begin_catch": "gnu.libstdc++ r1 __cxa_begin_catch@CXXABI_1.3"}),
+         {new: f"gnu.libstdc++ r2 {new}@GLIBCXX_3.4", "_ZdlPv": "gnu.libstdc++ r2 _ZdlPv@GLIBCXX_3.4", "__cxa_begin_catch": "gnu.libstdc++ r2 __cxa_begin_catch@CXXABI_1.3"}),
         ("runtime-gnu-vendor", [("libstdc++.so.6", {"GLIBCXX_VENDOR": [new]})], (), {new: "-"}),
         # The mangled name holds the size of size_t.
         ("runtime-other-width", [("libc++_shared.so", {"": [other]})], (), {other: "-"}),
-        ("log", [("liblog.so", {"": ["__android_log_print"]})], (), {"__android_log_print": "bionic.liblog r1 __android_log_print"}),
+        ("log", [("liblog.so", {"": ["__android_log_print"]})], (), {"__android_log_print": "bionic.liblog r2 __android_log_print"}),
         ("log-elsewhere", [("libhooks.so", {"": ["__android_log_print"]})], (), {"__android_log_print": "-"}),
     ]
     if arch == "arm":
-        cases.append(("run-time-abi", [("libc.so", {"LIBC_N": ["__aeabi_memcpy"], "LIBC": ["__aeabi_memset"]})], (), {"__aeabi_memcpy": "bionic.libc r1 __aeabi_memcpy@LIBC_N", "__aeabi_memset": "-"}))
+        cases.append(("run-time-abi", [("libc.so", {"LIBC_N": ["__aeabi_memcpy"], "LIBC": ["__aeabi_memset"]})], (), {"__aeabi_memcpy": "bionic.libc r2 __aeabi_memcpy@LIBC_N", "__aeabi_memset": "-"}))
     return cases
 
 
@@ -136,7 +136,7 @@ def elf(tool, clang, directory, arch):
     bare = image.with_suffix(".bare")
     run(clang.parent / "llvm-objcopy", "--strip-sections", image, bare)
     check = Check(f"elf-{arch}-sectionless")
-    compare(check, Facts(tool, bare), {s: f"bionic.libc r1 {s}@LIBC" for s in ("memcpy", "strlen")})
+    compare(check, Facts(tool, bare), {s: f"bionic.libc r2 {s}@LIBC" for s in ("memcpy", "strlen")})
     return [*checks, check]
 
 
@@ -145,9 +145,9 @@ def pe(tool, clang, directory, arch):
     checks, bin_dir = [], clang.parent
     machine = {"x86_64": "x64", "i686": "x86", "aarch64": "arm64"}[arch]
     underscore = "_" if arch == "i686" else ""
-    ucrt = {s: f"windows.ucrt r1 {s}" for s in ("strlen", "malloc", "_errno")}
+    ucrt = {s: f"windows.ucrt r2 {s}" for s in ("strlen", "malloc", "_errno")}
     cases = [
-        ("reviewed", [("ucrtbase.dll", ["strlen", "malloc", "_errno"]), ("VCRUNTIME140.dll", ["memcpy", "strchr"])], {**ucrt, "memcpy": "windows.vcruntime140 r1 memcpy", "strchr": "windows.vcruntime140 r1 strchr"}),
+        ("reviewed", [("ucrtbase.dll", ["strlen", "malloc", "_errno"]), ("VCRUNTIME140.dll", ["memcpy", "strchr"])], {**ucrt, "memcpy": "windows.vcruntime140 r2 memcpy", "strchr": "windows.vcruntime140 r2 strchr"}),
         ("api-set", [("api-ms-win-crt-string-l1-1-0.dll", ["strlen"]), ("API-MS-WIN-CRT-HEAP-L1-1-0.DLL", ["malloc"])], {s: ucrt[s] for s in ("strlen", "malloc")}),
         ("other-library", [("hooks.dll", ["strlen", "malloc", "memcpy"])], {s: "-" for s in ("strlen", "malloc", "memcpy")}),
         ("other-runtime", [("msvcrt.dll", ["strlen", "malloc"]), ("VCRUNTIME141.dll", ["memcpy"])], {s: "-" for s in ("strlen", "malloc", "memcpy")}),
@@ -186,7 +186,7 @@ def macho(tool, clang, directory, arch):
     checks, bin_dir = [], clang.parent
     system, runtime = "/usr/lib/libSystem.B.dylib", "/usr/lib/libc++.1.dylib"
     cases = [
-        ("reviewed", [(system, ["strlen", "malloc", "__error"]), (runtime, ["_Znwm"])], [], {**{s: f"darwin.libSystem.B r1 {s}" for s in ("strlen", "malloc", "__error")}, "_Znwm": "darwin.libc++ r1 _Znwm"}),
+        ("reviewed", [(system, ["strlen", "malloc", "__error"]), (runtime, ["_Znwm"])], [], {**{s: f"darwin.libSystem.B r2 {s}" for s in ("strlen", "malloc", "__error")}, "_Znwm": "darwin.libc++ r2 _Znwm"}),
         ("other-library", [("@rpath/libhooks.dylib", ["strlen", "malloc"])], [], {"strlen": "-", "malloc": "-"}),
         ("similar-path", [("@rpath/libSystem.B.dylib", ["strlen"]), ("/usr/lib/libSystem.C.dylib", ["malloc"])], [], {"strlen": "-", "malloc": "-"}),
         ("wrong-library", [(runtime, ["strlen"]), (system, ["_Znwm"])], [], {"strlen": "-", "_Znwm": "-"}),
@@ -238,7 +238,7 @@ def declared(clang, target, directory, language, options=()):
         if node.get("kind") == "FunctionDecl":
             returned = node["type"]["qualType"].split(" (")[0]
             kinds[node.get("mangledName", node["name"]) if language == "cpp" else node["name"]] = {
-                "void": "nothing", "float": "float", "double": "double", "long double": "unknown"}.get(returned, "word")
+                "void": "nothing", "float": "float", "double": "double", "long double": "unknown", "long long": "eight bytes", "unsigned long long": "eight bytes"}.get(returned, "word")
         elif node.get("kind") in ("TranslationUnitDecl", "LinkageSpecDecl", "NamespaceDecl"):
             pending += node.get("inner", [])
     return kinds

@@ -52,6 +52,10 @@ struct FunctionPrototypeEvidence {
     /// reads the stack argument: a push makes room for something else as often.
     struct Pushed { u32 position = 0; Address target = 0; u32 word = 0; };
     std::vector<Pushed> pushed;   ///< The target of an indirect call is kNoAddress.
+    /// A call gets the value that the floating-point register `from` holds at entry, in the register `to`.
+    /// Something else is in its first `over` bytes.
+    struct Handed { u64 from = 0; Address target = 0; u64 to = 0; u8 over = 0; };
+    std::vector<Handed> handed;   ///< Only with InterproceduralPrototypeOptions::handed.
     bool stackKept = false;       ///< It keeps the address of a stack argument, so there can be more of them.
     u32 stackWords = 0;           ///< Words up to the last stack argument it loads, listed below or not.
     u32 packed = 0;               ///< `aapcs32-vfp`: bit n for the use of something the caller left in register q<n>.
@@ -93,6 +97,8 @@ struct InterproceduralPrototypeOptions {
     /// What a function without a declaration leaves for its caller. Empty, and for an unknown
     /// result, every value that reaches the return is reported.
     std::function<ResultKind(Address)> returned;
+    /// A call says nothing about the width of a floating-point value it gets. Without this it counts as a `double`.
+    bool handed = false;
     size_t maxFunctions = 20000;
     size_t maxValues = 1000000;
     size_t maxInstructions = 1000000;

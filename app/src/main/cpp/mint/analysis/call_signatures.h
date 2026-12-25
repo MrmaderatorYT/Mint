@@ -62,13 +62,17 @@ using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
 /// What one function says about its own arguments and its result. A register that still holds its
 /// entry value at a call is an argument if the callee of that call reads it.
 struct SignatureFacts {
-    struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; };  ///< `used`: those that hold a result behind the call.
+    /// `used`: those that hold a result behind the call. `between`: those in front of one that is written for it.
+    struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; };
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
+    struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
+    std::vector<Handed> handed;  ///< Floating-point registers whose value a callee gets, behind its first `over` bytes.
     ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
     std::optional<ResultEvidence> result;        ///< What the code says.
+    SecondResult second;                         ///< The part of it that inferCallSignatures() finds.
 };
 
 /// Follows the registers a function passes on. `facts` answers for one function at a time and is
@@ -102,8 +106,11 @@ struct CallSignature {
 struct CallSignatures {
     ArgumentLayout layout;
     std::map<Address, CallSignature> calls;
+    /// The function itself, as its callers show it. Without a value when it is declared or nothing is known.
+    std::optional<CallSignature> own;
     /// The results of the functions that are called or jumped to directly, by their address. Declared ones too.
     std::map<Address, ResultKind> returned;
+    SecondResult second;  ///< What the function itself leaves in the second register of a result.
 };
 
 struct CallSignatureOptions {
@@ -126,8 +133,8 @@ void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options
 CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts = nullptr);
 
 /// Names the registers of a result nobody declared. Its last call can leave the result there, and
-/// then no instruction of the function mentions them. `floating` can be invalid.
-void expectResult(IrFunction* function, const Varnode& floating = {});
+/// then no instruction of the function mentions them. `others` can be invalid.
+void expectResult(IrFunction* function, const std::vector<Varnode>& others = {});
 
 /// Adds what the body reads of its own arguments and how it leaves a result. The calls of `body`
 /// name their inputs.

@@ -22,7 +22,7 @@ std::string described(const std::shared_ptr<const MemoryContract>& contract) {
 int main(int argc, char** argv) {
     if (argc != 2) { std::cerr << "usage: mint_library_contracts rows | mint_library_contracts IMAGE\n"; return 2; }
     if (std::string(argv[1]) == "rows") {
-        const char* const results[] = {"unknown", "nothing", "word", "float", "double"};
+        const char* const results[] = {"unknown", "nothing", "word", "float", "double", "eight bytes"};
         for (const LibraryContractRow& row : libraryContractRows())
             std::cout << "row\t" << row.set << "\t" << row.library << "\t" << row.version << "\t" << row.symbol << "\t" << results[static_cast<unsigned>(row.returns)] << "\n";
         for (const std::string& name : librariesWithoutRuntimeExports()) std::cout << "without\t" << name << "\n";

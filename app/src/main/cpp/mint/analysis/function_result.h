@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 
+#include "mint/ir/call_arguments.h"
 #include "mint/ssa/ssa_function.h"
 
 namespace mint {
@@ -11,11 +12,18 @@ namespace mint {
 enum class ResultKind : u8 {
     kUnknown,  ///< Code nobody looked at decides it.
     kNone,
-    kInteger,  ///< A value in the integer register.
+    kInteger,  ///< A value in the integer register. What the second one holds can belong to it.
+    kNarrow,   ///< The same, and the second register holds nothing for the caller.
+    kWide,     ///< A value in both integer registers.
     kFloat,    ///< Four bytes in the floating-point register.
     kDouble,   ///< Eight.
     kVector,   ///< All sixteen.
+    kNever,    ///< It does not come back, so nobody learns anything about a result.
 };
+inline bool noResult(ResultKind kind) { return kind == ResultKind::kNone || kind == ResultKind::kNever; }
+inline bool integerResult(ResultKind kind) {
+    return kind == ResultKind::kInteger || kind == ResultKind::kNarrow || kind == ResultKind::kWide;
+}
 /// Bytes of a result in the floating-point register, or zero.
 inline u8 floatingBytes(ResultKind kind) {
     return kind == ResultKind::kFloat ? 4 : kind == ResultKind::kDouble ? 8 : kind == ResultKind::kVector ? 16 : 0;
@@ -29,6 +37,7 @@ struct ResultEvidence {
         u32 instruction = 0;
         Address target = kNoAddress;  ///< kNoAddress: not a known function.
     };
+    bool returns = false;     ///< A path leads back to the caller.
     bool computed = false;    ///< The function computes a value for the integer register, and only its caller can read it.
     bool moved = false;       ///< It copies another register there.
     bool written = false;     ///< It writes the register in another way. That can just be scratch data.
@@ -39,6 +48,7 @@ struct ResultEvidence {
     std::vector<Exit> calls, tails;
     /// Calls that can have left a floating-point value: the last ones, and those a moved value comes from.
     std::vector<Exit> floatingCalls;
+    SecondResult second;      ///< The other integer register. Whoever has the instructions fills it in.
 };
 
 /// `floating` is the register of a floating-point result. It is invalid when the convention has none.

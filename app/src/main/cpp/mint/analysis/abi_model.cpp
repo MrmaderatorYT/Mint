@@ -113,7 +113,7 @@ struct Builder {
         const u32 available=static_cast<u32>(gp.size())-nextGp;
         const u32 registers=std::min(count,available);
         // Named arguments need no even-register pairing, even in a variadic
-        // declaration. The special aligned-pair rule is for unnamed va_args.
+        // declaration. The special aligned-pair rule is for unnamed va_args, see alignUnnamed().
         for(u32 n=0;n<registers;++n){auto piece=reg(gp[nextGp++],static_cast<u8>(std::min<u64>(word,size-n*word)),n*word);
             if(indirect)piece.kind=AbiStorageKind::kIndirect;value->pieces.push_back(piece);}
         if(registers<count) {
@@ -123,6 +123,11 @@ struct Builder {
             for(size_t n=first;n<value->pieces.size();++n)value->pieces[n].valueOffset+=consumed;
         }
         return Status::success();
+    }
+    /// RISC-V starts an unnamed argument of two aligned words at an even register.
+    void alignUnnamed(const std::string& type) {
+        DataTypeLayout found;
+        if(riscv() && layout(type,&found).ok() && found.size==u64{word}*2 && found.alignment==found.size)nextGp+=nextGp%2;
     }
     void onStack(AbiValue* value,const DataTypeLayout& type,bool indirect=false) {
         const u64 skew=model.convention=="sysv64" ? 8 : arch==Arch::kX86_32 ? 4 : 0;
@@ -221,6 +226,12 @@ struct Builder {
         else return Status::error(ErrorCode::kUnsupported,"indirect return has no known hidden-pointer storage");
         model.result.indirect=true;model.result.size=type.size;return Status::success();
     }
+    /// A whole vector register, as code reads it that no declaration covers.
+    Status vectorRegister(const std::string& name,AbiValue* value) {
+        u32& next=model.convention=="windows64" ? nextPosition : nextFp;
+        if(riscv() || model.convention=="aapcs32-vfp" || next>=fp.size())return Status::error(ErrorCode::kUnsupported,"no vector register is left for an argument");
+        value->type=name;value->size=16;value->pieces.push_back(reg(fp[next++],16,0,true));return Status::success();
+    }
     Status assign(const std::string& name,AbiValue* value,bool result=false) {
         DataTypeLayout type;auto status=layout(name,&type);if(!status.ok())return status;
         value->type=name;value->size=type.size;if(!type.size)return Status::success();
@@ -313,7 +324,7 @@ Status buildAbiModel(Arch architecture,const UserPrototype& prototype,AbiModel* 
     DataTypeManager builtins(pointer);Builder builder(architecture,prototype,types ? types : AbiTypeResolver([&](const auto& t,auto* out){return builtins.resolve(t,out);}));
     auto status=builder.configure();if(!status.ok())return status;builder.model.pointerWidth=builder.word;builder.model.variadic=prototype.variadic;
     status=builder.assign(prototype.returnType,&builder.model.result,true);if(!status.ok())return status;
-    for(const auto& argument:prototype.parameters) {AbiValue value;status=builder.assign(argument.type,&value);if(!status.ok())return status;builder.model.parameters.push_back(std::move(value));}
+    for(const auto& argument:prototype.parameters) {AbiValue value;if(argument.unnamed)builder.alignUnnamed(argument.type);status=argument.vector ? builder.vectorRegister(argument.type,&value) : builder.assign(argument.type,&value);if(!status.ok())return status;builder.model.parameters.push_back(std::move(value));}
     builder.model.stackBytes=builder.stack;
     if(prototype.variadic)builder.model.diagnostics.push_back("Only named parameters have declared storage; unnamed arguments require call-site type evidence.");
     *output=std::move(builder.model);return Status::success();

@@ -73,7 +73,7 @@ Roadmap: ABI-03. Suite: `signature_inference`.
 | Result width | The definition that reaches the return, marked as possible leftover data until an analyzed caller reads it. |
 | Floating-point result | The code of the function, by the [rules for results](#result-of-a-function-without-a-declaration), or a caller that reads the register after the call. |
 | No result | The same rules. The report then says `none, as far as the code shows`. |
-| Second result register | Only a caller that reads the register after the call. |
+| Second result register | A caller that reads the register after the call, or a function that writes it for its caller, by the [rules for results](#result-of-a-function-without-a-declaration). |
 | Result through memory | On AArch64 the entry `x8` is used as an address. Elsewhere the hidden pointer is the first pointer parameter. |
 
 Callers never widen a parameter: the bytes above the declared type are unspecified and callers disagree about
@@ -107,8 +107,10 @@ Registers are filled in order, so a register below a proven one is an argument a
 there with different instructions; the argument is then the joined value. A register that an earlier call
 overwrote on some path is no argument at the end of the list, and nothing is assumed to be passed behind it.
 
-The call is written through a cast with this signature. Its types are storage: words, `float` and `double`. The
-order of integer and floating-point arguments is not known. The report says where each signature comes from:
+The call is written through a cast with this signature. Its types are storage: words, `float`, `double` and, for a
+callee that uses more than eight bytes of a vector register, `__uint128_t`. When a function only hands a
+floating-point value on, the width comes from the function that gets it. The order of integer and floating-point
+arguments is not known. The report says where each signature comes from:
 
 | Reason | Meaning |
 | --- | --- |
@@ -127,19 +129,40 @@ name them too: `@clang-local32 uint32_t(uint32_t a, uint32_t b)`.
 
 Only announced, never shown:
 
-- floating-point arguments on hard-float ARM, where one register holds several, and vector arguments;
+- floating-point arguments on hard-float ARM, where one register holds several;
 - a floating-point parameter that comes back in its own register, because its width is unknown;
 - unnamed arguments whose value has another reader, or that lie on the stack.
 
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
-passes it straight on. The second register of a 64-bit result on a 32-bit target is not followed.
+passes it straight on.
 
-`call_arguments` compiles 28 callees and 28 callers for 9 targets at four levels. The shape of each call is
-compared with the source. On AArch64 and x86-64 the recovered callers also run against the original callees, so a
-lost, moved or invented argument changes a result. On 2026-12-23 the signatures were also compared with the debug
+`call_arguments` compiles 27 callees and 31 callers for 9 targets at four levels. The shape of each call and of each
+header is compared with the source. On AArch64 and x86-64 the recovered callers also run against the original callees,
+and then against the recovered ones, so a lost, moved or invented argument changes a result, and so does a header that
+differs from its calls. On 2026-12-23 the signatures were also compared with the debug
 data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed argument list, 82 299
 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are parameters that the
 callee never uses, or belong to callees whose body is not known.
+
+## Header of a function without a declaration
+
+Roadmap: ABI-03, DECOMP-01. Source: `analysis/call_signatures.cpp`, `decompile/c_emitter.cpp`. Suites:
+`call_arguments`, `call_signatures`, `local_variables`.
+
+The header names the parameters that the calls of the function show. Both come from the same signature.
+
+- A parameter is named after the place it arrives in: `a_x0`, `a_stack1`, `a_r0_r1`. A name that the user gave to the
+  register or the stack word at entry is used instead, and so is the integer type of the stack word. The type of a
+  whole register is what its uses say, for example a pointer. Everything else has the type of its storage.
+- When something else can be a parameter too, the text says `This function can have more parameters than are shown.`
+  Hard-float ARM is one such case. Another one is a function that keeps the address of its stack arguments.
+- A stack argument is an expression of its parameter as long as every access to these bytes is known. Otherwise the
+  body writes it to memory first and reads it there.
+- A variadic function has its named parameters and an ellipsis.
+
+Limits. A parameter that the function never uses is known only to its callers, and the header leaves it out. The same
+holds for one that the code never touches because it is already where the result goes, as in a function that is a single
+`ret`.
 
 ## Result of a function without a declaration
 
@@ -159,10 +182,22 @@ and the first rule that applies decides:
 | A value the function also stores, or uses as an address or a condition | A word, because `void` would hide a result. It can be scratch data. |
 | The result of the last call, or of the function it jumps to | What that function returns. It is followed through at most 64 functions, and a call that leads back to the function itself says nothing. Imports answer with their declaration or library contract. |
 | On every path only what the caller had there | `void`. |
+| Nothing, because no path leads back to the caller | `void`. A path that ends with such a call says nothing about the result of the other paths. |
 | Anything else, code that is not known included | A word. |
 
-A library contract knows whether the C declaration returns nothing, a word, a `float` or a `double`.
+A library contract knows whether the C declaration returns nothing, a word, eight bytes, a `float` or a `double`.
 `library_contracts` compares that with the headers of the NDK and of the macOS SDK.
+
+**A result in two integer registers.** It is shown as `uint64_t` on a 32-bit target and as `__uint128_t` on a 64-bit
+one. Two things prove it:
+
+- On every way back the function writes the second register, nobody but the caller can read what it wrote, and the value
+  is not one that the machine leaves there by itself. A copy of the first register, the upper half of a product, an
+  argument written for a later call and a register that a call behind the write can read do not count. What the last call
+  leaves in both registers counts when that call returns such a value.
+- A caller reads the second register behind the call, and nothing else can have put a value there.
+
+The call is then one value whose halves go into the two registers, and `return` joins them again.
 
 **Registers that a call leaves alone.** A convention lets a call destroy its scratch registers, but code can rely on
 more when it knows the callee: the Windows compilers call the stack check behind the instruction that sets the result,
@@ -176,7 +211,7 @@ on in the function that begins there. One that ends with a call or with an instr
 nothing comes back from those. Mint assumes nothing for a call through the linkage table, an import, an indirect call, a
 call with a landing pad, an incomplete callee or one that leads to more than 64 functions.
 
-`function_results` compiles 49 functions for 12 targets at four levels, and 13 functions with a stack check for the
+`function_results` compiles 52 functions for 12 targets at four levels, and 13 functions with a stack check for the
 three Windows targets. It compares the header and the `prototypes` line with the source. On AArch64, x86-64 and
 Windows x64 the recovered functions also run beside the original ones.
 
@@ -186,9 +221,10 @@ Limits:
   stored or used as an address.
 - On AArch64, ARM and RISC-V a function that returns its first argument without touching the register looks like `void`
   when it uses no argument.
-- The cast of a call to a function without a declaration always names a word, also when the callee returns nothing.
 - A result on the x87 stack and a floating-point result that RISC-V code computes show a word.
-- Of a result in several registers only the first one is shown.
+- Only the two integer registers of a result are joined. A second register that the function also reads itself, or that
+  an instruction fills which also moves the stack pointer (Thumb `ldrd r0, r1, [sp], #8`), shows a word, unless a caller
+  reads it. What a division helper such as `__aeabi_ldivmod` leaves in `r2` and `r3` is `op_undefined()`.
 - A result that is only copied from one whole register into another, and that nothing else reads, shows `double`.
 - A body with unknown parts, for example a jump through a pointer at its end, shows a word instead of `void`.
 

@@ -130,6 +130,9 @@ std::string registerName(Arch arch, u64 offset, u8 size);
 /// it, so that Capstone's headers stay out of the IR's public interface.
 Varnode registerFromCapstone(Arch arch, unsigned capstoneReg);
 std::vector<Varnode> abiResultRegisters(Arch arch);
+/// The register of the other half of an integer result twice as wide as a register. Invalid where the
+/// convention has none.
+Varnode secondResultRegister(Arch arch, bool windowsAbi);
 /// Conservative platform-independent call clobbers shared by SSA and emulation.
 std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi = false);
 

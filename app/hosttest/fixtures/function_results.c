@@ -52,6 +52,16 @@ EXPORT void refuse(word* p, word v) { p[0] = v; __builtin_trap(); }
 EXPORT void limited(word* p, word v, word limit) { if (v > limit) refuse(p, v); }
 EXPORT void reserved(word* p, word v) { if (v & 1) { limited(p, v & 15, 64); p[0] = v; } p[1] = v; }
 
+// `stopped` never comes back. A jump there says nothing about the result of the other way, and the compiler is not told.
+#if defined(__clang__)
+#define UNSEEN __attribute__((optnone))
+#else
+#define UNSEEN
+#endif
+EXPORT UNSEEN word stopped(word* p, word v) { p[0] = v; for (;;) {} }
+EXPORT word only_stopped(word* p, word v) { return stopped(p + 1, v + 1); }
+EXPORT word value_or_stop(word* p, word v) { if (v == 0x56) return only_stopped(p, v); return v * 5; }
+
 #ifndef _WIN32
 // The same with a function of the C library.
 extern void exit(int);
@@ -64,6 +74,8 @@ EXPORT word sum(word* p, word n) { word s = 0; for (word i = 0; i < (n & 3); ++i
 EXPORT word larger(word a, word b) { return a > b ? a : b; }
 EXPORT word constant_result(word* p) { p[2] = 9; return 77; }
 EXPORT word from_real(double v) { return v > 3.0 ? 4 : 2; }
+// Mixed with an address in the frame like the number that guards it on Windows, but for the caller.
+EXPORT word seeded(word* p, word v) { volatile word here = v; return (p[0] + v) ^ (word)&here; }
 
 // Written to memory only.
 EXPORT void add_to(word* p, word v) { p[1] += v; }

@@ -57,6 +57,11 @@ Towards 1.0, in progress — nothing here is released:
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
   `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
+- The header of a function without a declaration names the parameters that its calls show, with stack parameters
+  on 32-bit x86 and without registers that are only saved. A name given to a stack parameter appears in the header.
+- 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was
+  `op_undefined()`.
+- A function that ends in a call that never returns on one path still shows the result of its other paths.
 - A project that is opened again shows every function entry with the same state as right after the analysis.
 - The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
 - Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.

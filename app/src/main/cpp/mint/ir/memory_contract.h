@@ -30,7 +30,7 @@ struct MemoryContract {
         kArgument,  ///< As many bytes as argument `length` says.
     };
     /// What the declaration of the function returns.
-    enum class Returns : u8 { kUnknown, kNothing, kWord, kFloat, kDouble };
+    enum class Returns : u8 { kUnknown, kNothing, kWord, kFloat, kDouble, kEightBytes };
     struct Write {
         u8 argument = 0;
         Extent extent = Extent::kObject;

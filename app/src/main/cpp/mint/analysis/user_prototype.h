@@ -4,7 +4,11 @@
 #include "mint/base/status.h"
 #include "mint/base/types.h"
 namespace mint {
-struct UserParameter { std::string type, name; };
+struct UserParameter {
+    std::string type, name;
+    bool vector = false; // All of a vector register. No declared type says that, an inferred signature can.
+    bool unnamed = false; // An argument behind the ellipsis, as a call passes it.
+};
 struct UserPrototype {
     std::string returnType;
     std::vector<UserParameter> parameters;

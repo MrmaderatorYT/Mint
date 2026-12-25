@@ -55,7 +55,9 @@ public:
             // The address such a value was loaded from is no second result.
             read(std::move(behind));
         }
-        for (u32 index : lastWrites(integer_, &way)) integer(index);
+        const std::vector<u32> writers = lastWrites(integer_, &way);
+        out_.returns = !writers.empty();
+        for (u32 index : writers) integer(index);
         // Code that is not known can use an argument, too.
         out_.absent = guarded_ || (callers_ && !carriesArgument() && !(out_.open && f_.arch != Arch::kX86_64));
         if (f_.arch == Arch::kX86_32) for (u32 index : lastWrites({}, &way)) {
@@ -111,7 +113,7 @@ private:
             if (insn.dead || !live(insn.block)) continue;
             const bool store = insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
             if (store || insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad)
-                if (const SsaId at = source(insn.use[0]); at < f_.values.size() && f_.values[at].def == SsaDef::kConstant) places_.push_back(f_.values[at].storage.offset);
+                if (u64 at = 0; constantAddress(insn.use[0], &at)) places_.push_back(at);
             if (insn.dest != kNoValue && !hasSideEffect(insn.op)) continue;
             roots.insert(roots.end(), std::begin(insn.use), std::end(insn.use));
             roots.insert(roots.end(), insn.callInputs.begin(), insn.callInputs.end());
@@ -138,6 +140,24 @@ private:
         }
     }
 
+    /// A constant, or the sum of two: `lui a0, 16` and the rest in the load.
+    bool constantAddress(SsaId id, u64* address) const {
+        const auto constant = [&](SsaId value, u64* out) {
+            value = source(value);
+            if (value >= f_.values.size() || f_.values[value].def != SsaDef::kConstant) return false;
+            *out = f_.values[value].storage.offset;
+            return true;
+        };
+        if (constant(id, address)) return true;
+        id = source(id);
+        if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return false;
+        const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
+        u64 more = 0;
+        if (insn.op != MintOp::kAdd || !constant(insn.use[0], address) || !constant(insn.use[1], &more)) return false;
+        *address += more;
+        if (f_.values[id].storage.size == 4) *address &= 0xffffffff;
+        return true;
+    }
     void constantUsed(SsaId id) {
         id = source(id);
         if (id < f_.values.size() && f_.values[id].def == SsaDef::kConstant) used_.push_back(f_.values[id].storage);
@@ -242,25 +262,37 @@ private:
         return &addresses_[address];
     }
 
-    /// The number that guards the stack frame. Windows mixes it with the address of the frame in front of the
-    /// body, Linux compares it with a word of the thread behind the body. A function without a result can
-    /// use its register for that.
+    /// The number that guards the stack frame. Windows mixes a word of the program with the address of the
+    /// frame and keeps it there while the body runs, Linux compares it with a word of the thread behind the
+    /// body. A function without a result can use its register for that.
     bool guardsFrame(SsaId id) {
         const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
         if (!x86_ || insn.dest != id || (insn.op != MintOp::kXor && insn.op != MintOp::kSub)) return false;
-        const auto thread = [&](SsaId value) {
+        const auto loaded = [&](SsaId value) -> const SsaInsn* {
             value = source(value);
-            if (value >= f_.values.size() || f_.values[value].def != SsaDef::kInsn || f_.insns[f_.values[value].defIndex].op != MintOp::kLoad) return false;
-            const SsaValue& at = f_.values[source(f_.insns[f_.values[value].defIndex].use[0])];
+            if (value >= f_.values.size() || f_.values[value].def != SsaDef::kInsn) return nullptr;
+            const SsaInsn& load = f_.insns[f_.values[value].defIndex];
+            return load.op == MintOp::kLoad ? &load : nullptr;
+        };
+        const auto thread = [&](SsaId value) {
+            const SsaInsn* load = loaded(value);
+            if (load == nullptr) return false;
+            const SsaValue& at = f_.values[source(load->use[0])];
             if (at.def != SsaDef::kInsn || f_.insns[at.defIndex].op != MintOp::kAdd) return false;
             const SsaValue& base = f_.values[source(f_.insns[at.defIndex].use[0])];
             const SsaValue& offset = f_.values[source(f_.insns[at.defIndex].use[1])];
             return base.def == SsaDef::kEntry && (base.storage.offset == x86::kFsBase || base.storage.offset == x86::kGsBase) &&
                    offset.def == SsaDef::kConstant && offset.storage.offset == (f_.arch == Arch::kX86_64 ? 0x28u : 0x14u);
         };
-        return std::any_of(std::begin(insn.use), std::begin(insn.use) + 2, [&](SsaId use) {
-            return thread(use) || (insn.op == MintOp::kXor && (isStackPointer(use) || place(use) != nullptr));
-        });
+        const auto program = [&](SsaId value) {
+            const SsaInsn* load = loaded(value);
+            u64 at = 0;
+            return load != nullptr && constantAddress(load->use[0], &at);
+        };
+        const auto mixes = [&](SsaId word, SsaId frame) { return program(word) && (isStackPointer(frame) || place(frame) != nullptr); };
+        const auto keeps = [&](const SsaInsn& store) { return store.op == MintOp::kStore && !store.dead && source(store.use[1]) == id && place(store.use[0]) != nullptr; };
+        return thread(insn.use[0]) || thread(insn.use[1]) ||
+               (insn.op == MintOp::kXor && (mixes(insn.use[0], insn.use[1]) || mixes(insn.use[1], insn.use[0])) && std::any_of(f_.insns.begin(), f_.insns.end(), keeps));
     }
 
     /// Clang removes an alignment word from the stack with `pop rax` when `rax` holds no result. The word is
@@ -395,12 +427,29 @@ private:
     std::vector<MemoryAddress> addresses_;
 };
 
-/// The result of one function. There is no answer for one that is being asked about already.
+/// The result of one function. There is no answer for one that does not come back, or that is being asked about already.
 using Answer = std::function<std::optional<ResultKind>(Address)>;
+
+/// How wide a value in the integer register is.
+ResultKind integerKind(const ResultEvidence& evidence, const Answer& callee) {
+    bool wide = evidence.second.written, narrow = evidence.second.absent;
+    const auto add = [&](Address target, bool both) {
+        const std::optional<ResultKind> kind = callee(target);
+        if (!kind || *kind == ResultKind::kUnknown || *kind == ResultKind::kInteger) return;
+        // Behind `g() | 1` the second register still holds what the call left there. So it does behind `g(); return 1`.
+        if (*kind == ResultKind::kWide) wide |= both;
+        else narrow = true;
+    };
+    for (const SecondResult::Call& call : evidence.second.calls) add(call.target, call.both);
+    for (const ResultEvidence::Exit& exit : evidence.tails) add(exit.target, true);
+    return narrow ? ResultKind::kNarrow : wide ? ResultKind::kWide : ResultKind::kInteger;
+}
 
 /// resultKind(), and no answer when all of it depends on such functions.
 std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer& callee) {
-    if (evidence.computed) return ResultKind::kInteger;
+    // Whoever ends by jumping to a function that never comes back learns nothing about its own result there.
+    if (!evidence.returns && evidence.tails.empty() && !evidence.open) return std::nullopt;
+    if (evidence.computed) return integerKind(evidence, callee);
     // Elsewhere such a value is in an integer register, or on the x87 stack, which has no model.
     const auto ask = [&](const ResultEvidence::Exit& exit) {
         const std::optional<ResultKind> kind = callee(exit.target);
@@ -415,18 +464,19 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
     }
     // A copy of a whole register does not say how wide the number is. Then the other ways do, and a `double` is most likely.
     if (floating != 0) return floating == 4 ? ResultKind::kFloat : floating == 16 ? ResultKind::kVector : ResultKind::kDouble;
-    if (evidence.moved) return ResultKind::kInteger;
-    bool nothing = evidence.absent, some = evidence.written, unknown = evidence.open || hidden, circle = false;
+    if (evidence.moved) return integerKind(evidence, callee);
+    // Nobody computes one half of a result only. The other one can be an argument that comes back.
+    bool nothing = evidence.absent, some = evidence.written || (evidence.second.written && !evidence.second.absent), unknown = evidence.open || hidden, circle = false;
     for (const auto* exits : {&evidence.calls, &evidence.tails}) for (const auto& exit : *exits) {
         const std::optional<ResultKind> kind = ask(exit);
         nothing |= kind == ResultKind::kNone;
-        some |= kind == ResultKind::kInteger;
+        some |= kind && integerResult(*kind);
         unknown |= kind == ResultKind::kUnknown;
         circle |= !kind;
     }
     // One way back to the caller without a value is enough. What the others leave is scratch data then.
     if (nothing && !hidden) return ResultKind::kNone;
-    if (some) return ResultKind::kInteger;
+    if (some) return integerKind(evidence, callee);
     if (unknown) return ResultKind::kUnknown;
     return circle && !nothing ? std::nullopt : std::optional(ResultKind::kNone);
 }
@@ -435,12 +485,17 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
 
 ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating) {
     const std::vector<Varnode> registers = abiResultRegisters(function.arch);
-    if (registers.empty() || function.blocks.empty()) return {};
+    ResultEvidence none;
+    none.returns = true;
+    if (registers.empty() || function.blocks.empty()) return none;
     return Evidence(function, registers.front(), floating).collect();
 }
 
 ResultKind resultKind(const ResultEvidence& evidence, const std::function<ResultKind(Address)>& callee) {
-    return combined(evidence, callee).value_or(ResultKind::kNone);
+    return combined(evidence, [&](Address target) {
+        const ResultKind kind = callee(target);
+        return kind == ResultKind::kNever ? std::nullopt : std::optional(kind);
+    }).value_or(ResultKind::kNever);
 }
 
 ResultKind resolveResult(Address function, const std::function<ResultSource(Address)>& sources) {
@@ -454,7 +509,7 @@ ResultKind resolveResult(Address function, const std::function<ResultSource(Addr
         const ResultSource source = sources(at);
         return entry->second = source.code != nullptr ? combined(*source.code, follow) : source.declared;
     };
-    return follow(function).value_or(ResultKind::kNone);
+    return follow(function).value_or(ResultKind::kNever);
 }
 
 }  // namespace mint

@@ -22,7 +22,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 241,
+   "lines": 239,
    "gotos": 0,
    "casts": 53
   },
@@ -42,7 +42,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 262,
+   "lines": 260,
    "gotos": 0,
    "casts": 47
   },
@@ -52,7 +52,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 262,
+   "lines": 260,
    "gotos": 0,
    "casts": 47
   },
@@ -62,9 +62,9 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 292,
+   "lines": 251,
    "gotos": 0,
-   "casts": 74
+   "casts": 68
   },
   "riscv32-O2.elf": {
    "functions": 10,
@@ -72,7 +72,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 255,
+   "lines": 253,
    "gotos": 0,
    "casts": 30
   },
@@ -82,7 +82,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 251,
+   "lines": 249,
    "gotos": 0,
    "casts": 111
   },
@@ -92,7 +92,7 @@
    "complete": 5,
    "partial": 55,
    "none": 0,
-   "lines": 5296,
+   "lines": 5034,
    "gotos": 171,
    "casts": 1785
   },
@@ -102,7 +102,7 @@
    "complete": 7,
    "partial": 53,
    "none": 0,
-   "lines": 4230,
+   "lines": 3955,
    "gotos": 81,
    "casts": 1422
   },
@@ -112,9 +112,9 @@
    "complete": 1,
    "partial": 59,
    "none": 0,
-   "lines": 10731,
+   "lines": 10222,
    "gotos": 344,
-   "casts": 3359
+   "casts": 3361
   },
   "upstream/llvm-openmp-x86_64-packaged.elf": {
    "functions": 2129,
@@ -122,9 +122,9 @@
    "complete": 12,
    "partial": 48,
    "none": 0,
-   "lines": 9837,
+   "lines": 9462,
    "gotos": 281,
-   "casts": 2855
+   "casts": 2833
   },
   "upstream/llvm-libcxx-aarch64-packaged.elf": {
    "functions": 2878,
@@ -132,9 +132,9 @@
    "complete": 10,
    "partial": 50,
    "none": 0,
-   "lines": 5846,
+   "lines": 5498,
    "gotos": 144,
-   "casts": 1774
+   "casts": 1768
   },
   "upstream/llvm-libcxx-x86_64-packaged.elf": {
    "functions": 2859,
@@ -142,35 +142,35 @@
    "complete": 14,
    "partial": 46,
    "none": 0,
-   "lines": 5936,
+   "lines": 5570,
    "gotos": 174,
-   "casts": 1547
+   "casts": 1540
   }
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 29997561900,
-   "peak_bytes": 26674112
+   "instructions": 30337304493,
+   "peak_bytes": 26772416
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 43104216577,
-   "peak_bytes": 30606208
+   "instructions": 43369775302,
+   "peak_bytes": 30688128
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 55782097924,
-   "peak_bytes": 54084544
+   "instructions": 56121165066,
+   "peak_bytes": 51561408
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 72179210893,
-   "peak_bytes": 58180608
+   "instructions": 72842188760,
+   "peak_bytes": 57050112
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 29447964147,
+   "instructions": 29482198118,
    "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 43332404219,
-   "peak_bytes": 118441024
+   "instructions": 43833619885,
+   "peak_bytes": 118457472
   }
  },
  "changes": [
@@ -241,6 +241,15 @@
    "reviewed_by": "Claude Opus 5.6",
    "worse": [],
    "other": 4
+  },
+  {
+   "date": "2026-12-25",
+   "reason": "The header of a function comes from the same signature as its calls, results in two registers are one value, and a call that never returns no longer hides a result",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "coverage upstream/llvm-openmp-aarch64-packaged.elf casts: 3359 -> 3361"
+   ],
+   "other": 18
   }
  ]
 }

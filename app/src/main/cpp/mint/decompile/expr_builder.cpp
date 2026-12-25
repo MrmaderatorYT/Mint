@@ -82,14 +82,13 @@ SsaId ExprBuilder::source(SsaId id) const {
     return copySource(function_, id, pinned_ ? *pinned_ : none);
 }
 
-void ExprBuilder::setDeclared(SsaId id, const std::string& type) {
+ExprBuilder::Text ExprBuilder::typed(const std::string& code, const std::string& type, u8 width) {
     static const std::unordered_map<std::string, std::pair<CType, u8>> known = {
         {"uint8_t", {CType::kUnsigned, 1}}, {"uint16_t", {CType::kUnsigned, 2}}, {"uint32_t", {CType::kUnsigned, 4}},
         {"uint64_t", {CType::kUnsigned, 8}}, {"__uint128_t", {CType::kUnsigned, 16}}, {"int8_t", {CType::kSigned, 1}},
         {"int16_t", {CType::kSigned, 2}}, {"int32_t", {CType::kSigned, 4}}, {"int64_t", {CType::kSigned, 8}},
         {"bool", {CType::kSmall, 1}}};
-    const u8 width = valueWidth(id);
-    Text text;
+    Text text{code};
     text.width = width;
     // A declared float holds its bits, and uintptr_t has the width of the host's pointer.
     if (type == "float" || type == "double") text.type = CType::kUnsigned;
@@ -99,7 +98,14 @@ void ExprBuilder::setDeclared(SsaId id, const std::string& type) {
         text.type = found->second.first;
         text.width = found->second.second;
     }
-    declared_[id] = text;
+    return text;
+}
+
+void ExprBuilder::setDeclared(SsaId id, const std::string& type) { declared_[id] = typed({}, type, valueWidth(id)); }
+
+void ExprBuilder::setKnown(SsaId id, const std::string& code, const std::string& type) {
+    known_[id] = typed(code, type, valueWidth(id));
+    if (!materialized_.count(id)) names_[id] = code;
 }
 
 std::string ExprBuilder::name(SsaId id) const {
@@ -130,7 +136,7 @@ bool ExprBuilder::needsStatement(SsaId id) const {
     const SsaValue& v = function_.values[id];
     if (v.def != SsaDef::kInsn) return false;
     if (v.uses == 0) return false;
-    if (v.defIndex >= function_.insns.size()) return false;
+    if (v.defIndex >= function_.insns.size() || (known_.count(id) && !materialized_.count(id))) return false;
     const SsaInsn& definition = function_.insns[v.defIndex];
     const MintOp op = definition.op;
     if (op == MintOp::kCopy && source(id) != id) return false;
@@ -149,7 +155,7 @@ bool ExprBuilder::reads(SsaId id, const std::set<SsaId>& variables) const {
         if (at >= function_.values.size() || !seen.insert(at).second) continue;
         if (variables.count(at)) return true;
         const SsaValue& v = function_.values[at];
-        if (v.def != SsaDef::kInsn || v.defIndex >= function_.insns.size() || needsStatement(at)) continue;
+        if (v.def != SsaDef::kInsn || v.defIndex >= function_.insns.size() || known_.count(at) != 0 || needsStatement(at)) continue;
         for (SsaId use : function_.insns[v.defIndex].use) pending.push_back(use);
     }
     return false;
@@ -174,6 +180,32 @@ std::string ExprBuilder::value(SsaId id) {
 }
 
 std::string ExprBuilder::assigned(SsaId id) { return bare(render(id).code); }
+
+std::string ExprBuilder::joined(SsaId high, SsaId low) {
+    const unsigned bytes = valueWidth(low), bits = bytes * 8;
+    const auto constant = [&](SsaId id, u64* number) {
+        id = source(id);
+        if (id >= function_.values.size() || function_.values[id].def != SsaDef::kConstant) return false;
+        *number = function_.values[id].storage.offset;
+        return true;
+    };
+    u64 upper = 0, lower = 0;
+    const bool known = constant(high, &upper);
+    if (known && bytes == 4 && constant(low, &lower)) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(upper << 32 | (lower & 0xffffffff)));
+        return buffer;
+    }
+    // The type of the lower half is unsigned, so C fills the upper one with zeros. It repeats the sign of a signed one.
+    if (known && upper == 0) return bare(unsignedText(render(low), bytes));
+    const SsaId top = source(high);
+    if (top < function_.values.size() && function_.values[top].def == SsaDef::kInsn && !needsStatement(top)) {
+        const SsaInsn& shift = function_.insns[function_.values[top].defIndex];
+        if (shift.op == MintOp::kShrS && source(shift.use[0]) == source(low) && constant(shift.use[1], &upper) && upper == bits - 1) return signedText(low);
+    }
+    const Text text = render(low);
+    return "((" + unsignedType(bytes * 2) + ")" + render(high).code + " << " + std::to_string(bits) + ") | " + (keepsValue(text) ? text.code : unsignedText(text, bytes));
+}
 
 std::string ExprBuilder::describe(SsaId id) {
     const auto before = uncounted_;
@@ -215,6 +247,7 @@ ExprBuilder::Text ExprBuilder::render(SsaId id) {
         return text;
     }
     const bool statement = needsStatement(id);
+    if (const auto known = known_.find(id); known != known_.end() && !statement) return known->second;
     if (v.def == SsaDef::kEntry || v.def == SsaDef::kPhi || statement) {
         if (v.uses == 0) uncounted_.insert(id);
         if (reinterpreted_.count(id)) return {unsignedCast(width, name(id)), CType::kUnsigned, width, true};
@@ -302,6 +335,7 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
         return {"op_undefined()"};
     }
     if (insn.op == MintOp::kCopy) return render(insn.use[0]);
+    if (const auto known = known_.find(insn.dest); known != known_.end()) return known->second;
     const u8 width = valueWidth(insn.dest);
     // Integer promotions otherwise evaluate an inlined 8/16-bit result as
     // signed int. Evaluate in an unsigned type and retain the machine width at

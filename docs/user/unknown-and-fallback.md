@@ -81,10 +81,10 @@ them itself and says how:
     v18_x0 = ((uint64_t(*)(uint64_t, uint64_t))lua_isinteger)(a_x0, 0x1);
 ```
 
-The types in the cast are only the storage of the arguments: a word, a `float` or a `double`. Integer and
-floating-point arguments may be in another order in the source. `A call can have more arguments than are shown`
-means that something else can be an argument too, but nothing proves it. Declare the called function to replace all
-of this with your own prototype.
+The types in the cast are only the storage of the arguments: a word, a `float`, a `double` or a whole vector
+register. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
+than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
+replace all of this with your own prototype.
 
 ## A function without a declaration
 
@@ -92,10 +92,18 @@ Machine code does not say whether a function returns something. Mint looks at wh
 result register before each return. A copied or computed value, or the result of the last call, is shown as the
 result. `void` means that the code leaves nothing there for the caller on at least one way back.
 
+A result that takes two registers, such as `uint64_t` on a 32-bit processor, is shown as one value when the function
+writes both for its caller or a caller reads both. `prototypes` then lists a second result register.
+
 When the code allows both, the result is shown, because a missing one would be worse. So the header of a function
 without a result can still name a word: the register can hold an address or a number that the function only needed
 itself. A function that returns its first argument without touching it can look like `void` on ARM, AArch64 and
 RISC-V. `prototypes` gives the same answer as the header. Declare the prototype to replace it.
+
+The header names the parameters that the calls of the function show, with the same types. `This function can have more
+parameters than are shown.` stands above it when something else can be one too. A parameter that the function never
+uses is missing in its header, although a call can show it. The name that you give to a register or a stack word at the
+entry of the function appears in the header.
 
 A callback, a handler or an entry of a table has no caller in the file. Mint lists it as a candidate when some code
 stores or passes its address, or when the loader corrects a word that holds it. The details of such a function begin

@@ -72,7 +72,7 @@ std::string Session::interproceduralText() {
     for(const auto& function:prototypeEvidence_.functions) {
         text<<"\n0x"<<std::hex<<function.entry<<std::dec<<' '<<displayNameAt(function.entry)<<" ["<<(function.authoritative?"authoritative":"inferred constraints")<<"]\n";
         text<<"  result: ";if(function.returnsVoid)text<<"declared void";
-        else if(function.returned==ResultKind::kNone && !function.result.width && !function.result.pointer)text<<"none, as far as the code shows";
+        else if(noResult(function.returned) && !function.result.width && !function.result.pointer)text<<"none, as far as the code shows";
         else if(floatingBytes(function.returned) && !function.result.width && !function.result.pointer)text<<unsigned(floatingBytes(function.returned))*8<<"-bit, in the floating-point register";
         else {
             scalar(function.result);
@@ -81,6 +81,7 @@ std::string Session::interproceduralText() {
         }
         text<<'\n';
         if(function.secondResult.width){text<<"  second result register: ";scalar(function.secondResult);text<<'\n';}
+        else if(function.returned==ResultKind::kWide)text<<"  second result register: written for the caller\n";
         if(function.floatingResult.width){text<<"  floating-point result: ";scalar(function.floatingResult);text<<'\n';}
         if(function.indirectResult)text<<"  result is stored through the indirect result register x8\n";
         if(function.variadic)text<<"  variadic: the body saves its unnamed argument registers; unnamed arguments are not listed\n";

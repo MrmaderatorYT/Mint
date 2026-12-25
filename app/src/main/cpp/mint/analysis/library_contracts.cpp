@@ -17,7 +17,7 @@ using Extent = Contract::Extent;
 constexpr u8 kNone = Contract::kNoArgument;
 
 // Changes with the meaning of any entry below.
-constexpr u32 kRevision = 1;
+constexpr u32 kRevision = 2;
 // Newest glibc release whose symbol versions were reviewed.
 constexpr unsigned kReviewedGlibc = 42;
 
@@ -31,6 +31,7 @@ Contract reads(u8 arguments, Result result = Result::kScalar) {
     return c;
 }
 Contract nothing(Contract c) { c.returns = Returns::kNothing; return c; }
+Contract eightBytes(Contract c) { c.returns = Returns::kEightBytes; return c; }  // `long long`.
 Contract inside(Contract c, u8 argument) { c.result = Result::kInsideArgument; c.resultArgument = argument; return c; }
 Contract returns(Contract c, u8 argument) { c.result = Result::kArgument; c.resultArgument = argument; c.returns = Returns::kWord; return c; }
 Contract writes(Contract c, u8 argument, Extent extent = Extent::kObject, u8 length = kNone) {
@@ -134,7 +135,8 @@ std::vector<Row> buildRows(u8 pointer) {
         {kUnix, "wcsncmp wmemcmp", reads(3)},
         {kBionic, "__strlen_chk", reads(2)},
         {kEveryC, "isalnum isalpha isblank iscntrl isdigit isgraph islower isprint ispunct isspace isupper isxdigit tolower toupper abs labs", reads(1)},
-        {kEveryC, "atoi atol atoll", mayFail(reads(1))},
+        {kEveryC, "atoi atol", mayFail(reads(1))},
+        {kEveryC, "atoll", eightBytes(mayFail(reads(1)))},
         {kBionic | kGlibc, "malloc_usable_size", reads(1)},
         {kDarwin, "malloc_size", reads(1)},
         // The result points into the text.
@@ -181,11 +183,13 @@ std::vector<Row> buildRows(u8 pointer) {
         {kBionic, "__aeabi_memset __aeabi_memset4 __aeabi_memset8", fill(3, 0, 1)},
         {kBionic, "__aeabi_memclr __aeabi_memclr4 __aeabi_memclr8", fill(2, 0, 1)},
         // Numbers.
-        {kEveryC, "strtol strtoul strtoll strtoull", parses(3, Returns::kWord)},
+        {kEveryC, "strtol strtoul", parses(3, Returns::kWord)},
+        {kEveryC, "strtoll strtoull", parses(3, Returns::kEightBytes)},
         {kEveryC, "strtod", parses(2, Returns::kDouble)},
         {kEveryC, "strtof", parses(2, Returns::kFloat)},
         {kEveryC, "strtold", parses(2, Returns::kUnknown)},  // Every target has another long double.
-        {kGlibc, "__isoc23_strtol __isoc23_strtoul __isoc23_strtoll __isoc23_strtoull", parses(3, Returns::kWord)},
+        {kGlibc, "__isoc23_strtol __isoc23_strtoul", parses(3, Returns::kWord)},
+        {kGlibc, "__isoc23_strtoll __isoc23_strtoull", parses(3, Returns::kEightBytes)},
         // Allocation. Text holds no pointers, so a copy of it is as empty as any other new object.
         {kEveryC, "malloc", fresh(1, 0)},
         {kEveryC, "calloc", fresh(2, 0, 1)},

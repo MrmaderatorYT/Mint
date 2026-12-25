@@ -397,6 +397,7 @@ static OwnResult ownResult(const SsaFunction& function, const CEmitterOptions& o
     const Varnode floating = floatingResultRegister(argumentStorageOf(function, options));
     OwnResult own;
     own.evidence = resultEvidence(function, floating);
+    if (options.calls != nullptr) own.evidence.second = options.calls->second;
     own.kind = resultKind(own.evidence, [&](Address target) { return calledResult(options, target); });
     own.storage = floatingBytes(own.kind) != 0 ? floating : returnRegister(function.arch);
     return own;
@@ -448,6 +449,45 @@ static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmi
         const u8 known = floatingBytes(callee);
         if ((known != 0 || callee == ResultKind::kUnknown) && !shownCall(function, function.insns[exit.instruction], options).authoritative)
             found.emplace(exit.instruction, known != 0 ? known : floatingBytes(own.kind));
+    }
+    return found;
+}
+
+/// The calls without a declaration whose result fills both integer registers, by their index. The callee is
+/// known to return such a value, or somebody reads the second register behind a call that can.
+static std::set<u32> wideResults(const SsaFunction& function, const CEmitterOptions& options, const OwnResult& own) {
+    std::set<u32> found;
+    const Varnode second = secondResultRegister(function.arch, function.windowsAbi);
+    if (!second.valid()) return found;
+    const bool conditional = function.arch == Arch::kArm32 || function.arch == Arch::kThumb;
+    std::vector<bool> read(function.values.size());
+    bool changed = true;
+    const auto raise = [&](SsaId id) { if (id < read.size() && !read[id]) read[id] = changed = true; };
+    if (own.kind == ResultKind::kWide) for (const auto& entry : function.abiReturnValues) if (entry.storage == second) raise(entry.value);
+    // What an instruction keeps around a byte that it writes, or where its condition does not hold, nobody asked for.
+    const auto kept = [&](const SsaInsn& insn, unsigned slot) {
+        const SsaId id = insn.use[slot], mask = insn.use[1];
+        if (insn.op == MintOp::kSelect && conditional && slot != 0)
+            return id < read.size() && insn.dest < read.size() && function.values[id].storage == function.values[insn.dest].storage;
+        return insn.op == MintOp::kAnd && slot == 0 && mask < read.size() && function.values[mask].def == SsaDef::kConstant && (function.values[mask].storage.offset & 0xff) == 0;
+    };
+    while (changed) {
+        changed = false;
+        for (const SsaPhi& phi : function.phis) if (!phi.dead && read[phi.dest]) for (SsaId id : phi.args) raise(id);
+        for (size_t n = function.insns.size(); n--;) {
+            const SsaInsn& insn = function.insns[n];
+            if (insn.dead || (insn.op == MintOp::kCopy && insn.dest < read.size() && !read[insn.dest])) continue;
+            for (unsigned slot = 0; slot < 3; ++slot) if (!kept(insn, slot)) raise(insn.use[slot]);
+            for (SsaId id : insn.callInputs) raise(id);
+        }
+    }
+    for (u32 index = 0; index < function.insns.size(); ++index) {
+        const SsaInsn& insn = function.insns[index];
+        if (insn.dead || (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd) || shownCall(function, insn, options).authoritative) continue;
+        const ResultKind kind = calledResult(function, insn, options);
+        const bool possible = kind == ResultKind::kUnknown || kind == ResultKind::kInteger;
+        if (kind == ResultKind::kWide || (possible && std::any_of(insn.clobbers.begin(), insn.clobbers.end(), [&](SsaId id) { return function.values[id].storage == second && read[id]; })))
+            found.insert(index);
     }
     return found;
 }
@@ -533,8 +573,9 @@ std::vector<SsaId> callContractInputs(const SsaFunction& function, const Reachin
         // There can be more arguments. What nobody else reads in their registers stays visible.
         for (const Varnode& unit : layout.units) {
             const SsaId id = reaching.at(block.id, index, unit);
-            if (id != kNoValue && function.values[id].def == SsaDef::kInsn && function.values[id].uses == 0 &&
-                std::find(read.begin() + first, read.end(), id) == read.end()) read.push_back(id);
+            if (id == kNoValue || function.values[id].def != SsaDef::kInsn || std::find(read.begin() + first, read.end(), id) != read.end()) continue;
+            // An input that is left here is one that the call is not shown with.
+            if (function.values[id].uses == 0 || std::find(operands.begin(), operands.end(), copySource(function, id, pinned)) != operands.end()) read.push_back(id);
         }
     }
     return read;
@@ -564,6 +605,36 @@ static std::string contractSummary(const MemoryAnalysis& memory) {
         for (const auto& symbol : symbols) out += " " + symbol;
     }
     return out;
+}
+
+/// True when nobody but the instructions in `stack.accesses` can read or change the words that the caller
+/// put on the stack. By the convention they belong to this function, and it gives no address there away.
+static bool ownsStackArguments(const SsaFunction& function, const StackAnalysis& stack, const MemoryAnalysis& memory) {
+    if (stack.values.size() != function.values.size() || memory.values.size() != function.values.size()) return false;
+    const auto pointer = [&](SsaId id) { return id < stack.values.size() && stack.values[id].mayBeStack; };
+    // The frame of this function, or an object in it.
+    const auto frame = [&](SsaId id) {
+        if (stack.values[id].exact()) return stack.values[id].offset < 0;
+        return memory.roundedStack != kNoValue && memory.values[id].exact() && memory.values[id].base == memory.roundedStack;
+    };
+    for (const SsaInsn& insn : function.insns) {
+        // What a pure operation makes of an address is one that may be a stack address too.
+        if (insn.dead || isPure(insn.op) || insn.op == MintOp::kCondBranch) continue;
+        if (insn.op == MintOp::kIntrinsic) return false;
+        const bool access = insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad || insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
+        for (unsigned slot = 0; slot < opInfo(insn.op).sources; ++slot) {
+            const SsaId use = insn.use[slot];
+            if (!pointer(use) || (access && slot == 0 && stack.values[use].exact())) continue;
+            if (!frame(use)) return false;
+        }
+        for (SsaId use : insn.callInputs) {
+            if (!pointer(use) || frame(use)) continue;
+            // A jump to another function hands these words over. Nothing here looks at them again.
+            const bool last = insn.block < function.blocks.size() && function.blocks[insn.block].successors.empty();
+            if (!last || !stack.values[use].exact() || function.values[use].storage != stackPointer(function.arch, memory::pointerWidth(function.arch))) return false;
+        }
+    }
+    return std::none_of(function.returnValues.begin(), function.returnValues.end(), [&](const auto& entry) { return pointer(entry.second) && !frame(entry.second); });
 }
 
 static std::string emitAttempt(const SsaFunction& source, const ControlFlowStructure& structure,
@@ -680,6 +751,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     }
     const ReachingDefs reaching(function, pinned);
     const std::map<u32, u8> floatingCalls = floatingResults(function, options, own);
+    const std::set<u32> wideCalls = wideResults(function, options, own);
+    const Varnode secondResult = secondResultRegister(function.arch, function.windowsAbi);
     const ArgumentLayout argumentStorage = argumentStorageOf(function, options);
     std::map<u32, std::vector<Varnode>> resultsOfCalls;
     const auto opaqueDefinition = [&](SsaId id) {
@@ -689,9 +762,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         const auto op = function.insns[value.defIndex].op;
         if (op == MintOp::kCall || op == MintOp::kCallInd) {
             auto known = resultsOfCalls.find(value.defIndex);
-            if (known == resultsOfCalls.end())
+            if (known == resultsOfCalls.end()) {
                 known = resultsOfCalls.emplace(value.defIndex, floatingCalls.count(value.defIndex) ? std::vector<Varnode>{argumentStorage.units[argumentStorage.integers]}
                                                                                                    : callResults(function, function.insns[value.defIndex], options)).first;
+                if (wideCalls.count(value.defIndex)) known->second.push_back(secondResult);
+            }
             return std::find(known->second.begin(), known->second.end(), value.storage) == known->second.end();
         }
         return op == MintOp::kIntrinsic || op == MintOp::kUndefined;
@@ -749,10 +824,15 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
 
     std::unordered_set<SsaId> parameters;
     UserPrototype userPrototype = options.prototypes ? options.prototypes(function.entry) : UserPrototype{};
-    userPrototype.byteOrder=function.byteOrder;
+    // Without a declaration the callers show a signature for this function. The header is the same one.
+    const CallSignature* inferred = !userPrototype.valid() && options.calls != nullptr && options.calls->own ? &*options.calls->own : nullptr;
+    UserPrototype header = inferred != nullptr ? inferred->prototype : userPrototype;
+    userPrototype.byteOrder=header.byteOrder=function.byteOrder;
     AbiModel functionAbi;
-    const Status abiStatus=userPrototype.valid() ? buildAbiModel(function.arch,userPrototype,&functionAbi,options.typeLayouts) : Status::error(ErrorCode::kNotFound,"no authoritative ABI");
+    const Status abiStatus=header.valid() ? buildAbiModel(function.arch,header,&functionAbi,options.typeLayouts) : Status::error(ErrorCode::kNotFound,"no authoritative ABI");
+    if (inferred != nullptr && !abiStatus.ok()) { inferred = nullptr; header = {}; }
     carryVfpPieces(function.arch,&functionAbi);
+    const bool stackArgumentsOwned=header.valid() && options.recoverStackVariables && stackStatus.ok() && memoryStatus.ok() && options.memoryModel.convention && ownsStackArguments(source,stack,memory);
     std::map<u64,std::string> vfpParameters; // Q register offset -> the parameters it carries
     if (userPrototype.valid() && !abiStatus.ok())
         note(DecompileStatus::kPartial, "Declared calling convention could not be mapped", function.entry,
@@ -762,41 +842,87 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     const auto compositeLayout=[](const DataTypeLayout& layout){return layout.kind==DataTypeKind::kStruct||layout.kind==DataTypeKind::kUnion||layout.kind==DataTypeKind::kArray;};
     DataTypeLayout functionResultLayout;
     const bool functionFloatingResult=userPrototype.valid()&&declaredLayout(userPrototype.returnType,&functionResultLayout).ok()&&functionResultLayout.isFloating;
-    std::map<std::pair<i64,u8>,std::string> stackParameters;
-    // Declared arguments the body has to find in memory: written there before its first statement.
-    struct IncomingStack { i64 offset=0; u8 width=0; std::string bits; };
-    std::vector<IncomingStack> incomingStack;
+    // The words the caller left on the stack. The text names the parameter as long as every access to them is known.
+    struct StackArgument {
+        enum class Use : u8 {
+            kValue,     // Nobody writes it: every read is an expression of the parameter.
+            kVariable,  // This function writes all of it: the parameter is the variable.
+            kMemory,    // The body has to find it in memory, so it is written there before the first statement.
+        };
+        i64 low = 0;
+        u8 width = 0;
+        std::string bits, type;
+        std::string name;  // Of a parameter that is an integer of this width.
+        Use use = Use::kValue;
+    };
+    std::vector<StackArgument> stackArguments;
     std::map<std::pair<u64,u8>,std::string> incomingRegisters;
     std::unordered_map<SsaId,Address> destroyed;
     std::map<SsaId,std::string> editedTypes;
     std::map<std::pair<i64,u8>,LocalVariableEdit> editedStack;
     size_t staleLocalEdits=0;
-    for (size_t i = 0; i < types.parameters.size(); ++i) {
+    if (inferred != nullptr) {
+        // Parameters are named after the place they arrive in, unless the user named what is there.
+        const u8 word = functionAbi.pointerWidth;
+        const i64 firstWord = function.arch == Arch::kX86_32 ? 4 : function.arch != Arch::kX86_64 ? 0 : functionAbi.shadowBytes != 0 ? 40 : 8;
+        // AArch64 names a register by the part that is used.
+        const auto registerPart = [&](const AbiStoragePiece& piece) { return function.arch == Arch::kAArch64 && piece.floating ? piece.width : piece.storage.size; };
+        std::set<std::string> taken;
+        for (SsaId id = 0; id < function.values.size(); ++id) taken.insert(expr.name(id));
+        for (size_t i = 0; i < functionAbi.parameters.size(); ++i) {
+            const auto& pieces = functionAbi.parameters[i].pieces;
+            std::string name = "a";
+            for (const auto& piece : pieces) {
+                if (piece.storage.valid()) name += "_" + registerName(function.arch, piece.storage.offset, registerPart(piece));
+                else if (&piece == &pieces.front()) name += "_stack" + std::to_string((piece.stackOffset - firstWord) / word);
+            }
+            for (const auto& edit : localEdits) {
+                const auto found = identities.find(edit.identity);
+                if (pieces.size() != 1 || found == identities.end()) continue;
+                const LocalVariable& local = found->second;
+                const bool same = local.stack ? !pieces[0].storage.valid() && local.stackOffset == pieces[0].stackOffset && local.width <= pieces[0].width :
+                                  function.values[local.value].def == SsaDef::kEntry && function.values[local.value].storage == pieces[0].storage;
+                if (!same) continue;
+                if (!edit.name.empty() && userIdentifier(edit.name) && !taken.count(edit.name)) name = edit.name;
+                // The type of a register belongs to its value below. A word on the stack has no value.
+                DataTypeLayout layout;
+                if (local.stack && !edit.type.empty() && declaredLayout(edit.type, &layout).ok() && layout.size == pieces[0].width &&
+                    (layout.kind == DataTypeKind::kEnum || (layout.kind == DataTypeKind::kPrimitive && !layout.isFloating)))
+                    header.parameters[i].type = localStorageCType(edit.type);
+            }
+            while (!taken.insert(name).second) name += "_";
+            header.parameters[i].name = name;
+        }
+    }
+    for (size_t i = 0; i < types.parameters.size() && inferred == nullptr; ++i) {
         const SsaId id = types.parameters[i].value;
         parameters.insert(id);
         expr.setName(id, userPrototype.valid() ? "op_undefined() /* outside user prototype */"
                 : "a_" + registerName(function.arch, function.values[id].storage.offset,
                                      function.values[id].storage.size));
     }
-    if (userPrototype.valid()) {
-        if(abiStatus.ok())for (size_t i=0;i<functionAbi.parameters.size();++i) {
-            const auto& parameter=userPrototype.parameters[i];const auto& abiValue=functionAbi.parameters[i];
+    // The entry values that are a parameter as a whole, by its position.
+    std::map<SsaId, size_t> wholeParameters;
+    if (header.valid() && abiStatus.ok()) {
+        for (size_t i=0;i<functionAbi.parameters.size();++i) {
+            const auto& parameter=header.parameters[i];const auto& abiValue=functionAbi.parameters[i];
             DataTypeLayout parameterLayout;const bool knownLayout=declaredLayout(parameter.type,&parameterLayout).ok();
             const bool semanticFloat=knownLayout&&parameterLayout.isFloating,semanticAggregate=knownLayout&&compositeLayout(parameterLayout);
+            const bool integer=knownLayout && parameterLayout.kind==DataTypeKind::kPrimitive && !parameterLayout.isFloating && !abiValue.indirect;
             for(const auto& piece:abiValue.pieces) {
+                const std::string word="uint"+std::to_string(piece.width*8)+"_t";
                 const bool simple=abiValue.pieces.size()==1 && !abiValue.indirect && !piece.floating && !semanticFloat && !semanticAggregate && abiValue.size<=piece.storage.size && !(knownLayout&&riscvNarrowInteger(function.arch,piece,parameterLayout));
-                const std::string rawComponent=abiValue.indirect ? "op_abi_indirect_copy_address("+parameter.name+")" : semanticFloat&&abiValue.pieces.size()==1 ? "op_abi_fp_bits("+parameter.name+", "+std::to_string(piece.width)+")" : !semanticFloat&&!semanticAggregate&&abiValue.pieces.size()==1 ? parameter.name : std::string(function.byteOrder==ByteOrder::kBig?"op_abi_piece_be(":"op_abi_piece(")+parameter.name+", "+std::to_string(piece.valueOffset)+", "+std::to_string(piece.width)+")";
+                const bool half=integer && abiValue.pieces.size()>1 && function.byteOrder==ByteOrder::kLittle && (piece.width==4 || piece.width==8);
+                const std::string rawComponent=abiValue.indirect ? "op_abi_indirect_copy_address("+parameter.name+")" : semanticFloat&&abiValue.pieces.size()==1 ? "op_abi_fp_bits("+parameter.name+", "+std::to_string(piece.width)+")" : !semanticFloat&&!semanticAggregate&&abiValue.pieces.size()==1 ? parameter.name : half ? "("+word+")"+(piece.valueOffset==0 ? parameter.name : "("+parameter.name+" >> "+std::to_string(piece.valueOffset*8)+")") : std::string(function.byteOrder==ByteOrder::kBig?"op_abi_piece_be(":"op_abi_piece(")+parameter.name+", "+std::to_string(piece.valueOffset)+", "+std::to_string(piece.width)+")";
                 const std::string component=knownLayout?abiScalarBits(function.arch,piece,parameterLayout,rawComponent):abiStorageBits(piece,rawComponent);
                 if(!piece.storage.valid()) {
                     if(piece.kind!=AbiStorageKind::kStack && piece.kind!=AbiStorageKind::kIndirect)continue;
-                    const i64 low=piece.stackOffset,high=low+piece.width;
-                    bool readonly=stack.barriers==0 && stack.unknownWrites==0 && !stack.escapedStackAddress && stack.unknownStackAccesses==0;
-                    for(const auto& access:stack.accesses) {
-                        const StackSlot& slot=stack.slots[access.slot];
-                        if(slot.offset<high && low<slot.offset+slot.width && (access.store || slot.overlaps || slot.offset!=low || slot.width!=piece.width))readonly=false;
-                    }
-                    if(!readonly || piece.kind!=AbiStorageKind::kStack) incomingStack.push_back({low,piece.width,abiContentBits(piece,component)});
-                    else stackParameters[{piece.stackOffset,piece.width}]=abiValue.pieces.size()==1&&!semanticFloat&&!semanticAggregate ? parameter.name : component;
+                    StackArgument argument{piece.stackOffset,piece.width,abiContentBits(piece,component),word,{}};
+                    const bool pointer=parameter.type.find('*')!=std::string::npos;
+                    if(piece.kind==AbiStorageKind::kIndirect || (piece.width&(piece.width-1)))argument.use=StackArgument::Use::kMemory;
+                    else if(integer && abiValue.pieces.size()==1){argument.type=localCType(parameter.type);if(argument.type!="bool")argument.name=parameter.name;}
+                    else if(!half)argument.bits="("+word+")"+(pointer ? "(uintptr_t)" : "")+argument.bits;
+                    stackArguments.push_back(std::move(argument));
                     continue;
                 }
                 if(piece.floating && (function.arch==Arch::kArm32||function.arch==Arch::kThumb)) {
@@ -812,7 +938,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     const auto& value=function.values[id];
                     if (value.def==SsaDef::kEntry && value.storage==piece.storage) {
                         parameters.insert(id);
-                        if(simple){expr.setName(id,parameter.name);expr.setDeclared(id,localCType(parameter.type));}
+                        if(simple){expr.setName(id,parameter.name);expr.setDeclared(id,localCType(parameter.type));wholeParameters.emplace(id,i);}
+                        else if(half && piece.width==piece.storage.size)expr.setKnown(id,component,word);
                         else expr.setName(id,component);
                         if(parameter.type.find('*')!=std::string::npos)expr.setNumericPointer(id);
                     }
@@ -828,13 +955,77 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         // with a generated SSA local of the same name.
         for (SsaId id=0;id<function.values.size();++id) {
             if (parameters.count(id) || function.values[id].storage.isConstant()) continue;
-            for (const auto& parameter : userPrototype.parameters) if (expr.name(id)==parameter.name) {
+            for (const auto& parameter : header.parameters) if (expr.name(id)==parameter.name) {
                 std::string name="mint_value_"+std::to_string(id);
                 bool collision;
-                do { collision=false; for (const auto& p:userPrototype.parameters) if (p.name==name) {name+="_";collision=true;} } while (collision);
+                do { collision=false; for (const auto& p:header.parameters) if (p.name==name) {name+="_";collision=true;} } while (collision);
                 expr.setName(id,name);break;
             }
         }
+    }
+    const auto stackHolders=[&](i64 low,unsigned width) {
+        std::vector<size_t> found;
+        for(size_t n=0;n<stackArguments.size();++n)if(stackArguments[n].low<low+width && low<stackArguments[n].low+stackArguments[n].width)found.push_back(n);
+        return found;
+    };
+    // [low, low + width) lies in one of `held`, or is made of all of them.
+    const auto stackCovered=[&](const std::vector<size_t>& held,i64 low,unsigned width) {
+        unsigned bytes=0;bool whole=true;
+        for(size_t n:held){const auto& argument=stackArguments[n];bytes+=argument.width;whole&=low<=argument.low && argument.low+argument.width<=low+width;}
+        return held.size()==1 ? stackArguments[held[0]].low<=low && low+width<=stackArguments[held[0]].low+stackArguments[held[0]].width : whole && bytes==width;
+    };
+    // Those bytes as an expression of the parameters, and the type it has.
+    const auto stackBits=[&](const std::vector<size_t>& held,i64 low,unsigned width) -> std::pair<std::string,std::string> {
+        const bool big=function.byteOrder==ByteOrder::kBig;
+        const std::string type=width==16 ? "__uint128_t" : "uint"+std::to_string(width*8)+"_t";
+        const auto& first=stackArguments[held[0]];
+        if(held.size()==1 && first.width==width)return {first.bits,first.type};
+        std::string text;
+        for(auto n=held.rbegin();n!=held.rend();++n) {
+            const auto& argument=stackArguments[*n];
+            const std::string own="uint"+std::to_string(argument.width*8)+"_t",bits=argument.type==own ? argument.bits : "("+own+")"+argument.bits;
+            const i64 shift=8*(held.size()==1 ? (big ? argument.low+argument.width-low-width : low-argument.low) : big ? low+width-argument.low-argument.width : argument.low-low);
+            if(held.size()==1)return {"("+type+")"+(shift ? "("+bits+" >> "+std::to_string(shift)+")" : bits),type};
+            const std::string part="("+type+")"+bits;
+            text+=(text.empty() ? "" : " | ")+(shift ? "("+part+" << "+std::to_string(shift)+")" : part);
+        }
+        return {"("+text+")",type};
+    };
+    if(!stackArgumentsOwned && (!stackStatus.ok() || !options.recoverStackVariables || stack.barriers!=0 || stack.unknownWrites!=0 || stack.escapedStackAddress || stack.unknownStackAccesses!=0))
+        for(StackArgument& argument:stackArguments)argument.use=StackArgument::Use::kMemory;
+    for(bool changed=!stackArguments.empty();changed;) {
+        changed=false;
+        for(const StackAccess& access:stack.accesses) {
+            const StackSlot& slot=stack.slots[access.slot];
+            const auto held=stackHolders(slot.offset,slot.width);
+            const SsaInsn& insn=function.insns[access.instruction];
+            if(held.empty() || insn.dead)continue;
+            using Use=StackArgument::Use;
+            const auto& first=stackArguments[held[0]];
+            const bool whole=held.size()==1 && first.low==slot.offset && first.width==slot.width && !first.name.empty();
+            Use use=access.store ? Use::kVariable : Use::kValue;
+            for(size_t n:held)use=std::max(use,stackArguments[n].use);
+            if(use==Use::kVariable ? !whole : !stackCovered(held,slot.offset,slot.width))use=Use::kMemory;
+            if(!access.store && (insn.dest>=function.values.size() || function.values[insn.dest].storage.size!=slot.width))use=Use::kMemory;
+            for(size_t n:held)if(stackArguments[n].use<use){stackArguments[n].use=use;changed=true;}
+        }
+    }
+    // Loads that are an expression of a parameter, and slots that are only another name for one.
+    std::vector<bool> argumentAccesses(function.insns.size()),argumentSlots(stack.slots.size());
+    for(size_t n=0;n<stack.slots.size() && !stackArguments.empty();++n) {
+        const auto held=stackHolders(stack.slots[n].offset,stack.slots[n].width);
+        argumentSlots[n]=!held.empty() && std::none_of(held.begin(),held.end(),[&](size_t at){return stackArguments[at].use==StackArgument::Use::kMemory;});
+    }
+    for(const StackAccess& access:stack.accesses) {
+        const SsaInsn& insn=function.insns[access.instruction];
+        if(!argumentSlots[access.slot] || insn.dead)continue;
+        const StackSlot& slot=stack.slots[access.slot];
+        const auto held=stackHolders(slot.offset,slot.width);
+        argumentAccesses[access.instruction]=true;
+        if(stackArguments[held[0]].use==StackArgument::Use::kVariable){expr.setFieldAccess(insn.use[0],stackArguments[held[0]].name);continue;}
+        const auto [bits,type]=stackBits(held,slot.offset,slot.width);
+        expr.setKnown(insn.dest,bits,type);
+        if(held.size()>1)expr.materialize(insn.dest);
     }
 
     if(!localEdits.empty()) {
@@ -847,7 +1038,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             // never silently replace declarations or add new function arguments.
             // Without a prototype, a type accepted for an incoming pointer applies to the inferred one.
             const bool parameter=!local.stack && parameters.count(local.value);
-            if(parameter && userPrototype.valid())continue;
+            if(parameter && (userPrototype.valid() || (inferred!=nullptr && !wholeParameters.count(local.value))))continue;
             if(!edit.name.empty() && (!userIdentifier(edit.name) || (reserved.count(edit.name) && (!local.stack && expr.name(local.value)!=edit.name))))continue;
             if(local.stack) {editedStack[{local.stackOffset,local.width}]=edit;continue;}
             if(!edit.name.empty()){expr.setName(local.value,edit.name);reserved.insert(edit.name);}
@@ -873,18 +1064,21 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // Does the function produce a value? Without a declaration the last writers of the
     // result registers say so.
     const Varnode result = returnRegister(function.arch);
-    const bool returnsValue = userPrototype.valid() ? userPrototype.returnType != "void" : own.kind != ResultKind::kNone;
+    const bool returnsValue = userPrototype.valid() ? userPrototype.returnType != "void" : !noResult(own.kind);
     const u8 ownFloating = userPrototype.valid() ? u8(0) : floatingBytes(own.kind);
+    const bool ownWide = !userPrototype.valid() && own.kind == ResultKind::kWide;
+    // The type of a value in both integer registers.
+    const std::string wideType = result.valid() && result.size == 4 ? "uint64_t" : "__uint128_t";
 
     // Recorded by the builder, which knew the reaching definition without having to
     // search for it. An authoritative nonvoid prototype can establish an identity return
     // of the caller's incoming register; rejecting it would invent a return zero. Without
     // one that register has to be a parameter: on x86-64 `rax` never is.
-    auto returnValueAt = [&](u32 index) {
+    auto returnValueAt = [&](u32 index, bool second = false) {
         // A declaration this target cannot map names no result storage. Reading
         // the default register instead would apply another convention silently.
         if(userPrototype.valid() && !abiStatus.ok()) return kNoValue;
-        const Varnode storage=!userPrototype.valid() ? own.storage : functionAbi.result.pieces.size()==1 ? functionAbi.result.pieces[0].storage : result;
+        const Varnode storage=second ? secondResult : !userPrototype.valid() ? own.storage : functionAbi.result.pieces.size()==1 ? functionAbi.result.pieces[0].storage : result;
         SsaId id=kNoValue;
         if(storage!=result){for(const auto& entry:function.abiReturnValues)if(entry.instruction==index && entry.storage==storage){id=entry.value;break;}}
         else for(const auto& entry:function.returnValues)if(entry.first==index){id=entry.second;break;}
@@ -896,7 +1090,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     };
 
     std::vector<bool> usedSlots(stack.slots.size());  // The text loads or stores them.
-    bool needsStack = !incomingStack.empty();
+    bool needsStack = std::any_of(stackArguments.begin(),stackArguments.end(),[](const auto& argument){return argument.use==StackArgument::Use::kMemory;});
     // Count what the text will read. Bookkeeping that only the machine code needs has no use.
     {
         UseRoots roots;
@@ -910,8 +1104,14 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             if (userPrototype.valid() || (returnsValue && ownFloating == 0)) for (const auto& entry : function.returnValues) roots.values.push_back(entry.second);
             // Without a prototype any of these may be the result, so what computes them stays visible.
             for (const auto& entry : function.abiReturnValues) {
-                roots.values.push_back(entry.value);
                 const SsaId id = copySource(function, entry.value, pinned);
+                const bool computed = function.values[id].def == SsaDef::kInsn && !opaqueDefinition(id);
+                if (!userPrototype.valid() && entry.storage == secondResult) {
+                    // The second integer register is one only where the code says so, and scratch data is not worth a line.
+                    if (ownWide) roots.values.push_back(entry.value);
+                    if (ownWide || !computed || (own.kind != ResultKind::kInteger && own.kind != ResultKind::kUnknown)) continue;
+                }
+                roots.values.push_back(entry.value);
                 if (!userPrototype.valid() && function.values[id].def == SsaDef::kInsn && function.values[id].storage != result) expr.materialize(id);
             }
         }
@@ -946,7 +1146,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         for (u32 index = 0; index < function.insns.size(); ++index) {
             const SsaInsn& insn = function.insns[index];
             const StackSlot* slot = slotOf(index);
-            roots.namedAddress[index] = slot && !slot->overlaps && (slot->width != 16 || slot->promoted);
+            roots.namedAddress[index] = argumentAccesses[index] || (slot && !slot->overlaps && (slot->width != 16 || slot->promoted));
             if ((insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) && insn.dest < source.values.size())
                 roots.keptLoads[index] = !insn.dead && source.values[insn.dest].uses != 0 && !slot && !importPointer(insn);
             if (insn.op != MintOp::kReturn) continue;
@@ -959,7 +1159,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         countUses(&function, pinned, roots);
         for (const StackAccess& access : stack.accesses) {
             const SsaInsn& insn = function.insns[access.instruction];
-            if (access.store || (insn.dest < function.values.size() && function.values[insn.dest].uses != 0)) usedSlots[access.slot] = true;
+            if (!argumentSlots[access.slot] && (access.store || (insn.dest < function.values.size() && function.values[insn.dest].uses != 0))) usedSlots[access.slot] = true;
         }
         for (size_t n = 0; n < stack.slots.size(); ++n) needsStack |= usedSlots[n] && !stack.slots[n].overlaps && !stack.slots[n].promoted;
         if (needsStack && stack.entryStackValue != kNoValue) ++function.values[stack.entryStackValue].uses;
@@ -971,6 +1171,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             if(abiStatus.ok())out<<"/* Authoritative ABI: "<<functionAbi.convention<<"; stack extent "<<functionAbi.stackBytes<<"; hidden return pieces "<<functionAbi.hiddenResult.size()<<". Composite/FP storage conversions remain explicit op_abi helpers. */\n";
             else out<<"/* Authoritative ABI cannot be mapped: "<<abiStatus.message()<<". Storage kept explicit, no positional register guess. */\n";
         }
+        if(inferred!=nullptr && inferred->more)out<<"/* This function can have more parameters than are shown. */\n";
         if(staleLocalEdits)out<<"/* "<<staleLocalEdits<<" saved local edits do not match the current analysis; retained in project, not applied. */\n";
         if(memoryStatus.ok())out<<"/* General memory: "<<memorySummary(memory)<<" */\n";
         else out<<"/* General memory evidence unavailable; explicit loads/stores retained. */\n";
@@ -1027,10 +1228,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     }
 
     const std::string returnType =
-        userPrototype.valid() ? localCType(userPrototype.returnType) : !returnsValue ? "void" : ownFloating != 0 ? (ownFloating == 4 ? "float" : ownFloating == 8 ? "double" : "__uint128_t") :
+        userPrototype.valid() ? localCType(userPrototype.returnType) : !returnsValue ? "void" : ownWide ? wideType : ownFloating != 0 ? (ownFloating == 4 ? "float" : ownFloating == 8 ? "double" : "__uint128_t") :
                                 typeName(RecoveredTypeKind::kUnknown, result.valid() ? result.size : u8(8));
     // What the caller had in the result register is no parameter when nothing but the return names it.
-    if (!userPrototype.valid() && (!returnsValue || ownFloating != 0))
+    if (!header.valid() && (!returnsValue || ownFloating != 0))
         types.parameters.erase(std::remove_if(types.parameters.begin(), types.parameters.end(), [&](const auto& parameter) {
             const SsaValue& value = function.values[parameter.value];
             return value.storage == result && value.uses == 0;
@@ -1039,13 +1240,25 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         << (function.name.empty() ? "sub_" + std::to_string(function.entry)
                                   : identifier(function.name))
         << "(";
-    if (userPrototype.valid()) {
-        if (userPrototype.parameters.empty()) out << "void";
-        for (size_t i=0;i<userPrototype.parameters.size();++i) {
+    if (header.valid()) {
+        std::vector<SsaId> held(header.parameters.size(), kNoValue);
+        if (inferred != nullptr) for (const auto& [id, position] : wholeParameters) held[position] = id;
+        if (header.parameters.empty() && !header.variadic) out << "void";
+        for (size_t i=0;i<header.parameters.size();++i) {
             if (i) out << ", ";
-            out << localCType(userPrototype.parameters[i].type) << " " << userPrototype.parameters[i].name;
+            std::string type = localCType(header.parameters[i].type);
+            if (const SsaId id = held[i]; id != kNoValue) {
+                // What the code does with the whole register says more than its width.
+                const auto accepted = editedTypes.find(id);
+                if (accepted != editedTypes.end()) type = accepted->second;
+                else {
+                    type = typeName(kindOf(id) == RecoveredTypeKind::kFloat ? RecoveredTypeKind::kUnknown : kindOf(id), widthOf(id));
+                    expr.setDeclared(id, type);
+                }
+            }
+            out << type << " " << header.parameters[i].name;
         }
-        if(userPrototype.variadic)out<<", ...";
+        if(header.variadic)out<<(header.parameters.empty() ? "..." : ", ...");
     } else if (types.parameters.empty()) {
         out << "void";
     } else {
@@ -1194,7 +1407,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // locals for overlapping bytes would silently break aliasing.
     std::set<std::string> localNames;
     for (SsaId id = 0; id < function.values.size(); ++id) localNames.insert(expr.name(id));
-    for (const auto& parameter : userPrototype.parameters) localNames.insert(parameter.name);
+    for (const auto& parameter : header.parameters) localNames.insert(parameter.name);
     for (StackSlot& slot : stack.slots) {
         const auto edited=editedStack.find({slot.offset,slot.width});
         if(edited!=editedStack.end() && !edited->second.name.empty())slot.name=edited->second.name;
@@ -1204,11 +1417,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     for (const StackAccess& access : stack.accesses) {
         const StackSlot& slot = stack.slots[access.slot];
         const SsaId address = function.insns[access.instruction].use[0];
-        if (slot.overlaps) continue;
-        const auto parameter=stackParameters.find({slot.offset,slot.width});
+        if (slot.overlaps || argumentSlots[access.slot]) continue;
         // Nothing proves 16-byte alignment for a memory-backed slot.
         if (slot.width == 16 && !slot.promoted) continue;
-        expr.setFieldAccess(address,parameter==stackParameters.end() ? (slot.promoted ? slot.name : "*"+slot.name) : parameter->second);
+        expr.setFieldAccess(address,slot.promoted ? slot.name : "*"+slot.name);
     }
 
     // Bind declared integer fields only to an exact original parameter SSA
@@ -1364,7 +1576,6 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             out << "    " << (widthOf(id) == 16 ? "__uint128_t " : "uint64_t ") << handlerCopy(id) << ";\n";
     for (const StackSlot& slot : stack.slots) {
         if (slot.overlaps || stack.entryStackValue == kNoValue || !usedSlots[static_cast<size_t>(&slot - stack.slots.data())]) continue;
-        if(stackParameters.count({slot.offset,slot.width}))continue;
         if (slot.width == 16 && !slot.promoted) continue;
         std::string type = slot.width == 16 ? "__uint128_t"
             : "uint" + std::to_string(unsigned(slot.width) * 8) + "_t";
@@ -1392,8 +1603,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         out << "\n";
     }
 
-    if (stack.entryStackValue != kNoValue) for (const IncomingStack& argument : incomingStack) {
-        const std::string at = "((uintptr_t)" + expr.name(stack.entryStackValue) + " + " + std::to_string(argument.offset) + ")";
+    if (stack.entryStackValue != kNoValue) for (const StackArgument& argument : stackArguments) {
+        if (argument.use != StackArgument::Use::kMemory) continue;
+        const std::string at = "((uintptr_t)" + expr.name(stack.entryStackValue) + " + " + std::to_string(argument.low) + ")";
         if (argument.width == 16) out << "    op_vstore(" << at << ", " << argument.bits << ");\n";
         else if (argument.width == 1 || argument.width == 2 || argument.width == 4 || argument.width == 8)
             out << "    *(uint" << unsigned(argument.width) * 8 << "_t*)" << at << " = " << argument.bits << ";\n";
@@ -1603,7 +1815,12 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         out<<");\n";continue;
                     }
                     const SsaId value = returnValueAt(index);
-                    if (value != kNoValue && returnsValue) {
+                    if (const SsaId other = ownWide ? returnValueAt(index, true) : kNoValue; other != kNoValue && value != kNoValue) {
+                        const bool big = function.byteOrder == ByteOrder::kBig;
+                        out << "    return " << expr.joined(big ? value : other, big ? other : value) << ";\n";
+                        continue;
+                    }
+                    if (value != kNoValue && returnsValue && !ownWide) {
                         const u8 floating=userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size()==1 && functionFloatingResult ? functionAbi.result.pieces[0].width : ownFloating == 16 ? u8(0) : ownFloating;
                         out << "    return " << (floating ? "op_abi_float_result("+expr.value(value)+", "+std::to_string(floating)+")" : userPrototype.valid() ? "("+returnType+")("+expr.assigned(value)+")" : expr.assigned(value)) << ";\n";
                     } else {
@@ -1743,6 +1960,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     const auto floatingCall=floatingCalls.find(index);
                     const u8 floatingResult=calleePrototype.valid() && floatingCall!=floatingCalls.end() ? floatingCall->second : u8(0);
                     const bool vectorResult=floatingResult==16;
+                    const bool wideResult=wideCalls.count(index)!=0;
                     if(floatingResult!=0 && !vectorResult)calleePrototype.returnType=floatingResult==4 ? "float" : "double";
                     std::vector<std::string> shownTypes;
                     for(const auto& parameter:calleePrototype.parameters)shownTypes.push_back(localCType(parameter.type));
@@ -1792,7 +2010,12 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                                     const auto sp=reaching.at(block.id,index,stackPointer(function.arch,calleeAbi.pointerWidth));
                                     const i64 callSkew=function.arch==Arch::kX86_64 ? 8 : function.arch==Arch::kX86_32 ? 4 : 0;
                                     const auto displacement=piece.stackOffset-callSkew;
-                                    if(usableHiddenValue(sp) && !opaqueDefinition(sp)) {
+                                    // Of a call that takes the place of this function: it gets the words this one got.
+                                    const i64 low=sp<stack.values.size() && stack.values[sp].exact() ? stack.values[sp].offset+displacement : i64{-1};
+                                    const auto held=low<0 ? std::vector<size_t>{} : stackHolders(low,piece.width);
+                                    if(stackCovered(held,low,piece.width) && std::none_of(held.begin(),held.end(),[&](size_t n){return stackArguments[n].use==StackArgument::Use::kMemory;}))
+                                        value=stackBits(held,low,piece.width).first;
+                                    else if(usableHiddenValue(sp) && !opaqueDefinition(sp)) {
                                         const auto address="((uintptr_t)"+expr.value(sp)+(displacement<0 ? " - " : " + ")+std::to_string(displacement<0 ? -displacement : displacement)+")";
                                         if(function.byteOrder==ByteOrder::kBig || (piece.width!=1&&piece.width!=2&&piece.width!=4&&piece.width!=8))
                                             value=std::string(function.byteOrder==ByteOrder::kBig?"op_abi_stack_load_be(":"op_abi_stack_load(")+address+", "+std::to_string(piece.width)+")";
@@ -1882,13 +2105,38 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     // the arguments nor the result. Falling back to the target's
                     // default registers would replace the user's ABI unseen.
                     const bool unmappedAbi=calleePrototype.valid() && !calleeStatus.ok();
+                    // The callee returns nothing, and nobody here looks at what its registers hold then.
+                    if(!shown.authoritative && calleePrototype.valid() && floatingResult==0 && !wideResult && !wantsResult && noResult(calledResult(function,insn,options)))
+                        calleePrototype.returnType="void";
                     const std::string site = unmappedAbi ? "op_unmapped_abi_call("+(callee=="call"?expr.value(targetValue):callee)+")" :
-                            "((" + (vectorResult ? "__uint128_t" : calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
+                            "((" + (vectorResult ? "__uint128_t" : wideResult ? wideType : calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
                     DataTypeLayout calleeReturnLayout;
                     const bool knownReturnLayout=calleePrototype.valid()&&declaredLayout(calleePrototype.returnType,&calleeReturnLayout).ok();
                     const bool compositeReturn=calleeStatus.ok() && (calleeAbi.result.indirect || calleeAbi.result.pieces.size()>1 || (knownReturnLayout&&compositeLayout(calleeReturnLayout)));
                     std::set<SsaId> assignedResults;
-                    if(compositeReturn) {
+                    // Both registers of an integer twice as wide. The first one holds its lower half, unless words are stored big-endian.
+                    const auto assignHalves=[&](const std::string& type,const Varnode& first,const Varnode& second) {
+                        SsaId halves[2]={kNoValue,kNoValue};
+                        for(SsaId clobber:insn.clobbers)for(unsigned n=0;n<2;++n)
+                            if(clobber<function.values.size() && function.values[clobber].storage==(n==0 ? first : second) && function.values[clobber].uses!=0)halves[n]=clobber;
+                        std::string whole=site;
+                        if(halves[0]!=kNoValue && halves[1]!=kNoValue) {
+                            whole="abi_call_result_"+std::to_string(index);
+                            out<<"    "<<type<<" "<<whole<<" = "<<site<<";\n";
+                        } else if(halves[0]==kNoValue && halves[1]==kNoValue)out<<"    "<<site<<";\n";
+                        for(unsigned n=0;n<2;++n)if(halves[n]!=kNoValue) {
+                            const std::string word="(uint"+std::to_string(unsigned(first.size)*8)+"_t)";
+                            const bool lower=(n==0)==(function.byteOrder==ByteOrder::kLittle);
+                            out<<"    "<<assign(halves[n],lower ? word+whole : word+"("+whole+" >> "+std::to_string(unsigned(first.size)*8)+")")<<"\n";
+                            assignedResults.insert(halves[n]);
+                        }
+                    };
+                    const auto& resultPieces=calleeAbi.result.pieces;
+                    const bool wideDeclared=shown.authoritative && calleeStatus.ok() && !calleeAbi.result.indirect && resultPieces.size()==2 && knownReturnLayout && !calleeReturnLayout.isFloating &&
+                                            calleeReturnLayout.kind==DataTypeKind::kPrimitive && resultPieces[0].storage==result && resultPieces[1].storage==secondResult;
+                    if(wideResult || wideDeclared) {
+                        assignHalves(localCType(wideResult ? wideType : calleePrototype.returnType),result,secondResult);
+                    } else if(compositeReturn) {
                         // Evaluate the call once. A returned C struct is not a
                         // scalar raw register; preserve each ABI storage piece
                         // through an explicit bit-extraction helper.
@@ -1921,7 +2169,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         if (wantsResult) out << "    " << assign(produced, "op_undefined()") << " /* user prototype returns void */\n";
                     }
                     for (SsaId clobber : insn.clobbers) {
-                        if (assignedResults.count(clobber) || (!compositeReturn && clobber==produced) || clobber >= function.values.size()) continue;
+                        if (assignedResults.count(clobber) || (!compositeReturn && !wideResult && clobber==produced) || clobber >= function.values.size()) continue;
                         if (function.values[clobber].uses == 0) continue;
                         out << "    " << assign(clobber, "op_undefined()") << "\n";
                         destroyed.emplace(clobber, insn.address);
@@ -2102,7 +2350,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             for (unsigned slot = 0; slot < opInfo(insn.op).sources; ++slot) read(insn.use[slot]);
         }
         for (u32 index = 0; returnsValue && index < function.insns.size(); ++index)
-            if (function.insns[index].op == MintOp::kReturn) read(returnValueAt(index));
+            if (function.insns[index].op == MintOp::kReturn) {
+                read(returnValueAt(index));
+                if (ownWide) read(returnValueAt(index, true));
+            }
     }
     for (Address address : expr.renderedUndefinedValues())
         note(DecompileStatus::kPartial, "Machine value is undefined or unmodeled", address,

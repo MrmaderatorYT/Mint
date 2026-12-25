@@ -70,8 +70,8 @@ X86 = {"syntax": "", "type": "@function", "long": r".byte 0xb8\n\1: .byte 0x6a, 
 TARGETS = {
     "x86_64": (["--target=x86_64-linux-android28"], 0x9058056a, ("a_rdi", "a_rsi"),
                {**X86, "start": "movl %edi, %eax", "second": "testl %esi, %esi\n        je"}),
-    # No convention passes these registers, so they stay values from outside.
-    "x86_32": (["--target=i686-linux-android28"], 0x9058056a, ("in_ebx", "in_edx"),
+    # No compiler passes an argument in `ebx`, so it stays a value from outside.
+    "x86_32": (["--target=i686-linux-android28"], 0x9058056a, ("in_ebx", "a_edx"),
                {**X86, "start": "movl %ebx, %eax", "second": "testl %edx, %edx\n        je"}),
     "thumb": (["--target=armv7a-linux-androideabi28", "-mthumb"], 0x205, ("a_r0", "a_r1"),  # movw r0, #0x205 and movs r0, #5
               {"syntax": ".syntax unified\n.thumb", "type": "%function", "long": r".inst.n 0xf240\n\1: .inst.n 0x2005", "add": r"adds r0, #\1",

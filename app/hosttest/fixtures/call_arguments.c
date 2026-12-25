@@ -56,8 +56,9 @@ CALLEE u32 scanned(u32 a, u32 b) { return (31 - (u32)__builtin_clz(a | 1)) * 3 +
 /* Values that are stored next to each other share a vector register on the way. */
 CALLEE void store_pair(double *out, double a, double b) { out[0] = a; out[1] = b; }
 CALLEE void store_singles(float *out, float a, float b, float c, float d) { out[0] = a; out[1] = b; out[2] = c; out[3] = d; }
-/* The parameter is left where the result goes, on one way or always. Whoever reads the result shows that it was one. */
-u32 chosen = 1;
+/* The parameter is left where the result goes, on one way or always. Whoever reads the result shows that it was one.
+   Hidden, so that the code finds `chosen` without a table that only a loader fills. */
+__attribute__((visibility("hidden"))) u32 chosen = 1;
 CALLEE u32 kept(u32 a) { return chosen ? a : 7; }
 CALLEE u64 kept_wide(u64 a) { return chosen ? a : 7; }
 CALLEE unsigned char low_byte(u32 a) { return (unsigned char)a; }
