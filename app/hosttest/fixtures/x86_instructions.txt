@@ -3,12 +3,14 @@
 # name [marks] | operands | code | results
 #
 # Operands and results have 16 bytes each, behind `in` and `out`. Their kinds: b w i q are integers of 1, 2, 4 and
-# 8 bytes, f d t are numbers of 4, 8 and 10 bytes, x is a vector. `{ax}` is eax or rax, `{name}` any other label.
-# rbx is saved. Flags that an instruction leaves undefined must not reach a result.
+# 8 bytes, f d t are numbers of 4, 8 and 10 bytes. x is a vector of bytes, n one of four integers, v one of four floats
+# and u one of two doubles. `{ax}` is eax or rax, `{q}` is d or q, `{name}` any other label. `in` is {di} and `out` is
+# {si}. rbx is saved. Flags that an instruction leaves undefined must not reach a result.
 #
-# The mark 64 keeps a case out of 32-bit code. With `vague` the interpreter may give no answer, because it does not
-# know some bits that the result does not depend on. With `open` the text may say that a value is unknown. With
-# `rounding` the text has to say that it shows another rounding than the one that is set, and is not compared.
+# The mark 64 keeps a case out of 32-bit code. `bmi`, `bmi2`, `adx`, `movbe` and `cx16` name what the processor needs.
+# With `vague` the interpreter may give no answer, because it does not know some bits that the result does not depend
+# on. With `open` the text may say that a value is unknown. With `rounding` the text has to say that it shows another
+# rounding than the one that is set, and is not compared.
 
 # ---- x87: loads and stores
 fld_m32             | f   | fld dword ptr [in]; fstp tbyte ptr [out] | t
@@ -193,3 +195,466 @@ xchg_8_of_one       | i   | mov eax, dword ptr [in]; xchg al, ah; mov dword ptr 
 xchg_memory         | i i | mov eax, dword ptr [in]; mov dword ptr [out], eax; mov ecx, dword ptr [in+16]; xchg dword ptr [out], ecx; mov dword ptr [out+16], ecx | i i
 xchg_64 64          | q q | mov rax, qword ptr [in]; mov rcx, qword ptr [in+16]; xchg rax, rcx; mov qword ptr [out], rax; mov qword ptr [out+16], rcx | q q
 xchg_32_wide 64     | q q | mov rax, qword ptr [in]; mov rcx, qword ptr [in+16]; xchg eax, ecx; mov qword ptr [out], rax; mov qword ptr [out+16], rcx | q q
+
+# ---- frames
+leave               | i   | push {bp}; mov {bp}, {sp}; push {ax}; push {ax}; mov eax, dword ptr [in]; leave; mov dword ptr [out], eax | i
+leave_pops          | i   | push {bp}; mov ecx, dword ptr [in]; push {cx}; mov {bp}, {sp}; push {ax}; leave; mov eax, ebp; pop {bp}; mov dword ptr [out], eax | i
+enter               | i   | enter 16, 0; mov eax, dword ptr [in]; mov dword ptr [{bp}-8], eax; add dword ptr [{bp}-8], 5; mov eax, dword ptr [{sp}+8]; mov dword ptr [out], eax; leave | i
+enter_nothing       | i   | mov ecx, dword ptr [in]; push {cx}; enter 0, 0; mov eax, dword ptr [{bp}+{word}]; leave; pop {cx}; mov dword ptr [out], eax | i
+xlatb               | x b | mov {bx}, in; movzx eax, byte ptr [in+16]; and eax, 15; xlatb; mov dword ptr [out], eax | i
+
+# ---- flags as a word
+clc                 | i   | mov eax, dword ptr [in]; stc; clc; adc eax, 0; mov dword ptr [out], eax | i
+stc                 | i   | mov eax, dword ptr [in]; clc; stc; adc eax, 0; mov dword ptr [out], eax | i
+cmc                 | i i | mov eax, dword ptr [in]; cmp eax, dword ptr [in+16]; cmc; sbb eax, 0; mov dword ptr [out], eax | i
+lahf                | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; mov eax, 0; lahf; mov dword ptr [out], eax | i
+sahf                | b   | mov ah, byte ptr [in]; sahf; sete byte ptr [out]; setb byte ptr [out+1]; sets byte ptr [out+2]; setp byte ptr [out+3] | i
+sahf_lahf           | b   | mov ah, byte ptr [in]; sahf; mov eax, 0; lahf; mov dword ptr [out], eax | i
+compare_80387 vague | d d | fld qword ptr [in+16]; fld qword ptr [in]; fucompp; fnstsw ax; sahf; seta byte ptr [out]; setb byte ptr [out+1]; sete byte ptr [out+2]; setp byte ptr [out+3] | i
+pushf vague open    | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; pushf{q}; pop {ax}; and eax, 0xcd7; mov dword ptr [out], eax | i
+pushf_16 vague open 64 | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; .byte 0x66, 0x9c; pop ax; movzx eax, ax; and eax, 0xcd7; mov dword ptr [out], eax | i
+popf                | w   | movzx eax, word ptr [in]; and eax, 0x8d5; push {ax}; popf{q}; sete byte ptr [out]; setb byte ptr [out+1]; sets byte ptr [out+2]; setp byte ptr [out+3]; seto byte ptr [out+16] | i b
+saved_flags vague open | i i | mov eax, dword ptr [in]; cmp eax, dword ptr [in+16]; pushf{q}; add eax, 77; popf{q}; setb byte ptr [out+16]; setg byte ptr [out+17]; mov dword ptr [out], eax | i w
+
+# ---- counted jumps
+loop                | b   | movzx ecx, byte ptr [in]; and ecx, 15; inc ecx; xor eax, eax; {again}:; add eax, ecx; loop {again}; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+loop_keeps_flags    | b i | movzx ecx, byte ptr [in]; and ecx, 7; inc ecx; mov eax, dword ptr [in+16]; {again}:; add eax, eax; loop {again}; setb byte ptr [out]; sets byte ptr [out+1] | w
+loope               | x b | movzx eax, byte ptr [in+16]; mov ecx, 16; mov {dx}, in; dec {dx}; {again}:; inc {dx}; cmp byte ptr [{dx}], al; loope {again}; setb byte ptr [out+16]; mov dword ptr [out], ecx | i b
+loopne              | x b | movzx eax, byte ptr [in+16]; mov ecx, 16; mov {dx}, in; dec {dx}; {again}:; inc {dx}; cmp byte ptr [{dx}], al; loopne {again}; sete byte ptr [out+16]; mov dword ptr [out], ecx | i b
+loop_32 64          | b   | movzx ecx, byte ptr [in]; and ecx, 15; bts rcx, 40; xor eax, eax; inc ecx; bts rcx, 40; {again}:; add eax, ecx; .byte 0x67; loop {again}; mov dword ptr [out], eax; mov qword ptr [out+16], rcx | i q
+jecxz               | i   | mov ecx, dword ptr [in]; mov eax, 1; jecxz {zero}; mov eax, 2; {zero}:; mov dword ptr [out], eax | i
+jrcxz 64            | q   | mov rcx, qword ptr [in]; mov eax, 1; jrcxz {zero}; mov eax, 2; {zero}:; mov dword ptr [out], eax | i
+jecxz_wide 64       | q   | mov rcx, qword ptr [in]; bts rcx, 40; mov eax, 1; jecxz {zero}; mov eax, 2; {zero}:; mov dword ptr [out], eax | i
+
+# ---- rotates through the carry
+rcl_1               | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcl eax, 1; setb byte ptr [out+16]; seto byte ptr [out+17]; mov dword ptr [out], eax | i w
+rcr_1               | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcr eax, 1; setb byte ptr [out+16]; seto byte ptr [out+17]; mov dword ptr [out], eax | i w
+rcl_5               | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcl eax, 5; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_31              | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcr eax, 31; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcl_cl              | i i b | mov eax, dword ptr [in]; mov cl, byte ptr [in+32]; bt dword ptr [in+16], 0; rcl eax, cl; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_cl              | i i b | mov eax, dword ptr [in]; mov cl, byte ptr [in+32]; bt dword ptr [in+16], 0; rcr eax, cl; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcl_8               | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcl al, 3; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_8_all           | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcr al, 8; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_8_around        | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcr al, 9; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcl_8_more          | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcl al, 10; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcl_16              | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcl ax, 16; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_16              | i i | mov eax, dword ptr [in]; bt dword ptr [in+16], 0; rcr ax, 20; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+rcr_memory          | i i | mov eax, dword ptr [in]; mov dword ptr [out], eax; bt dword ptr [in+16], 0; rcr dword ptr [out], 1; setb byte ptr [out+16] | i b
+rcl_64 64           | q i | mov rax, qword ptr [in]; bt dword ptr [in+16], 0; rcl rax, 1; setb byte ptr [out+16]; seto byte ptr [out+17]; mov qword ptr [out], rax | q w
+rcr_64 64           | q i b | mov rax, qword ptr [in]; mov cl, byte ptr [in+32]; bt dword ptr [in+16], 0; rcr rax, cl; setb byte ptr [out+16]; mov qword ptr [out], rax | q b
+halve_two_words     | i i | mov eax, dword ptr [in]; mov edx, dword ptr [in+16]; shr edx, 1; rcr eax, 1; mov dword ptr [out], eax; mov dword ptr [out+16], edx | i i
+
+# ---- bit strings
+bt_string           | x b | movzx eax, byte ptr [in+16]; and eax, 127; bt dword ptr [in], eax; setb byte ptr [out] | b
+bt_string_back      | x b | movzx eax, byte ptr [in+16]; and eax, 63; sub eax, 64; bt dword ptr [in+8], eax; setb byte ptr [out] | b
+bt_string_16        | x b | movzx eax, byte ptr [in+16]; and eax, 127; bt word ptr [in], ax; setb byte ptr [out] | b
+bt_string_64 64     | x b | movzx eax, byte ptr [in+16]; and eax, 63; sub rax, 64; bt qword ptr [in+8], rax; setb byte ptr [out] | b
+bts_string          | x b | movups xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0; movzx eax, byte ptr [in+16]; and eax, 127; bts dword ptr [out], eax; setb byte ptr [out+16] | x b
+btr_string          | x b | movups xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0; movzx eax, byte ptr [in+16]; and eax, 127; btr dword ptr [out], eax; setb byte ptr [out+16] | x b
+btc_string          | x b | movups xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0; movzx eax, byte ptr [in+16]; and eax, 127; btc dword ptr [out], eax; setb byte ptr [out+16] | x b
+lock_bts            | x b | movups xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0; movzx eax, byte ptr [in+16]; and eax, 127; lock bts dword ptr [out], eax; setb byte ptr [out+16] | x b
+lock_btr_fixed      | i   | mov eax, dword ptr [in]; mov dword ptr [out], eax; lock btr dword ptr [out], 3; setb byte ptr [out+16] | i b
+lock_bts_fixed      | i   | mov eax, dword ptr [in]; mov dword ptr [out], eax; lock bts dword ptr [out], 0; setb byte ptr [out+16] | i b
+lock_btc_fixed      | w   | mov ax, word ptr [in]; mov word ptr [out], ax; lock btc word ptr [out], 15; setb byte ptr [out+16] | w b
+
+# ---- strings
+movsb               | x   | mov {bx}, {si}; xchg {si}, {di}; movsb; movsb; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+movsw               | x   | mov {bx}, {si}; xchg {si}, {di}; movsw; movsw; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+movsd               | x   | mov {bx}, {si}; xchg {si}, {di}; movsd; movsd; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+movsq 64            | x   | mov rbx, rsi; xchg rsi, rdi; movsq; sub rdi, rbx; mov dword ptr [rbx+16], edi | x i
+movsb_down          | x   | mov {bx}, {si}; xchg {si}, {di}; add {si}, 15; add {di}, 15; std; movsb; movsb; movsb; cld; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+rep_movsb           | x b | mov {bx}, {si}; xchg {si}, {di}; movzx ecx, byte ptr [{si}+16]; and ecx, 15; rep movsb; sub {di}, {bx}; mov dword ptr [{bx}+16], edi; mov dword ptr [{bx}+32], ecx | x i i
+rep_movsd_fixed     | x   | mov {bx}, {si}; xchg {si}, {di}; mov ecx, 4; rep movsd; sub {di}, {bx}; mov dword ptr [{bx}+16], edi; mov dword ptr [{bx}+32], ecx | x i i
+rep_movsq_fixed 64  | x   | mov rbx, rsi; xchg rsi, rdi; mov ecx, 2; rep movsq; sub rdi, rbx; mov dword ptr [rbx+16], edi; mov dword ptr [rbx+32], ecx | x i i
+rep_movsb_down      | x b | mov {bx}, {si}; xchg {si}, {di}; movzx ecx, byte ptr [{si}+16]; and ecx, 15; add {si}, 15; add {di}, 15; std; rep movsb; cld; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+rep_movsb_overlaps  | b   | mov al, byte ptr [in]; mov byte ptr [out], al; mov byte ptr [out+1], 7; mov {bx}, {si}; lea {di}, [{si}+2]; mov ecx, 14; rep movsb | x
+rep_movs_in_pieces  | x b | mov {bx}, {si}; xchg {si}, {di}; movzx edx, byte ptr [{si}+16]; and edx, 15; mov ecx, edx; shr ecx, 2; rep movsd; mov ecx, edx; and ecx, 3; rep movsb | x
+stosb               | b   | mov {bx}, {si}; mov al, byte ptr [in]; mov {di}, {si}; stosb; stosb; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | w i
+stosw               | w   | mov {bx}, {si}; mov ax, word ptr [in]; mov {di}, {si}; stosw; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | i i
+stosd               | i   | mov {bx}, {si}; mov eax, dword ptr [in]; mov {di}, {si}; stosd; stosd; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | q i
+stosq 64            | q   | mov rbx, rsi; mov rax, qword ptr [in]; mov rdi, rsi; stosq; sub rdi, rbx; mov dword ptr [rbx+16], edi | q i
+rep_stosb           | b b | mov {bx}, {si}; mov al, byte ptr [in]; movzx ecx, byte ptr [in+16]; and ecx, 15; mov {di}, {si}; rep stosb; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+rep_stosd_fixed     | i   | mov {bx}, {si}; mov eax, dword ptr [in]; mov ecx, 3; mov {di}, {si}; rep stosd; sub {di}, {bx}; mov dword ptr [{bx}+16], edi | x i
+rep_stosd_in_loop   | i b | movzx edx, byte ptr [in+16]; and edx, 3; mov eax, dword ptr [in]; {again}:; mov {di}, {si}; mov ecx, edx; rep stosd; add eax, 3; dec edx; jns {again} | x
+rep_stosd_first     | i b | movzx ecx, byte ptr [in+16]; and ecx, 3; mov eax, dword ptr [in]; mov {di}, {si}; jmp {start}; .p2align 4; {start}:; rep stosd; {behind}:; mov dword ptr [{si}+16], ecx | x i
+lodsb               | i i | mov {bx}, {si}; mov {si}, {di}; mov eax, dword ptr [{di}+16]; lodsb; mov dword ptr [{bx}], eax; sub {si}, {di}; mov dword ptr [{bx}+16], esi | i i
+lodsw               | i i | mov {bx}, {si}; mov {si}, {di}; mov eax, dword ptr [{di}+16]; lodsw; mov dword ptr [{bx}], eax; sub {si}, {di}; mov dword ptr [{bx}+16], esi | i i
+lodsd               | q   | mov {bx}, {si}; mov {si}, {di}; lodsd; mov dword ptr [{bx}], eax; lodsd; mov dword ptr [{bx}+4], eax; sub {si}, {di}; mov dword ptr [{bx}+16], esi | q i
+lodsd_wide 64       | q   | mov rbx, rsi; mov rsi, rdi; mov rax, qword ptr [rdi]; lodsd; mov qword ptr [rbx], rax | q
+lodsq 64            | q   | mov rbx, rsi; mov rsi, rdi; lodsq; mov qword ptr [rbx], rax; sub rsi, rdi; mov dword ptr [rbx+16], esi | q i
+rep_lodsb           | x b | mov {bx}, {si}; mov {si}, {di}; movzx ecx, byte ptr [{di}+16]; and ecx, 15; mov eax, 5; rep lodsb; mov dword ptr [{bx}], eax; sub {si}, {di}; mov dword ptr [{bx}+16], esi | i i
+scasb               | b b | mov al, byte ptr [in+16]; mov {bx}, {di}; scasb; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3]; sub {di}, {bx}; mov dword ptr [out+16], edi | i i
+scasw               | w w | mov ax, word ptr [in+16]; mov {bx}, {di}; scasw; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3]; sub {di}, {bx}; mov dword ptr [out+16], edi | i i
+scasd               | i i | mov eax, dword ptr [in+16]; mov {bx}, {di}; scasd; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3]; sub {di}, {bx}; mov dword ptr [out+16], edi | i i
+length_of_a_string  | x   | mov {bx}, {di}; xor eax, eax; mov ecx, 16; repne scasb; sete byte ptr [out+16]; sub {di}, {bx}; mov dword ptr [out], edi; mov dword ptr [out+32], ecx | i b i
+repne_scasb         | x b b | mov {bx}, {di}; mov al, byte ptr [in+16]; movzx ecx, byte ptr [in+32]; and ecx, 15; cmp ecx, ecx; repne scasb; sete byte ptr [out+16]; sub {di}, {bx}; mov dword ptr [out], edi; mov dword ptr [out+32], ecx | i b i
+repe_scasw          | x w | mov {bx}, {di}; mov ax, word ptr [in+16]; mov ecx, 8; repe scasw; setb byte ptr [out+16]; sub {di}, {bx}; mov dword ptr [out], edi; mov dword ptr [out+32], ecx | i b i
+cmpsb               | b b | push {si}; mov {si}, {di}; add {di}, 16; cmpsb; pop {si}; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3] | i
+cmpsw               | w w | push {si}; mov {si}, {di}; add {di}, 16; cmpsw; pop {si}; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3] | i
+cmpsd               | i i | push {si}; mov {si}, {di}; add {di}, 16; cmpsd; pop {si}; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3] | i
+cmpsq 64            | q q | push rsi; mov rsi, rdi; add rdi, 16; cmpsq; pop rsi; setb byte ptr [out]; setg byte ptr [out+1]; seto byte ptr [out+2]; setp byte ptr [out+3] | i
+repe_cmpsb          | x x | mov {bx}, {si}; mov {si}, {di}; add {di}, 16; mov ecx, 16; repe cmpsb; sete byte ptr [{bx}+16]; setb byte ptr [{bx}+17]; mov dword ptr [{bx}], ecx | i w
+repe_cmpsb_counted  | x x b | mov {bx}, {si}; mov {si}, {di}; movzx ecx, byte ptr [{di}+32]; and ecx, 15; add {di}, 16; cmp ecx, ecx; repe cmpsb; sete byte ptr [{bx}+16]; setb byte ptr [{bx}+17]; mov dword ptr [{bx}], ecx | i w
+repne_cmpsd         | x x | mov {bx}, {si}; mov {si}, {di}; add {di}, 16; mov ecx, 4; repne cmpsd; sete byte ptr [{bx}+16]; mov dword ptr [{bx}], ecx | i b
+
+# ---- BMI, MOVBE and the two carries
+andn bmi            | i i | mov ecx, dword ptr [in]; andn eax, ecx, dword ptr [in+16]; sete byte ptr [out+16]; sets byte ptr [out+17]; setb byte ptr [out+18]; seto byte ptr [out+19]; mov dword ptr [out], eax | i i
+andn_64 bmi 64      | q q | mov rcx, qword ptr [in]; andn rax, rcx, qword ptr [in+16]; mov qword ptr [out], rax | q
+blsi bmi            | i   | blsi eax, dword ptr [in]; sete byte ptr [out+16]; sets byte ptr [out+17]; setb byte ptr [out+18]; seto byte ptr [out+19]; mov dword ptr [out], eax | i i
+blsr bmi            | i   | blsr eax, dword ptr [in]; sete byte ptr [out+16]; sets byte ptr [out+17]; setb byte ptr [out+18]; seto byte ptr [out+19]; mov dword ptr [out], eax | i i
+blsr_itself bmi     | i   | mov eax, dword ptr [in]; blsr eax, eax; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+blsmsk bmi          | i   | blsmsk eax, dword ptr [in]; sets byte ptr [out+17]; setb byte ptr [out+18]; seto byte ptr [out+19]; mov dword ptr [out], eax | i i
+blsr_64 bmi 64      | q   | blsr rax, qword ptr [in]; mov qword ptr [out], rax | q
+bextr bmi           | i i | mov ecx, dword ptr [in+16]; and ecx, 0x3f3f; bextr eax, dword ptr [in], ecx; sete byte ptr [out+16]; setb byte ptr [out+17]; mov dword ptr [out], eax | i w
+bextr_all bmi       | i w | movzx ecx, word ptr [in+16]; bextr eax, dword ptr [in], ecx; mov dword ptr [out], eax | i
+bextr_fixed bmi     | i   | mov ecx, 0x504; bextr eax, dword ptr [in], ecx; mov dword ptr [out], eax | i
+bextr_64 bmi 64     | q w | movzx ecx, word ptr [in+16]; bextr rax, qword ptr [in], rcx; mov qword ptr [out], rax | q
+bzhi bmi2           | i b | movzx ecx, byte ptr [in+16]; bzhi eax, dword ptr [in], ecx; sete byte ptr [out+16]; sets byte ptr [out+17]; setb byte ptr [out+18]; mov dword ptr [out], eax | i i
+bzhi_itself bmi2    | i b | mov eax, dword ptr [in]; movzx ecx, byte ptr [in+16]; and ecx, 31; bzhi ecx, eax, ecx; mov dword ptr [out], ecx | i
+bzhi_64 bmi2 64     | q b | movzx ecx, byte ptr [in+16]; bzhi rax, qword ptr [in], rcx; mov qword ptr [out], rax | q
+mulx bmi2           | i i | mov edx, dword ptr [in]; mulx eax, ecx, dword ptr [in+16]; mov dword ptr [out], ecx; mov dword ptr [out+16], eax | i i
+mulx_one bmi2       | i i | mov edx, dword ptr [in]; mulx eax, eax, dword ptr [in+16]; mov dword ptr [out], eax | i
+mulx_into_rdx bmi2 64 | q q | mov rdx, qword ptr [in]; mulx rdx, rcx, qword ptr [in+16]; mov qword ptr [out], rcx; mov qword ptr [out+16], rdx | q q
+rorx bmi2           | i   | rorx eax, dword ptr [in], 7; rorx ecx, dword ptr [in], 32; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+sarx bmi2           | i b | movzx ecx, byte ptr [in+16]; sarx eax, dword ptr [in], ecx; mov dword ptr [out], eax | i
+shlx bmi2           | i b | movzx ecx, byte ptr [in+16]; shlx eax, dword ptr [in], ecx; mov dword ptr [out], eax | i
+shrx bmi2           | i b | movzx ecx, byte ptr [in+16]; shrx eax, dword ptr [in], ecx; mov dword ptr [out], eax | i
+shlx_64 bmi2 64     | q b | movzx ecx, byte ptr [in+16]; shlx rax, qword ptr [in], rcx; mov qword ptr [out], rax | q
+shrx_keeps_flags bmi2 | i i b | mov eax, dword ptr [in]; movzx ecx, byte ptr [in+32]; cmp eax, dword ptr [in+16]; shrx eax, eax, ecx; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+movbe_load movbe    | i   | movbe eax, dword ptr [in]; mov dword ptr [out], eax | i
+movbe_store movbe   | i   | mov eax, dword ptr [in]; movbe dword ptr [out], eax | i
+movbe_16 movbe      | i w | mov eax, dword ptr [in]; movbe ax, word ptr [in+16]; mov dword ptr [out], eax | i
+movbe_64 movbe 64   | q   | movbe rax, qword ptr [in]; mov qword ptr [out], rax | q
+adcx adx            | i i i | mov eax, dword ptr [in]; bt dword ptr [in+32], 0; adcx eax, dword ptr [in+16]; setb byte ptr [out+16]; mov dword ptr [out], eax | i b
+adox adx            | i i i | mov eax, dword ptr [in]; mov ecx, dword ptr [in+32]; and ecx, 1; add ecx, 0x7fffffff; adox eax, dword ptr [in+16]; seto byte ptr [out+16]; mov dword ptr [out], eax | i b
+adox_64 adx 64      | q q i | mov rax, qword ptr [in]; mov ecx, dword ptr [in+32]; and ecx, 1; add ecx, 0x7fffffff; adox rax, qword ptr [in+16]; seto byte ptr [out+16]; mov qword ptr [out], rax | q b
+
+# ---- a compare-and-exchange of two words
+cmpxchg8b           | q q | mov eax, dword ptr [in]; mov dword ptr [out], eax; mov edx, dword ptr [in+4]; mov dword ptr [out+4], edx; mov eax, dword ptr [in+16]; mov edx, dword ptr [in+20]; mov ebx, 5; mov ecx, 6; cmpxchg8b qword ptr [out]; sete byte ptr [out+32]; mov dword ptr [out+16], eax; mov dword ptr [out+20], edx | q q b
+lock_cmpxchg8b      | q q | mov eax, dword ptr [in]; mov dword ptr [out], eax; mov edx, dword ptr [in+4]; mov dword ptr [out+4], edx; mov eax, dword ptr [in+16]; mov edx, dword ptr [in+20]; mov ebx, 5; mov ecx, 6; lock cmpxchg8b qword ptr [out]; sete byte ptr [out+32]; mov dword ptr [out+16], eax; mov dword ptr [out+20], edx | q q b
+cmpxchg16b cx16 64  | x x | movups xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0; mov rax, qword ptr [in+16]; mov rdx, qword ptr [in+24]; mov ebx, 5; mov ecx, 6; cmpxchg16b xmmword ptr [out]; sete byte ptr [out+32]; mov qword ptr [out+16], rax; mov qword ptr [out+24], rdx | x x b
+
+# ---- packed integers
+paddb               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddw               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddd               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddq               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubb               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubw               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubd               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubq               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmullw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmullw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmulld              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmulld xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmuludq             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmuludq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmuldq              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmuldq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmulhw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmulhw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmulhuw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmulhuw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaddwd             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaddwd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpeqb             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpeqb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpeqw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpeqw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpeqd             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpeqd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpeqq             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpeqq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpgtb             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpgtb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpgtw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpgtw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpgtd             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpgtd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pcmpgtq             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pcmpgtq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminub              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminub xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminuw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminuw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminud              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminud xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminsb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminsb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminsw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pminsd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pminsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxub              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxub xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxuw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxuw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxud              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxud xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxsb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxsb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxsw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaxsd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaxsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddsb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddsb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddsw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubsb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubsb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubsw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddusb             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddusb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddusw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; paddusw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubusb             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubusb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psubusw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psubusw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pavgb               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pavgb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pavgw               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pavgw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psadbw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psadbw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+packsswb            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; packsswb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+packssdw            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; packssdw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+packuswb            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; packuswb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+packusdw            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; packusdw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpcklbw           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpcklbw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpckhbw           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpckhbw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpcklwd           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpcklwd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpckhwd           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpckhwd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpckldq           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpckldq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpckhdq           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpckhdq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpcklqdq          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpcklqdq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+punpckhqdq          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; punpckhqdq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phaddw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phaddw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phaddd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phaddd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phaddsw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phaddsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phsubw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phsubw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phsubd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phsubd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+phsubsw             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; phsubsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmaddubsw           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmaddubsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmulhrsw            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pmulhrsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psignb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psignb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psignw              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psignw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psignd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; psignd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pshufb              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pshufb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pabsb               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pabsb xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pabsw               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pabsw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pabsd               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pabsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pand                | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pand xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+por                 | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; por xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pxor                | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pxor xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pandn               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pandn xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+paddsw_memory       | x x   | movaps xmm0, xmmword ptr [in]; paddsw xmm0, xmmword ptr [in+16]; movaps xmmword ptr [out], xmm0 | x
+psubsb_itself       | x     | movups xmm0, xmmword ptr [in]; psubsb xmm0, xmm0; movups xmmword ptr [out], xmm0 | x
+
+# ---- packed integers: shifts
+psllw_1             | x     | movups xmm0, xmmword ptr [in]; psllw xmm0, 1; movups xmmword ptr [out], xmm0 | x
+psllw_15            | x     | movups xmm0, xmmword ptr [in]; psllw xmm0, 15; movups xmmword ptr [out], xmm0 | x
+psllw_16            | x     | movups xmm0, xmmword ptr [in]; psllw xmm0, 16; movups xmmword ptr [out], xmm0 | x
+psllw_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psllw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pslld_3             | x     | movups xmm0, xmmword ptr [in]; pslld xmm0, 3; movups xmmword ptr [out], xmm0 | x
+pslld_31            | x     | movups xmm0, xmmword ptr [in]; pslld xmm0, 31; movups xmmword ptr [out], xmm0 | x
+pslld_32            | x     | movups xmm0, xmmword ptr [in]; pslld xmm0, 32; movups xmmword ptr [out], xmm0 | x
+pslld_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; pslld xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psllq_5             | x     | movups xmm0, xmmword ptr [in]; psllq xmm0, 5; movups xmmword ptr [out], xmm0 | x
+psllq_63            | x     | movups xmm0, xmmword ptr [in]; psllq xmm0, 63; movups xmmword ptr [out], xmm0 | x
+psllq_64            | x     | movups xmm0, xmmword ptr [in]; psllq xmm0, 64; movups xmmword ptr [out], xmm0 | x
+psllq_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psllq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psrlw_1             | x     | movups xmm0, xmmword ptr [in]; psrlw xmm0, 1; movups xmmword ptr [out], xmm0 | x
+psrlw_15            | x     | movups xmm0, xmmword ptr [in]; psrlw xmm0, 15; movups xmmword ptr [out], xmm0 | x
+psrlw_16            | x     | movups xmm0, xmmword ptr [in]; psrlw xmm0, 16; movups xmmword ptr [out], xmm0 | x
+psrlw_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psrlw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psrld_3             | x     | movups xmm0, xmmword ptr [in]; psrld xmm0, 3; movups xmmword ptr [out], xmm0 | x
+psrld_31            | x     | movups xmm0, xmmword ptr [in]; psrld xmm0, 31; movups xmmword ptr [out], xmm0 | x
+psrld_32            | x     | movups xmm0, xmmword ptr [in]; psrld xmm0, 32; movups xmmword ptr [out], xmm0 | x
+psrld_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psrld xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psrlq_5             | x     | movups xmm0, xmmword ptr [in]; psrlq xmm0, 5; movups xmmword ptr [out], xmm0 | x
+psrlq_63            | x     | movups xmm0, xmmword ptr [in]; psrlq xmm0, 63; movups xmmword ptr [out], xmm0 | x
+psrlq_64            | x     | movups xmm0, xmmword ptr [in]; psrlq xmm0, 64; movups xmmword ptr [out], xmm0 | x
+psrlq_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psrlq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psraw_1             | x     | movups xmm0, xmmword ptr [in]; psraw xmm0, 1; movups xmmword ptr [out], xmm0 | x
+psraw_15            | x     | movups xmm0, xmmword ptr [in]; psraw xmm0, 15; movups xmmword ptr [out], xmm0 | x
+psraw_16            | x     | movups xmm0, xmmword ptr [in]; psraw xmm0, 16; movups xmmword ptr [out], xmm0 | x
+psraw_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psraw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+psrad_3             | x     | movups xmm0, xmmword ptr [in]; psrad xmm0, 3; movups xmmword ptr [out], xmm0 | x
+psrad_31            | x     | movups xmm0, xmmword ptr [in]; psrad xmm0, 31; movups xmmword ptr [out], xmm0 | x
+psrad_32            | x     | movups xmm0, xmmword ptr [in]; psrad xmm0, 32; movups xmmword ptr [out], xmm0 | x
+psrad_count         | x q   | movups xmm0, xmmword ptr [in]; movq xmm1, qword ptr [in+16]; psrad xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pslldq_1            | x     | movups xmm0, xmmword ptr [in]; pslldq xmm0, 1; movups xmmword ptr [out], xmm0 | x
+pslldq_7            | x     | movups xmm0, xmmword ptr [in]; pslldq xmm0, 7; movups xmmword ptr [out], xmm0 | x
+pslldq_16           | x     | movups xmm0, xmmword ptr [in]; pslldq xmm0, 16; movups xmmword ptr [out], xmm0 | x
+psrldq_1            | x     | movups xmm0, xmmword ptr [in]; psrldq xmm0, 1; movups xmmword ptr [out], xmm0 | x
+psrldq_9            | x     | movups xmm0, xmmword ptr [in]; psrldq xmm0, 9; movups xmmword ptr [out], xmm0 | x
+psrldq_16           | x     | movups xmm0, xmmword ptr [in]; psrldq xmm0, 16; movups xmmword ptr [out], xmm0 | x
+
+# ---- packed integers: lanes
+pshufd_1b           | x     | movups xmm1, xmmword ptr [in]; pshufd xmm0, xmm1, 27; movups xmmword ptr [out], xmm0 | x
+pshufd_e4           | x     | movups xmm1, xmmword ptr [in]; pshufd xmm0, xmm1, 228; movups xmmword ptr [out], xmm0 | x
+pshufd_72           | x     | movups xmm1, xmmword ptr [in]; pshufd xmm0, xmm1, 114; movups xmmword ptr [out], xmm0 | x
+pshuflw_1b          | x     | movups xmm1, xmmword ptr [in]; pshuflw xmm0, xmm1, 27; movups xmmword ptr [out], xmm0 | x
+pshuflw_93          | x     | movups xmm1, xmmword ptr [in]; pshuflw xmm0, xmm1, 147; movups xmmword ptr [out], xmm0 | x
+pshufhw_1b          | x     | movups xmm1, xmmword ptr [in]; pshufhw xmm0, xmm1, 27; movups xmmword ptr [out], xmm0 | x
+pshufhw_93          | x     | movups xmm1, xmmword ptr [in]; pshufhw xmm0, xmm1, 147; movups xmmword ptr [out], xmm0 | x
+palignr_03          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; palignr xmm0, xmm1, 3; movups xmmword ptr [out], xmm0 | x
+palignr_10          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; palignr xmm0, xmm1, 16; movups xmmword ptr [out], xmm0 | x
+palignr_15          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; palignr xmm0, xmm1, 21; movups xmmword ptr [out], xmm0 | x
+palignr_20          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; palignr xmm0, xmm1, 32; movups xmmword ptr [out], xmm0 | x
+pblendw_5a          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pblendw xmm0, xmm1, 90; movups xmmword ptr [out], xmm0 | x
+pblendw_f0          | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; pblendw xmm0, xmm1, 240; movups xmmword ptr [out], xmm0 | x
+pmovsxbw            | x     | movups xmm1, xmmword ptr [in]; pmovsxbw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovsxbd            | x     | movups xmm1, xmmword ptr [in]; pmovsxbd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovsxbq            | x     | movups xmm1, xmmword ptr [in]; pmovsxbq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovsxwd            | x     | movups xmm1, xmmword ptr [in]; pmovsxwd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovsxwq            | x     | movups xmm1, xmmword ptr [in]; pmovsxwq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovsxdq            | x     | movups xmm1, xmmword ptr [in]; pmovsxdq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxbw            | x     | movups xmm1, xmmword ptr [in]; pmovzxbw xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxbd            | x     | movups xmm1, xmmword ptr [in]; pmovzxbd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxbq            | x     | movups xmm1, xmmword ptr [in]; pmovzxbq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxwd            | x     | movups xmm1, xmmword ptr [in]; pmovzxwd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxwq            | x     | movups xmm1, xmmword ptr [in]; pmovzxwq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pmovzxdq            | x     | movups xmm1, xmmword ptr [in]; pmovzxdq xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+pinsrb              | x i   | movups xmm0, xmmword ptr [in]; mov eax, dword ptr [in+16]; pinsrb xmm0, eax, 11; movups xmmword ptr [out], xmm0 | x
+pinsrw              | x i   | movups xmm0, xmmword ptr [in]; mov eax, dword ptr [in+16]; pinsrw xmm0, eax, 5; movups xmmword ptr [out], xmm0 | x
+pinsrd              | x i   | movups xmm0, xmmword ptr [in]; mov eax, dword ptr [in+16]; pinsrd xmm0, eax, 2; movups xmmword ptr [out], xmm0 | x
+pinsrq 64           | x q   | movups xmm0, xmmword ptr [in]; mov rax, qword ptr [in+16]; pinsrq xmm0, rax, 1; movups xmmword ptr [out], xmm0 | x
+pextrb              | x     | movups xmm0, xmmword ptr [in]; pextrb eax, xmm0, 13; mov dword ptr [out], eax | i
+pextrw              | x     | movups xmm0, xmmword ptr [in]; pextrw eax, xmm0, 6; mov dword ptr [out], eax | i
+pextrd              | x     | movups xmm0, xmmword ptr [in]; pextrd eax, xmm0, 3; mov dword ptr [out], eax | i
+pextrq 64           | x     | movups xmm0, xmmword ptr [in]; pextrq rax, xmm0, 1; mov qword ptr [out], rax | q
+pmovmskb            | x     | movups xmm0, xmmword ptr [in]; pmovmskb eax, xmm0; mov dword ptr [out], eax | i
+movmskps            | x     | movups xmm0, xmmword ptr [in]; movmskps eax, xmm0; mov dword ptr [out], eax | i
+movmskpd            | x     | movups xmm0, xmmword ptr [in]; movmskpd eax, xmm0; mov dword ptr [out], eax | i
+ptest               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; ptest xmm0, xmm1; setz byte ptr [out]; setc byte ptr [out+16] | b b
+pblendvb            | x x x | movups xmm0, xmmword ptr [in+32]; movups xmm1, xmmword ptr [in]; movups xmm2, xmmword ptr [in+16]; pblendvb xmm1, xmm2, xmm0; movups xmmword ptr [out], xmm1 | x
+blendvps            | x x x | movups xmm0, xmmword ptr [in+32]; movups xmm1, xmmword ptr [in]; movups xmm2, xmmword ptr [in+16]; blendvps xmm1, xmm2, xmm0; movups xmmword ptr [out], xmm1 | x
+blendvpd            | x x x | movups xmm0, xmmword ptr [in+32]; movups xmm1, xmmword ptr [in]; movups xmm2, xmmword ptr [in+16]; blendvpd xmm1, xmm2, xmm0; movups xmmword ptr [out], xmm1 | x
+
+# ---- packed numbers
+addps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+subps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; subps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+mulps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; mulps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+divps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; divps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+minps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; minps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+maxps               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; maxps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+haddps              | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; haddps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+hsubps              | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; hsubps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+addsubps            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addsubps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+addpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+subpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; subpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+mulpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; mulpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+divpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; divpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+minpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; minpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+maxpd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; maxpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+haddpd              | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; haddpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+hsubpd              | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; hsubpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+addsubpd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addsubpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+sqrtps              | v     | movups xmm1, xmmword ptr [in]; sqrtps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+roundps_0           | v     | movups xmm1, xmmword ptr [in]; roundps xmm0, xmm1, 0; movups xmmword ptr [out], xmm0 | v
+roundps_1           | v     | movups xmm1, xmmword ptr [in]; roundps xmm0, xmm1, 1; movups xmmword ptr [out], xmm0 | v
+roundps_2           | v     | movups xmm1, xmmword ptr [in]; roundps xmm0, xmm1, 2; movups xmmword ptr [out], xmm0 | v
+roundps_3           | v     | movups xmm1, xmmword ptr [in]; roundps xmm0, xmm1, 3; movups xmmword ptr [out], xmm0 | v
+cmpeqps             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpeqps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpltps             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpltps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpleps             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpleps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpunordps          | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpunordps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpneqps            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpneqps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnltps            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnltps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnleps            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnleps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpordps            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpordps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+andps               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; andps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+andnps              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; andnps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+orps                | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; orps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+xorps               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; xorps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+sqrtpd              | u     | movups xmm1, xmmword ptr [in]; sqrtpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+roundpd_0           | u     | movups xmm1, xmmword ptr [in]; roundpd xmm0, xmm1, 0; movups xmmword ptr [out], xmm0 | u
+roundpd_1           | u     | movups xmm1, xmmword ptr [in]; roundpd xmm0, xmm1, 1; movups xmmword ptr [out], xmm0 | u
+roundpd_2           | u     | movups xmm1, xmmword ptr [in]; roundpd xmm0, xmm1, 2; movups xmmword ptr [out], xmm0 | u
+roundpd_3           | u     | movups xmm1, xmmword ptr [in]; roundpd xmm0, xmm1, 3; movups xmmword ptr [out], xmm0 | u
+cmpeqpd             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpeqpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpltpd             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpltpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmplepd             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmplepd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpunordpd          | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpunordpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpneqpd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpneqpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnltpd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnltpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnlepd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnlepd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpordpd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpordpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+andpd               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; andpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+andnpd              | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; andnpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+orpd                | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; orpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+xorpd               | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; xorpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+dpps_ff             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dpps xmm0, xmm1, 255; movups xmmword ptr [out], xmm0 | v
+dpps_71             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dpps xmm0, xmm1, 113; movups xmmword ptr [out], xmm0 | v
+dpps_b8             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dpps xmm0, xmm1, 184; movups xmmword ptr [out], xmm0 | v
+dpps_0f             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dpps xmm0, xmm1, 15; movups xmmword ptr [out], xmm0 | v
+dppd_33             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dppd xmm0, xmm1, 51; movups xmmword ptr [out], xmm0 | u
+dppd_21             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dppd xmm0, xmm1, 33; movups xmmword ptr [out], xmm0 | u
+dppd_12             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; dppd xmm0, xmm1, 18; movups xmmword ptr [out], xmm0 | u
+shufps_1b           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; shufps xmm0, xmm1, 27; movups xmmword ptr [out], xmm0 | x
+shufps_e4           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; shufps xmm0, xmm1, 228; movups xmmword ptr [out], xmm0 | x
+shufpd_01           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; shufpd xmm0, xmm1, 1; movups xmmword ptr [out], xmm0 | x
+shufpd_02           | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; shufpd xmm0, xmm1, 2; movups xmmword ptr [out], xmm0 | x
+insertps_00         | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; insertps xmm0, xmm1, 0; movups xmmword ptr [out], xmm0 | x
+insertps_90         | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; insertps xmm0, xmm1, 144; movups xmmword ptr [out], xmm0 | x
+insertps_6a         | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; insertps xmm0, xmm1, 106; movups xmmword ptr [out], xmm0 | x
+insertps_ff         | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; insertps xmm0, xmm1, 255; movups xmmword ptr [out], xmm0 | x
+insertps_memory     | x i   | movups xmm0, xmmword ptr [in]; insertps xmm0, dword ptr [in+16], 0xe1; movups xmmword ptr [out], xmm0 | x
+blendps             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; blendps xmm0, xmm1, 5; movups xmmword ptr [out], xmm0 | x
+blendpd             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; blendpd xmm0, xmm1, 2; movups xmmword ptr [out], xmm0 | x
+unpcklps            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; unpcklps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+unpckhps            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; unpckhps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+unpcklpd            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; unpcklpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+unpckhpd            | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; unpckhpd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movhlps             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; movhlps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movlhps             | x x   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; movlhps xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movddup             | x     | movups xmm1, xmmword ptr [in]; movddup xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movshdup            | x     | movups xmm1, xmmword ptr [in]; movshdup xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movsldup            | x     | movups xmm1, xmmword ptr [in]; movsldup xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+movhps              | x q   | movups xmm0, xmmword ptr [in]; movhps xmm0, qword ptr [in+16]; movups xmmword ptr [out], xmm0 | x
+movlpd              | x q   | movups xmm0, xmmword ptr [in]; movlpd xmm0, qword ptr [in+16]; movups xmmword ptr [out], xmm0 | x
+cvtps2dq            | v     | movups xmm1, xmmword ptr [in]; cvtps2dq xmm0, xmm1; movups xmmword ptr [out], xmm0 | n
+cvttps2dq           | v     | movups xmm1, xmmword ptr [in]; cvttps2dq xmm0, xmm1; movups xmmword ptr [out], xmm0 | n
+cvtpd2dq            | u     | movups xmm1, xmmword ptr [in]; cvtpd2dq xmm0, xmm1; movups xmmword ptr [out], xmm0 | n
+cvttpd2dq           | u     | movups xmm1, xmmword ptr [in]; cvttpd2dq xmm0, xmm1; movups xmmword ptr [out], xmm0 | n
+cvtdq2ps            | x     | movups xmm1, xmmword ptr [in]; cvtdq2ps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+cvtdq2pd            | x     | movups xmm1, xmmword ptr [in]; cvtdq2pd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+cvtps2pd            | v     | movups xmm1, xmmword ptr [in]; cvtps2pd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+cvtpd2ps            | u     | movups xmm1, xmmword ptr [in]; cvtpd2ps xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+
+# ---- one number in a vector register
+addss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+subss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; subss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+mulss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; mulss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+divss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; divss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+minss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; minss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+maxss               | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; maxss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+addsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; addsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+subsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; subsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+mulsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; mulsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+divsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; divsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+minsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; minsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+maxsd               | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; maxsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+sqrtss              | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; sqrtss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+sqrtsd              | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; sqrtsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+roundss             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; roundss xmm0, xmm1, 1; movups xmmword ptr [out], xmm0 | v
+roundsd             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; roundsd xmm0, xmm1, 1; movups xmmword ptr [out], xmm0 | u
+cmpltss             | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpltss xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpltsd             | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpltsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpunordss          | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpunordss xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpunordsd          | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpunordsd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnless            | v v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnless xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cmpnlesd            | u u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cmpnlesd xmm0, xmm1; movups xmmword ptr [out], xmm0 | x
+cvtss2sd            | u v   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cvtss2sd xmm0, xmm1; movups xmmword ptr [out], xmm0 | u
+cvtsd2ss            | v u   | movups xmm0, xmmword ptr [in]; movups xmm1, xmmword ptr [in+16]; cvtsd2ss xmm0, xmm1; movups xmmword ptr [out], xmm0 | v
+cvtss2si            | f     | cvtss2si eax, dword ptr [in]; mov dword ptr [out], eax | i
+cvtss2si_64 64      | f     | cvtss2si rax, dword ptr [in]; mov qword ptr [out], rax | q
+cvttss2si           | f     | cvttss2si eax, dword ptr [in]; mov dword ptr [out], eax | i
+cvttss2si_64 64     | f     | cvttss2si rax, dword ptr [in]; mov qword ptr [out], rax | q
+cvtsd2si            | d     | cvtsd2si eax, qword ptr [in]; mov dword ptr [out], eax | i
+cvtsd2si_64 64      | d     | cvtsd2si rax, qword ptr [in]; mov qword ptr [out], rax | q
+cvttsd2si           | d     | cvttsd2si eax, qword ptr [in]; mov dword ptr [out], eax | i
+cvttsd2si_64 64     | d     | cvttsd2si rax, qword ptr [in]; mov qword ptr [out], rax | q
+cvtsi2ss            | v i   | movups xmm0, xmmword ptr [in]; cvtsi2ss xmm0, dword ptr [in+16]; movups xmmword ptr [out], xmm0 | v
+cvtsi2ss_64 64      | v q   | movups xmm0, xmmword ptr [in]; cvtsi2ss xmm0, qword ptr [in+16]; movups xmmword ptr [out], xmm0 | v
+cvtsi2sd            | u i   | movups xmm0, xmmword ptr [in]; cvtsi2sd xmm0, dword ptr [in+16]; movups xmmword ptr [out], xmm0 | u
+cvtsi2sd_64 64      | u q   | movups xmm0, xmmword ptr [in]; cvtsi2sd xmm0, qword ptr [in+16]; movups xmmword ptr [out], xmm0 | u
+ucomiss             | f f   | movss xmm0, dword ptr [in]; ucomiss xmm0, dword ptr [in+16]; seta byte ptr [out]; setb byte ptr [out+1]; sete byte ptr [out+2]; setp byte ptr [out+3] | i
+comisd              | d d   | movsd xmm0, qword ptr [in]; comisd xmm0, qword ptr [in+16]; seta byte ptr [out]; setb byte ptr [out+1]; sete byte ptr [out+2]; setp byte ptr [out+3] | i
+extractps           | x     | movups xmm0, xmmword ptr [in]; extractps dword ptr [out], xmm0, 2 | i
+
+# ---- moves with a hint for the cache
+movntps             | x     | movups xmm0, xmmword ptr [in]; movntps xmmword ptr [out], xmm0 | x
+movntpd             | x     | movups xmm0, xmmword ptr [in]; movntpd xmmword ptr [out], xmm0 | x
+movntdq             | x     | movups xmm0, xmmword ptr [in]; movntdq xmmword ptr [out], xmm0 | x
+movntdqa            | x     | movntdqa xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0 | x
+lddqu               | x     | lddqu xmm0, xmmword ptr [in]; movups xmmword ptr [out], xmm0 | x
+movnti              | i     | mov eax, dword ptr [in]; movnti dword ptr [out], eax | i
+movnti_64 64        | q     | mov rax, qword ptr [in]; movnti qword ptr [out], rax | q
+prefetchnta         | i     | mov eax, dword ptr [in]; prefetchnta byte ptr [in+16]; mov dword ptr [out], eax | i
+prefetcht0          | i     | mov eax, dword ptr [in]; prefetcht0 byte ptr [in+16]; mov dword ptr [out], eax | i
+prefetcht1          | i     | mov eax, dword ptr [in]; prefetcht1 byte ptr [in+16]; mov dword ptr [out], eax | i
+prefetcht2          | i     | mov eax, dword ptr [in]; prefetcht2 byte ptr [in+16]; mov dword ptr [out], eax | i
+prefetchw           | i     | mov eax, dword ptr [in]; prefetchw byte ptr [in+16]; mov dword ptr [out], eax | i
+
+# ---- double shifts
+shld_16_0           | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shld ax, cx, 0; mov word ptr [out], ax | w
+shld_16_5           | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shld ax, cx, 5; mov word ptr [out], ax | w
+shld_16_15          | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shld ax, cx, 15; mov word ptr [out], ax | w
+shrd_16_0           | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shrd ax, cx, 0; mov word ptr [out], ax | w
+shrd_16_5           | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shrd ax, cx, 5; mov word ptr [out], ax | w
+shrd_16_15          | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shrd ax, cx, 15; mov word ptr [out], ax | w
+shld_16_carry       | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shld ax, cx, 3; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2] | i
+shld_16_flags_1     | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shld ax, cx, 1; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2]; seto byte ptr [out+3] | i
+shrd_16_flags_1     | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shrd ax, cx, 1; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2]; seto byte ptr [out+3] | i
+shrd_16_flags_7     | w w   | mov ax, word ptr [in]; mov cx, word ptr [in+16]; shrd ax, cx, 7; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2] | i
+shld_flags          | i i b | mov eax, dword ptr [in]; mov edx, dword ptr [in+16]; mov cl, byte ptr [in+32]; cmp eax, edx; shld eax, edx, cl; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2]; mov dword ptr [out+16], eax | i i
+shld_1_flags        | i i   | mov eax, dword ptr [in]; mov edx, dword ptr [in+16]; shld eax, edx, 1; setc byte ptr [out]; seto byte ptr [out+1]; mov dword ptr [out+16], eax | i i
+shrd_flags          | i i b | mov eax, dword ptr [in]; mov edx, dword ptr [in+16]; mov cl, byte ptr [in+32]; cmp eax, edx; shrd eax, edx, cl; setc byte ptr [out]; sets byte ptr [out+1]; setz byte ptr [out+2]; mov dword ptr [out+16], eax | i i
+shrd_1_flags        | i i   | mov eax, dword ptr [in]; mov edx, dword ptr [in+16]; shrd eax, edx, 1; setc byte ptr [out]; seto byte ptr [out+1]; mov dword ptr [out+16], eax | i i

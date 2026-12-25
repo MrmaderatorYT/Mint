@@ -14,7 +14,7 @@ ONE, TWO = "uint32_t(uint32_t a)", "uint32_t(uint32_t a, uint32_t b)"
 PROTOTYPES = {
     "callee_two": TWO, "fill_bytes": "void(uint8_t* p, uint32_t seed)", "guarded_buffer": ONE, "checked_divide": TWO,
     "always_aborts": "void(uint32_t code)", "calls_aborting": ONE, "globals": ONE, "tail_after_frame": TWO,
-    "callee_near": TWO, "tail_condition": TWO, "frame_still_open": TWO, "link_replaced": TWO,
+    "callee_near": TWO, "tail_condition": TWO, "frame_still_open": TWO, "link_replaced": TWO, "mixed_target": TWO,
 }
 REMOVING = {"removes_two": "@stdcall32 " + TWO, "removes_by_jump": "@stdcall32 " + TWO, "around_removed": TWO}
 # Without a frame pointer the locals are found through the stack pointer, which the calls move.
@@ -53,12 +53,13 @@ def measure(arch, level, directory):
     output = run(TOOL, binary, "--project", directory / f"{stem}.mint", "--script", script)
     reports = dict(zip(order, re.split(r"(?m)^(?=/\* Decompilation status: )", output)[1:]))
     # ARM has no divide instruction at this baseline: the helper it calls has no prototype here.
-    unfinished = ("frame_still_open", "link_replaced", *(["checked_divide"] if arch in ("arm", "thumb") else []))
+    unfinished = ("frame_still_open", "link_replaced", "mixed_target", *(["checked_divide"] if arch in ("arm", "thumb") else []))
     for name in order:
         expected = "partial" if name in unfinished else "complete"
         check(reports[name].startswith(f"/* Decompilation status: {expected} */"), f"{stem} {name}: not {expected}", reports[name])
     for name in ("frame_still_open", "link_replaced"):
         check(LEAVES in reports[name] and "return callee" not in reports[name], f"{stem} {name}: an open frame was accepted", reports[name])
+    check("Indirect call target unproven" in reports["mixed_target"], f"{stem} mixed_target: the unknown target is not named", reports["mixed_target"])
     for name, callee in (("guarded_buffer", "__stack_chk_fail"), ("checked_divide", "abort"), ("calls_aborting", "always_aborts")):
         check(re.search(rf"{callee}\w*\)?\(.*\);\n\s*__builtin_unreachable\(\); /\* the callee does not return \*/", reports[name]),
               f"{stem} {name}: the call to {callee} does not end its path", reports[name])

@@ -75,7 +75,10 @@ void scalarFloating(){
     const auto movss=lift(Arch::kX86_64,{0xf3,0x0f,0x10,0x07,0xc3},"SSE MOVSS memory zeroes high lanes");
     InterpState move(Arch::kX86_64);move.setRegister(x86::kRdi,0x3000,8);move.setRegisterWide(x86::kXmm0,~u64{0},~u64{0});move.memory().write(0x3000,InterpValue::concrete(raw(2.0f),4),4);execute(movss,move);
     expect(same(move.registerValue(x86::kXmm0,16),raw(2.0f),0),"MOVSS memory zeros bits127:32");
-    lift(Arch::kX86_64,{0xa5,0xc3},"string MOVSD never confused with SSE MOVSD",1);
+    const auto string=lift(Arch::kX86_64,{0xa5,0xc3},"string MOVSD never confused with SSE MOVSD");
+    InterpState moved(Arch::kX86_64);moved.setRegister(x86::kRsi,0x3000,8);moved.setRegister(x86::kRdi,0x4000,8);moved.setRegisterWide(x86::kXmm0,1,2);
+    moved.memory().write(0x3000,InterpValue::concrete(0x1122334455667788,8),8);moved.memory().write(0x4000,InterpValue::concrete(0,8),8);execute(string,moved);
+    expect(same(moved.memory().read(0x4000,8),0x55667788)&&same(moved.registerValue(x86::kRsi,8),0x3004)&&same(moved.registerValue(x86::kRdi,8),0x4004)&&same(moved.registerValue(x86::kXmm0,16),1,2),"string MOVSD moves four bytes and no vector register");
 }
 
 void simd(){
@@ -204,7 +207,17 @@ void x86AtomicOrder(){
     InterpOptions past;past.executeIntrinsics=true;InterpResult pastResult;expect(executeIr(adc,&carry,past,&pastResult).ok()&&pastResult.returned,"execute past the admitted intrinsic");
     expect(carry.memory().read(0x3000,8).isUnknown(),"unsupported LOCK memory effect is not silently resolved");
     expect(carry.registerValue(x86::kFlagCf,1).isUnknown()&&carry.registerValue(x86::kFlagAf,1).isUnknown(),"unsupported LOCK flags are unknown, not stale");
-    const auto wide=lift(Arch::kX86_64,{0xf0,0x0f,0xc7,0x0f,0xc3},"LOCK CMPXCHG8B [rdi] keeps a barrier",1);
+    // Two words of 32 bits are one atomic operation of 8 bytes. In 64-bit code the pair keeps its upper halves when it matches.
+    const auto eight=lift(Arch::kX86_64,{0xf0,0x0f,0xc7,0x0f,0xc3},"LOCK CMPXCHG8B [rdi]");
+    expect(countOp(eight,MintOp::kAtomicCompareExchange)==1&&atomicWidth(eight,MintOp::kAtomicCompareExchange)==8,"LOCK CMPXCHG8B is one atomic operation of 8 bytes");
+    for(const bool match:{true,false}){
+        InterpState two(Arch::kX86_64);two.setRegister(x86::kRdi,0x3000,8);two.setRegister(x86::kRax,0xaaaaaaaa00000004,8);two.setRegister(x86::kRdx,0xbbbbbbbb00000005,8);
+        two.setRegister(x86::kRbx,6,8);two.setRegister(x86::kRcx,7,8);const u64 there=match?0x500000004:0x900000008;two.memory().write(0x3000,InterpValue::concrete(there,8),8);execute(eight,two);
+        expect(same(two.memory().read(0x3000,8),match?0x700000006:there)&&same(two.registerValue(x86::kFlagZf,1),match),"LOCK CMPXCHG8B writes only when both words match");
+        expect(same(two.registerValue(x86::kRax,8),match?0xaaaaaaaa00000004:8)&&same(two.registerValue(x86::kRdx,8),match?0xbbbbbbbb00000005:9),"LOCK CMPXCHG8B loads the pair only when it differs");
+    }
+    // No atomic operation has 16 bytes.
+    const auto wide=lift(Arch::kX86_64,{0xf0,0x48,0x0f,0xc7,0x0f,0xc3},"LOCK CMPXCHG16B [rdi] keeps a barrier",1);
     InterpState pair(Arch::kX86_64);pair.setRegister(x86::kRdi,0x3000,8);pair.setRegister(x86::kRax,4,8);pair.setRegister(x86::kRdx,5,8);
     pair.memory().write(0x3000,InterpValue::concrete(4,8),8);
     InterpOptions widePast;widePast.executeIntrinsics=true;InterpResult wideResult;expect(executeIr(wide,&pair,widePast,&wideResult).ok()&&wideResult.returned,"execute past the admitted wide intrinsic");

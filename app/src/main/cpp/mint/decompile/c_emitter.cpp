@@ -630,9 +630,10 @@ static bool ownsStackArguments(const SsaFunction& function, const StackAnalysis&
         if (stack.values[id].exact()) return stack.values[id].offset < 0;
         return memory.roundedStack != kNoValue && memory.values[id].exact() && memory.values[id].base == memory.roundedStack;
     };
+    const std::set<u32> restoring = storesOfOldStack(function);
     for (const SsaInsn& insn : function.insns) {
         // What a pure operation makes of an address is one that may be a stack address too.
-        if (insn.dead || isPure(insn.op) || insn.op == MintOp::kCondBranch) continue;
+        if (insn.dead || isPure(insn.op) || insn.op == MintOp::kCondBranch || restoring.count(static_cast<u32>(&insn - function.insns.data())) != 0) continue;
         if (insn.op == MintOp::kIntrinsic) return false;
         const bool access = insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad || insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
         for (unsigned slot = 0; slot < opInfo(insn.op).sources; ++slot) {

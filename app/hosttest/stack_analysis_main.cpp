@@ -225,9 +225,48 @@ void nameCollision(Arch arch) {
     const std::string c = emitC(function, structureControlFlow(function), options);
     require(c.find("uint64_t mint_stack_m8_8_;") != std::string::npos, "generated slot does not collide with user parameter");
 }
+/// The frame of GCC around an aligned stack pointer keeps the address of the first argument, and the end of the function
+/// finds the stack pointer with it. Any other use of what is read back means that the address counts.
+enum class Kept { kRestored, kOtherAddress, kArgumentRead, kStoredAgain, kPartRead, kShiftedRead, kPassed, kJoined, kNeverRead, kNotAligned };
+size_t keptAddress(Arch arch, Kept way) {
+    Fixture f(arch, way == Kept::kJoined ? 3 : 1);
+    f.block(0);
+    const Varnode address = f.address(way == Kept::kOtherAddress ? 16 : 8);
+    Varnode frame = f.temporary();
+    if (way == Kept::kNotAligned) frame = f.address(-64); else f.add(MintOp::kAnd, frame, f.sp(), Varnode::constant(~u64{31}, 8));
+    f.add(MintOp::kStore, Varnode::invalid(), f.address(-24, frame), address);
+    if (way == Kept::kNeverRead) { f.ret(f.load(f.address(-32, frame))); return storesOfOldStack(f.ssa()).size(); }
+    if (way == Kept::kPartRead) { f.ret(f.load(f.address(-24, frame), 4)); return storesOfOldStack(f.ssa()).size(); }
+    if (way == Kept::kShiftedRead) { f.ret(f.load(f.address(-20, frame))); return storesOfOldStack(f.ssa()).size(); }
+    const Varnode loaded = f.load(f.address(-24, frame));
+    if (way == Kept::kJoined) {  // The register holds it on one of two ways.
+        const Varnode holder = Varnode::reg(x86::kRcx, 8);
+        f.add(MintOp::kCopy, holder, loaded);
+        f.add(MintOp::kCondBranch, Varnode::invalid(), Varnode::constant(1, 1), Varnode::constant(0x1200, 8));
+        f.block(1); f.add(MintOp::kCopy, holder, Varnode::constant(5, 8));
+        f.block(2); f.add(MintOp::kCopy, f.sp(), f.address(-8, holder)); f.ret(f.load(f.sp()));
+        f.ir.blocks[0].successors = {2, 1}; f.ir.blocks[1].successors = {2};
+        f.ir.blocks[1].predecessors = {0}; f.ir.blocks[2].predecessors = {0, 1};
+        return storesOfOldStack(f.ssa()).size();
+    }
+    const Varnode old = f.address(-8, loaded);
+    f.add(MintOp::kCopy, f.sp(), old);
+    const Varnode back = f.load(old);
+    if (way == Kept::kArgumentRead) f.load(f.address(8, loaded));
+    if (way == Kept::kStoredAgain) f.add(MintOp::kStore, Varnode::invalid(), Varnode::constant(0x3000, 8), loaded);
+    if (way == Kept::kPassed) f.ret(loaded); else f.ret(back);
+    return storesOfOldStack(f.ssa()).size();
+}
+void oldStackPointer() {
+    require(keptAddress(Arch::kX86_64, Kept::kRestored) == 1, "an address that only restores the stack pointer is known");
+    require(keptAddress(Arch::kAArch64, Kept::kRestored) == 0, "no other processor keeps it that way");
+    for (const Kept way : {Kept::kOtherAddress, Kept::kArgumentRead, Kept::kStoredAgain, Kept::kPartRead, Kept::kShiftedRead, Kept::kPassed, Kept::kJoined, Kept::kNeverRead, Kept::kNotAligned})
+        require(keptAddress(Arch::kX86_64, way) == 0, ("an address with another use counts: way " + std::to_string(static_cast<int>(way))).c_str());
+}
 }  // namespace
 
 int main(int argc, char** argv) {
+    oldStackPointer();
     for (Arch arch : {Arch::kAArch64, Arch::kX86_64}) {
         leaf(arch); barrier(arch, false); barrier(arch, true); overlap(arch);
         diamond(arch, false, true); diamond(arch, false, false); diamond(arch, true, true);

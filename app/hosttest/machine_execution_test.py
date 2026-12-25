@@ -25,8 +25,8 @@ WIDE_ONLY = {"multiply_high", "wide_add", "wide_shift", "wide_compare"}  # __int
 HELPERS = ("__divdi3", "__udivdi3", "__moddi3", "__umoddi3", "__fixdfdi", "__floatdidf", "__floatundidf", "__floatdisf", "__muldi3", "sqrtf", "floor", "ceil", "trunc", "rint",
            "floorf", "ceilf", "truncf", "rintf", "nearbyint", "nearbyintf")
 # Functions that must run to the same result; raise a number when coverage grows.
-FLOOR = {"aarch64_be-O0": 89, "aarch64_be-O2": 85, "aarch64-O0": 91, "aarch64-O2": 93, "x86_64-O0": 91, "x86_64-O2": 93, "x86_32-O0": 83, "x86_32-O2": 84, "arm-O0": 72, "arm-O2": 76,
-         "thumb-O0": 74, "thumb-O2": 76, "riscv64-O0": 82, "riscv64-O2": 74, "riscv32-O0": 77, "riscv32-O2": 79}
+FLOOR = {"aarch64_be-O0": 91, "aarch64_be-O2": 87, "aarch64-O0": 93, "aarch64-O2": 95, "x86_64-O0": 93, "x86_64-O2": 95, "x86_32-O0": 85, "x86_32-O2": 86, "arm-O0": 74, "arm-O2": 78,
+         "thumb-O0": 76, "thumb-O2": 78, "riscv64-O0": 84, "riscv64-O2": 76, "riscv32-O0": 79, "riscv32-O2": 81}
 # Leaving any of these unexecuted needs a reason stated here; anything else is an error.
 SKIPS = ("call", "unmodelled")
 

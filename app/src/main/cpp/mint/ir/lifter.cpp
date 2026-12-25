@@ -6,7 +6,7 @@
 
 #include "mint/disasm/riscv_mode.h"
 #include "mint/base/log.h"
-#include "mint/ir/lifter_internal.h"
+#include "mint/ir/lifter_x86_internal.h"
 #include "mint/plugin/architecture_bridge.h"
 #include "mint/disasm/disassembler.h"
 
@@ -293,6 +293,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         block.start = machineBlock.start;
         block.end = machineBlock.end;
         block.firstInsn = builder.insnCount();
+        builder.openBlock();
         builder.conditionalRun().reset();
         // The part that a guard ends with can stand in front of the other one.
         const auto transfer = [&]() -> IrInsn* {
@@ -391,6 +392,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
         firstPiece.push_back(static_cast<u32>(out->blocks.size()));
         for (const IrBuilder::Guard& guard : builder.guards()) {
             // [test] -> [body] -> [rest], and [test] -> [the other part] -> [rest] or [test] -> [rest].
+            // A body that repeats has itself as its first successor.
             const u32 test = static_cast<u32>(out->blocks.size());
             const u32 end = block.firstInsn + block.insnCount;
             const bool last = guard.next >= machineBlock.end, both = guard.otherwise < guard.end;
@@ -408,7 +410,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                     if (leaves ? !next || edge.kind == EdgeKind::kResolvedIndirect : next) successors->push_back(edge.target);
                 }
             };
-            if (both) head.successors.push_back(kLocal | (test + 2)); else edges(false, &head.successors);
+            if (both) head.successors.push_back(kLocal | (test + 2)); else if (!guard.always) edges(false, &head.successors);
             head.successors.push_back(kLocal | (test + 1));
             out->blocks.push_back(std::move(head));
             const auto part = [&](u32 first, u32 behind, Address start) {
@@ -417,10 +419,11 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 body.firstInsn = first;
                 body.insnCount = behind - first;
                 body.exceptionSuccessors = machineBlock.exceptionSuccessors;
-                edges(opInfo(out->insns[behind - 1].op).terminator, &body.successors);
+                if (guard.repeats) body.successors.push_back(kLocal | (test + 1));
+                edges(!guard.repeats && opInfo(out->insns[behind - 1].op).terminator, &body.successors);
                 out->blocks.push_back(std::move(body));
             };
-            part(guard.body, guard.otherwise, out->insns[guard.body - 1].address);
+            part(guard.body, guard.otherwise, out->insns[guard.body].address);
             if (both) part(guard.otherwise, guard.end, out->insns[guard.otherwise].address);
             block.start = guard.next;
             block.firstInsn = guard.end;
@@ -456,6 +459,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             }
         }
     }
+    if (current && (arch_ == Arch::kX86_32 || arch_ == Arch::kX86_64)) settleDirection(out);
     if (out->intrinsicCount != 0) {
         for (const auto& instruction : out->insns) {
             if (instruction.op == MintOp::kIntrinsic && instruction.intrinsicId != 0 &&

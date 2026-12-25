@@ -33,6 +33,17 @@ EXPORT uint32_t globals(uint32_t a) { shared_counter += a; return private_table[
 // A transfer after the frame is gone, and one behind a condition.
 EXPORT uint32_t tail_after_frame(uint32_t a, uint32_t b) { return callee_two(callee_two(a, b) + 1, b); }
 
+// The target of this call takes ever new values. Nothing says what it is, but the text around it is whole.
+#define MIX(n) x = (x * y) ^ (z + n); y -= x >> n; z = z * (2 * n + 1) + (x & y)
+EXPORT uint32_t mixed_target(uint32_t a, uint32_t rounds) {
+    uintptr_t x = 1000, y = 77, z = 5;
+    while (rounds--) {
+        MIX(3); MIX(5); MIX(7); MIX(9); MIX(11); MIX(4); MIX(6); MIX(8); MIX(10); MIX(12);
+        a += ((uint32_t (*)(uint32_t))(x + y * z))(rounds);
+    }
+    return a;
+}
+
 // Labels taken by address land in relocations. They are not functions.
 EXPORT uint32_t threaded(const uint8_t *code, uint32_t a) {
     static const void *const labels[] = {&&stop, &&add, &&shift, &&flip};

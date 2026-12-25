@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -66,5 +67,10 @@ struct StackAnalysis {
 // whole frame unknown. With `opaqueKeepsFrame` it is taken to leave the stack and frame
 // pointers alone, as compiled code does. That is no proof: it serves to look for candidates.
 Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bool opaqueKeepsFrame = false);
+
+// The stores that keep the address of the first stack argument only to find the stack pointer again (x86). Code of GCC
+// that aligns the stack pointer, such as every 32-bit `main`, puts that address into its new frame and reads it at the
+// end. Everything it reads back must lead to the return address and to the stack pointer: then nobody else gets it.
+std::set<u32> storesOfOldStack(const SsaFunction& function);
 
 }  // namespace mint

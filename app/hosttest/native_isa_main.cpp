@@ -208,6 +208,72 @@ void x86Operands() {
     }
 }
 
+/// How often operation `op` stands in the lifted code of a function, and what the code looks like around repeated instructions.
+struct Lifted {
+    IrFunction ir;
+    unsigned count(MintOp op) const { unsigned n = 0; for (const IrInsn& insn : ir.insns) n += insn.op == op; return n; }
+    bool readsDirection() const {
+        const Varnode direction = Varnode::reg(x86::kFlagDf, 1);
+        for (const IrInsn& insn : ir.insns) if (insn.a == direction || insn.b == direction || insn.c == direction) return true;
+        return false;
+    }
+    /// The blocks that go back to themselves.
+    std::vector<const IrBlock*> loops() const {
+        std::vector<const IrBlock*> found;
+        for (const IrBlock& block : ir.blocks) for (const u32 next : block.successors) if (next == block.id) found.push_back(&block);
+        return found;
+    }
+};
+Lifted liftX86(const std::vector<u8>& bytes, const std::string& label) {
+    Lifted result; ElfImage image; CodeAnalyzer analyzer; Lifter lifter;
+    CodeAnalyzer::Options options; options.linearSweepFallback = false;
+    expect(image.loadRaw(ByteView(bytes.data(), bytes.size()), Arch::kX86_64, 0x1000, 0x1000).ok() && analyzer.analyze(image, options).ok() && analyzer.functionAt(0x1000) &&
+           lifter.open(Arch::kX86_64).ok() && lifter.liftFunction(*analyzer.functionAt(0x1000), image.memory(), &result.ir).ok(), label + " lifts");
+    const auto invalid = result.ir.verify();
+    if (!expect(invalid.empty(), label + " is valid")) for (const auto& error : invalid) std::cerr << error << '\n';
+    expect(result.ir.intrinsicCount == 0, label + " has a model");
+    return result;
+}
+
+/// Instructions that repeat are a loop of one block, and the direction flag is known unless the program hides it.
+void x86Strings() {
+    const auto once = liftX86({0xaa, 0xc3}, "stosb");
+    expect(once.loops().empty() && once.count(MintOp::kCondBranch) == 0, "stosb runs once");
+    const auto counted = liftX86({0xf3, 0xaa, 0xc3}, "rep stosb");
+    expect(counted.loops().size() == 1 && counted.count(MintOp::kCondBranch) == 2, "rep stosb tests the count before the first step and after each");
+    expect(counted.loops().size() == 1 && counted.loops()[0]->start == 0x1000 && counted.loops()[0]->successors[0] == counted.loops()[0]->id, "rep stosb goes back to itself");
+    const auto known = liftX86({0xb9, 4, 0, 0, 0, 0xf3, 0xab, 0xc3}, "mov ecx, 4; rep stosd");
+    expect(known.loops().size() == 1 && known.count(MintOp::kCondBranch) == 1, "a count that is known not to be 0 needs no test");
+    const auto none = liftX86({0xb9, 0, 0, 0, 0, 0xf3, 0xab, 0xc3}, "mov ecx, 0; rep stosd");
+    expect(none.count(MintOp::kCondBranch) == 2, "a count of 0 keeps the test");
+    const auto changed = liftX86({0xb9, 4, 0, 0, 0, 0x01, 0xc1, 0xf3, 0xab, 0xc3}, "mov ecx, 4; add ecx, eax; rep stosd");
+    expect(changed.count(MintOp::kCondBranch) == 2, "a count that changes behind its constant keeps the test");
+    const auto called = liftX86({0xb9, 4, 0, 0, 0, 0xff, 0xd0, 0xf3, 0xab, 0xc3}, "mov ecx, 4; call rax; rep stosd");
+    expect(called.count(MintOp::kCondBranch) == 2, "a call between the constant and the instruction keeps the test");
+
+    const auto steps = [](const Lifted& code) {  // The constants that are added to a pointer.
+        std::vector<i64> found;
+        for (const IrInsn& insn : code.ir.insns) if (insn.op == MintOp::kCopy && insn.a.isConstant() && insn.a.size == 8 && insn.dest.isTemp()) found.push_back(static_cast<i64>(insn.a.offset));
+        return found;
+    };
+    const auto direction = [&](const char* name, const std::vector<u8>& bytes, const std::vector<i64>& expected) {
+        const auto code = liftX86(bytes, name);
+        expect(code.readsDirection() == expected.empty(), std::string(name) + (expected.empty() ? ": the direction is open" : ": the direction is known"));
+        if (!expected.empty()) expect(steps(code) == expected, std::string(name) + ": the pointers move the right way");
+    };
+    direction("movsb", {0xa4, 0xc3}, {1});
+    direction("std; movsd; cld; movsd", {0xfd, 0xa5, 0xfc, 0xa5, 0xc3}, {-4, 4});
+    direction("std; call rax; movsw", {0xfd, 0xff, 0xd0, 0x66, 0xa5, 0xc3}, {2});  // Every convention passes and returns it clear.
+    direction("popfq; movsb", {0x9d, 0xa4, 0xc3}, {});
+    direction("popfq; std; movsb", {0x9d, 0xfd, 0xa4, 0xfc, 0xc3}, {-1});
+    direction("std on one of two ways", {0x85, 0xff, 0x74, 0x01, 0xfd, 0xa4, 0xfc, 0xc3}, {});
+    direction("std on both ways", {0xfd, 0x85, 0xff, 0x74, 0x01, 0x90, 0xa4, 0xfc, 0xc3}, {-1});
+    // std; again: movsb; dec ecx; jne again; cld; ret
+    direction("std in front of a loop", {0xfd, 0xa4, 0xff, 0xc9, 0x75, 0xfb, 0xfc, 0xc3}, {-1});
+    // again: movsb; std; dec ecx; jne again; cld; ret: the second round goes the other way.
+    direction("std inside a loop", {0xa4, 0xfd, 0xff, 0xc9, 0x75, 0xfa, 0xfc, 0xc3}, {});
+}
+
 void riscvContracts(Arch architecture) {
     const u8 width=architecture==Arch::kRiscV32?4:8;
     const u64 mask=width==4?0xffffffff:~u64{0};
@@ -330,7 +396,7 @@ void riscvLinkAlias(Arch architecture) {
 }
 int main(){
     armContracts(); armConditionalCall(Arch::kArm32); armConditionalCall(Arch::kThumb);
-    x86Operands();
+    x86Operands(); x86Strings();
     for (Arch arch : {Arch::kRiscV32, Arch::kRiscV64}) { riscvContracts(arch); riscvBitManipulation(arch); riscvLinkAlias(arch); }
     std::cout<<"Native ISA lift/execute/decompile contracts: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;

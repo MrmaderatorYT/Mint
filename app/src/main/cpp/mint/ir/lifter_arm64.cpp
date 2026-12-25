@@ -355,7 +355,7 @@ private:
                           "fminnm", "fmaxnm", "fcsel", "add", "sub"}) ||
                    roundingMode(name, "frint") >= 0 || roundingMode(name, "fcvt") >= 0;
         }
-        return oneOf({"extr", "mrs", "rbit", "rev", "rev16", "rev32", "paciaz", "autiaz", "pacibz", "autibz", "pacia1716", "autia1716",
+        return oneOf({"smsubl", "umsubl", "smnegl", "umnegl", "extr", "mrs", "rbit", "rev", "rev16", "rev32", "paciaz", "autiaz", "pacibz", "autibz", "pacia1716", "autia1716",
                       "pacib1716", "autib1716", "xpaclri", "yield", "wfe", "wfi", "sev", "sevl", "csdb", "brk", "hlt", "udf"});
     }
 
@@ -1225,8 +1225,9 @@ private:
         writeReg(op(0).reg, result);
     }
 
-    /// The widening multiplies: operands are 32-bit, the result 64-bit.
-    void multiplyLong(bool signedOperands) {
+    /// The widening multiplies: operands are 32-bit, the result 64-bit. The product can be added to or
+    /// `subtract`ed from a third operand, and without one it can change its sign.
+    void multiplyLong(bool signedOperands, bool subtract) {
         if (opCount() < 3) return b_.emitIntrinsic(u16(insn_.id));
         const Varnode a = b_.resize(readOperand(1, 4), 8, signedOperands);
         const Varnode c = b_.resize(readOperand(2, 4), 8, signedOperands);
@@ -1234,7 +1235,9 @@ private:
         Varnode result = b_.binary(MintOp::kMul, a, c);
         if (opCount() >= 4) {
             const Varnode addend = readOperand(3, 8);
-            result = b_.binary(MintOp::kAdd, addend, result);
+            result = b_.binary(subtract ? MintOp::kSub : MintOp::kAdd, addend, result);
+        } else if (subtract) {
+            result = b_.unary(MintOp::kNeg, result, 8);
         }
         writeReg(op(0).reg, result);
     }
@@ -1612,7 +1615,7 @@ enum class A64Mnemonic {
     kAdd, kAdds, kSub, kSubs, kCmp, kCmn, kNeg, kNegs,
     kAnd, kAnds, kOrr, kEor, kTst, kBic, kBics, kOrn, kEon,
     kLsl, kLsr, kAsr, kRor, kExtr,
-    kMul, kMadd, kMsub, kMneg, kSmull, kUmull, kSmaddl, kUmaddl, kSdiv, kUdiv,
+    kMul, kMadd, kMsub, kMneg, kSmull, kUmull, kSmaddl, kUmaddl, kSmsubl, kUmsubl, kSdiv, kUdiv,
     kUmulh, kSmulh, kAdc, kAdcs, kSbc, kSbcs,
     kUbfx, kSbfx, kUbfiz, kSbfiz, kBfi, kBfxil,
     kSxtb, kSxth, kSxtw, kUxtb, kUxth, kClz, kMrs, kRbit, kRev, kRev16, kRev32,
@@ -1651,6 +1654,8 @@ A64Mnemonic lookupMnemonic(const char* text) {
         {"msub", A64Mnemonic::kMsub},   {"mneg", A64Mnemonic::kMneg},
         {"smull", A64Mnemonic::kSmull}, {"umull", A64Mnemonic::kUmull},
         {"smaddl", A64Mnemonic::kSmaddl}, {"umaddl", A64Mnemonic::kUmaddl},
+        {"smsubl", A64Mnemonic::kSmsubl}, {"umsubl", A64Mnemonic::kUmsubl},
+        {"smnegl", A64Mnemonic::kSmsubl}, {"umnegl", A64Mnemonic::kUmsubl},
         {"sdiv", A64Mnemonic::kSdiv},   {"udiv", A64Mnemonic::kUdiv},
         {"umulh", A64Mnemonic::kUmulh}, {"smulh", A64Mnemonic::kSmulh},
         {"adc", A64Mnemonic::kAdc},     {"adcs", A64Mnemonic::kAdcs},
@@ -1907,9 +1912,11 @@ void Arm64Lifter::lift() {
         case A64Mnemonic::kMsub: multiplyAccumulate(true, false); break;
         case A64Mnemonic::kMneg: multiplyAccumulate(false, true); break;
         case A64Mnemonic::kSmull:
-        case A64Mnemonic::kSmaddl: multiplyLong(true); break;
+        case A64Mnemonic::kSmaddl: multiplyLong(true, false); break;
+        case A64Mnemonic::kSmsubl: multiplyLong(true, true); break;
         case A64Mnemonic::kUmull:
-        case A64Mnemonic::kUmaddl: multiplyLong(false); break;
+        case A64Mnemonic::kUmaddl: multiplyLong(false, false); break;
+        case A64Mnemonic::kUmsubl: multiplyLong(false, true); break;
         case A64Mnemonic::kSdiv: arithmetic(MintOp::kDivS, false, false); break;
         case A64Mnemonic::kUdiv: arithmetic(MintOp::kDivU, false, false); break;
         case A64Mnemonic::kAdc:  addWithCarry(false, false); break;

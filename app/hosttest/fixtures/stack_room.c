@@ -1,6 +1,7 @@
 // Functions with room on the stack that a helper of the compiler makes (BLK-54). On 32-bit Windows it lowers the stack
 // pointer of its caller by the number in eax and touches every page on the way. stack_room_test.py builds this for
 // 32-bit Windows, and with HOST for the computer that runs the test. There it gives the expected results.
+// Below them stand functions that align their stack pointer as GCC does.
 typedef unsigned u32;
 typedef unsigned char u8;
 #ifdef HOST
@@ -27,6 +28,23 @@ EXPORT u32 sometimes(u32 a, u32 b) {
     u8 *room = __builtin_alloca((b & 0x7f) + 1);
     return fill(room, (b & 0x7f) + 1, a) + room[0] + b;
 }
+
+#ifdef HOST
+u32 aligned(u32 a, u32 b) { u8 room[16]; return fill(room, sizeof room, a) * 3 + b; }
+u32 aligned_saving(u32 a, u32 b) { u8 room[16]; return (fill(room, sizeof room, b) ^ a) + b * 5; }
+#else
+// GCC writes a function with an aligned stack pointer like this, and every 32-bit `main`. The address of the first
+// argument goes into the new frame. The end of the function finds the old stack pointer with it. In the third one that
+// address goes to another function, so nobody knows how many arguments there are.
+#define ALIGNED(name, body) ".p2align 4\n.globl _" #name "\n_" #name ":\n lea ecx, [esp + 4]\n and esp, -16\n push dword ptr [ecx - 4]\n push ebp\n mov ebp, esp\n" body
+__asm__(".intel_syntax noprefix\n.text\n"
+        ALIGNED(aligned, " push ecx\n sub esp, 36\n mov eax, [ecx]\n mov edx, [ecx + 4]\n mov [ebp - 32], edx\n sub esp, 4\n push eax\n push 16\n lea eax, [ebp - 24]\n push eax\n"
+                " call _fill\n add esp, 16\n lea eax, [eax + eax * 2]\n add eax, [ebp - 32]\n mov ecx, [ebp - 4]\n leave\n lea esp, [ecx - 4]\n ret\n")
+        ALIGNED(aligned_saving, " push edi\n push esi\n push ebx\n push ecx\n sub esp, 44\n mov esi, [ecx]\n mov ebx, [ecx + 4]\n lea eax, [ebp - 48]\n push ebx\n push 16\n push eax\n"
+                " call _fill\n add esp, 16\n xor eax, esi\n lea edx, [ebx + ebx * 4]\n add eax, edx\n lea esp, [ebp - 16]\n pop ecx\n pop ebx\n pop esi\n pop edi\n pop ebp\n lea esp, [ecx - 4]\n ret\n")
+        ALIGNED(aligned_giving, " push ecx\n sub esp, 20\n mov eax, [ecx]\n sub esp, 4\n push eax\n push 4\n push ecx\n call _fill\n add esp, 16\n mov ecx, [ebp - 4]\n leave\n lea esp, [ecx - 4]\n ret\n")
+        ".att_syntax\n");
+#endif
 
 #ifndef HOST
 // Every `uses_` function puts a number into the lowest word of the room and returns its place. `room` stands for what

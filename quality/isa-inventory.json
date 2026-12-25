@@ -252,8 +252,8 @@
  "modes": {
   "aarch64": {
    "integer": {
-    "mnemonics": 45,
-    "uses": 21629,
+    "mnemonics": 50,
+    "uses": 21665,
     "shown": {
      "widths": [
       4,
@@ -261,7 +261,7 @@
       16
      ],
      "flags": "rw",
-     "aliasing": 34
+     "aliasing": 37
     },
     "missing": {
      "assembled": [
@@ -285,6 +285,8 @@
       "sbfx",
       "sdiv",
       "smaddl",
+      "smnegl",
+      "smsubl",
       "smulh",
       "smull",
       "sxtb",
@@ -294,6 +296,8 @@
       "ubfx",
       "udiv",
       "umaddl",
+      "umnegl",
+      "umsubl",
       "umulh",
       "umull"
      ],
@@ -383,7 +387,7 @@
    },
    "control": {
     "mnemonics": 23,
-    "uses": 13308,
+    "uses": 13312,
     "shown": {
      "widths": [
       4,
@@ -562,7 +566,7 @@
    },
    "memory": {
     "mnemonics": 20,
-    "uses": 16378,
+    "uses": 16396,
     "shown": {
      "widths": [
       1,
@@ -603,14 +607,14 @@
   },
   "arm32": {
    "integer": {
-    "mnemonics": 46,
-    "uses": 24631,
+    "mnemonics": 48,
+    "uses": 24672,
     "shown": {
      "widths": [
       4
      ],
      "flags": "rw",
-     "aliasing": 34
+     "aliasing": 38
     },
     "missing": {
      "assembled": [
@@ -635,8 +639,10 @@
       "smlabb",
       "smlal",
       "smmla",
+      "smmls",
       "smmul",
       "smulbb",
+      "smull",
       "sxtah",
       "sxtb",
       "sxth",
@@ -651,8 +657,6 @@
       "eors",
       "mls",
       "rrx",
-      "rsbs",
-      "rsc",
       "rscs",
       "smmla",
       "sxtah",
@@ -829,7 +833,7 @@
    },
    "control": {
     "mnemonics": 17,
-    "uses": 11130,
+    "uses": 11131,
     "shown": {
      "widths": [
       4
@@ -1013,7 +1017,7 @@
    },
    "memory": {
     "mnemonics": 16,
-    "uses": 17013,
+    "uses": 17045,
     "shown": {
      "widths": [
       1,
@@ -1339,7 +1343,7 @@
   "riscv32": {
    "integer": {
     "mnemonics": 25,
-    "uses": 3726,
+    "uses": 3774,
     "shown": {
      "widths": [
       4
@@ -1425,7 +1429,7 @@
    },
    "control": {
     "mnemonics": 16,
-    "uses": 1288,
+    "uses": 1292,
     "shown": {
      "widths": [
       4
@@ -1464,7 +1468,7 @@
    },
    "multiply_divide": {
     "mnemonics": 7,
-    "uses": 224,
+    "uses": 240,
     "shown": {
      "widths": [
       4
@@ -1560,7 +1564,7 @@
    },
    "memory": {
     "mnemonics": 8,
-    "uses": 3636,
+    "uses": 3670,
     "shown": {
      "widths": [
       1,
@@ -1576,14 +1580,14 @@
   "riscv64": {
    "integer": {
     "mnemonics": 38,
-    "uses": 26364,
+    "uses": 26392,
     "shown": {
      "widths": [
       4,
       8
      ],
      "flags": "",
-     "aliasing": 28
+     "aliasing": 29
     },
     "missing": {
      "assembled": [
@@ -1606,7 +1610,6 @@
       "zext.w"
      ],
      "verified": [
-      "neg",
       "sgtz",
       "sllw",
       "slti",
@@ -1770,7 +1773,7 @@
    },
    "control": {
     "mnemonics": 17,
-    "uses": 12915,
+    "uses": 12919,
     "shown": {
      "widths": [
       8
@@ -1837,7 +1840,7 @@
    },
    "multiply_divide": {
     "mnemonics": 12,
-    "uses": 151,
+    "uses": 159,
     "shown": {
      "widths": [
       4,
@@ -1958,7 +1961,7 @@
    },
    "memory": {
     "mnemonics": 11,
-    "uses": 19197,
+    "uses": 19213,
     "shown": {
      "widths": [
       1,
@@ -2340,14 +2343,14 @@
   },
   "thumb": {
    "integer": {
-    "mnemonics": 78,
-    "uses": 24736,
+    "mnemonics": 79,
+    "uses": 24779,
     "shown": {
      "widths": [
       4
      ],
      "flags": "rw",
-     "aliasing": 49
+     "aliasing": 52
     },
     "missing": {
      "assembled": [
@@ -2405,6 +2408,7 @@
       "smlabb",
       "smlal",
       "smmla",
+      "smmls",
       "smmul",
       "smull",
       "sub.w",
@@ -2431,8 +2435,6 @@
       "orn",
       "rrx",
       "rsbs.w",
-      "sbc.w",
-      "sbcs",
       "smmla",
       "subw",
       "sxtah",
@@ -2655,7 +2657,7 @@
    },
    "control": {
     "mnemonics": 35,
-    "uses": 11562,
+    "uses": 11563,
     "shown": {
      "widths": [
       1,
@@ -2926,7 +2928,7 @@
    },
    "memory": {
     "mnemonics": 26,
-    "uses": 17357,
+    "uses": 17389,
     "shown": {
      "widths": [
       1,
@@ -3305,7 +3307,7 @@
   "x86_32": {
    "integer": {
     "mnemonics": 29,
-    "uses": 42891,
+    "uses": 42987,
     "shown": {
      "widths": [
       1,
@@ -3466,7 +3468,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 15690,
+    "uses": 15694,
     "shown": {
      "widths": [
       4
@@ -3657,7 +3659,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 14222,
+    "uses": 14238,
     "shown": {
      "widths": [
       4
@@ -3671,7 +3673,7 @@
   "x86_64": {
    "integer": {
     "mnemonics": 32,
-    "uses": 34171,
+    "uses": 34234,
     "shown": {
      "widths": [
       1,
@@ -3837,7 +3839,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 12370,
+    "uses": 12374,
     "shown": {
      "widths": [
       8
