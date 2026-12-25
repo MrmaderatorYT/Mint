@@ -131,6 +131,13 @@ void ElfImage::collectMetadataRegions() const {
         addFileRange(section.fileOffset, section.size, false, name);
     }
 
+    // A file without section headers still tells the loader where the names are.
+    const auto covered = [&](Address address) {
+        return std::any_of(metadataRegions_.begin(), metadataRegions_.end(), [&](const ContainerRegion& region) { return address >= region.start && address < region.end; });
+    };
+    if (dynStrTabAddr_ != 0 && !covered(dynStrTabAddr_) && dynStrTabSize_ <= memory_.viewAt(dynStrTabAddr_, dynStrTabSize_).size())
+        metadataRegions_.push_back({dynStrTabAddr_, dynStrTabAddr_ + dynStrTabSize_, "string table .dynstr", false});
+
     std::sort(metadataRegions_.begin(), metadataRegions_.end(),
               [](const ContainerRegion& a, const ContainerRegion& b) {
                   return a.start != b.start ? a.start < b.start : a.end < b.end;

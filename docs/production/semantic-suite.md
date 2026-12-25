@@ -46,6 +46,7 @@ comment. `op_undefined` and the unmapped-ABI names have no definition on purpose
 | Lanes | integer lane arithmetic, comparisons, shifts, widening, narrowing and permutations; float and double lanes one by one | saturating AArch64 forms, polynomial and half-precision forms, interleaved structure loads |
 | NaN | unordered comparisons, minimum and maximum selection | the bits of a NaN result |
 | Zeros | the sign of zero in arithmetic, `fmin`, `fmax`, `minss`, `maxss` | |
+| x87 | loads, stores, arithmetic, comparisons, the register stack and the control word with their 80 bits; every result is rounded once, as the processor does | the values of `fsin`, `fcos`, `fyl2x`, `fprem`, `fscale` and their kin, which are unknown but leave the register stack right; `fldenv`, `fnstenv`, `fnsave`, `frstor`, `fbld`, `fbstp` |
 | Rounding | round to nearest, the modes named by an instruction (`frint*`, `fcvt*`, `round*`), fixed point, one rounding for fused operations | a rounding mode the program sets; `rint`-style instructions assume the default |
 | Status | | exception flags and traps |
 
@@ -54,12 +55,35 @@ interpreter returns unknown for a floating-point result unless the caller assert
 environment. FPCR, FPSR, MXCSR and x87 control accesses stay explicit and end that assumption. RISC-V `frm`
 and `fflags` and the ARM FPSCR condition flags are modelled registers.
 
+## The registers of the x87
+
+Sources: `ir/lifter_x87.cpp`, `interp/float80.cpp`, `reduceX87` in `ssa/ssa_reduce.cpp`. Suites: `x86_instructions`,
+`float80_arithmetic`, `expression_reduction`, `machine_execution`, `function_results`.
+
+32-bit x86 code calculates in a stack of eight registers with 80 bits each. The lifter keeps a register as ten bytes and
+follows which one is the top. Pseudo-C shows less of it: a `double` that is loaded and stored again is a copy of eight
+bytes, and two of them are compared as 64-bit numbers. Calculations keep their 80 bits, as in `op_fadd80`. Rounding first
+to 64 digits and then to 53 does not always give the same number as rounding once.
+
+What the text takes for granted:
+
+- A function starts with rounding to the nearest number and with all 64 digits, as on Linux. Windows starts programs with
+  53 digits, so there the last digit of a longer calculation can differ from the text.
+- A signalling NaN that goes through a register becomes a quiet one. The text shows a plain copy.
+- A function that sets another rounding says so: `The function sets another rounding of the x87 here, and calculations are
+  shown with the usual one`. The usual conversion to an integer, which sets rounding towards zero for one instruction, is
+  shown as a conversion.
+
+`x86_instructions` runs every instruction of its list on the processor, in the interpreter and as recovered C, and
+compares all results. On a Mac with an Apple processor Rosetta takes the place of the processor. It rounds a few results
+of `fsqrt` and `fdiv` wrongly in the last digit, so `float80_arithmetic` compares the arithmetic with exact numbers.
+
 ## Lifted code against its source
 
 `machine_execution` compiles the same two fixtures for all seven modes and big-endian AArch64 at `O0` and `O2`, runs the lifted
 IR in the interpreter and compares results and memory with the host build of the source. A wrong value
 fails the test, and so does a drop below the recorded number of equal functions. A function is left out
-only for a call, an unmodelled instruction or an x87 result, and the output says which.
+only for a call or an unmodelled instruction, and the output says which.
 
 Big-endian AArch64 runs the same way. The vector then keeps the value of each buffer element and reverses its
 bytes. A function that views one buffer at two widths is left out, because its C result depends on the byte
@@ -83,4 +107,4 @@ Not supported, always an explicit intrinsic:
 | --- | --- |
 | ARM, Thumb | exclusive accesses, `clrex`, `dmb`; NEON floating-point vector arithmetic, which flushes subnormals; `vnmls` in some forms |
 | RISC-V | the V extension and `vlenb`; `lr`, `sc`; integer to float conversions with a fixed rounding mode other than nearest |
-| x86 | x87 |
+| x86 | the x87 instructions that save or load the whole unit, and decimal numbers |

@@ -5,6 +5,7 @@
 #include "mint/ir/ir_function.h"
 #include "mint/ir/memory_contract.h"
 #include "mint/ir/registers.h"
+#include <algorithm>
 #include <initializer_list>
 #include <memory>
 #include <vector>
@@ -15,9 +16,14 @@ struct Abi {
     const char* name; Arch arch; bool windows; u8 width; bool x86; u64 shadow;
     std::vector<u64> arguments, scratch, saved;
     u64 result, sp;
+    // 32-bit x86: compilers hand the first arguments to functions of the same file in these registers.
+    std::vector<u64> further = {};
     i64 returnSlot() const { return x86 ? width : 0; }
+    // Arguments in registers, for a function that takes `held` of its arguments from `further`.
+    size_t inRegisters(unsigned held = 0) const { return arguments.empty() ? held : arguments.size(); }
+    u64 argumentRegister(size_t n) const { return arguments.empty() ? further.at(n) : arguments.at(n); }
     // Argument `n` on the stack, from the stack pointer at the call.
-    i64 stackArgument(size_t n) const { return static_cast<i64>(shadow) + static_cast<i64>(n - arguments.size()) * width; }
+    i64 stackArgument(size_t n, unsigned held = 0) const { return static_cast<i64>(shadow) + static_cast<i64>(n - inRegisters(held)) * width; }
     u64 mask(u8 size) const { return size >= 8 ? ~u64{0} : (u64{1} << (size * 8)) - 1; }
 };
 template <typename Register> std::vector<u64> registers(Register name, std::initializer_list<unsigned> numbers) {
@@ -38,7 +44,7 @@ inline std::vector<Abi> abis() {
         {"thumb", Arch::kThumb, false, 4, false, 0, a32({0, 1, 2, 3}), a32({0, 1, 2, 3, 12, 14}), a32({4, 5, 6, 7}), arm32::kRn(0), arm32::kSp},
         {"riscv64", Arch::kRiscV64, false, 8, false, 0, rv({10, 11, 12, 13, 14, 15, 16, 17}), rv({1, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 30, 31}), rv({8, 9, 18, 19}), riscv::kXn(10), riscv::kSp},
         {"riscv32", Arch::kRiscV32, false, 4, false, 0, rv({10, 11, 12, 13, 14, 15, 16, 17}), rv({1, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 30, 31}), rv({8, 9, 18, 19}), riscv::kXn(10), riscv::kSp},
-        {"x86_32", Arch::kX86_32, false, 4, true, 0, {}, ia({0, 1, 2}), ia({3, 6, 7, 5}), x86::kRax, x86::kRsp},
+        {"x86_32", Arch::kX86_32, false, 4, true, 0, {}, ia({0, 1, 2}), ia({3, 6, 7, 5}), x86::kRax, x86::kRsp, ia({1, 2, 0})},
     };
 }
 
@@ -68,6 +74,8 @@ inline std::shared_ptr<const MemoryContract> contractFor(Address target, u8 widt
 class Writer {
 public:
     Writer(const Abi& abi, Address entry) : abi_(abi), w_(abi.width), entry_(entry) {}
+    // What the code of a 32-bit x86 function shows about the bytes that callees without a contract remove.
+    StackBehindCall behindUnknown = StackBehindCall::kKnown;
     Varnode reg(u64 offset) const { return Varnode::reg(offset, w_); }
     Varnode sp() const { return reg(abi_.sp); }
     Varnode temp(u8 size = 0) { return Varnode::temp(temps_++, size ? size : w_); }
@@ -99,20 +107,20 @@ public:
     }
     // `offset` from the stack pointer at entry, with the frame in place.
     Varnode incoming(i64 offset) { return realigned_ ? plus(top(), offset) : local(frame_ + offset); }
-    Varnode parameter(size_t n) { return n < abi_.arguments.size() ? copy(reg(abi_.arguments[n])) : load(incoming(abi_.returnSlot() + abi_.stackArgument(n))); }
+    Varnode parameter(size_t n) { return n < abi_.inRegisters(held_) ? copy(reg(abi_.argumentRegister(n))) : load(incoming(abi_.returnSlot() + abi_.stackArgument(n, held_))); }
     // Arguments of a call lie at the bottom of the frame. A callee can take `removed` bytes of them
-    // off the stack; the caller moves its stack pointer down again.
-    void invoke(Address target, const std::vector<Varnode>& values, u64 removed = 0) {
-        std::vector<Varnode> held;
-        for (const Varnode& value : values) held.push_back(copy(value));
+    // off the stack; the caller moves its stack pointer down again. `held`: see Abi::inRegisters().
+    void invoke(Address target, const std::vector<Varnode>& values, u64 removed = 0, unsigned held = 0) {
+        std::vector<Varnode> copies;
+        for (const Varnode& value : values) copies.push_back(copy(value));
         for (size_t n = values.size(); n-- > 0;)
-            if (n < abi_.arguments.size()) op(MintOp::kCopy, reg(abi_.arguments[n]), held[n]);
-            else store(local(abi_.stackArgument(n)), held[n]);
+            if (n >= abi_.inRegisters(held)) store(local(abi_.stackArgument(n, held)), copies[n]);
+        for (size_t n = std::min(values.size(), abi_.inRegisters(held)); n-- > 0;) op(MintOp::kCopy, reg(abi_.argumentRegister(n)), copies[n]);
         op(MintOp::kCall, {}, constant(target));
         if (removed) { cleanUp(removed); op(MintOp::kSub, sp(), sp(), constant(removed)); }
     }
     // The same for a caller that looks at the result.
-    Varnode call(Address target, const std::vector<Varnode>& values, u64 removed = 0) { invoke(target, values, removed); return copy(reg(abi_.result)); }
+    Varnode call(Address target, const std::vector<Varnode>& values, u64 removed = 0, unsigned held = 0) { invoke(target, values, removed, held); return copy(reg(abi_.result)); }
     void cleanUp(u64 bytes) { op(MintOp::kAdd, sp(), sp(), constant(bytes)); cleanups_.push_back({current_, static_cast<u32>(code_[current_].size() - 1)}); }
     void leaveFrame(u64 removed = 0) {
         if (realigned_) {
@@ -131,6 +139,7 @@ public:
             for (size_t i = 0; i < code_[n].size(); ++i) { ir.insns.push_back(code_[n][i]); ir.insns.back().address = block.start + 2 * i; }
             ir.blocks.push_back(block);
         }
+        for (IrInsn& insn : ir.insns) if (insn.op == MintOp::kCall && insn.a.isConstant() && insn.a.offset >= kOpaque && insn.a.offset < kAllocate) insn.stackBehind = behindUnknown;
         for (const auto& cleanup : cleanups_) ir.insns[ir.blocks[cleanup.first].firstInsn + cleanup.second].address = lastCall(ir, cleanup);
         for (const auto& pad : pads_) ir.blocks[pad.first].exceptionSuccessors.push_back({pad.second, {}, {{ir.insns[ir.blocks[pad.first].firstInsn + ir.blocks[pad.first].insnCount - 1].address}}});
         for (const IrBlock& block : std::vector<IrBlock>(ir.blocks)) for (u32 next : block.successors) ir.blocks[next].predecessors.push_back(block.id);
@@ -148,6 +157,7 @@ protected:
         return ir.insns[block.firstInsn + (cleanup.second ? cleanup.second : block.insnCount) - 1].address;
     }
     u32 current_ = 0, temps_ = 0;
+    unsigned held_ = 0;  // Own arguments in the registers of Abi::further.
     i64 frame_ = 0;
     bool realigned_ = false;
     Varnode top() const { return reg(abi_.saved.back()); }

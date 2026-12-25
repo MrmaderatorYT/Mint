@@ -23,7 +23,7 @@ constexpr Mask kBefore=1;       // Existed before entry: globals, callee-saved i
 constexpr Mask kLater=2;        // Read from memory or returned by a call: any foreign or exposed object.
 constexpr Mask kStackInput=4;   // Handed over in the incoming stack area.
 constexpr Mask kHidden=8;       // An input register no convention passes arguments in.
-constexpr unsigned kFrameBit=4,kErrnoBit=5,kFirstArgument=6,kMaxArguments=9,kFirstSite=kFirstArgument+kMaxArguments;
+constexpr unsigned kFrameBit=4,kErrnoBit=5,kFirstArgument=6,kMaxArguments=11,kFirstSite=kFirstArgument+kMaxArguments;
 constexpr unsigned kMaxSites=64-kFirstSite;
 constexpr Mask kFrame=Mask{1}<<kFrameBit,kErrno=Mask{1}<<kErrnoBit;
 constexpr Mask kArguments=((Mask{1}<<kMaxArguments)-1)<<kFirstArgument;
@@ -37,6 +37,7 @@ constexpr unsigned kStackPosition=15;
 constexpr u32 kEveryPosition=0xffff;
 constexpr u8 kNoPosition=0xff;
 constexpr i64 kNoReturn=-1;
+constexpr i64 kOpenReturn=i64{1}<<62; // Above any number of bytes, so that a join keeps it.
 // Pointers that code with an unknown body can put into memory or return.
 constexpr Mask kCallerPointers=kBefore|kLater|kStackInput|kArguments;
 constexpr i64 kOpenTop=i64{1}<<40;
@@ -57,13 +58,17 @@ struct Convention {
     u64 shadow=0;                    // Callee-owned bytes in front of the stack arguments.
     Varnode sp;
     std::vector<Varnode> arguments;  // Positions held in registers.
-    unsigned stackArguments=0;       // x86-32: positions in words from SP at the call.
+    unsigned stackArguments=0;       // x86-32: positions in words from SP at the call. Those in registers follow.
     std::vector<Varnode> results,scratch,neutral;
     std::vector<Varnode> modes;        // Of the whole thread, like the rounding mode. Calls pass nothing in them.
     std::vector<Varnode> preserved;    // What the caller finds again after a call, and the return address.
     std::vector<Varnode> halves;       // Vector registers with 8 preserved bytes; on ARM both halves are.
     u64 floatingStart=0,floatingEnd=0; // Floating-point registers as wide as a pointer.
-    size_t positions() const {return stackArguments?stackArguments:arguments.size();}
+    size_t positions() const {return stackArguments+arguments.size();}
+    // The positions of a function that is declared like any other.
+    size_t declared() const {return stackArguments?stackArguments:arguments.size();}
+    unsigned held(size_t n) const {return stackArguments+static_cast<unsigned>(n);}
+    Mask stack() const {return kStackInput|((Mask{1}<<stackArguments)-1)<<kFirstArgument;}
 };
 bool conventionFor(const SsaFunction& f,Convention* out) {
     if(static_cast<u8>(f.arch)>=128)return false;
@@ -81,7 +86,8 @@ bool conventionFor(const SsaFunction& f,Convention* out) {
             out->arguments.push_back(Varnode::reg(slot.offset,out->width));
     // The address of an indirect result travels in its own register.
     if(f.arch==Arch::kAArch64)out->arguments.push_back(Varnode::reg(arm64::kXn(8),8));
-    if(f.arch==Arch::kX86_32)out->stackArguments=8;
+    // Compilers hand arguments to functions of the same file in registers, and on Windows to any other.
+    if(f.arch==Arch::kX86_32){out->stackArguments=8;for(const u64 name:{x86::kRcx,x86::kRdx,x86::kRax})out->arguments.push_back(Varnode::reg(name,4));}
     if(!out->positions())return false;
     for(const auto& result:abiResultRegisters(f.arch))if(result.size==out->width)out->results.push_back(result);
     if(out->results.empty())return false;
@@ -132,6 +138,7 @@ struct Summary {
     u32 whole=0;        // Arguments whose object is written at an unknown position.
     u32 captured=0;     // Arguments whose pointer can be used after the call.
     u32 reads=0;        // Argument positions the callee looks at.
+    u32 named=0;        // Those among them that it reads at their own place, not through a pointer to the stack.
     bool foreign=false; // Writes memory it found through other pointers.
     bool errnoWrite=false;
     bool leaks=false;   // Stores pointers read from memory where others find them.
@@ -139,7 +146,7 @@ struct Summary {
     bool framed=false;  // Writes a frame of its own. Only the convention says that no global lies there.
     bool conventional=false; // `reads` is what the convention allows, not what a body looks at.
     i64 stackTop=0;     // End of the incoming stack bytes a body looks at, from its entry stack pointer.
-    i64 removed=kNoReturn; // Bytes of its stack arguments a 32-bit x86 body takes with it when it returns.
+    i64 removed=kNoReturn; // Bytes of its stack arguments a 32-bit x86 body takes with it when it returns. kOpenReturn: nothing says how many.
     Mask stored=0;      // Pointers left in memory the caller sees, in terms of the inputs.
     u8 copiesFrom=kNoPosition,copiesTo=kNoPosition;
     enum class Result:u8{kNever,kArgument,kFresh,kMask} result=Result::kNever;
@@ -149,9 +156,11 @@ struct Summary {
     Mask freshContents=0;  // kFresh: pointers already stored in the object.
     std::vector<Varnode> borrowed; // kUnknown: registers of its caller the body works through all the same.
     std::shared_ptr<const MemoryContract> contract;
+    // Something is there, and no argument.
+    void forget(unsigned position){const u32 others=~(u32{1}<<position);reads&=others;named&=others;whole&=others;captured&=others;}
     bool operator==(const Summary& o) const {
-        return std::tie(state,reason,writes,whole,captured,reads,foreign,errnoWrite,leaks,assumed,framed,conventional,stackTop,removed,stored,result,resultArgument,resultOffset,sized,size,resultMask,freshContents)==
-            std::tie(o.state,o.reason,o.writes,o.whole,o.captured,o.reads,o.foreign,o.errnoWrite,o.leaks,o.assumed,o.framed,o.conventional,o.stackTop,o.removed,o.stored,o.result,o.resultArgument,o.resultOffset,o.sized,o.size,o.resultMask,o.freshContents);
+        return std::tie(state,reason,writes,whole,captured,reads,named,foreign,errnoWrite,leaks,assumed,framed,conventional,stackTop,removed,stored,result,resultArgument,resultOffset,sized,size,resultMask,freshContents)==
+            std::tie(o.state,o.reason,o.writes,o.whole,o.captured,o.reads,o.named,o.foreign,o.errnoWrite,o.leaks,o.assumed,o.framed,o.conventional,o.stackTop,o.removed,o.stored,o.result,o.resultArgument,o.resultOffset,o.sized,o.size,o.resultMask,o.freshContents);
     }
 };
 // A function that follows its convention but says nothing else about itself.
@@ -160,20 +169,20 @@ Summary reachable(MemorySummaryReason reason) {
     s.foreign=s.errnoWrite=s.leaks=s.assumed=s.conventional=true;s.stored=kCallerPointers;s.result=Summary::Result::kMask;s.resultMask=kLater;return s;
 }
 Summary contradicts(MemorySummaryReason reason){Summary s;s.reason=reason;return s;}
-Summary fromContract(const std::shared_ptr<const MemoryContract>& contract,size_t positions,u8 width) {
-    const auto& c=*contract;Summary s;
+Summary fromContract(const std::shared_ptr<const MemoryContract>& contract,const Convention& convention) {
+    const auto& c=*contract;Summary s;const u32 every=convention.stackArguments?kEveryPosition&~(((u32{1}<<convention.arguments.size())-1)<<convention.stackArguments):kEveryPosition;
     if(c.returnsTwice){s.reason=MemorySummaryReason::kUnmodeledEffect;s.contract=contract;return s;}
     s.reason=MemorySummaryReason::kNone;s.contract=contract;s.assumed=true;s.foreign=c.library;s.errnoWrite=c.setsErrno;s.removed=0;
-    if(c.arguments>positions)return reachable(MemorySummaryReason::kNoBody);
-    s.reads=c.variadic?kEveryPosition:(u32{1}<<c.arguments)-1;s.captured=c.captures&s.reads;s.conventional=c.variadic;
+    if(c.arguments>convention.declared())return reachable(MemorySummaryReason::kNoBody);
+    s.reads=c.variadic?every:(u32{1}<<c.arguments)-1;s.named=(u32{1}<<c.arguments)-1;s.captured=c.captures&s.reads;s.conventional=c.variadic;
     // Further arguments can name objects the function fills in, as scanf and %n do.
-    if(c.variadic)s.whole=kEveryPosition&~((u32{1}<<c.arguments)-1);
+    if(c.variadic)s.whole=every&~((u32{1}<<c.arguments)-1);
     s.copiesFrom=c.copiesFrom;s.copiesTo=c.copiesTo;s.leaks=c.library;
     s.stored=c.library||c.variadic?kCallerPointers:c.storesNew?Mask{kLater}:Mask{0};
     for(unsigned n=0;n<c.arguments;++n)if(c.stores>>n&1){s.stored|=argumentBit(n);s.captured|=u32{1}<<n;}
     for(const auto& write:c.writes) {
         if(write.extent==MemoryContract::Extent::kObject){s.whole|=u32{1}<<write.argument;continue;}
-        Range range;range.root=Range::Root::kArgument;range.argument=write.argument;range.width=write.extent==MemoryContract::Extent::kFixed?write.bytes:openWidth(width);
+        Range range;range.root=Range::Root::kArgument;range.argument=write.argument;range.width=write.extent==MemoryContract::Extent::kFixed?write.bytes:openWidth(convention.width);
         if(write.extent==MemoryContract::Extent::kArgument)range.length=write.length;
         s.writes.insert(range);
     }
@@ -195,7 +204,7 @@ void join(Summary* into,const Summary& next) {
     const auto rank=[](MemorySummaryState state){return state==MemorySummaryState::kReachable?2:state==MemorySummaryState::kWrites?1:0;};
     if(rank(next.state)>rank(into->state)){into->state=next.state;into->reason=next.reason;}
     into->writes.insert(next.writes.begin(),next.writes.end());
-    into->whole|=next.whole;into->captured|=next.captured;into->reads|=next.reads;into->foreign|=next.foreign;
+    into->whole|=next.whole;into->captured|=next.captured;into->reads|=next.reads;into->named|=next.named;into->foreign|=next.foreign;
     into->errnoWrite|=next.errnoWrite;into->leaks|=next.leaks;into->assumed|=next.assumed;into->framed|=next.framed;into->freshContents|=next.freshContents;
     into->conventional|=next.conventional;into->stackTop=std::max(into->stackTop,next.stackTop);into->stored|=next.stored;into->removed=std::max(into->removed,next.removed);
     if(next.result==Summary::Result::kNever)return;
@@ -236,6 +245,7 @@ struct CallSite {
     bool tail=false;
     bool irregular=false;  // A register outside the convention is read back afterwards.
     i64 removed=0;         // Bytes the code moves the stack pointer up for a callee that removes its arguments.
+    StackBehindCall stackBehind=StackBehindCall::kKnown; // Whether the code shows that number.
     std::vector<u32> registers;
     SsaId result=kNoValue;
     std::vector<Traced> stack;  // x86-32 positions.
@@ -244,7 +254,10 @@ struct CallSite {
     std::shared_ptr<const MemoryContract> contract;
     const Summary* effect=nullptr;
 };
-struct ReturnSite {u32 instruction=0;std::vector<u32> registers;};
+struct ReturnSite {
+    u32 instruction=0;std::vector<u32> registers;
+    bool forCallee=false; // Behind a jump to a callee that returns for this body, and nothing says how many bytes that one removes.
+};
 struct Write {
     MemoryAddress address;u64 width=0;Mask mask=kAnything;bool assumed=false;
     bool own=false; // Words that belong to the callee: nobody reads them after the call.
@@ -253,7 +266,8 @@ struct Write {
 // somewhere else than its caller goes on with.
 bool contradicted(const CallSite& site) {
     const Summary& s=*site.effect;
-    return s.state==MemorySummaryState::kUnknown||(s.removed!=kNoReturn&&s.removed!=site.removed);
+    if(s.state==MemorySummaryState::kUnknown)return true;
+    return s.removed==kOpenReturn?site.stackBehind==StackBehindCall::kOpen:s.removed!=kNoReturn&&s.removed!=site.removed;
 }
 // A callee effect in terms of its caller.
 struct Applied {
@@ -293,7 +307,7 @@ public:
     Applied apply(const CallSite& site) const;
     bool reachableBlock(u32 block) const {return dominance_.reachable(block);}
     u32 argumentValue(const CallSite& site,unsigned position) const {
-        if(!c.stackArguments)return site.registers[position];
+        if(position>=c.stackArguments)return site.registers[position-c.stackArguments];
         return position<site.stack.size()&&site.stack[position].known&&site.stack[position].values.size()==1?*site.stack[position].values.begin():kNoValue;
     }
     // The own argument that is still there, for one that the body never looks at.
@@ -316,7 +330,7 @@ public:
     }
     // The value other analyses know an incoming argument by.
     u32 parameter(unsigned position) const {
-        if(position<c.arguments.size())return entry_[position]<values_?entry_[position]:kNoValue;
+        if(position>=c.stackArguments)return entry_[position-c.stackArguments]<values_?entry_[position-c.stackArguments]:kNoValue;
         for(const auto& item:representative_)if(stackInput(slotOffset_.at(item.first))==argumentBit(position))return item.second;
         return kNoValue;
     }
@@ -411,7 +425,7 @@ private:
     bool putAside(u32 value) const {value=original(value);return value<values_&&f.values[value].def==SsaDef::kEntry&&carries_[value]==kHidden;}
     // Where the incoming stack area starts: x86 has the return address in front of it.
     i64 incomingStart() const {return c.x86?c.width:0;}
-    Mask incomingPointers() const {return incomingTaken_?kStackInput|(c.stackArguments?kArguments:Mask{0}):Mask{0};}
+    Mask incomingPointers() const {return incomingTaken_?c.stack():Mask{0};}
     Mask inside(Mask objects) const {return contentsOf(objects)|((objects&kFrame)?incomingPointers():Mask{0});}
     Mask stackInput(i64 offset) const {
         const i64 first=incomingStart();
@@ -434,6 +448,7 @@ private:
     void collectHandedSlots();
     void collectSaves();
     bool callersOwn(u32 value) const;
+    bool fromPosition(const SsaInsn& insn) const;
     bool aside(const Slot& slot) const {return slot.address.kind==MemoryBaseKind::kEntryStack&&saves_.count({slot.address.offset,slot.width});}
     Mask frameWord(i64 offset,u8 width) const;
     void flow(u32 id,Mask* points,Mask* carries) const;
@@ -543,12 +558,13 @@ bool Body::build(size_t* work) {
                 CallSite site;site.instruction=i;site.block=b;site.registers=current;site.tail=!call;
                 if(!call&&insn.use[0]<values_&&f.values[insn.use[0]].def==SsaDef::kConstant)site.target=f.values[insn.use[0]].storage.offset;
                 Address target;if(call&&directTarget(f,i,&target))site.target=target;
-                if(call&&c.stackArguments)site.removed=cleanup(block,i);
+                if(call&&c.stackArguments){site.removed=cleanup(block,i);site.stackBehind=insn.stackBehind;}
                 for(auto id:insn.clobbers)if(id<values_&&f.values[id].storage==c.results[0])site.result=id;
                 if(insn.dest<values_&&f.values[insn.dest].storage==c.results[0])site.result=insn.dest;
                 callByInstruction[i]=static_cast<u32>(calls.size());calls.push_back(std::move(site));
             }
-            if(!insn.dead&&insn.op==MintOp::kReturn)returns_.push_back({i,current});
+            if(!insn.dead&&insn.op==MintOp::kReturn)
+                returns_.push_back({i,current,!calls.empty()&&calls.back().block==b&&calls.back().stackBehind!=StackBehindCall::kKnown&&f.insns[calls.back().instruction].address==insn.address});
             if(!insn.dead&&(insn.op==MintOp::kTailCall||((insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch)&&!internalBranch(f,insn))))tails_.push_back({i,current});
             if(!insn.dead&&insn.op==MintOp::kIntrinsic)std::fill(current.begin(),current.end(),opaque);
             if(call)for(unsigned n=0;n<tracked_.size();++n)if(contains(c.scratch,tracked_[n]))current[n]=garbage;
@@ -735,7 +751,7 @@ void Body::collectFrame() {
     }
     for(const auto& phi:f.phis)if(!phi.dead&&lost(phi.dest))for(auto id:phi.args)taken|=incoming(id);
     for(u32 n=0;n<nodes_.size();++n)if(nodes_[n].kind==Node::Kind::kMerge&&nodes_[n].index!=spIndex_&&lost(values_+n))for(auto id:nodes_[n].arguments)taken|=incoming(id);
-    for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)taken|=incoming(site.registers[n]);
+    for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)if(!c.stackArguments||!site.effect||site.effect->reads>>c.held(n)&1)taken|=incoming(site.registers[n]);
     incomingTaken_=taken;
     std::sort(frameStores_.begin(),frameStores_.end());
     collectHandedSlots();collectSaves();
@@ -755,23 +771,36 @@ bool Body::callersOwn(u32 value) const {
     const u32 whole=upper?upper->use[0]:half->use[0];
     return input(whole)&&contains(c.halves,f.values[whole].storage);
 }
-// Where the body puts registers of its caller aside. The compiler owns these slots. They are
+// True for the address of the tables in position-independent code. 32-bit x86 has no operand relative to the
+// instruction. The code takes the address behind a call of five bytes, adds a distance and keeps the sum. The
+// program has no object for it.
+bool Body::fromPosition(const SsaInsn& insn) const {
+    if(f.arch!=Arch::kX86_32||insn.dead||insn.op!=MintOp::kAdd||insn.dest>=values_||address[insn.dest].kind!=MemoryBaseKind::kAbsolute)return false;
+    return std::any_of(insn.use,insn.use+2,[&](u32 id){
+        return id<values_&&f.values[id].def==SsaDef::kConstant&&std::any_of(f.insns.begin(),f.insns.end(),[&](const SsaInsn& call){
+            return call.address+5==f.values[id].storage.offset&&(call.op==MintOp::kStore||call.op==MintOp::kCopy)&&std::count(call.use,call.use+3,id)!=0;});
+    });
+}
+// Where the body puts registers of its caller aside, and the address of its tables. The compiler owns these slots. They are
 // part of no object of the program, so a pointer into the frame does not reach them. A copy
 // of the registers that somebody else is shown, as in an interception stub, is an object: the
 // address of such a slot is given away, or that of argument registers right below it.
 void Body::collectSaves() {
     saves_.clear();if(!options_.saves)return;
+    std::set<u64> tables;
+    for(const auto& insn:f.insns)if(fromPosition(insn))tables.insert(address[insn.dest].absolute);
+    const auto kept=[&](u32 value){return callersOwn(value)||(value<values_&&address[value].kind==MemoryBaseKind::kAbsolute&&tables.count(address[value].absolute)!=0);};
     const auto overlapping=[&](i64 start,i64 end,const auto& visit) {
         for(auto it=saves_.lower_bound({start-16,0});it!=saves_.end()&&it->first<end;)it=it->first+static_cast<i64>(it->second)>start?visit(it):std::next(it);
     };
     const auto drop=[&](i64 start,u64 width){overlapping(start,start+static_cast<i64>(width),[&](auto it){return it->first==start&&it->second==width?std::next(it):saves_.erase(it);});};
-    for(const auto& store:frameStores_)if(store.first+static_cast<i64>(store.second.first)<=(c.shadow?incomingStart()+static_cast<i64>(c.shadow):0)&&callersOwn(store.second.second))saves_.insert({store.first,store.second.first});
+    for(const auto& store:frameStores_)if(store.first+static_cast<i64>(store.second.first)<=(c.shadow?incomingStart()+static_cast<i64>(c.shadow):0)&&kept(store.second.second))saves_.insert({store.first,store.second.first});
     // Whoever returns with a stack pointer that moved by an unknown amount installs the registers
     // of another frame, and does so through the slots it keeps its own in.
     for(const auto* sites:{&returns_,&tails_})for(const auto& site:*sites)
         if(dominance_.reachable(f.insns[site.instruction].block)&&address[site.registers[spIndex_]].kind!=MemoryBaseKind::kEntryStack)saves_.clear();
     if(saves_.empty())return;
-    for(const auto& store:frameStores_)if(!callersOwn(store.second.second))overlapping(store.first,store.first+static_cast<i64>(store.second.first),[&](auto it){return saves_.erase(it);});else drop(store.first,store.second.first);
+    for(const auto& store:frameStores_)if(!kept(store.second.second))overlapping(store.first,store.first+static_cast<i64>(store.second.first),[&](auto it){return saves_.erase(it);});else drop(store.first,store.second.first);
     for(const auto& load:frameLoads_)drop(load.first,load.second);
     // Addresses in the frame that somebody else gets to see.
     std::set<i64> shown;
@@ -785,14 +814,14 @@ void Body::collectSaves() {
     }
     for(const auto& phi:f.phis)if(!phi.dead&&phi.dest<values_&&live_[phi.dest]&&lost(phi.dest))for(auto id:phi.args)show(id);
     for(u32 n=0;n<nodes_.size();++n)if(nodes_[n].kind==Node::Kind::kMerge&&live_[values_+n]&&lost(values_+n))for(auto id:nodes_[n].arguments)show(id);
-    for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)if(!site.effect||site.effect->reads>>n&1)show(site.registers[n]);
+    for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)if(!site.effect||site.effect->reads>>c.held(n)&1)show(site.registers[n]);
     for(const i64 from:shown) {
         i64 end=from;bool copy=false;
         for(auto store=std::lower_bound(frameStores_.begin(),frameStores_.end(),std::make_pair(from-16,std::make_pair(u64{0},u32{0})));store!=frameStores_.end()&&store->first<=end+2*c.width;++store) {
             const i64 stop=store->first+static_cast<i64>(store->second.first);const u32 value=store->second.second;
             if(stop<=from)continue;
             const auto found=saves_.find({store->first,store->second.first});
-            copy|=found!=saves_.end()?store->first<=from:f.values[value].def==SsaDef::kEntry&&contains(c.arguments,f.values[value].storage);
+            copy|=found!=saves_.end()?store->first<=from:!c.stackArguments&&f.values[value].def==SsaDef::kEntry&&contains(c.arguments,f.values[value].storage);
             if(found!=saves_.end()){if(!copy)break;saves_.erase(found);}
             end=std::max(end,stop);
         }
@@ -832,12 +861,13 @@ Mask Body::frameWord(i64 offset,u8 width) const {
     return result;
 }
 Body::Argument Body::argument(const CallSite& site,unsigned position) const {
-    if(!c.stackArguments){const u32 id=site.registers[position];return {address[id],points_[id],carries_[id],assumedAddress[id]!=0};}
+    if(position>=c.stackArguments){const u32 id=site.registers[position-c.stackArguments];return {address[id],points_[id],carries_[id],assumedAddress[id]!=0};}
     Argument result;
     if(position<site.stack.size()&&site.stack[position].known) {
         const auto& traced=site.stack[position];bool first=true;
         result.points=result.carries=0;result.assumed=traced.assumed;
         for(auto id:traced.values) {
+            if(!(site.effect->named>>position&1)&&putAside(id))continue; // A slot above the arguments, not one of them.
             result.points|=points_[id];result.carries|=carries_[id];result.assumed|=assumedAddress[id]!=0;
             if(first){result.address=address[id];first=false;}else if(!same(result.address,address[id]))result.address=unknown();
         }
@@ -872,7 +902,7 @@ i64 Body::handedRun(i64 start,Mask* pointers) const {
 Mask Body::outgoingMask(const CallSite& site) const {
     const Summary& s=*site.effect;const auto& sp=address[site.registers[spIndex_]];
     if(!s.conventional&&s.stackTop<=0)return 0;
-    const Mask beyond=kStackInput|(c.stackArguments?kArguments:Mask{0});
+    const Mask beyond=c.stack();
     const auto handed=[&](u32 value){return putAside(value)?Mask{0}:carries_[value];};
     Mask result=frameLoose_|(incomingTop(site)>0?beyond:Mask{0});
     if(sp.kind!=MemoryBaseKind::kEntryStack)return result|contents_[kFrameBit];
@@ -926,7 +956,7 @@ Applied Body::apply(const CallSite& site) const {
     // Windows gives a callee the words right above as well. A body shows whether it writes them.
     if(s.contract||s.conventional)a.floor+=static_cast<i64>(c.shadow);
     if(contradicted(site)||site.irregular){a.everything=true;return a;}
-    a.assumed=s.assumed;a.framed=s.framed||c.x86;a.foreign=s.foreign;a.errnoWrite=s.errnoWrite;a.leaks=s.leaks;a.stored=translate(site,s.stored);
+    a.assumed=s.assumed||site.stackBehind!=StackBehindCall::kKnown;a.framed=s.framed||c.x86;a.foreign=s.foreign;a.errnoWrite=s.errnoWrite;a.leaks=s.leaks;a.stored=translate(site,s.stored);
     const u32 captured=options_.captures?s.captured:s.reads;
     const auto use=[&](unsigned position,Mask points,Mask carries) {
         a.visible|=carries;a.obscured|=carries&~points;
@@ -987,7 +1017,7 @@ void Body::flow(u32 id,Mask* points,Mask* carries) const {
     if(id>=values_) {
         const auto& n=nodes_[id-values_];
         switch(n.kind) {
-        case Node::Kind::kRegister:return both(n.index<c.arguments.size()?argumentBit(n.index):kHidden);
+        case Node::Kind::kRegister:return both(n.index<c.arguments.size()?argumentBit(c.held(n.index)):kHidden);
         case Node::Kind::kMerge:*points=*carries=0;for(auto argument:n.arguments){*points|=points_[argument];*carries|=carries_[argument];}return;
         case Node::Kind::kGarbage:return both(kLater);
         case Node::Kind::kSlot:return both(stackInput(slotOffset_.at(id)));
@@ -1004,7 +1034,7 @@ void Body::flow(u32 id,Mask* points,Mask* carries) const {
     if(value.def==SsaDef::kConstant)return both(addressLike(storage.offset,8)?kBefore:Mask{0}); // Wider than an address.
     if(value.def==SsaDef::kEntry) {
         if(!storage.isRegister())return both(kAnything);
-        for(unsigned n=0;n<c.arguments.size();++n)if(storage==c.arguments[n])return both(argumentBit(n));
+        for(unsigned n=0;n<c.arguments.size();++n)if(storage==c.arguments[n])return both(argumentBit(c.held(n)));
         if(storage.size!=c.width||(storage.offset>=c.floatingStart&&storage.offset<c.floatingEnd))return both(storage.size==1?Mask{0}:kBefore);
         return both(contains(c.neutral,storage)||contains(c.modes,storage)?kBefore:kHidden);
     }
@@ -1056,9 +1086,14 @@ void Body::flow(u32 id,Mask* points,Mask* carries) const {
     case MintOp::kCarryAdd:case MintOp::kBorrowSub:case MintOp::kOverflowAdd:case MintOp::kOverflowSub:
     case MintOp::kPopCount:case MintOp::kClz:case MintOp::kCtz:
     case MintOp::kFloatAdd:case MintOp::kFloatSub:case MintOp::kFloatMul:case MintOp::kFloatDiv:case MintOp::kFloatSqrt:case MintOp::kFloatFma:
-    case MintOp::kFloatCmp:case MintOp::kFloatEqual:case MintOp::kFloatLess:case MintOp::kFloatUnordered:case MintOp::kFloatRound:
-    case MintOp::kIntToFloat:case MintOp::kIntToFloatU:case MintOp::kFloatToInt:case MintOp::kFloatToIntU:case MintOp::kFloatConvert:
+    case MintOp::kFloatCmp:case MintOp::kFloatEqual:case MintOp::kFloatLess:case MintOp::kFloatUnordered:
         return both(0);
+    case MintOp::kFloatRound:case MintOp::kIntToFloat:case MintOp::kIntToFloatU:case MintOp::kFloatToInt:case MintOp::kFloatToIntU:case MintOp::kFloatConvert: {
+        // A register of the x87 holds every number of 64 bits, so `fild` and `fistp` copy eight bytes of any kind.
+        const u8 from=insn.use[0]<values_?f.values[insn.use[0]].storage.size:u8(0);
+        if(storage.size!=x86::kStSize&&from!=x86::kStSize)return both(0);
+        *carries=v[0];*points=narrow?Mask{0}:v[0];return;
+    }
     default:
         // Everything else can rebuild a pointer from its parts: or, right shifts, lanes.
         *carries=all;*points=narrow?Mask{0}:all;return;
@@ -1330,7 +1365,7 @@ void Body::bindResults() {
         if(s.result==Summary::Result::kFresh&&site.site<0&&options_.allocations&&sites_<kMaxSites)site.site=static_cast<int>(sites_++);
         if(s.result!=Summary::Result::kArgument)continue;
         Origin origin;origin.offset=s.resultOffset;origin.assumed=s.assumed;
-        if(!c.stackArguments)origin.sources={site.registers[s.resultArgument]};
+        if(s.resultArgument>=c.stackArguments)origin.sources={site.registers[s.resultArgument-c.stackArguments]};
         else if(s.resultArgument<site.stack.size()&&site.stack[s.resultArgument].known){origin.sources=site.stack[s.resultArgument].values;origin.assumed|=site.stack[s.resultArgument].assumed;}
         else continue;
         origins_[site.result]=std::move(origin);
@@ -1406,7 +1441,11 @@ std::vector<Varnode> Body::borrowedRegisters() const {
     std::vector<Varnode> used,all;std::vector<u8> seen(values_,0);std::vector<u32> queue;
     const auto see=[&](u32 id){if(id<values_&&!seen[id]){seen[id]=1;queue.push_back(id);}};
     for(const auto& insn:f.insns)if(!insn.dead)for(unsigned n=0;n<3;++n)if(n!=1||!writeMemory(insn.op))see(insn.use[n]);
-    for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)see(site.registers[n]);
+    for(const auto& site:calls) {
+        const auto reads=[&](u32 positions,unsigned n){return !c.stackArguments||!site.effect||(positions>>n&1);};
+        for(size_t n=0;n<c.arguments.size();++n)if(reads(site.effect?site.effect->reads:0,c.held(n)))see(site.registers[n]);
+        for(unsigned n=0;n<site.stack.size();++n)if(site.stack[n].known&&reads(site.effect?site.effect->named:0,n))for(auto id:site.stack[n].values)see(id);
+    }
     while(!queue.empty()) {
         const auto& value=f.values[queue.back()];queue.pop_back();
         if(value.def==SsaDef::kPhi&&value.defIndex<f.phis.size()&&!f.phis[value.defIndex].dead)for(auto argument:f.phis[value.defIndex].args)see(argument);
@@ -1416,7 +1455,7 @@ std::vector<Varnode> Body::borrowedRegisters() const {
 }
 // Position of the argument a symbolic root stands for, or kNoPosition.
 u8 Body::argumentRoot(u32 base) const {
-    for(unsigned n=0;n<c.arguments.size();++n)if(entry_[n]==base)return static_cast<u8>(n);
+    for(unsigned n=0;n<c.arguments.size();++n)if(entry_[n]==base)return static_cast<u8>(c.held(n));
     if(!c.stackArguments)return kNoPosition;
     const auto position=[&](u32 slot) {
         const Mask mask=stackInput(slotOffset_.at(slot));
@@ -1439,7 +1478,7 @@ bool Body::objectSize(const CallSite& site,u64* bytes) const {
 }
 Summary Body::summarize() const {
     Summary s;s.state=MemorySummaryState::kClean;s.reason=MemorySummaryReason::kNone;
-    bool external=false,broken=false,hidden=false;std::vector<Varnode> borrowed;
+    bool external=false,broken=false,hidden=false,anywhere=false;std::vector<Varnode> borrowed;
     const auto note=[&](const Write& write) {
         const auto& to=write.address;
         if(to.kind==MemoryBaseKind::kEntryStack&&write.width) {
@@ -1477,6 +1516,11 @@ Summary Body::summarize() const {
         if(address[to].kind!=MemoryBaseKind::kEntryStack||!putAside(value))leave(address[to],target(to),carries_[value]);
         if(isAtomicRmw(insn.op)&&insn.use[2]<values_)leave(address[to],target(to),carries_[insn.use[2]]);
     };
+    // Pointers handed on to a nested callee are read by this body as well.
+    const auto handOn=[&](u32 i) {
+        const auto index=callByInstruction[i];if(index==kNoValue){anywhere=true;return;}
+        for(unsigned n=0;n<c.positions();++n)if(applied_[index].visible&argumentBit(n))s.reads|=u32{1}<<n;
+    };
     for(const u32 b:dominance_.rpo) {
         const auto& block=f.blocks[b];const SsaInsn* last=nullptr;
         for(u32 i=block.firstInsn;i<block.firstInsn+block.insnCount;++i) {
@@ -1484,21 +1528,25 @@ Summary Body::summarize() const {
             if(writeMemory(insn.op))writeTo(insn);
             else if(isAtomicMemory(insn.op)){s.foreign=true;if(insn.op!=MintOp::kAtomicLoad)writeTo(insn);}
             else if(insn.op==MintOp::kMemoryFence)s.foreign=true;
-            else if(insn.op==MintOp::kIntrinsic)external=true;
-            else if(insn.op==MintOp::kBranchInd)external|=!insn.targetsProven;
-            else if(insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch)external|=!internalBranch(f,insn);
+            else if(insn.op==MintOp::kIntrinsic)external=anywhere=true;
+            else if(insn.op==MintOp::kBranchInd){external|=!insn.targetsProven;anywhere|=!insn.targetsProven;}
+            else if(insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch){if(!internalBranch(f,insn)){external=true;handOn(i);}}
             else if(callByInstruction[i]!=kNoValue) {
                 const auto index=callByInstruction[i];const auto& site=calls[index];const auto& effect=applied_[index];
                 // What such a callee does with the registers of its caller, it does with those of
                 // the caller above when this body leaves them alone.
                 if(effect.everything)for(const auto& storage:site.effect->borrowed)if(!contains(borrowed,storage)&&leftAlone(site,storage))borrowed.push_back(storage);
+                handOn(i);
                 if(effect.everything||site.tail){external=true;broken|=effect.everything;continue;}
                 for(const auto& write:effect.writes){note(write);if(!write.own)leave(write.address,write.mask,effect.stored);}
                 if(effect.foreign)s.stored|=effect.stored;
                 if(effect.copies)leave({},effect.copyTo,inside(effect.copyFrom));
                 s.foreign|=effect.foreign;s.errnoWrite|=effect.errnoWrite;s.assumed|=effect.assumed;s.framed|=effect.framed;
-                // Pointers handed on to a nested callee are read by this body as well.
-                for(unsigned n=0;n<c.positions();++n)if(effect.visible&argumentBit(n))s.reads|=u32{1}<<n;
+                // Words of its caller that were left where they are are read at their place too.
+                if(const auto& sp=address[site.registers[spIndex_]];sp.kind==MemoryBaseKind::kEntryStack)for(unsigned q=0;q<c.stackArguments;++q) {
+                    const i64 word=(sp.offset-incomingStart())/4+q;
+                    if((site.effect->named>>q&1)&&word>=0&&word<static_cast<i64>(c.stackArguments))s.named|=u32{1}<<word;
+                }
                 if(effect.visible&kStackInput)s.reads|=u32{1}<<kStackPosition;
                 if(const i64 top=incomingTop(site)){s.reads|=u32{1}<<kStackPosition;s.stackTop=std::max(s.stackTop,top);}
             }
@@ -1523,7 +1571,7 @@ Summary Body::summarize() const {
         const i64 end=at.kind==MemoryBaseKind::kEntryStack?at.offset+(value<values_?f.values[value].storage.size:16):(mask&kFrame)&&incomingTaken_?kOpenTop:0;
         if(end<=incomingStart())continue;
         const Mask input=at.kind==MemoryBaseKind::kEntryStack?stackInput(std::max(at.offset,incomingStart())):incomingPointers();
-        for(unsigned n=0;n<c.positions();++n)if(input&argumentBit(n))s.reads|=u32{1}<<n;
+        for(unsigned n=0;n<c.positions();++n)if(input&argumentBit(n)){s.reads|=u32{1}<<n;if(at.kind==MemoryBaseKind::kEntryStack)s.named|=u32{1}<<n;}
         if(input&kStackInput){s.reads|=u32{1}<<kStackPosition;s.stackTop=std::max(s.stackTop,end);}
     }
     // Works on objects of its caller through registers no convention hands over.
@@ -1532,11 +1580,18 @@ Summary Body::summarize() const {
     // Behind a callee that breaks the convention nothing is known about the registers here.
     if(!broken)for(const auto& site:returns_) {
         const auto& sp=address[site.registers[spIndex_]];
-        // A 32-bit x86 callee may remove its arguments, so there the balance must be shown. No
-        // caller of another convention goes on with a stack pointer that moved.
-        const i64 removed=sp.kind==MemoryBaseKind::kEntryStack?sp.offset-incomingStart():c.stackArguments?i64{-1}:i64{0};
-        if(removed<0||(s.removed!=kNoReturn&&s.removed!=removed))return refuted(MemorySummaryReason::kReturnContract);
-        s.removed=removed;s.assumed|=sp.kind!=MemoryBaseKind::kEntryStack;
+        if(site.forCallee) {
+            if(s.removed==kNoReturn)s.removed=kOpenReturn;
+            if(!preserves(site))return refuted(MemorySummaryReason::kReturnContract);
+            continue;
+        }
+        // A 32-bit x86 callee may remove its arguments. No caller of another convention goes on
+        // with a stack pointer that moved.
+        const i64 removed=sp.kind==MemoryBaseKind::kEntryStack?sp.offset-incomingStart():c.stackArguments?kOpenReturn:i64{0};
+        const auto shown=[](i64 bytes){return bytes!=kNoReturn&&bytes!=kOpenReturn;};
+        if(removed<0||(shown(s.removed)&&shown(removed)&&s.removed!=removed))return refuted(MemorySummaryReason::kReturnContract);
+        if(!shown(s.removed))s.removed=removed;
+        s.assumed|=sp.kind!=MemoryBaseKind::kEntryStack;
         if(!preserves(site))return refuted(MemorySummaryReason::kReturnContract);
     }
     // A jump out of the body returns for it, unless the frame is still there.
@@ -1545,15 +1600,22 @@ Summary Body::summarize() const {
         if(sp.kind==MemoryBaseKind::kEntryStack&&sp.offset==0&&!preserves(site))return refuted(MemorySummaryReason::kReturnContract);
     }
     if(!borrowed.empty()||(exposed_!=kAnything&&(exposed_&kHidden)))return refuted(MemorySummaryReason::kUnmodeledEffect);
+    for(unsigned n=0;n<c.arguments.size();++n)if(entry_[n]<values_&&observed_[entry_[n]])s.reads|=u32{1}<<c.held(n);
     if(external) {
-        if(c.stackArguments)return contradicts(MemorySummaryReason::kUnmodeledEffect);
-        Summary open=reachable(MemorySummaryReason::kUnmodeledEffect);open.stackTop=s.stackTop;return open;
+        Summary open=reachable(MemorySummaryReason::kUnmodeledEffect);open.stackTop=s.stackTop;
+        if(c.stackArguments) {
+            open.removed=kOpenReturn;
+            // Few functions take arguments in registers here. In the others lies what the caller has left.
+            for(unsigned n=0;n<c.arguments.size()&&!broken&&!anywhere;++n)if(!(s.reads>>c.held(n)&1))open.forget(c.held(n));
+        }
+        return open;
     }
     for(unsigned n=0;n<c.positions();++n)if(exposed_&argumentBit(n))s.captured|=u32{1}<<n;
     if(exposed_&kStackInput)s.captured|=u32{1}<<kStackPosition;
     s.leaks=(exposed_&kLater)!=0;
-    for(unsigned n=0;n<c.arguments.size();++n)if(entry_[n]<values_&&observed_[entry_[n]])s.reads|=u32{1}<<n;
     s.stored=(s.stored&(kCallerPointers|kErrno))|((s.stored&kPrivate&~kErrno)?Mask{kLater}:Mask{0});
+    // A word of the stack that nobody has read is no pointer to write through.
+    if(c.stackArguments)s.whole&=s.reads|s.captured;
     s.reads|=s.whole|s.captured;for(const auto& range:s.writes)if(range.root==Range::Root::kArgument)s.reads|=u32{1}<<range.argument;
     if(s.writes.size()>kMaxRanges) {
         for(const auto& range:s.writes)if(range.root==Range::Root::kArgument)s.whole|=u32{1}<<range.argument;else s.foreign=true;
@@ -1640,9 +1702,15 @@ private:
     Summary missing_,indirect_;
     size_t work_=0,values_=0,instructions_=0;
 
-    // A 32-bit x86 callee may remove its arguments: without its body the stack pointer
-    // is unknown behind the call.
-    Summary open(MemorySummaryReason reason) const {return convention_.stackArguments?contradicts(reason):reachable(reason);}
+    // A 32-bit x86 callee may remove its arguments. Without its body the code around the
+    // call has to show where the stack pointer is behind it.
+    Summary open(MemorySummaryReason reason) const {
+        Summary s=reachable(reason);if(!convention_.stackArguments)return s;
+        s.removed=kOpenReturn;
+        for(unsigned n=0;n<convention_.arguments.size();++n)
+            if(n>=options_.registerArguments)s.forget(convention_.held(n));
+        return s;
+    }
     // Contracts come first: an import stub is a body too, but not the function's own.
     std::vector<Address> resolve(Body* body) const {
         std::vector<Address> edges;
@@ -1686,7 +1754,7 @@ private:
     const Summary* effectFor(const CallSite& site) {
         if(site.contract) {
             const auto found=contracts_.find(site.contract.get());
-            return found!=contracts_.end()?&found->second:&contracts_.emplace(site.contract.get(),fromContract(site.contract,convention_.positions(),convention_.width)).first->second;
+            return found!=contracts_.end()?&found->second:&contracts_.emplace(site.contract.get(),fromContract(site.contract,convention_)).first->second;
         }
         if(site.target==kNoAddress)return &indirect_;
         const auto found=callees_.find(site.target);return found==callees_.end()?&missing_:&found->second.summary;

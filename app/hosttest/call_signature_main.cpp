@@ -899,7 +899,7 @@ void knownPrototypes() {
 }
 
 const char* name(ResultKind kind) {
-    static const char* const names[] = {"unknown", "none", "integer", "narrow", "wide", "float", "double", "vector", "never"};
+    static const char* const names[] = {"unknown", "none", "integer", "narrow", "wide", "float", "double", "vector", "x87 float", "x87 double", "x87 extended", "never"};
     return names[static_cast<size_t>(kind)];
 }
 /// What a function without a declaration leaves for its caller, by what it calls returns.
@@ -1176,14 +1176,14 @@ void results() {
     same<std::string>(aligned("x86_64", Kind::kInteger), "none", "a register that gets the word of the caller back holds no result");
     same<std::string>(aligned("x86_64", Kind::kDouble), "double", "but the floating-point one can");
     same<std::string>(aligned("x86_32", Kind::kInteger), "none", "the same on x86-32");
-    same<std::string>(aligned("x86_32", Kind::kDouble), "unknown", "where a number is on the x87 stack");
+    same<std::string>(aligned("x86_32", Kind::kX87Double), "x87 double", "but a number stays on the x87 stack");
     same<std::string>(aligned("x86_32", Kind::kUnknown), "unknown", "or can be there");
     {
         Code code("x86_32");
         code.op(MintOp::kCopy, ia32(0), code.constant(5));
         code.op(MintOp::kIntrinsic);
         code.done();
-        same<std::string>(returned(code), "unknown", "so an instruction without a model leaves the question open");
+        same<std::string>(returned(code), "integer", "an instruction without a model can have computed the word");
     }
 
     // `push 5; pop rax`, with the stack in use behind it.
@@ -1261,7 +1261,7 @@ void results() {
     same<std::string>(contracted(Arch::kAArch64), "unknown none narrow float double narrow", "a contract names the result");
     same<std::string>(contracted(Arch::kArm32), "unknown none narrow narrow wide wide", "where numbers travel in integer registers, `double` fills two");
     same<std::string>(contracted(Arch::kArm32, "aapcs32-vfp"), "unknown none narrow float double wide", "elsewhere only `long long` does");
-    same<std::string>(contracted(Arch::kX86_32), "unknown none narrow float double wide", "x86-32 has the x87 stack for them");
+    same<std::string>(contracted(Arch::kX86_32), "unknown none narrow x87 float x87 double wide", "x86-32 has the x87 stack for them");
 }
 
 /// The other register of an integer result: `long long` on a 32-bit processor, two words elsewhere.
@@ -1528,7 +1528,7 @@ void keptRegisters() {
     same<std::string>(shown.kept + ", " + shown.result + ", " + shown.passed, "rax xmm0, narrow, (uint64_t)", "a check leaves the result of its caller alone");
     const auto pair = [](Code& code) { code.put(ia32(0)); code.put(ia32(2)); code.to(kTarget); };
     shown = caller("x86_32", true, pair, 1);
-    same<std::string>(shown.kept + ", " + shown.result, "eax edx, wide", "and both halves of a wide one");
+    same<std::string>(shown.kept + ", " + shown.result, "eax edx st0, wide", "and both halves of a wide one");
     shown = caller("windows64", false, value, 1);
     same<std::string>(shown.kept + ", " + shown.result, "none, none", "another function has a result of its own");
     const auto number = [&](Code& code) {

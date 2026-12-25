@@ -22,11 +22,19 @@ StorageUnit arm64Unit(u64 offset) {
     return alignedUnit(arm64::kFpsr, offset, 8);
 }
 
+/// xmm0 and what lies behind it: the registers and the status of the x87.
+StorageUnit x86FloatingUnit(u64 offset) {
+    if (offset < x86::kSt0) return alignedUnit(x86::kXmm0, offset, 16);
+    if (offset < x86::kFpuControl) return StorageUnit{alignedUnit(x86::kSt0, offset, 16).offset, x86::kStSize};
+    if (offset < x86::kFpuC0) return StorageUnit{x86::kFpuControl, 2};
+    return StorageUnit{offset, 1};
+}
+
 StorageUnit x86Unit(u64 offset) {
     if (offset < x86::kFlagCf) return alignedUnit(0, offset, 8);
     if (offset <= x86::kFlagOf) return StorageUnit{offset, 1};
     if (offset < x86::kXmm0) return alignedUnit(x86::kFsBase, offset, 8);
-    return alignedUnit(x86::kXmm0, offset, 16);
+    return x86FloatingUnit(offset);
 }
 
 }  // namespace
@@ -39,7 +47,7 @@ StorageUnit canonicalUnit(Arch arch, u64 offset, u8 size) {
             if(offset<x86::kFlagCf)return {offset-offset%8,4};
             if(offset<=x86::kFlagOf)return {offset,1};
             if(offset<x86::kXmm0)return {x86::kFsBase+((offset-x86::kFsBase)/8)*8,4};
-            return alignedUnit(x86::kXmm0,offset,16);
+            return x86FloatingUnit(offset);
         case Arch::kArm32:case Arch::kThumb:
             if(offset<64)return alignedUnit(0,offset,4);
             if(offset<=arm32::kFlagV)return {offset,1};

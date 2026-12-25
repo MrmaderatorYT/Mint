@@ -120,6 +120,36 @@ HANDLER int second_handler(int x) { return x * 9; }
 HANDLER int third_handler(int x) { return x ^ 21; }
 static int (*const handlers[])(int) = {first_handler, second_handler, third_handler};
 FUNCTION(through_handlers) { return handlers[choice[n & 7]](x); }
+// What the table needs waits in the frame or in a kept register while another function runs. The second one also
+// changes a variable of its caller. It shares the frame with the address of the tables on 32-bit x86.
+static __attribute__((noinline, optnone)) void note(int x) { marker = x; }
+static __attribute__((noinline, optnone)) void change(int *at) { marker = *at; *at += 3; }
+FUNCTION(behind_call) { note(x); switch (n) { ALL(0) } return -1; }
+FUNCTION(behind_shown) {
+    int shown = x;
+    const int a = p[0], b = p[1], c = p[2], d = p[3];
+    change(&shown);
+    x = shown + a * 3 - b + (c ^ d);
+    switch (n) { ALL(0) }
+    return x;
+}
+// On 32-bit x86 a callee can take its arguments off the stack, and it can get them in registers.
+#if defined(__i386__) && !defined(HOST)
+#define TAKES __attribute__((stdcall))
+#define FAST __attribute__((fastcall))
+#else
+#define TAKES
+#define FAST
+#endif
+static __attribute__((noinline, optnone)) void TAKES note_both(int x, int y) { marker = x ^ y; }
+static __attribute__((noinline, optnone)) void FAST change_index(int *at) { *at = *at * 5 + 1; }
+FUNCTION(behind_taken) { note_both(x, 3); switch (n) { ALL(0) } return -1; }
+FUNCTION(behind_fast) {
+    int index = n & 3;
+    change_index(&index);
+    switch (index) { ALL(0) }
+    return -1;
+}
 
 #if defined(__i386__) && defined(__ELF__) && !defined(HOST)
 #ifdef __PIC__

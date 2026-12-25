@@ -8,11 +8,11 @@ qualification.
 Status of this page: `restated from the register on 2026-12-25`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-10, BLK-13, BLK-26, BLK-31, BLK-37,
-BLK-42 and BLK-44 to BLK-49. BLK-11, BLK-12, BLK-14 to BLK-25, BLK-27 to BLK-30, BLK-32 to
-BLK-36, BLK-38 to BLK-41, BLK-43 and BLK-50 to BLK-52 are fixed in the development tree, and so
-are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but
-no pipeline guard was verified. BLK-08 was not confirmed.
+Open findings on this revision: BLK-07, BLK-09, BLK-26, BLK-31, BLK-37, BLK-42, BLK-44 to BLK-49
+and BLK-55. BLK-10 to BLK-25, BLK-27 to BLK-30, BLK-32 to BLK-36, BLK-38 to BLK-41, BLK-43 and
+BLK-50 to BLK-54 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04
+and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
+guard was verified. BLK-08 was not confirmed.
 
 ## Open
 
@@ -30,8 +30,6 @@ reopen. A slow reopen is not a sign that edits were lost.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
-| BLK-10 | 32-bit Windows: behind a call of a WinAPI function, stack variables in Pseudo-C are off by the size of its arguments. | Check stack offsets in the listing after such a call. |
-| BLK-13 | 32-bit x86: Pseudo-C folds less and suggests fewer structure layouts than for other architectures. | Nothing is wrong in the output; it is only longer. |
 | BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
 | BLK-31 | x86-64: after a 32-bit `cmpxchg` that finds equal values Pseudo-C has zero in the upper half of `rax`. The processor keeps that half. | It matters only for hand-written code that reads this half. Check it in the listing. |
 | BLK-37 | x86: some common instructions have no model, for example `leave`, `rep movs` and `shlx`. Pseudo-C stops there with `__builtin_trap()` and says `Instruction semantics are unmodeled`. | Continue in the listing. |
@@ -42,6 +40,7 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
 | BLK-48 | 32-bit ARM: a `printf` can leave out a value that was already in its register. The text says that the call can have more arguments. | Compare with the conversions of the format. |
 | BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
+| BLK-55 | 32-bit x86: an argument on the stack is shown as a read of the stack, `*(uint32_t*)(… + 4)`, not as the value itself. | The value is in the line above that writes to the same place. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -61,6 +60,8 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-23 | Calls of Windows functions had no name, and neither had calls in ELF files built with `-fno-plt`. | They have the name, the declaration and the library contract of the import. |
 | BLK-24 | x86-64: one unusual instruction stopped the Pseudo-C of the whole function. Reads through `fs:` and `gs:` were shown without the base of the segment, so the stack guard looked like a read from address `0x28`. | The address is complete, for example `in_fs_base + 0x28`. |
 | BLK-25 | Callbacks and handlers were missing from the list of functions, mostly in 32-bit Windows programs. | They are listed as candidates, and the details name the instruction or the table that leads to them. |
+| BLK-10 | 32-bit Windows: behind a call of a WinAPI function, stack variables in Pseudo-C were off by the size of its arguments. | They are right, and the call shows its arguments. Where nothing shows the size, the text [says so](unknown-and-fallback.md#a-function-that-takes-its-arguments-off-the-stack). |
+| BLK-13 | 32-bit x86: code with floating-point numbers had no model, and Pseudo-C folded less than for other architectures. | x87 instructions are shown as calculations, see [the x87](unknown-and-fallback.md#another-rounding-of-the-x87). |
 | BLK-14 | 32-bit ARM: Pseudo-C went on into the constants behind a call that never returns, and stopped at a `switch` with a table of distances. Calls of such functions could lose arguments. | The path ends at the call, and the cases are there. |
 | BLK-15 | 32-bit ARM: a string argument appeared as a number plus a loaded word. | The string is shown. |
 | BLK-16 | The header of a function could name other parameters than its calls. On 32-bit x86 it always said `(void)`. | The header names the parameters that the calls show; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
@@ -84,6 +85,8 @@ reopen. A slow reopen is not a sign that edits were lost.
 | BLK-50 | A function that runs on into the next one ended at `__builtin_trap()` after `Missing continuation after recovered block`. | It calls the next one and returns. |
 | BLK-51 | 32-bit ARM: one conditional instruction in constants that were read as code stopped the Pseudo-C of the whole function. | Only that place is marked. |
 | BLK-52 | Functions that call an error handler of their own library, such as `mutex::lock` in `libc++`, ended at `__builtin_trap()` after `Missing continuation after recovered block`. | The path ends at the call. |
+| BLK-53 | ELF libraries: a small number could appear as a piece of a function name, for example `"ds_00"`. | It is shown as the number. |
+| BLK-54 | 32-bit Windows: a function with a large local array or with `alloca` showed wrong stack variables and parameters. | They are right. |
 
 ## Gaps, not defects
 

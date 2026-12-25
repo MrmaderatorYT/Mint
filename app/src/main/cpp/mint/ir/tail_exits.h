@@ -14,11 +14,12 @@ namespace mint {
 /// That is what an ordinary return relies on; the value of the reloaded slot is
 /// trusted to the ABI exactly as it is for `ret`. Any other branch stays a branch, so
 /// it is still reported as leaving the body. A proved kTailCall for which
-/// `keepsTailCall` holds has a stronger contract and is left alone. Returns the
-/// number rewritten.
+/// `keepsTailCall` holds has a stronger contract and is left alone. `removedArguments`
+/// gives the bytes that a callee takes off the stack, or -1 when nobody knows them.
+/// Returns the number rewritten.
 unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>& isEntry,
                         const std::function<bool(Address)>& keepsTailCall,
-                        const std::function<u32(Address)>& removedArguments = {});
+                        const std::function<i64(Address)>& removedArguments = {});
 
 /// Those of the jumps at `sites`, in ascending order, in front of which the frame is gone. Such a jump can
 /// be a tail call. Any other one stays inside the function.

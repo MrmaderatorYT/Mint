@@ -11,11 +11,11 @@ stands next to is described in [memory-summary-contract.md](memory-summary-contr
 | Question | What does the code prove? | What holds if the code follows its calling convention? |
 | Callee without a body | changes everything | changes what it can reach |
 | Write through an unknown pointer | can hit everything | can hit published objects |
-| Used by | tail call contracts, guarded switches, recovered prototypes and types | the `General memory` line, hints for recovered types |
+| Used by | tail call contracts, guarded switches, recovered prototypes and types | the `General memory` line, hints for recovered types, [jump tables whose address waits in the frame](#jump-tables-on-32-bit-x86) |
 
 Nothing the strict analysis proves is lost in the model; the model only adds. A fact that needs one of the
 assumptions below has `assumed` set, and the `General memory` line counts those facts apart. No statement of the
-pseudo-C is changed on their account.
+pseudo-C is changed on their account, except for the jump tables named above.
 
 ## Where a pointer can come from
 
@@ -45,11 +45,24 @@ This is given up for
 A function that takes its registers back and jumps into another one, which puts them aside again, still holds the
 registers of its caller.
 
+Position-independent code for 32-bit x86 needs the address of its tables in a register: `call next; pop ebx; add ebx,
+distance`, or the helper `__x86.get_pc_thunk` of GCC and the same sum. The slot where such a function puts this address
+is no object of the program either, on the same terms.
+
 An address is known once everything it is computed from is known, around loops as well. Until then nothing follows
 from it. A value that still changes after eight rounds has no known address.
 
 Each part has a switch in `MemoryAnalysisOptions`: `frame`, `saves`, `allocations` and `captures`. The tests use
 them to show which fact depends on which part.
+
+## Jump tables on 32-bit x86
+
+This machine has few registers. Without optimization the address of the tables and the index lie in the frame, also
+while the function calls another one. On other machines they wait in a register that the callee keeps. The strict
+analysis knows nothing about the frame behind a call, so such a table had no proof. Now a guarded switch asks the model
+when the strict analysis gives no answer and the missing value comes from the frame. The proof then relies on the
+convention in the same way as it does for a register that a callee keeps. Nobody has looked for the callees at that
+point, so each of them is taken to get addresses in `ecx`, `edx` and `eax` as well as on the stack.
 
 ## What a call can change
 
@@ -96,7 +109,8 @@ The function gets the strict result when
   with, or to read a register that carries no argument;
 - the function itself reads a scratch register behind a call and does something with it. Registers wider than a
   pointer are not looked at;
-- on 32-bit x86, a callee has neither a body nor a contract, because it may take its arguments with it;
+- on 32-bit x86, it reads its stack behind a call and nothing shows how many bytes the callee took off it, see
+  [callees that remove their arguments](abi-binding-contract.md#transfers-that-leave-a-function);
 - a call can return twice;
 - a bound is reached.
 
@@ -110,6 +124,8 @@ The function gets the strict result when
 - No pointer reaches a slot with a register of the caller unless one of the exceptions above applies. Code that
   overruns a local variable breaks this, as it breaks the function itself.
 - A stack slot above the stack pointer that is read back after a call was not handed over by it.
+- A callee without a body on 32-bit x86 gets its arguments on the stack. On Windows it can also get them in `ecx` and
+  `edx`. An address that went through an x87 register, as compilers copy eight bytes at once, is still that address.
 - The rounding mode of RISC-V belongs to the whole thread. Reading it behind a call says nothing about the callee.
 - A function in between that calls something irregular answers for its own registers. The caller further up sees
   an ordinary unknown callee. This includes a callee whose own callee returned twice, and the unwinder.
@@ -124,10 +140,9 @@ The function gets the strict result when
 - What an object holds is one set for the whole function, not one per place. A cleanup call in an exception handler
   can publish an allocation for the ordinary path as well.
 - A PE import by ordinal without a name cannot be recognized as a function that returns twice.
-- 32-bit x86: the stack is not corrected behind indirect calls and imports that remove their arguments, such as
-  WinAPI functions. Those functions get the strict result.
-- Functions with argument registers of their own (LLVM `fastcc` on RISC-V) get the strict result.
-- 32-bit x86 results in x87 registers are not modelled, and calls through import stubs of position-independent code
-  are unnamed there. Both keep most functions of such a library on the strict result (BLK-13 in
-  [known issues](known-issues.md)).
+- Functions with argument registers of their own (LLVM `fastcc`) get the strict result when a caller fills a register
+  that is read back afterwards.
+- In Lua for 32-bit x86 the model applies to 890 of 895 functions, with and without symbols, measured on 2026-12-25.
+  Before BLK-10 and BLK-13 it was 794. Four of the others call a function that uses registers of its own, and one calls
+  `setjmp`.
 - Values are not propagated through the facts, and there is no general points-to solver.

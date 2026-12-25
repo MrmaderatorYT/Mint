@@ -20,7 +20,7 @@ MACHO = ["-dynamiclib", "-nostdlib", "-Wl,-undefined,dynamic_lookup"]
 TARGETS = {
     "aarch64": ["--target=aarch64-linux-gnu", *SHARED], "aarch64_be": ["--target=aarch64_be-linux-gnu", *SHARED],
     "x86_64": ["--target=x86_64-linux-gnu", *SHARED], "x86_64-static": ["--target=x86_64-linux-gnu", *STATIC],
-    "x86_32": ["--target=i686-linux-gnu", *SHARED], "x86_32-static": ["--target=i686-linux-gnu", *STATIC],
+    "x86_32": ["--target=i686-linux-gnu", *SHARED], "x86_32-frameless": ["--target=i686-linux-gnu", "-fomit-frame-pointer", *SHARED], "x86_32-static": ["--target=i686-linux-gnu", *STATIC],
     "arm": ["--target=armv7a-linux-gnueabi", "-mcpu=cortex-a15", "-marm", *SHARED], "thumb": ["--target=armv7a-linux-gnueabi", "-mthumb", *SHARED],
     "riscv64": ["--target=riscv64-unknown-elf", "-march=rv64gc", *SHARED], "riscv32": ["--target=riscv32-unknown-elf", "-march=rv32gc", *SHARED],
     "windows64": ["--target=x86_64-pc-windows-msvc", *WINDOWS], "windows32": ["--target=i686-pc-windows-msvc", *WINDOWS],
@@ -50,6 +50,8 @@ FUNCTIONS = {
     # The first byte of program n is n.
     "threaded": (5, [(n, n) for n in range(4)]), "threaded_with_test": (5, [(n, n) for n in range(4)]), "threaded_by_byte": (256, [(n, n) for n in range(4)]),
     "two_label_tables": (6, [(n, -1) for n in range(16)]), "through_handlers": (3, [(n, -1) for n in range(8)]),
+    "behind_call": first(16), "behind_shown": first(16), "behind_taken": first(16),
+    "behind_fast": (16, [(n, index if (index := (n & 3) * 5 + 1) < 16 else -1) for n in range(8)]),
 }
 ARM64 = ("aarch64", "aarch64_be")
 ONLY = {"through_thunk": ("x86_32",), "two_level": ("x86_32-static",), "extended_byte": ARM64, "extended_half": ARM64, "extended_word": ARM64}

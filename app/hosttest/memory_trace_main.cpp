@@ -347,6 +347,7 @@ private:
                         std::vector<InterpValue> arguments;
                         for (u64 name : abi_.arguments) arguments.push_back(state_.registerValue(name, w_));
                         if (abi_.arguments.empty()) for (unsigned n = 0; n < 8; ++n) arguments.push_back(state_.memory().read(before + n * w_, w_));
+                        for (u64 name : abi_.further) arguments.push_back(state_.registerValue(name, w_));
                         call(target);
                         // A 32-bit x86 callee can remove its arguments. The caller has an instruction for that.
                         const Function* callee = program_.analyzer.functionAt(target);

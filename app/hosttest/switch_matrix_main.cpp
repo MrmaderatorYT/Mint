@@ -1,5 +1,6 @@
 // Checks recovered jump tables by execution. Input lines: function, selector, value, expected result, recovered
 // index or -1, number of cases. The interpreter runs the lifted code; it knows nothing about the range proof.
+// It runs the functions that this code calls, too.
 // A function with an unproved jump is reported with the labels that the table names. It runs as well, and a run
 // may end at a jump whose targets are not known.
 #include <algorithm>
@@ -30,6 +31,52 @@ std::vector<u64> argumentRegisters(Arch arch, bool windows) {
     if (arch == Arch::kX86_64) return {x86::kRdi, x86::kRsi, x86::kRdx};
     return {};
 }
+
+u64 stackRegister(Arch arch) {
+    return arch == Arch::kAArch64 ? arm64::kSp : arch == Arch::kArm32 || arch == Arch::kThumb ? arm32::kSp :
+        arch == Arch::kRiscV32 || arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
+}
+
+/// Runs a function with everything it calls. The interpreter stops at a call; what is behind it becomes an entry.
+Status follow(Emulator& emulator, const std::map<Address, const IrFunction*>& known, const IrFunction& function, u8 word,
+              std::set<u32>* entered, InterpResult* result, unsigned depth = 0) {
+    constexpr Address kBehind = 0x7fff0000;
+    const bool x86 = function.arch == Arch::kX86_32 || function.arch == Arch::kX86_64;
+    IrFunction rest;
+    for (const IrFunction* next = &function;;) {
+        std::set<u32> blocks;
+        InterpOptions options;
+        options.stopOnCall = true;
+        options.enteredBlocks = &blocks;
+        *result = {};
+        const Status status = emulator.run(*next, options, result);
+        for (u32 id : blocks) if (entered && id < function.blocks.size()) entered->insert(id);
+        if (!status.ok() || !result->stoppedOnCall || result->stopReason != "call") return status;
+        const InterpCall call = result->calls.back();
+        const auto callee = known.find(call.target & ~Address{function.arch == Arch::kThumb});
+        if (callee == known.end() || depth > 4) return status;
+        InterpState& state = emulator.state();
+        if (x86) {
+            const u64 stack = state.registerValue(x86::kRsp, word).bits - word;
+            state.setRegister(x86::kRsp, stack, word);
+            state.memory().write(stack, InterpValue::concrete(kBehind, word), word);
+        }
+        InterpResult inner;
+        const Status called = follow(emulator, known, *callee->second, word, nullptr, &inner, depth + 1);
+        if (!called.ok() || !inner.returned) { result->stopReason = "callee: " + inner.stopReason; return called; }
+        for (const Varnode& unit : abiCallerSavedRegisters(function.arch, function.windowsAbi)) state.write(unit, InterpValue::unknown(unit.size));
+        const auto at = std::find_if(function.insns.begin(), function.insns.end(), [&](const IrInsn& insn) { return insn.op == MintOp::kCall && insn.address == call.address; });
+        const u32 index = static_cast<u32>(at - function.insns.begin());
+        const auto block = std::find_if(function.blocks.begin(), function.blocks.end(), [&](const IrBlock& item) { return index >= item.firstInsn && index < item.firstInsn + item.insnCount; });
+        rest = function;
+        rest.blocks.push_back(*block);
+        rest.blocks.back().id = static_cast<u32>(function.blocks.size());
+        rest.blocks.back().start = rest.entry = kBehind;
+        rest.blocks.back().firstInsn = index + 1;
+        rest.blocks.back().insnCount = block->firstInsn + block->insnCount - index - 1;
+        next = &rest;
+    }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -48,6 +95,8 @@ int main(int argc, char** argv) {
         if (name.size() > 1 && name[0] == '_') name.erase(0, 1);  // Mach-O and i386 COFF decoration.
         bodies.emplace(std::move(name), std::move(body));
     }
+    std::map<Address, const IrFunction*> known;
+    for (const auto& [name, body] : bodies) known.emplace(body.function->entry, &body.ir);
     unsigned runs = 0, failures = 0;
     std::map<std::string, std::set<u64>> seen;
     std::map<std::string, Open> left;
@@ -86,9 +135,7 @@ int main(int argc, char** argv) {
                 state.memory().write(relocation.offset, InterpValue::concrete(pointer, session.image().pointerSize()), session.image().pointerSize());
         for (u64 at = 0; at < registerFileSize(arch); ++at) state.setRegister(at, 0, 1);
         const u8 word = session.image().pointerSize();
-        const u64 stack = arch == Arch::kAArch64 ? arm64::kSp : arch == Arch::kArm32 || arch == Arch::kThumb ? arm32::kSp :
-            arch == Arch::kRiscV32 || arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
-        state.setRegister(stack, kStack, word);
+        state.setRegister(stackRegister(arch), kStack, word);
         for (u64 at = 0; at < 0x200; ++at) state.memory().writeByte(kStack - 0x100 + at, 0);
         for (u64 n = 0; n < 8; ++n)
             state.memory().write(kBuffer + n * 4, InterpValue::concrete(static_cast<u32>((selector + i64(n) * 3) & 31), 4), 4);
@@ -104,10 +151,8 @@ int main(int argc, char** argv) {
             else state.setRegister(registers[n], bits, word);
         }
         std::set<u32> entered;
-        InterpOptions options;
-        options.enteredBlocks = &entered;
         InterpResult result;
-        const Status status = emulator.run(body.ir, options, &result);
+        const Status status = follow(emulator, known, body.ir, word, &entered, &result);
         if (!proven && status.ok() && !result.returned && result.stopReason == "indirect branch") { ++left[name].stopped; continue; }
         ++runs;
         if (!status.ok() || !result.returned) { fail("did not return: " + result.stopReason); continue; }

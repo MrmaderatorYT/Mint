@@ -7,6 +7,7 @@
 #include <algorithm>
 
 
+#include "mint/interp/float80.h"
 #include "mint/ir/registers.h"
 
 namespace mint {
@@ -29,7 +30,46 @@ InterpValue floatingBits(long double value,u8 width) {
     if(width==4){float number=static_cast<float>(value);u32 raw;std::memcpy(&raw,&number,4);return InterpValue::concrete(raw,4);}
     double number=static_cast<double>(value);u64 raw;std::memcpy(&raw,&number,8);return InterpValue::concrete(raw,8);
 }
+/// floating() for the ten bytes of an x87 register, and for what goes there or comes from there.
+InterpValue extended(MintOp op,const InterpValue& a,const InterpValue& b,u8 width) {
+    const auto x=a.width==4?float80::fromFloat(static_cast<u32>(a.bits)):a.width==8?float80::fromDouble(a.bits):bits(a),y=bits(b);
+    const auto number=[&](Wide value){return float80::isNan(value)?InterpValue::unknown(width):wideValue(value,width);};
+    if(op==MintOp::kFloatAbs)return wideValue(float80::absolute(x),width);
+    if(op==MintOp::kFloatNeg)return wideValue(float80::negate(x),width);
+    if(op==MintOp::kFloatConvert) {
+        if(float80::isNan(x))return InterpValue::unknown(width);
+        return width==4?InterpValue::concrete(float80::toFloat(x),4):width==8?InterpValue::concrete(float80::toDouble(x),8):wideValue(x,width);
+    }
+    if(op==MintOp::kFloatSqrt)return number(float80::squareRoot(x));
+    if(u64 integer=0;op==MintOp::kFloatToInt)return float80::toInteger(x,width,&integer)?InterpValue::concrete(integer,width):InterpValue::unknown(width);
+    if(!b.concreteLike())return InterpValue::unknown(width);
+    if(op==MintOp::kFloatRound)return number(float80::round(x,static_cast<unsigned>(b.bits)));
+    if(a.width!=b.width)return InterpValue::unknown(width);
+    switch(op) {
+        case MintOp::kFloatEqual:return InterpValue::concrete(float80::equal(x,y),1);
+        case MintOp::kFloatLess:return InterpValue::concrete(float80::less(x,y),1);
+        case MintOp::kFloatUnordered:return InterpValue::concrete(float80::isNan(x)||float80::isNan(y),1);
+        case MintOp::kFloatAdd:return number(float80::add(x,y));
+        case MintOp::kFloatSub:return number(float80::add(x,float80::negate(y)));
+        case MintOp::kFloatMul:return number(float80::multiply(x,y));
+        case MintOp::kFloatDiv:return number(float80::divide(x,y));
+        default:return InterpValue::unknown(width);
+    }
+}
+/// The x87 rounds a result as its control word says. The operation is rounding to the nearest number of 64 digits.
+bool usualRounding(const IrInsn& insn,const InterpState& state) {
+    const bool wide=insn.dest.size==x86::kStSize;
+    switch(insn.op) {
+        case MintOp::kFloatConvert:if(insn.a.size!=x86::kStSize||wide)return true;break;
+        case MintOp::kFloatAdd:case MintOp::kFloatSub:case MintOp::kFloatMul:case MintOp::kFloatDiv:case MintOp::kFloatSqrt:if(!wide)return true;break;
+        default:return true;
+    }
+    const auto word=state.registerValue(x86::kFpuControl,2);
+    return word.concreteLike()&&(word.bits&0xf00)==0x300;
+}
 InterpValue floating(MintOp op,const InterpValue& a,const InterpValue& b,u8 width,bool assumed) {
+    if(a.width==x86::kStSize || width==x86::kStSize)
+        return a.concreteLike() && (assumed || op==MintOp::kFloatAbs || op==MintOp::kFloatNeg)?extended(op,a,b,width):InterpValue::unknown(width);
     if(!a.concreteLike() || (a.width!=4&&a.width!=8))return InterpValue::unknown(width);
     if(op==MintOp::kFloatAbs)return InterpValue::concrete(a.bits & ~(u64{1}<<(a.width*8-1)),width);
     if(op==MintOp::kFloatNeg)return InterpValue::concrete(a.bits ^ (u64{1}<<(a.width*8-1)),width);
@@ -130,7 +170,15 @@ InterpValue vector(MintOp op,const InterpValue& a,const InterpValue& b,const Int
 }
 
 InterpValue binary(MintOp op, const InterpValue& a, const InterpValue& b, u8 width) {
-    if (!a.concreteLike() || !b.concreteLike()) return InterpValue::unknown(width);
+    if (!a.concreteLike() || !b.concreteLike()) {
+        // A compiler writes `or ecx, -1` over whatever is in the register.
+        const InterpValue& known = a.concreteLike() ? a : b;
+        if (known.concreteLike() && width != 0 && width <= 8 && known.width == width) {
+            if (op == MintOp::kOr && known.bits == maskFor(width)) return InterpValue::concrete(known.bits, width);
+            if (op == MintOp::kAnd && known.bits == 0) return InterpValue::concrete(0, width);
+        }
+        return InterpValue::unknown(width);
+    }
     const bool predicate=op==MintOp::kEqual || op==MintOp::kNotEqual || op==MintOp::kLessU || op==MintOp::kLessS ||
         op==MintOp::kLessEqU || op==MintOp::kLessEqS || op==MintOp::kCarryAdd || op==MintOp::kBorrowSub || op==MintOp::kOverflowAdd || op==MintOp::kOverflowSub;
     // Predicates produce one byte but compare the original machine-width
@@ -249,6 +297,8 @@ Status executeIr(const IrFunction& function, InterpState* state,
     // take precedence, and CSR writes inside this function remain authoritative.
     if (options.assumeDefaultFloatingPoint && (function.arch==Arch::kRiscV32 || function.arch==Arch::kRiscV64) &&
         state->registerValue(riscv::kFrm,8).isUnknown()) state->setRegister(riscv::kFrm,0,8);
+    if (options.assumeDefaultFloatingPoint && (function.arch==Arch::kX86_32 || function.arch==Arch::kX86_64) &&
+        state->registerValue(x86::kFpuControl,2).isUnknown()) state->setRegister(x86::kFpuControl,0x37f,2);
 
     u32 blockId = 0;
     for (const IrBlock& block : function.blocks) if (block.start == function.entry) { blockId = block.id; break; }
@@ -294,7 +344,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
                 case MintOp::kFloatAdd:case MintOp::kFloatSub:case MintOp::kFloatMul:case MintOp::kFloatDiv:case MintOp::kFloatSqrt:
                 case MintOp::kFloatAbs:case MintOp::kFloatNeg:case MintOp::kFloatCmp:case MintOp::kFloatEqual:case MintOp::kFloatLess:case MintOp::kFloatUnordered:
                 case MintOp::kFloatToInt:case MintOp::kFloatToIntU:case MintOp::kFloatConvert:case MintOp::kFloatRound:
-                    value=floating(insn.op,a,b,insn.dest.size,options.assumeDefaultFloatingPoint);break;
+                    value=floating(insn.op,a,b,insn.dest.size,options.assumeDefaultFloatingPoint&&usualRounding(insn,*state));break;
                 case MintOp::kFloatFma:
                     if(a.concreteLike() && b.concreteLike() && c.concreteLike() && a.width==b.width && b.width==c.width &&
                         (a.width==4 || a.width==8) && options.assumeDefaultFloatingPoint && std::fegetround()==FE_TONEAREST) {
@@ -312,7 +362,8 @@ Status executeIr(const IrFunction& function, InterpState* state,
                         // Convert directly at target precision. Going through
                         // long double first double-rounds u64 -> float on hosts
                         // whose long double is IEEE64 (including Apple arm64).
-                        if(insn.dest.size==4)value=floatingBits(insn.op==MintOp::kIntToFloatU ? static_cast<float>(raw) : static_cast<float>(static_cast<i64>(extended)),4);
+                        if(insn.dest.size==x86::kStSize && insn.op==MintOp::kIntToFloat)value=wideValue(float80::fromInteger(static_cast<i64>(extended)),insn.dest.size);
+                        else if(insn.dest.size==4)value=floatingBits(insn.op==MintOp::kIntToFloatU ? static_cast<float>(raw) : static_cast<float>(static_cast<i64>(extended)),4);
                         else if(insn.dest.size==8)value=floatingBits(insn.op==MintOp::kIntToFloatU ? static_cast<double>(raw) : static_cast<double>(static_cast<i64>(extended)),8);
                     }
                     break;
@@ -359,7 +410,9 @@ Status executeIr(const IrFunction& function, InterpState* state,
                 case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kLessU: case MintOp::kLessS:
                 case MintOp::kLessEqU: case MintOp::kLessEqS:
                 case MintOp::kCarryAdd: case MintOp::kBorrowSub: case MintOp::kOverflowAdd: case MintOp::kOverflowSub:
-                    value = binary(insn.op, a, b, insn.dest.size); break;
+                    // `xor ecx, ecx` is zero whatever is in the register.
+                    value = insn.a == insn.b && (insn.op == MintOp::kXor || insn.op == MintOp::kSub) && insn.dest.size <= 8 ?
+                        InterpValue::concrete(0, insn.dest.size) : binary(insn.op, a, b, insn.dest.size); break;
                 case MintOp::kDivWideU: case MintOp::kDivWideS:
                 case MintOp::kRemWideU: case MintOp::kRemWideS: {
                     // Dividend is (b:a), one machine width per half, so the working

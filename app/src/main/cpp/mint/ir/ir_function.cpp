@@ -599,7 +599,7 @@ std::vector<std::string> IrFunction::verify() const {
                 if (d.size != a.size) report(i, "floating-point unary width disagrees");
                 break;
             case MintOp::kFloatRound:
-                if (d.size != a.size || !b.isConstant() || b.offset > 4) report(i, "invalid floating-point rounding");
+                if (d.size != a.size || (b.isConstant() ? b.offset > 4 : b.size != 1)) report(i, "invalid floating-point rounding");
                 break;
             case MintOp::kFloatCmp:
                 if (d.size != 4) report(i, "packed floating-point flags are not 4 bytes");

@@ -104,6 +104,7 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     SsaFunction body;
     if (!simplifyIr(&ir).ok() || !buildSsa(ir, &body).ok() || !body.verify().empty()) return result;
     readOwnSignature(body, options.convention, &facts);
+    if (function->removalKnown) facts.own.takes(function->removedArguments);
     if (function->incomplete || function->undecodableSites != 0) {
         facts.own.open = ~facts.own.read;
         facts.result->open = true;
@@ -127,6 +128,7 @@ CallSignatureOptions Session::callSignatures() {
     auto work = std::make_shared<Work>();
     CallSignatureOptions options;
     options.convention = image_.defaultCallingConvention();
+    options.takesAll = image_.format() == ImageFormat::kPe64;
     work->contracts = importContracts();
     work->layout = argumentLayout(image_.arch(), image_.format() == ImageFormat::kPe64, options.convention);
     work->ask = [this, work = work.get()](Address address) -> SignatureFacts {

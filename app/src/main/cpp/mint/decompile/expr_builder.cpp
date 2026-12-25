@@ -9,13 +9,13 @@
 
 namespace {
 /// C has no `uint128_t`; the compiler builtin is the only spelling for the width a
-/// vector register occupies.
+/// vector register occupies. The ten bytes of an x87 register travel in it as well.
 std::string unsignedType(unsigned bytes) {
-    return bytes == 16 ? "__uint128_t" : "uint" + std::to_string(bytes * 8) + "_t";
+    return bytes > 8 ? "__uint128_t" : "uint" + std::to_string(bytes * 8) + "_t";
 }
 
 std::string signedType(unsigned bytes) {
-    return bytes == 16 ? "__int128_t" : "int" + std::to_string(bytes * 8) + "_t";
+    return bytes > 8 ? "__int128_t" : "int" + std::to_string(bytes * 8) + "_t";
 }
 
 std::string unsignedCast(unsigned bytes, const std::string& expression) {
@@ -91,7 +91,7 @@ ExprBuilder::Text ExprBuilder::typed(const std::string& code, const std::string&
     Text text{code};
     text.width = width;
     // A declared float holds its bits, and uintptr_t has the width of the host's pointer.
-    if (type == "float" || type == "double") text.type = CType::kUnsigned;
+    if (type == "float" || type == "double" || type == "long double") text.type = CType::kUnsigned;
     else if (type == "uintptr_t") text.type = width == sizeof(u64) ? CType::kUnsigned : CType::kUnknown;
     else if (const auto found = known.find(type); found != known.end() &&
              (found->second.first == CType::kSigned ? found->second.second == width : found->second.second <= width)) {
@@ -181,6 +181,25 @@ std::string ExprBuilder::value(SsaId id) {
 
 std::string ExprBuilder::assigned(SsaId id) { return bare(render(id).code); }
 
+u8 ExprBuilder::variableWidth(SsaId id) const {
+    const auto narrow = narrow_.find(id);
+    return narrow == narrow_.end() ? valueWidth(id) : narrow->second;
+}
+
+std::string ExprBuilder::narrowed(SsaId id, u8 bytes) {
+    const SsaId at = source(id);
+    if (valueWidth(id) <= bytes || at >= function_.values.size()) return value(id);
+    const std::string to = std::to_string(bytes * 8);
+    if (const auto narrow = narrow_.find(at); narrow != narrow_.end() && needsStatement(at))
+        return narrow->second == bytes ? name(at) : "op_fconvert" + std::to_string(narrow->second * 8) + "_" + to + "(" + name(at) + ")";
+    // Nothing is lost on the way into the register and back.
+    if (function_.values[at].def == SsaDef::kInsn && !needsStatement(at)) {
+        const SsaInsn& insn = function_.insns[function_.values[at].defIndex];
+        if (insn.op == MintOp::kFloatConvert && valueWidth(insn.use[0]) == bytes) return value(insn.use[0]);
+    }
+    return "op_fconvert80_" + to + "(" + value(id) + ")";
+}
+
 std::string ExprBuilder::joined(SsaId high, SsaId low) {
     const unsigned bytes = valueWidth(low), bits = bytes * 8;
     const auto constant = [&](SsaId id, u64* number) {
@@ -256,6 +275,8 @@ ExprBuilder::Text ExprBuilder::render(SsaId id) {
         // Machine address arithmetic counts bytes, not C pointed-to elements.
         if (numericPointers_.count(id)) return {"((uintptr_t)" + name(id) + ")", width == 8 ? CType::kUnsigned : CType::kUnknown, width, true};
         const auto declared = declared_.find(id);
+        if (const auto narrow = narrow_.find(id); narrow != narrow_.end())
+            return {"op_fconvert" + std::to_string(narrow->second * 8) + "_80(" + name(id) + ")", CType::kUnsigned, width};
         if (declared == declared_.end()) return {name(id)};
         return {name(id), declared->second.type, declared->second.width};
     }
@@ -365,8 +386,10 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
         const char operation = insn.op == MintOp::kNeg ? '-' : '~';
         return integerResult("(" + std::string(1, operation) + unsignedText(ta, evalWidth) + ")");
     }
+    if (insn.op == MintOp::kFloatConvert && narrow_.count(source(insn.use[0])) != 0) return {narrowed(insn.use[0], width), CType::kUnsigned, width};
     if (insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) {
         if (width == 16) return {"op_vload(" + a + ")", CType::kUnsigned, 16};
+        if (width > 8) return {"op_fload80(" + a + ")", CType::kUnsigned, width};
         return {"*(" + unsignedType(width) + "*)" + a, CType::kUnsigned, width};
     }
     if(insn.op==MintOp::kAtomicLoad)return {"__atomic_load_n(("+unsignedType(valueWidth(insn.dest))+"*)(uintptr_t)("+a+"), __ATOMIC_ACQUIRE)"};
@@ -493,7 +516,7 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
         call += slot == 0 ? a : slot == 1 ? b : value(insn.use[2]);
     }
     const bool test = insn.op == MintOp::kFloatEqual || insn.op == MintOp::kFloatLess || insn.op == MintOp::kFloatUnordered;
-    return {call + ")", test ? CType::kSmall : CType::kUnknown, width};
+    return {call + ")", test ? CType::kSmall : width == x86::kStSize ? CType::kUnsigned : CType::kUnknown, width};
 }
 
 std::string ExprBuilder::helperName(const SsaInsn& insn) const {

@@ -101,9 +101,7 @@ and their limits are in the ABI contract, in [jumps inside a function](abi-bindi
 
 - **BLK-27.** The labels of a table without a limit are cases of a `switch` that says that the list is not proven.
   `luaV_execute` of stripped Lua has all its 85 labels on six targets, in 9,000 to 17,000 lines; before, the text ended
-  after some 100 lines. On 32-bit x86 28 of its jumps are still open, because Mint does not know what the x87
-  instructions in front of them write (BLK-13). A function that only code behind a label calls is a proven call target
-  now. Three more defects came up in such large functions. A loop that counts down never settled, so the analysis of the
+  after some 100 lines. A function that only code behind a label calls is a proven call target now. Three more defects came up in such large functions. A loop that counts down never settled, so the analysis of the
   whole function ran out of its budget. A number that the function used itself was shown as its result when a call
   without a result stood in front of the return. On 32-bit x86 a parameter could be declared twice.
 - **BLK-32.** Of 160 functions in the generated x86-64 file 1 is incomplete, before 44. The 14 measured libraries have 116
@@ -145,6 +143,29 @@ BLK-50 to BLK-52, which were found on the way.** The rules and their limits are 
 
 Regressions: `no_return`, `open_tables`, `leaving_jumps`, `conditional_code`, `string_addresses`, `call_arguments`,
 `decided_branches`, `switch_matrix`, `import_slots`, `expression_reduction`, `program_cache`.
+
+**BLK-10 and BLK-13 are fixed in the development tree, and so are BLK-53 and BLK-54, which were found on the way.** The
+rules and their limits are in the ABI contract, in
+[transfers that leave a function](abi-binding-contract.md#transfers-that-leave-a-function), in the
+[memory model](memory-effect-model.md#jump-tables-on-32-bit-x86) and in
+[the registers of the x87](semantic-suite.md#the-registers-of-the-x87).
+
+- **BLK-10.** Mostly no declaration is needed: the code around a call shows how many bytes the callee took. In eight
+  builds of a sample DLL all 272 numbers that Mint calls known are right. It assumed 29 more, which are right too, and
+  left 3 open, where the text says so. In `libc++` for 32-bit x86 10,165 of 10,411 calls are known and the rest assumed.
+  The bytes also say which arguments the call has, so a WinAPI function shows them all.
+- **BLK-13.** In Lua the memory model applies to 890 of 895 functions, before to 794. x87 instructions calculate with 80
+  bits: 158 small cases run on the processor, in the interpreter and as recovered C with the same results. The interpreter
+  loop of Lua has no open jump any more, except that its own table is still a list that is not proven.
+- **BLK-53.** The names that only the loader reads are no strings of the program.
+- **BLK-54.** The helper is recognized by what it does. The recovered functions of eight builds run like their source.
+
+The rules for calls without a declared callee need no declaration, but they prove a number only when the code around the
+call leaves one. All samples come from clang; no program of Microsoft's compiler was compared with its source.
+
+Regressions: `removed_arguments`, `stack_room`, `callee_cleanup`, `x86_instructions`, `float80_arithmetic`,
+`memory_effect_rules`, `memory_effect_oracle`, `switch_matrix`, `machine_execution`, `function_results`,
+`expression_reduction`, `string_addresses`, `call_signatures`.
 
 ## Reproduced findings
 
@@ -199,6 +220,9 @@ Regressions: `no_return`, `open_tables`, `leaving_jumps`, `conditional_code`, `s
 | BLK-50 | P2 · Functions that run on into the next one, CFG-05 / DECOMP-01 | Hand-written code can end without a jump, right in front of another function. The text ended with `Missing continuation after recovered block` and `__builtin_trap()`. | When the frame is gone, the text calls the next function and returns. Behind a call, or with the frame still there, the remark stays. |
 | BLK-51 | P2 · Conditional `ldm` with `pc`, ISA-04 | `ldmne pc, {…}` in data that is read as ARM code gave an operation that the verifier refuses. The function had the status `error` instead of a text with a gap. Found with functions of random words. | The instruction is a jump only when `pc` is in its list. Random words give no refused function. |
 | BLK-52 | P2 · Functions behind the own linkage table, CFG-05 | A library often calls its own functions through its linkage table. When such a function never returns, or when the callee is `__libc_init`, the call did not end the path. In `libc++` for AArch64 22 functions ended with `Missing continuation after recovered block`, for example `mutex::lock`. | The path ends when a caller shows that nothing comes back. `no_return` calls through the table on seven targets. |
+| BLK-53 | P3 · Pseudo-C strings, DECOMP-01 | In a library that starts at address zero a small number can also be an address in the table of names that the loader reads. Such a number was shown as a piece of a name: in a small test file `"ds_00"` instead of `0x3a0`. Found while fixing BLK-13. | Names that only the loader reads are never shown as strings, also in a file without section headers. |
+| BLK-54 | P1 · Large and variable frames on 32-bit Windows, ABI-03 | On 32-bit Windows a function with a frame of more than 4 KiB, and one that uses `alloca`, calls a helper that lowers its stack pointer: `__chkstk` or `_alloca_probe`. Mint did not know that, so every stack slot behind the call was off, and the parameters were read from wrong places. Found while fixing BLK-10, with a small C file. | The recovered functions give the same results as their source, with helpers that the file names and with those that it does not name. |
+| BLK-55 | P2 · Stack arguments on 32-bit x86, DECOMP-01 | An argument on the stack is shown as a read of the stack, `*(uint32_t*)((uintptr_t)v2_3 + 0)`, not as the value that was written there. The value is right. A string argument appears only in the line that stores it, and a format of `printf` does not show how many arguments follow. | The call shows the value itself when one store in front of it wrote the whole word. |
 
 ## Qualification gaps
 

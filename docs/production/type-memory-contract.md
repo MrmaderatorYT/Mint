@@ -83,5 +83,4 @@ without results, callers and exception handlers. On other architectures nothing 
 - A field that the code only reads in parts looks like several fields.
 - Fields of an enclosing object and of its base are listed flat: a constructor that cleans up a member shows the
   member, not where it begins.
-- On 32-bit x86 most functions with an unknown callee or a floating-point result have only the strict analysis
-  (BLK-13): see [known issues](known-issues.md). A function that stays incomplete shows nothing to its callers.
+- A function that stays incomplete shows nothing to its callers.

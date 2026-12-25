@@ -25,8 +25,6 @@ from semantic_differential_test import run
 PARTS = {"first": ("second", "third")}
 # In a PE file a pointer into the code of a function can be one of its labels.
 WINDOWS_PARTS = {**PARTS, "one": ("halved",)}
-# x86-32 finds the table of an unoptimized switch through the stack.
-OPEN = {("x86_32", "O0"): ("by_number",)}
 NOP = {"aarch64": "1f2003d5", "pe64_arm": "1f2003d5", "arm": "00f020e3", "thumb": "00bf", "riscv64": "0100", "riscv32": "0100"}
 
 # FRAME makes a frame and saves the link register, END gives both back, DROP only the stack, and LAST returns out of the frame.
@@ -143,7 +141,7 @@ def check(arguments, target, level, directory):
             shared += [f"{code[part][0][0]:#x} is no function" for part in parts] if target in ("aarch64", "pe64_arm") else []
             code[name] = [*code[name], *(piece for part in parts for piece in code.pop(part))]
         first, problems = analyzed(arguments.tool, target, image, code, directory)
-        problems = [problem for problem in problems if problem not in shared and not problem.startswith(OPEN.get((target, level), ("\0",)))]
+        problems = [problem for problem in problems if problem not in shared]
         # Without its only call `late` belongs to the function that jumps there. Without the end of its frame `framed` keeps
         # the code that it jumps to.
         nop = bytes.fromhex(NOP.get(target, "90"))

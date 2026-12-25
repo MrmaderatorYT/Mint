@@ -96,6 +96,18 @@ The listing shows `never taken` or `always taken` next to the jump. If you want 
 Only the few instructions in front of the jump count. A condition that needs arithmetic, such as an even `x * (x + 1)`,
 keeps both ways.
 
+### Another rounding of the x87
+
+Old 32-bit programs calculate with the x87, which has registers of 80 bits. Pseudo-C shows such calculations with helpers
+like `op_fadd80`, and [`mint_pseudo_c.h`](mint_pseudo_c.h) defines them. A program can choose how the results are rounded.
+Mint knows the usual conversion to an integer, which changes the rounding for one instruction. Everywhere else it says:
+
+```text
+/* partial: The function sets another rounding of the x87 here, and calculations are shown with the usual one (0x39b1) */
+```
+
+The last digits of the results can then differ from those of the program.
+
 ## A call without a declaration
 
 A machine call does not say which arguments it has. When you have not declared the called function, Mint finds
@@ -111,6 +123,27 @@ The types in the cast are only the storage of the arguments: a word, a `float`, 
 register. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
 than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
 replace all of this with your own prototype.
+
+### A function that takes its arguments off the stack
+
+Functions of Windows remove their own arguments from the stack in 32-bit x86 programs. The caller then goes on with
+another stack pointer, and only the called function knows by how much. Mint finds the number in the code of the function,
+in a declaration, in a decorated name such as `_name@8` or in the code around the call. Once it is known, the call shows
+its arguments:
+
+```text
+/* partial: Call signature is inferred from the bytes that the callee takes off the stack (0x100013e6) */
+```
+
+The arguments on the stack are complete then. A function can have more of them in `ecx` and `edx`; declare it in that
+case. When the code allows more than one number, Mint takes the likely one. The text says so when something behind the
+call depends on it:
+
+```text
+/* partial: Nothing shows how many bytes this callee takes off the stack, so what is read from the stack behind the call can be wrong (0x10001428) */
+```
+
+Declare the called function there, for example as `@stdcall32 uint32_t(uint32_t a, uint32_t b)`.
 
 ## A function without a declaration
 
@@ -217,6 +250,7 @@ The Pseudo-C details dialog identifies the stage and suggests the next step for 
 | ABI argument or return value cannot be bound | `review-prototype` | Review the callee prototype and target ABI storage before relying on its shown values. |
 | Call signature is inferred, unverified or comes from a library contract | `review-prototype` | Declare the prototype of the called function when you know it. |
 | A call can have more arguments than are shown | `review-prototype` | Look at the registers and stack words written before the call in Listing. |
+| Nothing shows how many bytes a callee takes off the stack | `review-prototype` | Declare the called function with its arguments and `@stdcall32` or `@cdecl32`. |
 | Inferred layouts conflict | `review-type` | Compare the observations at the reported call and apply a verified layout in the Data Type Manager. |
 | Analysis reached its budget | `use-listing-or-ir` | Continue at the reported function in Listing or IR. |
 

@@ -115,8 +115,9 @@ enum class MintOp : u8 {
     kCtz,  ///< count trailing zeros
 
     // -- floating point and SIMD ------------------------------------------
-    // Scalar FP values use 4- or 8-byte varnodes. Vectors use a 16-byte
-    // varnode, with arrangement/lane information retained by the producer.
+    // Scalar FP values use 4- or 8-byte varnodes, and 10-byte ones for the registers
+    // of the x87. Vectors use a 16-byte varnode, with arrangement/lane information
+    // retained by the producer.
     kFloatAdd,
     kFloatSub,
     kFloatMul,
@@ -243,7 +244,7 @@ enum class MintOp : u8 {
     kFloatUnordered,
     kIntToFloatU, ///< Unsigned integer -> IEEE scalar; distinct from signed.
     kFloatToIntU, ///< IEEE scalar -> unsigned integer, truncate toward zero.
-    kFloatConvert, ///< IEEE32 <-> IEEE64 representation conversion, not a copy.
+    kFloatConvert, ///< The same number in another floating-point width, not a copy.
     kMemoryFence, ///< Ordering barrier; no single-thread value effect.
     // Atomic memory: one indivisible access, never a load/store pair.
     //
@@ -273,8 +274,9 @@ enum class MintOp : u8 {
     kTailCall, ///< Direct terminal transfer; no CALL push, RET pop or result def.
     kByteSwap,   ///< dest = a with its bytes in the opposite order, 2, 4 or 8 bytes
     kBitReverse, ///< dest = a with its bits in the opposite order
-    /// IEEE value rounded to an integral IEEE value of the same width. b is a constant:
+    /// IEEE value rounded to an integral IEEE value of the same width. b is the mode:
     /// 0 nearest with ties to even, 1 down, 2 up, 3 toward zero, 4 nearest with ties away.
+    /// Only the x87 takes it from a register, and then it is one of the first four.
     kFloatRound,
 };
 

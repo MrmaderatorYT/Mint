@@ -86,8 +86,8 @@ optimization it finds 81 to 83 of 84 positions on AArch64 and x86-64, 86 to 96 o
 
 Limits. Only the first eight stack slots are listed. A struct in registers appears as its registers, a double in
 two 32-bit slots as two slots. Hard-float ARM registers are not inferred. On conventions that pass every
-unnamed argument on the stack, a `va_arg` that the compiler folded to a fixed slot looks like a parameter. An
-x87 result is not seen. A parameter the body ignores is not found.
+unnamed argument on the stack, a `va_arg` that the compiler folded to a fixed slot looks like a parameter. A
+parameter the body ignores is not found.
 
 ## Calls to a function without a declaration
 
@@ -101,6 +101,7 @@ argument only when one of these proves it:
 | --- | --- |
 | The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
 | A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
+| The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. |
 | It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. |
 
 Registers are filled in order, so a register below a proven one is an argument as well. Paths may put the value
@@ -116,6 +117,7 @@ arguments is not known. The report says where each signature comes from:
 | --- | --- |
 | `Call signature is inferred from the code of the callee` | The callee was analyzed. A parameter it never uses can be missing. |
 | `Call signature comes from a library contract, which has no types` | The number of arguments is right. |
+| `Call signature is inferred from the bytes that the callee takes off the stack` | The arguments on the stack are complete. The callee can have others in `ecx` and `edx`. |
 | `Call signature is unverified` | Nothing is known about the callee. Only what is written for the call is shown. |
 | `Indirect call signature is unknown` | The same for a call through a pointer. |
 | `A call can have more arguments than are shown` | Something else can be an argument too, but it is not proven or has no place in the list. |
@@ -161,7 +163,8 @@ The header names the parameters that the calls of the function show. Both come f
   body writes it to memory first and reads it there.
 - A variadic function has its named parameters and an ellipsis.
 
-Limits. A parameter that the function never uses is known only to its callers, and the header leaves it out. The same
+Limits. A parameter that the function never uses is known only to its callers, and the header leaves it out, unless the
+function itself takes its arguments off the stack (`ret 12` on 32-bit x86 means three words). The same
 holds for one that the code never touches because it is already where the result goes, as in a function that is a single
 `ret`.
 
@@ -222,7 +225,10 @@ Limits:
   stored or used as an address.
 - On AArch64, ARM and RISC-V a function that returns its first argument without touching the register looks like `void`
   when it uses no argument.
-- A result on the x87 stack and a floating-point result that RISC-V code computes show a word.
+- A floating-point result that RISC-V code computes shows a word.
+- An x87 register always holds 80 bits. On 32-bit x86 such a result shows `double`, or `float` when the function only
+  returns a constant that fits. On x86-64 it can only be a `long double`.
+- Helpers of a compiler that take their arguments in x87 registers, such as `_ftol` and `_CIpow`, show no argument.
 - Only the two integer registers of a result are joined. A second register that the function also reads itself, or that
   an instruction fills which also moves the stack pointer (Thumb `ldrd r0, r1, [sp], #8`), shows a word, unless a caller
   reads it. What a division helper such as `__aeabi_ldivmod` leaves in `r2` and `r3` is `op_undefined()`.
@@ -280,6 +286,8 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   function has another jump with an unknown target, the list is a possible one, because that jump could lead between the
   comparison and the table. Its cases are shown and marked. On ARM the jump itself can be the test. GCC writes a `switch`
   as `ldrls pc, [pc, r0, lsl #2]` in front of a table, or as `addls pc, pc, r0, lsl #2` in front of a row of branches.
+  On 32-bit x86 the address of the table and the index can wait in the frame while the function calls another one, see
+  [jump tables on 32-bit x86](memory-effect-model.md#jump-tables-on-32-bit-x86).
 - **Tables of labels without a limit.** `goto *labels[*code++]` tests nothing. Mint reads the table that the jump loads
   its target from, up to the first word that is no code address, the next address that the function names in the data, or
   4096 words. Labels of the function become cases with their index and other words are left out; a table that starts with
@@ -303,9 +311,8 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   such as an even `x * (x + 1)` decide nothing, and neither does an earlier jump with two ways. The decision belongs to
   the instruction: if one function jumps in between, the jump has two ways in every function that contains it.
 
-Not solved: tables of distances in read-only data without a limit, because nothing shows where they end (BLK-44); a table
-whose address unoptimized 32-bit x86 code keeps in a frame with a rounded stack pointer. A condition that never changes is
-not looked for inside a Thumb `it` block.
+Not solved: tables of distances in read-only data without a limit, because nothing shows where they end (BLK-44). A
+condition that never changes is not looked for inside a Thumb `it` block.
 
 ## Instructions under a condition
 
@@ -354,12 +361,34 @@ path that makes it, also when the callee never returns.
   target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then
   makes it a direct jump, and the rules for tail branches apply. A target that is only likely changes nothing.
   Suite: `linker_thunks`.
-- **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`.
-  `deriveRemovedArguments` reads `n` from every return; a jump to another function counts as the return of that
-  function, and returns that disagree prove nothing. `addCalleeCleanup` moves the stack pointer up behind each
-  direct call to such a function; behind a protected call that is in the next block, because a landing pad starts
-  with the frame of the call. Indirect calls and imports are not corrected: a `stdcall` import (WinAPI) still
-  needs manual care, even with a declared `stdcall32` prototype. This holds for a call through a slot as well.
+- **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`. `addCalleeCleanup` moves the
+  stack pointer up behind each call to such a function; behind a protected call that is in the next block, because a
+  landing pad starts with the frame of the call. The number of bytes comes from the first of these that knows it:
+  1. the code of the callee: `deriveRemovedArguments` reads `n` from every return. A jump to another function counts as
+     the return of that function, and returns that disagree prove nothing;
+  2. a declaration, for example `@stdcall32 uint32_t(uint32_t a, uint32_t b)`;
+  3. the name of the import: `_name@8` takes 8 bytes, and the functions of the C runtime take none. `@name@12` counts
+     arguments in `ecx` and `edx` too, so it takes between 4 and 12. Most import tables have only the plain name,
+     `MessageBoxA`, which says nothing;
+  4. the code around the call (`StackBalance`). All ways to a place have one stack pointer there. A function returns
+     with the stack pointer that it was entered with, and it finds the registers of its caller where it has put them.
+     What lies below the stack pointer is lost, so the pointer stays below the return address and those registers. This
+     gives equations for the callees of a function;
+  5. on Windows, the code around the calls of the same import in up to eight other functions. When two of them
+     disagree, none of them counts.
+
+  Where a choice is left, Mint assumes the likely number: what the caller has pushed for this call, or nothing when the
+  caller cleans up. The text says so only where a read from the stack depends on it: `Nothing shows how many bytes this
+  callee takes off the stack, so what is read from the stack behind the call can be wrong`. A declaration settles it.
+  On Linux a callee takes at most the address of the structure that it returns. When one word is missing and two callees
+  could have it, the one that gets an address in the stack frame has it. If both get one, the text has the remark.
+  Suites: `callee_cleanup`, `removed_arguments`.
+- **Helpers that make room on the stack.** Windows wants each page of a large frame to be touched in order. On 32-bit x86
+  the compiler calls a helper for that, `__chkstk` or `_alloca_probe`, which also lowers the stack pointer of its caller
+  by the number in `eax`. Most files do not name it, so `stackRoom` runs small functions that set the stack pointer in
+  the interpreter, with four sizes. `addStackRoom` then lowers the stack pointer behind the call. The variants that round
+  to 8 or 16 bytes are known too. A helper that only touches the pages, as for x64, is an ordinary function. Not covered:
+  a jump table whose proof needs a stack slot behind such a call. Suites: `stack_room`, `callee_cleanup`.
 - **Results that are passed on.** A function can return the result of its last call without naming the result
   register. If its prototype declares a result, or if it has no prototype, that register is followed all the same.
 - **Interior pointers.** A relocation that points strictly inside one `.eh_frame` range is a label, not
@@ -419,7 +448,7 @@ Undefined bits hold noise. It covers `-O0` and `-O2` of every convention below.
 | `aapcs64` (little and big endian) | scalars, HFAs, aggregates in registers, on the stack and by reference, `x8` result | `x0`-`x7`, `v0`-`v7`, result in `x0` or `v0` |
 | `sysv64` | scalars, INTEGER/SSE eightbytes including arrays, MEMORY class, hidden result | `rdi`...`r9`, `xmm0`-`xmm7`, result in `rax` or `xmm0` |
 | `windows64` | scalars, 1/2/4/8-byte aggregates, by-reference aggregates, shadow space | `rcx`, `rdx`, `r8`, `r9`, `xmm0`-`xmm3`, result in `rax` or `xmm0` |
-| `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result; an x87 result is refused | stack words the callee loads |
+| `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result, `float` and `double` in the top x87 register | stack words the callee loads or takes off the stack, result in `eax` or on the x87 stack |
 | `clang-local32`, `gcc-local32` | scalars in `ecx`, `edx` or `eax`, `edx`, `ecx` and in `xmm0`-`xmm2` | the same, for functions of the image |
 | `aapcs32` | scalars, aligned pairs, aggregates split between registers and stack | `r0`-`r3`, result in `r0` |
 | `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0` or `d0`; arguments in `s0`-`s15` are only announced |

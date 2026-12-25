@@ -3,6 +3,7 @@
 // Random pure computations are evaluated here, by code that shares nothing with the
 // decompiler. Every value has to keep its bits through reduceForDisplay(), and the C
 // written to the file named on the command line has to return the evaluated result.
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -28,6 +29,10 @@ i64 extend(u64 value, unsigned bytes) {
     return static_cast<i64>(value << shift) >> shift;
 }
 using Wide = __int128;
+double number(u64 bits, unsigned size) {
+    if (size == 8) { double value; std::memcpy(&value, &bits, 8); return value; }
+    float value; std::memcpy(&value, &bits, 4); return value;
+}
 
 /// Memory that the program cannot write, with a number of its own at every address.
 constexpr u64 kFixed = 0x100000, kFixedSize = 0x1000;
@@ -67,6 +72,15 @@ bool evaluate(MintOp op, unsigned size, unsigned from, u64 a, u64 b, u64 c, u64*
         case MintOp::kOverflowSub: *out = difference < low || difference > high; break;
         case MintOp::kSelect: *out = a ? b : c; break;
         case MintOp::kLoad: *out = word(a); break;
+        case MintOp::kPopCount: *out = static_cast<u64>(__builtin_popcountll(a)); break;
+        case MintOp::kFloatEqual: *out = number(a, from) == number(b, from); break;
+        case MintOp::kFloatLess: *out = number(a, from) < number(b, from); break;
+        case MintOp::kFloatUnordered: *out = number(a, from) != number(a, from) || number(b, from) != number(b, from); break;
+        case MintOp::kIntToFloat: {
+            const double wide = static_cast<double>(extend(a, from)); const float single = static_cast<float>(extend(a, from));
+            if (size == 8) std::memcpy(out, &wide, 8); else { *out = 0; std::memcpy(out, &single, 4); }
+            break;
+        }
         default: return false;
     }
     *out &= mask(size);
@@ -148,6 +162,45 @@ struct Generator {
         emit(MintOp::kOr, 1, pick(2) ? less : carry, equal);
         if (pick(2)) emit(MintOp::kEqual, 1, values[1].back(), off);
     }
+    /// A number: a small one, so that two of them are equal now and then, a special one, or any bits.
+    Varnode real(unsigned size) {
+        const unsigned kind = pick(5);
+        if (kind < 2) return emit(MintOp::kIntToFloat, size, emit(MintOp::kAnd, 4, any(4, false), Varnode::constant(3, 4), {}, false), {}, {}, false);
+        if (kind == 2) return any(size, false);
+        const u64 wide[] = {0, u64{1} << 63, 0x3ff0000000000000, 0x7ff0000000000000, 0x7ff8000000000000}, single[] = {0, 0x80000000, 0x3f800000, 0x7f800000, 0x7fc00000};
+        const Varnode special = Varnode::constant(size == 8 ? wide[pick(5)] : single[pick(5)], static_cast<u8>(size));
+        return kind == 3 ? special : emit(MintOp::kSelect, size, any(1, false), special, emit(MintOp::kIntToFloat, size, any(4, false), {}, {}, false), false);
+    }
+    /// The codes of a comparison of two numbers, as the flags or the status word of the x87 hold them, and tests of them.
+    void numbers() {
+        const unsigned size = pick(2) ? 8 : 4;
+        const Varnode x = real(size), y = pick(6) ? real(size) : x;
+        const auto part = [&](MintOp op) { return pick(5) ? emit(op, 1, x, y) : emit(op, 1, y, x); };
+        const Varnode unordered = part(MintOp::kFloatUnordered), equal = part(MintOp::kFloatEqual), less = emit(MintOp::kFloatLess, 1, x, y);
+        const Varnode carry = emit(MintOp::kOr, 1, unordered, less), zero = emit(MintOp::kOr, 1, equal, unordered), off = Varnode::constant(0, 1);
+        const Varnode codes[] = {carry, zero, unordered, less, equal};
+        if (pick(2)) {
+            static const MintOp joins[] = {MintOp::kAnd, MintOp::kOr, MintOp::kXor, MintOp::kEqual, MintOp::kNotEqual};
+            Varnode now = codes[pick(5)];
+            for (unsigned n = 1 + pick(3); n > 0; --n) {
+                if (pick(3) == 0) now = emit(MintOp::kEqual, 1, now, off);
+                now = emit(joins[pick(5)], 1, now, pick(3) ? codes[pick(5)] : emit(MintOp::kEqual, 1, codes[pick(5)], off));
+            }
+            return;
+        }
+        const auto code = [&](Varnode bit, u64 place) { return emit(MintOp::kShl, 2, emit(MintOp::kZeroExt, 2, bit, {}, {}, false), Varnode::constant(place, 1), {}, false); };
+        const Varnode rest = emit(MintOp::kAnd, 2, any(2, false), Varnode::constant(pick(4) ? 0xb8ff : 0xffff, 2), {}, false);  // Sometimes nothing is known.
+        const Varnode word = emit(MintOp::kOr, 2, emit(MintOp::kOr, 2, emit(MintOp::kOr, 2, code(carry, 8), code(unordered, 10), {}, false), code(zero, 14), {}, false), rest);
+        const Varnode high = emit(MintOp::kTrunc, 1, emit(MintOp::kShrU, 2, word, Varnode::constant(8, 1), {}, false));
+        const u64 masks[] = {0x45, 0x05, 0x41, 0x44, 0x01, 0x04, 0x40, 0xff}, wanted[] = {0, 0x40, 0x01, 0x45, 0x05};
+        const Varnode kept = emit(MintOp::kAnd, 1, high, Varnode::constant(masks[pick(8)], 1));
+        switch (pick(4)) {
+            case 0: emit(MintOp::kEqual, 1, kept, Varnode::constant(wanted[pick(5)], 1)); break;
+            case 1: emit(MintOp::kNotEqual, 1, emit(MintOp::kXor, 1, kept, Varnode::constant(wanted[pick(5)], 1)), off); break;
+            case 2: emit(MintOp::kEqual, 1, emit(MintOp::kAnd, 1, emit(MintOp::kPopCount, 1, kept), Varnode::constant(1, 1)), off); break;
+            default: emit(MintOp::kNotEqual, 1, emit(MintOp::kAnd, 2, word, Varnode::constant(masks[pick(8)] << 8, 2)), Varnode::constant(0, 2)); break;
+        }
+    }
     /// A write to the low part of a wider register.
     void insertion() {
         const unsigned size = pick(2) ? 1 : 2;
@@ -164,7 +217,7 @@ struct Generator {
         emit(MintOp::kLoad, size, pick(2) ? Varnode::constant(at, 8) : emit(MintOp::kAdd, 8, Varnode::constant(at - part, 8), Varnode::constant(part, 8)));
     }
     void step() {
-        const unsigned kind = pick(17), size = width();
+        const unsigned kind = pick(19), size = width();
         static const MintOp binary[] = {MintOp::kAdd, MintOp::kSub, MintOp::kMul, MintOp::kAnd, MintOp::kOr, MintOp::kXor, MintOp::kShl, MintOp::kShrU, MintOp::kShrS};
         static const MintOp compare[] = {MintOp::kEqual, MintOp::kNotEqual, MintOp::kLessU, MintOp::kLessEqU, MintOp::kLessS, MintOp::kLessEqS,
                                          MintOp::kCarryAdd, MintOp::kBorrowSub, MintOp::kOverflowAdd, MintOp::kOverflowSub};
@@ -178,6 +231,7 @@ struct Generator {
         } else if (kind < 14 && size < 8) emit(MintOp::kTrunc, size, any(size == 4 || pick(2) ? 8 : 4));
         else if (kind == 14) emit(pick(2) ? MintOp::kNot : MintOp::kNeg, size, any(size));
         else if (kind == 15) read(size);
+        else if (kind > 16) numbers();
         else emit(MintOp::kSelect, size, any(1), any(size), any(size));
     }
     IrFunction finish(unsigned steps) {
@@ -340,7 +394,7 @@ int main(int count, char** arguments) {
     for (u64 seed = 1; seed <= 12000; ++seed) one(seed, count == 2 && seed <= 400);
     if (count == 2) {
         std::ofstream file(arguments[1]);
-        file << "#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n" << bodies.str()
+        file << "#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n#include \"mint_pseudo_c.h\"\n" << bodies.str()
              << "static int check(int seed, uint64_t got, uint64_t want) {\n    if (got != want) printf(\"seed %d: %llx, expected %llx\\n\", seed, (unsigned long long)got, (unsigned long long)want);\n    return got != want;\n}\n"
              << "int main(void) {\n    int bad = 0;\n" << calls.str() << "    printf(\"%d wrong\\n\", bad);\n    return bad != 0;\n}\n";
         require(static_cast<bool>(file), "write C");

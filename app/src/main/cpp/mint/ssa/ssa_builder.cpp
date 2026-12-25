@@ -563,6 +563,7 @@ void Builder::renameBlock(u32 block) {
             insn.clobbers.reserve(defined.size());
             insn.kept = inputInsn.kept;
             insn.checks = inputInsn.checks;
+            insn.stackBehind = inputInsn.stackBehind;
             for (size_t n = 0; n < defined.size(); ++n) {
                 if (keeps(inputInsn, n)) continue;
                 const u32 variable = defined[n];
@@ -621,7 +622,8 @@ void Builder::simplifyAliases() {
         parent[insn.dest] = findAlias(insn.use[0], &parent);
         // An opaque instruction may still observe the physical write even
         // after every explicit read has been rewritten to the source value.
-        insn.dead = intrinsicClobbers_.empty() || !output_->values[insn.dest].storage.isRegister();
+        const Varnode& storage = output_->values[insn.dest].storage;
+        insn.dead = (intrinsicClobbers_.empty() || !storage.isRegister()) && !controlsLater(input_.arch, storage);
     }
 
     bool changed = true;

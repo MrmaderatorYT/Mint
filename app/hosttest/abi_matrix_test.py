@@ -54,9 +54,7 @@ CONVENTIONS = {
     "riscv32d": (["--target=riscv32-unknown-elf", "-march=rv32gc", "-mabi=ilp32d", "-mno-strict-align"], ""), "riscv32": (["--target=riscv32-unknown-elf", "-march=rv32gc", "-mabi=ilp32", "-mno-strict-align"], ""),
 }
 # Probes the model may refuse. A refusal is safe but is counted: neither more nor fewer are accepted.
-X87 = "unsupported: x87 floating returns are not modeled in IR"
-REFUSED = {(convention, level): {X87: 658, **({"calls a copy helper": 64} if level == "O0" else {})}
-           for convention in ("cdecl32", "stdcall32") for level in ("O0", "O2")}
+REFUSED = {(convention, "O0"): {"calls a copy helper": 64} for convention in ("cdecl32", "stdcall32")}
 REFUSED["aapcs32", "O0"] = {"calls a copy helper": 46}
 REFUSED["aapcs32-vfp", "O0"] = {"calls a copy helper": 23}
 

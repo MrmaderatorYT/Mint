@@ -95,7 +95,21 @@ constexpr u64 kGsBase = 152;
 constexpr u64 kXmm0 = 160;
 constexpr u64 kXmmN(unsigned n) { return kXmm0 + u64(n) * 16; }
 
-constexpr u64 kFileSize = 416;
+/// st(0)..st(7) of the x87 stack, ten bytes each in a slot of sixteen. The number counts from the
+/// top of the stack, as in the code, so a push or a pop moves every value to its neighbour.
+constexpr u64 kSt0 = 416;
+constexpr u64 kStN(unsigned n) { return kSt0 + u64(n) * 16; }
+constexpr u8 kStSize = 10;
+/// The control word of the x87, and three condition codes of its status word, one byte each.
+constexpr u64 kFpuControl = 544;
+constexpr u64 kFpuC0 = 546;
+constexpr u64 kFpuC2 = 547;
+constexpr u64 kFpuC3 = 548;
+
+constexpr u64 kFileSize = 552;
+
+/// The top of the x87 stack, where 32-bit code returns a number.
+inline Varnode x87Top() { return Varnode::reg(kSt0, kStSize); }
 
 }  // namespace x86
 
@@ -112,6 +126,10 @@ namespace riscv {
 constexpr u64 kXn(unsigned n){return u64(n)*8;}
 constexpr u64 kSp=kXn(2),kPc=256,kF0=264,kFflags=520,kFrm=528,kFileSize=536;
 }
+
+/// True for a register that decides how later instructions work, those of the caller included. Setting it is an
+/// effect, also where nothing in the function reads it.
+bool controlsLater(Arch arch, const Varnode& unit);
 
 /// Size of the register file for an architecture, which is how much storage an
 /// emulator has to provide.

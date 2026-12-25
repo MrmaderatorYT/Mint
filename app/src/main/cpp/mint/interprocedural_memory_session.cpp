@@ -26,10 +26,10 @@ bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* outpu
     bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});
     bindJumps(&ir,[&](Address site){return function.leavesFor(site);});
     endBlocksAtNoReturnCalls(&ir,[&](Address address,Address site){return neverReturns(function.entry,site,address);});
-    const auto removed=[&](Address address)->u32{const auto* callee=known(address);return callee?callee->removedArguments:0;};
-    addCalleeCleanup(&ir,removed);
+    cleanUpBehindCalls(&ir);
     ImportBinding import;
-    lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr||image_.importBehind(address,&import);},[](Address){return false;},removed);
+    lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr||image_.importBehind(address,&import);},[](Address){return false;},
+                   [this](Address address){return removedArguments(address);});
     unbindJumps(&ir);
     normalizeRegisterAccesses(&ir);
     return ir.insns.size()<=100000;
@@ -98,7 +98,7 @@ MemoryContractResolver Session::importContracts() const {
 }
 MemoryAnalysisOptions Session::decompilerMemoryModel(const MemoryFunctionResolver& functions) {
     MemoryAnalysisOptions options;
-    options.functions=functions;options.contracts=importContracts();options.convention=true;
+    options.functions=functions;options.contracts=importContracts();options.convention=true;options.registerArguments=image_.format()==ImageFormat::kPe64?2:0;
     options.importSlot=[this](u64 address){ImportBinding import;return image_.importBehind(address,&import);};
     options.fixedWord=[this](u64 address,u8 size,u64* value){return fixedWord(image_,address,size,value);};
     options.globalAddress=[this](u64 address) {

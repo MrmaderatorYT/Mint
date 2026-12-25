@@ -273,7 +273,8 @@ struct Builder {
         u8 hfaWidth=0;u32 lanes=0;const bool hfa=cc=="aapcs64"&&homogeneous(type,&hfaWidth,&lanes);
         if(result) {
             if(type.isFloating && !fp.empty()){value->pieces.push_back(reg(fp[0],static_cast<u8>(type.size),0,true));return Status::success();}
-            if(type.isFloating && (cc=="cdecl32"||cc=="stdcall32"))return Status::error(ErrorCode::kUnsupported,"x87 floating returns are not modeled in IR");
+            // The top of the x87 stack holds the number in a wider format of its own.
+            if(type.isFloating && (cc=="cdecl32"||cc=="stdcall32")){value->pieces.push_back({AbiStorageKind::kRegister,x86::x87Top(),0,0,static_cast<u8>(type.size),true});return Status::success();}
             if(hfa){for(u32 n=0;n<lanes;++n)value->pieces.push_back(reg(fp[n],hfaWidth,n*hfaWidth,true));return Status::success();}
             if(cc=="sysv64"&&composite&&type.size<=16) {
                 std::vector<bool> classes((type.size+7)/8,true);

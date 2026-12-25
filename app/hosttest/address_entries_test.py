@@ -35,8 +35,8 @@ GOTOS = {"interpret": 7, "repeat": 4}
 # rounds the stack pointer. So neither the addresses nor the tables of the computed gotos are known.
 LIMITS = {("x86_32", "O0"): {"by_argument", "by_choice_a", "by_choice_b", "by_compare", "by_chain", "by_chain_call", "by_chain_argument",
                              "by_chain_store", "by_tail", "by_switch"}}
-# Without optimization every way to the one jump has its own index, and 32-bit x86 has this base in the frame at -Os, too.
-UNPROVED = {*((target, "O0") for target in NAMED), ("x86_32", "Os")}
+# Without optimization every way to the one jump has its own index.
+UNPROVED = {(target, "O0") for target in NAMED}
 # Where the recovered code runs: the registers it is written for, and the one with the argument.
 EXECUTED = {"aarch64": ("aarch64", "a_x0"), "x86_64": ("x86_64", "a_rdi"), "pe64": ("x86_64", "a_rcx")}
 PLAIN = re.compile(r"(?m)^HIDDEN int (by_\w+)\(int v\) \{ seen = v(?: \* (\d+))?; return v \+ (\d+); \}$")

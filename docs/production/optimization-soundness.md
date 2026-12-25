@@ -62,7 +62,9 @@ starts again with that value declared.
 
 `expression_reduction_c` checks the rules. It builds 12 000 random computations at widths 1, 2, 4 and 8
 and evaluates them with its own code. Every value must have the same bits before and after the pass. The
-C of 400 of them is compiled under UBSan and must return the evaluated result.
+C of 400 of them is compiled under UBSan and must return the evaluated result. Some compare floating-point
+numbers through flags or the status word of the x87, see
+[the registers of the x87](semantic-suite.md#the-registers-of-the-x87).
 
 Two consequences worth stating plainly:
 

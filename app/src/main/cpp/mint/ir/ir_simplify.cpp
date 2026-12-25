@@ -174,7 +174,7 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
     for (size_t i = 0; i < function->insns.size(); ++i) {
         IrInsn& insn = function->insns[i];
         if (!insn.dest.valid() || hasSideEffect(insn.op)) continue;
-        bool used=(hasImplicitRegisterRead && insn.dest.isRegister()) ||
+        bool used=(hasImplicitRegisterRead && insn.dest.isRegister()) || controlsLater(function->arch, insn.dest) ||
             (hasNativeReturn && std::any_of(nativeResults.begin(),nativeResults.end(),[&](const auto& result){return insn.dest.overlaps(result);}));
         for (u64 byte = 0; byte < insn.dest.size && !used; ++byte) {
             const auto reader = readers.find(byteKey(insn.dest, insn.dest.offset + byte));
@@ -256,7 +256,8 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     for (SsaInsn& insn : function->insns) {
         if (insn.op == MintOp::kCopy && insn.dest != kNoValue && insn.use[0] != kNoValue) {
             parent[insn.dest] = find(insn.use[0]);
-            insn.dead = !hasOpaqueRegisterRead || !function->values[insn.dest].storage.isRegister();
+            const Varnode& storage = function->values[insn.dest].storage;
+            insn.dead = (!hasOpaqueRegisterRead || !storage.isRegister()) && !controlsLater(function->arch, storage);
             if (stats != nullptr) ++stats->copiesPropagated;
         }
     }
@@ -314,7 +315,8 @@ Status simplifySsa(SsaFunction* function, SsaSimplifyStats* stats) {
     for (SsaId id = 0; id < function->values.size(); ++id) {
         function->values[id].uses = uses[id];
         if (uses[id] == 0 && function->values[id].def == SsaDef::kInsn) {
-            if (hasOpaqueRegisterRead && function->values[id].storage.isRegister()) continue;
+            const Varnode& storage = function->values[id].storage;
+            if ((hasOpaqueRegisterRead && storage.isRegister()) || controlsLater(function->arch, storage)) continue;
             const u32 index = function->values[id].defIndex;
             if (index < function->insns.size() && !hasSideEffect(function->insns[index].op)) {
                 if (!function->insns[index].dead) {

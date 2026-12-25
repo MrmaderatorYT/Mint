@@ -668,9 +668,9 @@ UserPrototype Session::effectivePrototype(UserPrototype prototype) const {
     if(prototype.valid() && prototype.callingConvention.empty())prototype.callingConvention=image_.defaultCallingConvention();
     return prototype;
 }
-UserPrototype Session::prototypeAt(Address address) const {
+UserPrototype Session::prototypeAt(Address address, bool* named) const {
     UserPrototype result;const auto user=program_.get(address,"prototype");
-    auto effective=[&](UserPrototype candidate){return effectivePrototype(std::move(candidate));};
+    auto effective=[&](UserPrototype candidate){if(named)*named=!candidate.callingConvention.empty();return effectivePrototype(std::move(candidate));};
     if(!user.empty()){parseUserPrototype(user,&result);return effective(result);}
     for(const auto& function:debugInfo_.functions)if(function.entry==address && !function.prototype.empty()) {
         const auto mode=architectureAt(address);

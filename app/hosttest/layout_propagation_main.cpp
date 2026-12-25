@@ -505,8 +505,8 @@ void callers(const Abi& abi) {
         require(answer.types.structs.size() == 1 && answer.evidence(TypeCallEvidence::Kind::kCaller) == 1, "has no layout");
     }
     if (abi.arguments.empty()) {
-        // What an unknown function takes off the stack is unknown there, and with it all that follows.
-        const Answer answer = run("a caller that the model does not cover", [&](Program& p) { caller(p, [&](Body& f) { f.call(kOpaque, {f.constant(1)}); site(f, f.object(), 2 * w); }); });
+        // When nothing shows what an unknown function takes off the stack, all that follows is unknown as well.
+        const Answer answer = run("a caller that the model does not cover", [&](Program& p) { caller(p, [&](Body& f) { f.behindUnknown = StackBehindCall::kOpen; f.call(kOpaque, {f.constant(1)}); site(f, f.object(), 2 * w); }); });
         expect(answer.fields(answer.parameter(0)), own, "says nothing, and is no limit");
     }
     {

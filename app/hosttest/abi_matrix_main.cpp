@@ -21,6 +21,7 @@
 #include "mint/analysis/local_variables.h"
 #include "mint/base/mapped_file.h"
 #include "mint/interp/emulator.h"
+#include "mint/interp/float80.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/registers.h"
 #include "mint/session.h"
@@ -194,8 +195,13 @@ int main(int argc, char** argv) {
         if (actual.size() != expected.size()) problem = "result size differs";
         if (model.result.indirect) for (size_t n = 0; n < actual.size() && problem.empty(); ++n) { if (!state.memory().readByte(kResult + n, &actual[n]) && relevant[n]) problem = "result byte not written"; }
         else for (const auto& piece : model.result.pieces) {
-            const InterpValue value = state.registerValue(piece.storage.offset, piece.storage.size);
+            InterpValue value = state.registerValue(piece.storage.offset, piece.storage.size);
             if (!value.concreteLike()) { problem = "result register unknown"; break; }
+            if (piece.storage == x86::x87Top()) {
+                // The register has its own format. The caller stores the number in the width of the type.
+                const float80::Bits number = float80::Bits{value.highBits} << 64 | value.bits;
+                value = InterpValue::concrete(piece.width == 4 ? float80::toFloat(number) : float80::toDouble(number), piece.width);
+            }
             for (unsigned n = 0; n < piece.width; ++n) actual[piece.valueOffset + n] = static_cast<u8>((value.bits >> piece.registerShift) >> ((big ? piece.width - 1 - n : n) * 8));
         }
         for (size_t n = 0; n < actual.size() && problem.empty(); ++n)

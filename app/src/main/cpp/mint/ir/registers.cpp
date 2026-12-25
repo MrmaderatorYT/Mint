@@ -7,7 +7,7 @@ namespace mint {
 std::vector<Varnode> abiResultRegisters(Arch arch) {
     std::vector<Varnode> result;
     if(arch==Arch::kAArch64) {result={Varnode::reg(arm64::kXn(0),8),Varnode::reg(arm64::kXn(1),8)};for(unsigned n=0;n<4;++n)result.push_back(Varnode::reg(arm64::kVn(n),16));}
-    else if(arch==Arch::kX86_64 || arch==Arch::kX86_32) {const u8 word=arch==Arch::kX86_32?4:8;result={Varnode::reg(x86::kRax,word),Varnode::reg(x86::kRdx,word),Varnode::reg(x86::kXmmN(0),16),Varnode::reg(x86::kXmmN(1),16)};}
+    else if(arch==Arch::kX86_64 || arch==Arch::kX86_32) {const u8 word=arch==Arch::kX86_32?4:8;result={Varnode::reg(x86::kRax,word),Varnode::reg(x86::kRdx,word),Varnode::reg(x86::kXmmN(0),16),Varnode::reg(x86::kXmmN(1),16),Varnode::reg(x86::kSt0,x86::kStSize)};}
     else if(arch==Arch::kArm32 || arch==Arch::kThumb){result={Varnode::reg(arm32::kRn(0),4),Varnode::reg(arm32::kRn(1),4)};for(unsigned n=0;n<4;++n)result.push_back(Varnode::reg(arm32::kV0+n*16,16));}
     else if(arch==Arch::kRiscV32 || arch==Arch::kRiscV64){const u8 word=arch==Arch::kRiscV32?4:8;result={Varnode::reg(riscv::kXn(10),word),Varnode::reg(riscv::kXn(11),word),Varnode::reg(riscv::kF0+80,8),Varnode::reg(riscv::kF0+88,8)};}
     else {MintArchitectureSemanticsV2 custom{};if(architecturePluginAbi(arch,&custom)&&custom.return_register_offset!=UINT32_MAX)result.push_back(Varnode::reg(custom.return_register_offset,custom.pointer_size));}
@@ -18,6 +18,15 @@ Varnode secondResultRegister(Arch arch, bool windowsAbi) {
     const bool none = results.size() < 2 || results[1].size != results[0].size || (windowsAbi && arch == Arch::kX86_64);
     return none ? Varnode::invalid() : results[1];
 }
+namespace {
+/// The x87 stack is empty at a call, so nothing in it belongs to the caller behind one. The callee keeps
+/// the control word.
+void addX87(std::vector<Varnode>* units) {
+    for (unsigned n = 0; n < 8; ++n) units->push_back(Varnode::reg(x86::kStN(n), x86::kStSize));
+    for (u64 code : {x86::kFpuC0, x86::kFpuC2, x86::kFpuC3}) units->push_back(Varnode::reg(code, 1));
+}
+}  // namespace
+
 /// The register units a call destroys, as whole storage units.
 ///
 /// Calling conventions are modelled here rather than in the lifter on purpose. A
@@ -62,12 +71,14 @@ std::vector<Varnode> abiCallerSavedRegisters(Arch arch, bool windowsAbi, bool ev
             units.push_back(Varnode::reg(offset, 1));
         }
         for (unsigned n = 0; n < (windowsAbi ? 6u : 16u); ++n) units.push_back(Varnode::reg(x86::kXmmN(n), 16));
+        addX87(&units);
         return units;
     }
     if(arch==Arch::kX86_32) {
         for(auto offset:{x86::kRax,x86::kRcx,x86::kRdx})units.push_back(Varnode::reg(offset,4));
         for(u64 offset=x86::kFlagCf;offset<=x86::kFlagOf;++offset)units.push_back(Varnode::reg(offset,1));
         for(unsigned n=0;n<8;++n)units.push_back(Varnode::reg(x86::kXmmN(n),16));
+        addX87(&units);
     } else if(arch==Arch::kArm32 || arch==Arch::kThumb) {
         for(unsigned n:{0,1,2,3,12,14})units.push_back(Varnode::reg(arm32::kRn(n),4));
         for(u64 flag=arm32::kFlagN;flag<=arm32::kFlagV;++flag)units.push_back(Varnode::reg(flag,1));
@@ -178,7 +189,13 @@ std::string x86Name(u64 offset, u8 size) {
     if (offset == x86::kFsBase) return "fs_base";
     if (offset == x86::kGsBase) return "gs_base";
 
-    if (offset >= x86::kXmm0 && offset < x86::kFileSize) {
+    if (offset >= x86::kSt0 && offset < x86::kFpuControl && offset % 16 == 0 && size == x86::kStSize) return numbered("st", unsigned((offset - x86::kSt0) / 16));
+    if (offset == x86::kFpuControl && size == 2) return "fpcw";
+    if (offset == x86::kFpuC0) return "C0";
+    if (offset == x86::kFpuC2) return "C2";
+    if (offset == x86::kFpuC3) return "C3";
+
+    if (offset >= x86::kXmm0 && offset < x86::kSt0) {
         const u64 relative = offset - x86::kXmm0;
         if (relative % 16 == 0) {
             const unsigned index = unsigned(relative / 16);
@@ -194,6 +211,10 @@ std::string x86Name(u64 offset, u8 size) {
 }
 
 }  // namespace
+
+bool controlsLater(Arch arch, const Varnode& unit) {
+    return (arch == Arch::kX86_32 || arch == Arch::kX86_64) && unit == Varnode::reg(x86::kFpuControl, 2);
+}
 
 u64 registerFileSize(Arch arch) {
     switch (arch) {

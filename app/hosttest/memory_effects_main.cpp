@@ -22,7 +22,7 @@ void require(bool yes, const std::string& label) {
 }
 
 // Extra contracts of single cases.
-enum : Address { kScan = 0x910000, kTwice = 0x910100, kStop = 0x910200, kAllocateMany = 0x910300, kUnsized = 0x910400, kAppend = 0x910500, kNested = 0x2000, kInner = 0x60000, kGlobal = 0x40000000 };
+enum : Address { kScan = 0x910000, kTwice = 0x910100, kStop = 0x910200, kAllocateMany = 0x910300, kUnsized = 0x910400, kAppend = 0x910500, kNested = 0x2000, kInner = 0x60000, kThird = 0xa0000, kGlobal = 0x40000000 };
 std::shared_ptr<const MemoryContract> contract(Address target, u8 width) {
     MemoryContract c;
     c.set = "fixture"; c.revision = 1;
@@ -187,9 +187,18 @@ struct Expected { bool strict, model, proven = false; };  // `proven`: the model
 using Event = std::function<void(Case&, Varnode object)>;
 struct Row { const char* label; Object object; Expected expected; Event event; bool opaque = false; };  // `opaque`: calls code without a body or contract.
 
-void check(const Abi& abi, const Row& row, const Bodies& bodies = kNoBodies) {
-    context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + row.label;
+// A 32-bit x86 callee that nobody has seen may remove its arguments. The code around the call shows how many, or
+// leaves one likely number, or nothing says where the stack pointer is behind it.
+std::vector<StackBehindCall> behindCallees(const Abi& abi, bool opaque) {
+    if (!opaque || abi.arch != Arch::kX86_32) return {StackBehindCall::kKnown};
+    return {StackBehindCall::kKnown, StackBehindCall::kAssumed, StackBehindCall::kOpen};
+}
+const char* named(StackBehindCall behind) { return behind == StackBehindCall::kKnown ? "" : behind == StackBehindCall::kAssumed ? ", with a likely stack behind the call" : ", with an unknown stack behind the call"; }
+
+void check(const Abi& abi, const Row& row, StackBehindCall behind, const Bodies& bodies) {
+    context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + row.label + named(behind);
     Case f(abi);
+    f.behindUnknown = behind;
     const Varnode object = f.object(row.object);
     const u8 size = row.object == Object::kError ? 4 : abi.width;
     const Address store = f.stored(object, f.constant(5, size));
@@ -202,14 +211,16 @@ void check(const Abi& abi, const Row& row, const Bodies& bodies = kNoBodies) {
     const Result strict = run(ssa, with);
     require(!strict.analysis.convention && strict.analysis.assumedDependencies == 0, "the strict analysis assumes nothing");
     require(strict.reads(load, store) == row.expected.strict, row.expected.strict ? "the strict analysis proves the load" : "the strict analysis does not prove the load");
-    // A 32-bit x86 callee nobody has seen may remove its arguments, so the model stops there.
-    if (row.opaque && abi.arch == Arch::kX86_32) {
-        require(!model.analysis.convention && model.reads(load, store) == row.expected.strict, "an unknown callee returns to the strict analysis");
+    if (behind == StackBehindCall::kOpen) {
+        require(!model.analysis.convention && model.reads(load, store) == row.expected.strict, "a callee that may remove anything returns to the strict analysis");
         return;
     }
     require(model.analysis.convention, "the model applies");
     require(model.reads(load, store) == row.expected.model, row.expected.model ? "the model keeps the store" : "the model gives the store up");
     if (row.expected.model) require(model.access(load).assumed != (row.expected.strict || row.expected.proven), row.expected.strict || row.expected.proven ? "the fact rests on no assumption" : "the fact is marked as assumed");
+}
+void check(const Abi& abi, const Row& row, const Bodies& bodies = kNoBodies) {
+    for (const StackBehindCall behind : behindCallees(abi, row.opaque)) check(abi, row, behind, bodies);
 }
 void rows(const Abi& abi) {
     const auto opaque = [](Case& f, std::vector<Varnode> values) { f.call(kOpaque, values); };
@@ -227,6 +238,11 @@ void rows(const Abi& abi) {
             const Varnode low = f.temp(f.width() / 2), back = f.temp(); f.op(MintOp::kTrunc, low, at); f.op(MintOp::kZeroExt, back, low); opaque(f, {back}); }, true},
         {"a comparison result is not an address", Object::kFrame, {false, true}, [&](Case& f, Varnode at) {
             const Varnode bit = f.temp(1), whole = f.temp(); f.op(MintOp::kNotEqual, bit, at, f.constant(0)); f.op(MintOp::kZeroExt, whole, bit); opaque(f, {whole}); }, true},
+        {"an address that went through a register of the x87 is still an address", Object::kFrame, {false, false}, [&](Case& f, Varnode at) {
+            const Varnode number = f.temp(x86::kStSize), back = f.temp(); f.op(MintOp::kIntToFloat, number, at); f.op(MintOp::kFloatToInt, back, number); opaque(f, {back}); }, true},
+        {"a number calculated from it is not", Object::kFrame, {false, true}, [&](Case& f, Varnode at) {
+            const Varnode number = f.temp(x86::kStSize), sum = f.temp(x86::kStSize), back = f.temp();
+            f.op(MintOp::kIntToFloat, number, at); f.op(MintOp::kFloatAdd, sum, number, number); f.op(MintOp::kFloatToInt, back, sum); opaque(f, {back}); }, true},
         {"bytes below the stack pointer belong to a callee", Object::kFrame, {false, true}, [&](Case& f, Varnode) { opaque(f, {f.constant(1)}); f.store(f.slot(1), f.constant(1)); }, true},
         {"an argument does not point into the frame", Object::kFrame, {false, true}, [&](Case& f, Varnode) { f.store(f.parameter(0), f.constant(1)); }},
         {"a pointer from memory reaches the frame once its address is out", Object::kFrame, {false, false}, [&](Case& f, Varnode at) { f.store(f.constant(kGlobal), at); f.store(f.load(f.constant(kGlobal + 64)), f.constant(1)); }},
@@ -353,7 +369,7 @@ void bodies(const Abi& abi) {
     callee([&](Case& f) { f.store(f.constant(kGlobal + 32), f.constant(1)); f.call(kNested, {f.plus(f.parameter(0), 8)}); }, {1}, [&](const Result& r) {
         require(r.call(0).complete() && std::any_of(r.call(0).writes.begin(), r.call(0).writes.end(), [](const auto& w) { return w.address.absolute == kGlobal + 32; }), "a recursion keeps the writes of every round");
     });
-    if (abi.arch != Arch::kX86_32) callee([&](Case& f) { f.call(kOpaque, {f.parameter(0)}); }, {1}, [&](const Result& r) {
+    callee([&](Case& f) { f.call(kOpaque, {f.parameter(0)}); }, {1}, [&](const Result& r) {
         require(r.call(0).state == MemorySummaryState::kReachable && !r.call(0).complete() && r.call(0).assumed && (r.call(0).captured & 1), "a wrapper around an unknown callee is as unknown");
     });
 }
@@ -368,11 +384,12 @@ struct Story {
     bool MemoryAnalysisOptions::*without = nullptr;            // A part of the model to do without.
     bool silent = false;                                       // The callees look only at what they name.
 };
-void tell(const Abi& abi, const Story& story) {
-    context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + story.label;
+void tell(const Abi& abi, const Story& story, StackBehindCall behind) {
+    context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + story.label + named(behind);
     Bodies known;
     for (const auto& callee : story.callees) known[callee.first] = body(abi, callee.second, callee.first, story.silent);
     Case f(abi);
+    f.behindUnknown = behind;
     story.write(f);
     const auto ssa = f.finish();
     auto with = options(abi, known);
@@ -380,9 +397,12 @@ void tell(const Abi& abi, const Story& story) {
     const Result model = run(ssa, with);
     with.convention = false;
     require(!run(ssa, with).reads(f.asked, f.watched) || story.kept, "the strict analysis does not prove what does not hold");
-    const bool stops = story.opaque && abi.arch == Arch::kX86_32;
-    require(model.analysis.convention != stops, stops ? "an unknown callee returns to the strict analysis" : "the model applies");
+    const bool stops = behind == StackBehindCall::kOpen;
+    require(model.analysis.convention != stops, stops ? "a callee that may remove anything returns to the strict analysis" : "the model applies");
     require(model.reads(f.asked, f.watched) == (story.kept && !stops), story.kept && !stops ? "the model keeps the store" : "the model gives the store up");
+}
+void tell(const Abi& abi, const Story& story) {
+    for (const StackBehindCall behind : behindCallees(abi, story.opaque)) tell(abi, story, behind);
 }
 
 // Pointers that travel inside objects.
@@ -524,6 +544,7 @@ void words(const Abi& abi) {
         {"the lowest words and a body that leaves them", true, [&](Case& f) { f.watch(f.local(0)); f.bare(kNested); f.ask(f.local(0)); }, {{kNested, [](Case& f) { f.load(f.constant(kGlobal)); }}}},
         {"the lowest words and a body that uses them", false, [&](Case& f) { f.watch(f.local(0)); f.bare(kNested); f.ask(f.local(0)); }, {{kNested, [&](Case& f) { through(f, f.incoming(abi.returnSlot())); }}}},
         {"the lowest words and a nested body that uses them", false, [&](Case& f) { f.watch(f.local(0)); f.bare(kNested); f.ask(f.local(0)); }, {{kNested, passes}, {kInner, [&](Case& f) { through(f, f.incoming(2 * abi.returnSlot())); }}}},
+        // Nobody says how many arguments it takes. A word that is read again behind the call is none of them.
         {"the lowest words and an unknown callee", !abi.shadow, [&](Case& f) { f.watch(f.local(0)); f.bare(kOpaque); f.ask(f.local(0)); }, {}, true},
         {"an argument on the stack or a global comes back", false, shown([&](Case& f, Varnode at) { through(f, f.call(kNested, last(f, at))); }), {{kNested, [=](Case& f) { f.give(f.mixed(f.parameter(position))); }}}},
         {"an argument on the stack comes back", false, shown([&](Case& f, Varnode at) { through(f, f.call(kNested, last(f, at))); }), {{kNested, [=](Case& f) { f.give(f.parameter(position)); }}}},
@@ -614,7 +635,7 @@ void contracts(const Abi& abi) {
         const auto twice = g.finish();
         const Bodies known{{kNested, body(abi, [](Case& h) { h.call(kTwice, {}); })}};
         const Result second = run(twice, options(abi, known));
-        if (nested && abi.arch != Arch::kX86_32) { require(second.analysis.convention && second.reads(load, store), "a finished function cannot return again"); continue; }
+        if (nested) { require(second.analysis.convention && second.reads(load, store), "a finished function cannot return again"); continue; }
         require(!second.reads(load, store) && !second.analysis.convention && second.analysis.callBarriers == 1, "a call that can return twice ends the facts and the model");
     }
     // A callee that does not return leaves nothing to merge.
@@ -639,16 +660,17 @@ void contradictions(const Abi& abi) {
     const auto saved = [](Case& f) { return f.reg(f.abi().saved[0]); };
     // What the end of a body takes its stack pointer from.
     const auto kept = [](Case& f) { return alignment ? f.reg(f.abi().saved.back()) : f.sp(); };
-    // A scratch register no convention passes an argument in.
+    // A scratch register no convention passes an argument in. 32-bit x86 has none, so a preserved one stands for it there.
+    const bool ia32 = abi.arch == Arch::kX86_32;
     const u64 hidden = abi.arch == Arch::kAArch64 ? arm64::kXn(12) : abi.arch == Arch::kArm32 || abi.arch == Arch::kThumb ? arm32::kRn(12)
-        : abi.arch == Arch::kRiscV32 || abi.arch == Arch::kRiscV64 ? riscv::kXn(6) : abi.arch == Arch::kX86_32 ? x86::kRcx : x86::kGpr(11);
+        : abi.arch == Arch::kRiscV32 || abi.arch == Arch::kRiscV64 ? riscv::kXn(6) : ia32 ? abi.saved[0] : x86::kGpr(11);
     const std::vector<Breaker> table{
         {"a callee that restores a preserved register", true, [&](Case& f) { f.store(f.slot(0), saved(f)); f.op(MintOp::kCopy, saved(f), f.constant(1)); f.op(MintOp::kCopy, saved(f), f.load(f.slot(0))); }},
         {"a callee that keeps its own value in a preserved register", false, [&](Case& f) { f.op(MintOp::kCopy, saved(f), f.constant(1)); }},
         {"a callee that leaves the stack pointer elsewhere", false, [&](Case& f) { f.op(MintOp::kAdd, kept(f), kept(f), f.constant(f.width())); }},
         {"a callee that leaves something on the stack", false, [&](Case& f) { f.op(MintOp::kSub, kept(f), kept(f), f.constant(f.width())); }},
-        // Without a frame register the preserved ones are still in place. A 32-bit x86 callee has to show the balance.
-        {"a callee that finds its stack pointer in memory", !alignment && abi.arch != Arch::kX86_32, [&](Case& f) { f.op(MintOp::kCopy, kept(f), f.load(f.constant(kGlobal))); }},
+        // Without a frame register the preserved ones are still in place.
+        {"a callee that finds its stack pointer in memory", !alignment, [&](Case& f) { f.op(MintOp::kCopy, kept(f), f.load(f.constant(kGlobal))); }},
         // What a callee returns can come from the frame, where the register lies.
         {"a callee that puts a preserved register aside twice", true, [&](Case& f) {
             f.store(f.slot(0), saved(f)); f.op(MintOp::kCopy, saved(f), f.constant(1)); f.op(MintOp::kCopy, saved(f), f.load(f.slot(0)));
@@ -684,8 +706,7 @@ void contradictions(const Abi& abi) {
         {"overwritten by a call before", true, true, [](Case& f, Varnode) { f.call(kFind, {f.constant(1), f.constant(1)}); f.call(kInner, {}); }},
     };
     for (const Middle& row : between) for (bool scratch : {false, true}) {
-        if (scratch && !row.scratch) continue;
-        context = std::string(abi.name) + ", " + (scratch ? "scratch" : "preserved") + " register of the caller " + row.label;
+        if (scratch && (!row.scratch || ia32)) continue;
         const auto borrowed = [&](Case& f) { return f.reg(scratch ? hidden : f.abi().saved[0]); };
         const bool own = row.own && (scratch || std::string(row.label) != "overwritten by a call before");
         const std::vector<std::function<void(Case&)>> users{
@@ -699,7 +720,9 @@ void contradictions(const Abi& abi) {
             // By way of a copy on the stack.
             [&](Case& f) { f.store(f.slot(1), borrowed(f)); f.store(f.load(f.slot(1)), f.constant(1)); },
         };
-        for (const auto& use : users) {
+        for (size_t user = 0; user < users.size(); ++user) {
+            const auto& use = users[user];
+            context = std::string(abi.name) + ", " + (scratch ? "scratch" : "preserved") + " register of the caller " + row.label + ", use " + std::to_string(user);
             const Bodies bodies{{kNested, body(abi, [&](Case& f) { row.write(f, borrowed(f)); }, kNested, true)}, {kInner, body(abi, use, kInner, true)},
                                 {kInner + 0x10000, body(abi, [](Case& f) { f.store(f.parameter(0), f.constant(1)); }, kInner + 0x10000)}};
             Case f(abi);
@@ -708,10 +731,8 @@ void contradictions(const Abi& abi) {
             const Address load = f.loaded(f.slot(0));
             const auto caller = f.finish();
             const Result r = run(caller, options(abi, bodies));
-            // Behind an unknown callee a 32-bit x86 function has no stack pointer.
-            const bool follows = own && abi.arch != Arch::kX86_32;
-            require(r.analysis.convention == follows, follows ? "is the business of the function in between" : "ends the model");
-            require(!follows || (r.reads(load, store) && r.call(0).state == MemorySummaryState::kReachable), "a private frame survives");
+            require(r.analysis.convention == own, own ? "is the business of the function in between" : "ends the model");
+            require(!own || (r.reads(load, store) && r.call(0).state == MemorySummaryState::kReachable), "a private frame survives");
         }
     }
     // The caller itself looks at a register behind a call that need not hold anything.
@@ -719,7 +740,7 @@ void contradictions(const Abi& abi) {
     Case f(abi);
     const Address store = f.stored(f.slot(0), f.constant(5));
     f.call(kFind, {f.constant(1), f.constant(1)});
-    f.store(f.constant(kGlobal), f.reg(hidden));
+    f.store(f.constant(kGlobal), f.reg(ia32 ? x86::kRcx : hidden));
     const Address load = f.loaded(f.slot(0));
     const auto caller = f.finish();
     const Result r = run(caller, options(abi, kNoBodies));
@@ -751,10 +772,9 @@ void cleanups(const Abi& abi) {
     const u64 word = abi.width;
     struct Pair { u64 callee, caller; };
     for (const Pair pair : {Pair{0, 0}, Pair{2 * word, 2 * word}, Pair{0, word}, Pair{word, 0}, Pair{word, 2 * word}, Pair{2 * word, word}}) {
-        // Directly, and out of sight of the caller. The function in between answers for its own frame,
-        // except on 32-bit x86, where a callee nobody can follow may take arguments with it.
+        // Directly, and out of sight of the caller. The function in between answers for its own frame.
         for (bool between : {false, true}) {
-            const bool follows = allowed ? pair.callee == pair.caller : between || pair.callee == 0;
+            const bool follows = between || pair.callee == (allowed ? pair.caller : 0);
             context = std::string(abi.name) + ", a callee that removes " + std::to_string(pair.callee) + " bytes for a caller that expects " + std::to_string(pair.caller) + (between ? ", one call further down" : "");
             const Bodies known{{kNested, removing(pair.callee)}, {kInner, body(abi, [&](Case& f) { f.call(kNested, {}, pair.caller); }, kInner)}};
             Case f(abi);
@@ -798,7 +818,8 @@ void cleanups(const Abi& abi) {
     {
         Case f(abi, kNested);
         f.either([&] { f.call(kNested, {}); }, [] {});
-        accepted("a recursion that forgets it", false, 8, {{kNested, f.finish(true, 8)}});
+        // Like a function in between it answers for its own frame.
+        accepted("a recursion that forgets it", true, 8, {{kNested, f.finish(true, 8)}});
     }
     {
         Case f(abi, kNested);
@@ -832,6 +853,99 @@ void cleanups(const Abi& abi) {
         const Result r = run(caller, options(abi, known));
         require(r.analysis.convention == (removed == 8), removed == 8 ? "is accepted" : "ends the model");
         require(removed != 8 || (r.reads(load, store) && r.reads(caught, store)), "both ways see the frame");
+    }
+}
+
+// ---- 32-bit x86: arguments in registers, and what lies above the arguments ----
+
+void registerArguments(const Abi& abi) {
+    if (abi.further.empty()) return;
+    const Varnode result = Varnode::reg(abi.result, abi.width);
+    struct Callee { const char* label; bool kept; std::function<void(Case&, Varnode given)> write; bool returned = false; };
+    const std::vector<Callee> table{
+        {"a callee that reads it", true, [](Case& f, Varnode given) { f.load(given); }},
+        {"a callee that keeps it", false, [](Case& f, Varnode given) { f.store(f.constant(kGlobal), given); }},
+        {"a callee that writes through it", false, [](Case& f, Varnode given) { f.store(given, f.constant(6)); }},
+        {"a callee that never looks at it", true, [](Case& f, Varnode) { f.store(f.constant(kGlobal), f.constant(6)); }},
+        {"a callee that writes the register first", true, [](Case& f, Varnode given) { f.op(MintOp::kCopy, given, f.constant(kGlobal + 0x100)); f.store(f.constant(kGlobal), given); }},
+        {"a callee that hands it on", false, [](Case& f, Varnode) { f.bare(kInner); }},
+        {"a callee that hands it on and calls an unknown one", false, [=](Case& f, Varnode given) { const Varnode copy = f.copy(given); f.op(MintOp::kCopy, given, f.constant(1)); f.call(kOpaque, {f.constant(1)}); f.op(MintOp::kCopy, given, copy); f.bare(kInner); }},
+        {"a callee that jumps on with it", false, [](Case& f, Varnode) { const u32 away = f.reserve(), on = f.reserve(); f.branch(f.unclear(), away, on); f.enter(away); f.op(MintOp::kBranch, {}, f.constant(kInner)); f.enter(on); }},
+        {"a callee with an instruction without a model", false, [](Case& f, Varnode) { f.op(MintOp::kIntrinsic); }},
+        {"a callee that calls an unknown one and does not look at it", true, [](Case& f, Varnode given) { f.op(MintOp::kCopy, given, f.constant(1)); f.call(kOpaque, {f.constant(1)}); }},
+        {"a callee that returns it", false, [=](Case& f, Varnode given) { f.op(MintOp::kCopy, result, given); }, true},
+    };
+    // The address is in the register and nowhere else when the callee begins.
+    const auto handed = [&](Case& f, Varnode given, Address target, bool returned = false) {
+        const Varnode at = f.call(kAllocate, {f.constant(16)});
+        const Address store = f.stored(at, f.constant(5));
+        f.op(MintOp::kCopy, result, f.constant(1));
+        f.op(MintOp::kCopy, given, at);
+        f.bare(target);
+        if (returned) f.store(f.copy(result), f.constant(6));
+        f.op(MintOp::kMemoryFence);
+        return std::make_pair(store, f.loaded(at));
+    };
+    const auto judge = [&](Case& f, const std::pair<Address, Address>& places, const Bodies& known, unsigned registers, bool kept) {
+        const auto caller = f.finish();
+        auto with = options(abi, known);
+        with.registerArguments = static_cast<u8>(registers);
+        const Result r = run(caller, with);
+        require(r.analysis.convention, "the model applies");
+        require(r.reads(places.second, places.first) == kept, kept ? "the object stays private" : "the object is out");
+        return r;
+    };
+    for (const u64 name : abi.further) {
+        const std::string where = std::string(abi.name) + ", an address in " + registerName(abi.arch, name, abi.width) + " and ";
+        const auto taking = [&](const std::function<void(Case&, Varnode)>& write, Address entry) { return body(abi, [&](Case& f) { write(f, f.reg(name)); }, entry, true); };
+        for (const Callee& row : table) {
+            context = where + row.label;
+            const Bodies known{{kNested, taking(row.write, kNested)}, {kInner, taking([](Case& f, Varnode given) { f.store(f.constant(kGlobal), given); }, kInner)}};
+            Case f(abi);
+            judge(f, handed(f, f.reg(name), kNested, row.returned), known, 0, row.kept);
+        }
+        // On Windows a function that nobody has seen can take ecx and edx, and one of the same file also eax.
+        const size_t order = static_cast<size_t>(std::find(abi.further.begin(), abi.further.end(), name) - abi.further.begin());
+        for (const unsigned registers : {0u, 2u, 3u}) {
+            context = where + "an unknown callee that can have " + std::to_string(registers) + " arguments in registers";
+            Case f(abi);
+            judge(f, handed(f, f.reg(name), kOpaque), kNoBodies, registers, order >= registers);
+        }
+        for (const Address target : {Address{kLibrary}, Address{kScan}}) {
+            context = where + "a library function";
+            Case f(abi);
+            judge(f, handed(f, f.reg(name), target), kNoBodies, 3, true);
+        }
+        context = where + "a callee that adds to it";
+        const Bodies known{{kNested, taking([=](Case& f, Varnode given) { f.op(MintOp::kCopy, result, f.plus(given, 24)); }, kNested)}};
+        Case f(abi);
+        const Result r = judge(f, handed(f, f.reg(name), kNested), known, 0, true);
+        require(r.call(1).result.kind == MemoryCallResult::Kind::kArgument && r.call(1).result.argument == 8 + order && r.call(1).result.offset == 24, "the result is that argument plus 24");
+    }
+    // A function puts a register of its caller aside in the word above the arguments of a call.
+    struct Above { const char* label; bool follows; Address target; std::function<void(Case&)> write, further = [](Case&) {}; };
+    const auto keep = [](Case& f, size_t n) { f.store(f.constant(kGlobal), f.parameter(n)); };
+    const std::vector<Above> above{
+        {"a callee that keeps the word below", true, kInner, [=](Case& f) { keep(f, 0); }},
+        {"a callee that keeps that word", false, kInner, [=](Case& f) { keep(f, 1); }},
+        // As functions with a variable number of arguments do.
+        {"a callee that looks for more behind its first argument", true, kInner, [](Case& f) { f.call(kThird, {f.incoming(f.abi().returnSlot())}); },
+            [](Case& f) { f.store(f.constant(kGlobal), f.load(f.plus(f.parameter(0), f.width()))); }},
+        // Its own return address lies in front of them.
+        {"a callee that hands both words on in place", false, kInner, [](Case& f) { f.through(kThird, {}); }, [=](Case& f) { keep(f, 2); }},
+        {"an unknown callee", true, kOpaque, [](Case&) {}},
+    };
+    for (const Above& row : above) {
+        context = std::string(abi.name) + ", a register of the caller above the arguments of " + row.label;
+        const Bodies known{{kNested, body(abi, [&](Case& f) { f.store(f.local(f.width()), f.reg(abi.saved[0])); f.store(f.local(0), f.constant(kGlobal)); f.bare(row.target); }, kNested, true)},
+                           {kInner, body(abi, row.write, kInner, true)}, {kThird, body(abi, row.further, kThird, true)}};
+        Case f(abi);
+        const Address store = f.stored(f.slot(0), f.constant(5));
+        f.call(kNested, {});
+        const Address load = f.loaded(f.slot(0));
+        const auto caller = f.finish();
+        const Result r = run(caller, options(abi, known));
+        require(r.analysis.convention == row.follows && r.reads(load, store) == row.follows, row.follows ? "is no argument" : "is one");
     }
 }
 
@@ -1016,20 +1130,20 @@ void saves(const Abi& abi) {
     const u8 w = abi.width;
     const auto shown = [](Case& f, Varnode at) { f.store(f.constant(kGlobal), at); f.op(MintOp::kMemoryFence); };
     const auto kept = [&](Case& f) { return f.reg(abi.saved[0]); };
-    struct Row { const char* label; bool stays; std::function<void(Case&, Varnode slot)> event; std::function<Varnode(Case&)> value; bool opaque = false; };
+    struct Row { const char* label; bool stays; std::function<void(Case&, Varnode slot)> event; std::function<Varnode(Case&)> value; };
     // The slot is the second one, so that other objects lie on both sides.
     std::vector<Row> table{
         {"an address of another object does not reach the slot", true, [&](Case& f, Varnode) { shown(f, f.slot(0)); }, kept},
-        {"neither does an unknown callee that has it", true, [&](Case& f, Varnode) { f.call(kOpaque, {f.slot(0)}); }, kept, true},
+        {"neither does an unknown callee that has it", true, [&](Case& f, Varnode) { f.call(kOpaque, {f.slot(0)}); }, kept},
         {"nor a write of unknown length", true, [&](Case& f, Varnode) { f.call(kCopyNode, {f.slot(0), f.constant(kGlobal), f.parameter(0)}); }, kept},
         {"nor an unknown index", true, [&](Case& f, Varnode) { const Varnode moved = f.temp(); f.op(MintOp::kAdd, moved, f.slot(0), f.parameter(1)); f.store(moved, f.constant(1)); }, kept},
         {"a write of known length can", false, [&](Case& f, Varnode) { f.call(kCopyNode, {f.slot(0), f.constant(kGlobal), f.constant(4u * w)}); }, kept},
         {"an address of the slot itself makes it an object", false, [&](Case& f, Varnode at) { shown(f, at); }, kept},
         {"so does one inside the slot", false, [&](Case& f, Varnode at) { shown(f, f.plus(at, w / 2)); }, kept},
-        {"and one that a callee reads", false, [&](Case& f, Varnode at) { f.store(f.constant(kGlobal), f.slot(0)); f.call(kOpaque, {at}); }, kept, true},
+        {"and one that a callee reads", false, [&](Case& f, Varnode at) { f.store(f.constant(kGlobal), f.slot(0)); f.call(kOpaque, {at}); }, kept},
         {"one of two addresses", false, [&](Case& f, Varnode at) { const Varnode bit = f.temp(1), either = f.temp(); f.op(MintOp::kNotEqual, bit, f.parameter(1), f.constant(0)); f.choose(either, bit, at, f.slot(0)); shown(f, either); }, kept},
         {"one of two addresses behind a join", false, [&](Case& f, Varnode at) { const Varnode either = f.reg(abi.saved[2]), other = f.slot(0); f.either([&] { f.op(MintOp::kCopy, either, at); }, [&] { f.op(MintOp::kCopy, either, other); }); shown(f, either); }, kept},
-        {"an address hidden in a number that a callee gets", false, [&](Case& f, Varnode at) { const Varnode hidden = f.temp(); f.op(MintOp::kXor, hidden, at, f.constant(0x55)); f.store(f.constant(kGlobal), f.slot(0)); f.call(kOpaque, {hidden}); }, kept, true},
+        {"an address hidden in a number that a callee gets", false, [&](Case& f, Varnode at) { const Varnode hidden = f.temp(); f.op(MintOp::kXor, hidden, at, f.constant(0x55)); f.store(f.constant(kGlobal), f.slot(0)); f.call(kOpaque, {hidden}); }, kept},
         {"an address that is only compared shows nothing", true, [&](Case& f, Varnode at) { const Varnode bit = f.temp(1); f.op(MintOp::kNotEqual, bit, at, f.parameter(0)); f.store(f.slot(2), bit); shown(f, f.slot(0)); }, kept},
         {"nor does a result nobody uses", true, [&](Case& f, Varnode at) { const Varnode unused = f.temp(), rest = f.temp(); f.op(MintOp::kXor, unused, at, f.constant(0x48)); f.op(MintOp::kAnd, rest, unused, f.constant(8)); shown(f, f.slot(0)); }, kept},
         {"another value in the slot makes it a variable", false, [&](Case& f, Varnode at) { f.either([&] { f.store(at, f.constant(1)); f.store(at, f.reg(abi.saved[0])); }, [&] {}); shown(f, f.slot(0)); }, kept},
@@ -1046,6 +1160,22 @@ void saves(const Abi& abi) {
             return f.reg(abi.x86 ? x86::kRax : abi.arch == Arch::kAArch64 ? arm64::kXn(9) : abi.arch == Arch::kArm32 || abi.arch == Arch::kThumb ? arm32::kRn(12) : riscv::kXn(5)); }},
         {"nor is a value made here", false, [&](Case& f, Varnode) { shown(f, f.slot(0)); }, [&](Case& f) { return f.plus(f.reg(abi.saved[0]), 1); }},
     };
+    // `call next; pop reg; add reg, distance`: the address of the tables in position-independent code for 32-bit x86.
+    const bool based = abi.x86 && w == 4;
+    const auto position = [](Case& f, int bytes, bool taken) {
+        const Varnode at = f.slot(2), here = f.constant(f.last() + 2 + bytes);
+        f.store(at, taken ? here : f.constant(kGlobal)); f.load(at); f.load(at);
+        return here;
+    };
+    const auto distant = [=](Case& f) { return f.plus(position(f, 5, true), 0x2000); };
+    const auto first = [&](Case& f, Varnode) { shown(f, f.slot(0)); };
+    table.push_back({"the address of the tables is no object of the program", based, first, distant});
+    table.push_back({"it is found through a copy", based, first, [=](Case& f) { return f.copy(distant(f)); }});
+    table.push_back({"an address of its slot makes it one", false, [&](Case& f, Varnode at) { shown(f, at); }, distant});
+    table.push_back({"so does another value there", false, [&](Case& f, Varnode at) { f.either([&] { f.store(at, f.constant(kGlobal)); f.store(at, f.constant(1)); }, [&] {}); shown(f, f.slot(0)); }, distant});
+    table.push_back({"a sum with another constant is an address of the program", false, first, [=](Case& f) { return f.plus(position(f, 5, false), 0x2000); }});
+    table.push_back({"so is one with an address that is not behind a call", false, first, [=](Case& f) { return f.plus(position(f, 4, true), 0x2000); }});
+    table.push_back({"and the position itself", false, first, [=](Case& f) { return position(f, 5, true); }});
     if (!abi.arguments.empty()) {
         const Varnode first = Varnode::reg(abi.arguments[0], w);
         table.push_back({"one of two addresses in an argument register", false, [&](Case& f, Varnode at) {
@@ -1058,7 +1188,6 @@ void saves(const Abi& abi) {
     }
     for (const Row& row : table) for (int part = 0; part < 3; ++part) {
         context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + "saved register: " + row.label + (part == 1 ? ", without this part" : part == 2 ? ", without a frame of its own" : "");
-        if (row.opaque && abi.arch == Arch::kX86_32) continue;  // The model stops there.
         Case f(abi);
         const Varnode slot = f.slot(1);
         const Address store = f.stored(slot, row.value(f));
@@ -1301,6 +1430,7 @@ int main() {
         contracts(abi);
         contradictions(abi);
         cleanups(abi);
+        registerArguments(abi);
         marks(abi);
         stackArguments(abi);
         unread(abi);

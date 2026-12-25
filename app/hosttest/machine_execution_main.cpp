@@ -18,6 +18,7 @@
 #include "mint/analysis/code_analyzer.h"
 #include "mint/base/mapped_file.h"
 #include "mint/interp/emulator.h"
+#include "mint/interp/float80.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/registers.h"
 
@@ -45,7 +46,7 @@ struct Machine {
         if (arm()) { flags(arm32::kFlagN, arm32::kFlagV); state->setRegister(arm32::kFpscr, 0, 4); state->setRegister(arm32::kLr, kReturn, 4); }
         else if (riscv()) { flags(riscv::kFflags, riscv::kFileSize - 1); state->setRegister(riscv::kXn(0), 0, 8); state->setRegister(riscv::kXn(1), kReturn, 8); }
         else if (arch == Arch::kAArch64) { flags(arm64::kFlagN, arm64::kFlagV); state->setRegister(arm64::kXn(30), kReturn, 8); }
-        else flags(x86::kFlagCf, x86::kFlagOf);
+        else { flags(x86::kFlagCf, x86::kFlagOf); state->setRegister(x86::kFpuControl, 0x37f, 2); }
         if (arch == Arch::kX86_64 || arch == Arch::kX86_32) {
             stack -= narrow() ? 4 : 8;
             state->memory().write(stack, InterpValue::concrete(kReturn, narrow() ? 4 : 8), narrow() ? 4 : 8);
@@ -73,6 +74,11 @@ struct Machine {
     }
     InterpValue result(char type) const {
         const bool floating = type == 'f' || type == 'g', wide = type == 'd' || type == 'g';
+        if (floating && arch == Arch::kX86_32) {
+            const InterpValue top = state->registerValue(x86::kSt0, x86::kStSize);
+            const float80::Bits number = float80::Bits{top.highBits} << 64 | top.bits;
+            return top.concreteLike() ? InterpValue::concrete(wide ? float80::toDouble(number) : float80::toFloat(number), wide ? 8 : 4) : InterpValue::unknown(wide ? 8 : 4);
+        }
         if (floating && !arm()) {
             const u64 at = riscv() ? riscv::kF0 + 80 : arch == Arch::kAArch64 ? arm64::kVn(0) : x86::kXmm0;
             return state->registerValue(at, wide ? 8 : 4);
@@ -168,7 +174,6 @@ int main(int argc, char** argv) {
             }
             for (const IrInsn& insn : ir.insns)
                 if (insn.op == MintOp::kBranch && insn.a.isConstant() && ir.blockAt(insn.a.offset) == nullptr) outcome.skipped = "call";
-            if (function.decodeArch == Arch::kX86_32 && (type == "f" || type == "g")) outcome.skipped = "x87 result";
             if (!outcome.skipped.empty()) continue;
             outcome.memory.map(image.memory());  // Kept between vectors: a stack holds old data in reality too.
         }

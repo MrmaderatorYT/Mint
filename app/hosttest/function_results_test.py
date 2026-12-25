@@ -88,9 +88,11 @@ def accepted(target, level, name):
         return {"void", "word"} if used else {"void"}
     if target in SOFT:
         return {"word"}  # The convention passes such values in integer registers.
-    # The x87 stack and floating-point arithmetic of RISC-V have no model.
+    if target in STACK87 and name == "real_constant":
+        return {"float", "double"}  # The constant fits in four bytes, and the code is the same for both.
+    # Floating-point arithmetic of RISC-V has no model.
     computed = ("half", "half_single", "real_after_call", "real_of_call", "real_of_jump", "real_checked", "single_of_call", "single_chosen", "real_chosen")
-    return {truth, "word"} if target in STACK87 or (target in RISCV and name in computed) else {truth}
+    return {truth, "word"} if target in RISCV and name in computed else {truth}
 
 
 def build(clang, fixture, target, level, directory):
@@ -170,7 +172,7 @@ def shown_result(report):
 def listed_result(body):
     """The same out of `prototypes`."""
     line = re.search(r"  result: (.*)", body)
-    real = line and re.fullmatch(r"(\d+)-bit, in the floating-point register", line[1])
+    real = line and re.fullmatch(r"(\d+)-bit, (?:in the floating-point register|on the x87 stack)", line[1])
     if real:
         return {"32": "float", "64": "double"}.get(real[1], "vector")
     return "missing" if line is None else "void" if line[1].startswith("none") else "word"

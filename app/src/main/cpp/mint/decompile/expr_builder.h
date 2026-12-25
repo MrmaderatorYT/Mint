@@ -66,6 +66,14 @@ public:
         return found == fields_.end() ? std::string() : found->second;
     }
 
+    /// `id` is a number a call left on the x87 stack, and its variable holds it as a float or a double:
+    /// that is all the callee is known to return.
+    void setNarrow(SsaId id, u8 bytes) { narrow_[id] = bytes; }
+    /// The bytes of the variable of `id`.
+    u8 variableWidth(SsaId id) const;
+    /// The number `id` holds in an x87 register as a float or a double of `bytes`.
+    std::string narrowed(SsaId id, u8 bytes);
+
     /// An expression with the bits of `id` at the width of `id`.
     std::string value(SsaId id);
     /// The same for the right side of an assignment, where C converts the type itself.
@@ -136,6 +144,7 @@ private:
     std::unordered_map<SsaId, std::string> unwinderValues_;
     std::unordered_map<SsaId, Text> declared_;
     std::unordered_map<SsaId, Text> known_;
+    std::unordered_map<SsaId, u8> narrow_;
     std::set<SsaId> uncounted_;
     std::set<Address> rendered_;
     const std::vector<bool>* pinned_;

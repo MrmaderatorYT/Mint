@@ -1,10 +1,13 @@
 #include "mint/ssa/ssa_reduce.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <map>
 
 #include "mint/ir/ir_op.h"
 #include "mint/ir/ir_simplify.h"
+#include "mint/ir/registers.h"
 
 namespace mint {
 namespace {
@@ -13,13 +16,16 @@ bool marked(const std::vector<bool>& set, size_t id) { return id < set.size() &&
 
 class Reducer {
 public:
-    Reducer(SsaFunction& function, const std::vector<bool>& pinned, const FixedWord& fixed) : f_(function), pinned_(pinned), fixed_(fixed) {
+    Reducer(SsaFunction& function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored)
+        : f_(function), pinned_(pinned), fixed_(fixed), stored_(stored) {
         for (SsaId id = 0; id < f_.values.size(); ++id)
             if (f_.values[id].def == SsaDef::kConstant && f_.values[id].storage.isConstant())
                 constants_.emplace(std::make_pair(f_.values[id].storage.offset, f_.values[id].storage.size), id);
+        numbers_ = std::any_of(f_.insns.begin(), f_.insns.end(), [](const SsaInsn& insn) { return comparesNumbers(insn.op); });
     }
 
-    void run() {
+    Address run() {
+        const Address rounded = otherRounding();
         // Operands are usually defined earlier, so one or two passes settle a function.
         for (unsigned pass = 0; pass < 6; ++pass) {
             bool changed = false;
@@ -27,8 +33,9 @@ public:
                 if (f_.insns[index].dead || f_.insns[index].dest == kNoValue) continue;
                 for (unsigned step = 0; step < 8 && reduce(f_.insns[index]); ++step) changed = true;
             }
-            if (!changed) return;
+            if (!changed) break;
         }
+        return rounded;
     }
 
 private:
@@ -98,35 +105,39 @@ private:
         return op == MintOp::kEqual || op == MintOp::kNotEqual || op == MintOp::kLessU || op == MintOp::kLessS ||
                op == MintOp::kLessEqU || op == MintOp::kLessEqS;
     }
-    /// An upper bound on the number of low bits that can be set.
-    unsigned bits(SsaId id, unsigned depth = 0) const {
+    /// The bits that can be set, as a mask.
+    u64 possible(SsaId id, unsigned depth = 0) const {
         id = source(id);
-        const unsigned full = unsigned(width(id)) * 8;
+        const u64 all = mask(width(id));
         u64 value = 0;
-        if (constant(id, &value)) {
-            unsigned used = 0;
-            while (value) { ++used; value >>= 1; }
-            return used;
-        }
+        if (constant(id, &value)) return value;
         const SsaInsn* insn = def(id);
-        if (!insn || depth > 6) return full;
-        const auto of = [&](unsigned slot) { return bits(insn->use[slot], depth + 1); };
+        if (!insn || depth > 6 || width(id) > 8) return all;
+        const auto of = [&](unsigned slot) { return possible(insn->use[slot], depth + 1); };
         switch (insn->op) {
-            case MintOp::kZeroExt: case MintOp::kTrunc: return std::min(full, of(0));
-            case MintOp::kAnd: return std::min(of(0), of(1));
-            case MintOp::kOr: case MintOp::kXor: return std::max(of(0), of(1));
-            case MintOp::kSelect: return std::max(of(1), of(2));
-            case MintOp::kShrU:
-                if (!constant(insn->use[1], &value)) return of(0);
-                value %= full;
-                return of(0) > value ? of(0) - static_cast<unsigned>(value) : 0;
+            case MintOp::kZeroExt: case MintOp::kTrunc: return all & of(0);
+            case MintOp::kAnd: return of(0) & of(1);
+            case MintOp::kOr: case MintOp::kXor: return of(0) | of(1);
+            case MintOp::kSelect: return of(1) | of(2);
+            case MintOp::kShl:
+                return constant(insn->use[1], &value) ? all & of(0) << value % (unsigned(width(id)) * 8) : all;
+            case MintOp::kShrU: {
+                if (constant(insn->use[1], &value)) return of(0) >> value % (unsigned(width(id)) * 8);
+                const u64 before = of(0);  // Whatever moves down stays below the highest one.
+                return before == 0 ? 0 : ~u64{0} >> __builtin_clzll(before);
+            }
             case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kLessU: case MintOp::kLessS:
             case MintOp::kLessEqU: case MintOp::kLessEqS: case MintOp::kCarryAdd: case MintOp::kBorrowSub:
             case MintOp::kOverflowAdd: case MintOp::kOverflowSub:
             case MintOp::kFloatEqual: case MintOp::kFloatLess: case MintOp::kFloatUnordered:
                 return 1;
-            default: return full;
+            default: return all;
         }
+    }
+    /// An upper bound on the number of low bits that can be set.
+    unsigned bits(SsaId id) const {
+        const u64 set = possible(id);
+        return set == 0 ? 0 : 64 - static_cast<unsigned>(__builtin_clzll(set));
     }
 
     static bool set(SsaInsn& insn, MintOp op, SsaId a, SsaId b = kNoValue) {
@@ -155,9 +166,264 @@ private:
         }
     }
 
+    // ------------------------------------------------------------ the registers of the x87
+
+    /// The number of `id`, an x87 register, in a value of `size` bytes that holds it exactly.
+    SsaId exact(SsaId id, u8 size) {
+        const SsaInsn* wide = def(id, MintOp::kFloatConvert);
+        if (width(id) != x86::kStSize || !wide) return kNoValue;
+        const SsaId from = source(wide->use[0]);
+        if (width(from) == size) return from;
+        u64 number = 0;
+        if (width(from) != 8 || size != 4 || !constant(from, &number)) return kNoValue;
+        double precise;
+        std::memcpy(&precise, &number, 8);
+        const float single = static_cast<float>(precise);
+        u32 bits;
+        std::memcpy(&bits, &single, 4);
+        return !std::isnan(precise) && static_cast<double>(single) == precise ? literal(bits, 4) : kNoValue;
+    }
+    /// Every number goes through a register with 64 digits there. One of memory comes out of it as it was, and an
+    /// operation on two floats rounds to the same float: 64 digits are more than twice the 24 of a float and two.
+    bool leavesX87(SsaInsn& insn, u8 size) {
+        const SsaInsn* from = def(insn.use[0]);
+        if (!from || width(insn.use[0]) != x86::kStSize) return false;
+        const u8 before = width(from->use[0]);
+        const SsaId first = exact(insn.use[0], size);
+        if (first != kNoValue) return copy(insn, first);
+        switch (from->op) {
+            case MintOp::kFloatConvert: return set(insn, MintOp::kFloatConvert, from->use[0]);
+            case MintOp::kIntToFloat: return set(insn, MintOp::kIntToFloat, from->use[0]);
+            case MintOp::kFloatAbs: case MintOp::kFloatNeg: {
+                const SsaId a = exact(from->use[0], size);
+                return a != kNoValue && set(insn, from->op, a);
+            }
+            case MintOp::kFloatRound: {
+                const SsaId a = exact(from->use[0], size);
+                return a != kNoValue && set(insn, from->op, a, from->use[1]);
+            }
+            case MintOp::kFloatSqrt: {
+                const SsaId a = size == 4 ? exact(from->use[0], 4) : kNoValue;
+                return a != kNoValue && set(insn, from->op, a);
+            }
+            case MintOp::kSelect: {
+                const SsaId test = from->use[0], a = exact(from->use[1], size), b = exact(from->use[2], size);
+                if (a == kNoValue || b == kNoValue) return false;
+                set(insn, MintOp::kSelect, test, a);
+                insn.use[2] = b;
+                return true;
+            }
+            case MintOp::kFloatAdd: case MintOp::kFloatSub: case MintOp::kFloatMul: case MintOp::kFloatDiv: {
+                if (size != 4 || before != x86::kStSize) return false;
+                const MintOp op = from->op;
+                const SsaId a = exact(from->use[0], 4), b = exact(from->use[1], 4);
+                return a != kNoValue && b != kNoValue && set(insn, op, a, b);
+            }
+            default: return false;
+        }
+    }
+    bool toInteger(SsaInsn& insn, u8 size) {
+        const SsaInsn* from = def(insn.use[0]);
+        if (!from || width(insn.use[0]) != x86::kStSize) return false;
+        if (from->op == MintOp::kFloatConvert) return set(insn, MintOp::kFloatToInt, from->use[0]);
+        if (from->op == MintOp::kFloatRound) return is(from->use[1], 3) && set(insn, MintOp::kFloatToInt, from->use[0]);
+        if (from->op != MintOp::kIntToFloat || width(from->use[0]) > size) return false;
+        return width(from->use[0]) == size ? copy(insn, from->use[0]) : set(insn, MintOp::kSignExt, from->use[0]);
+    }
+    /// A value that stays in such a register.
+    bool reduceX87(SsaInsn& insn) {
+        if (insn.op == MintOp::kSelect) return same(insn.use[1], insn.use[2]) && copy(insn, insn.use[1]);
+        if (insn.op != MintOp::kFloatRound) return false;
+        if (def(insn.use[0], MintOp::kIntToFloat)) return copy(insn, insn.use[0]);
+        Case any;
+        const Partial mode = partial(insn.use[1], &any);
+        if (mode.unknown != 0 || is(insn.use[1], mode.value)) return false;
+        insn.use[1] = literal(mode.value, 1);
+        return true;
+    }
+
+    /// True for an instruction that sets the control word. `other` is the rounding from there on: another one than
+    /// to the nearest number of 64 digits, or one nobody knows. Windows starts a program with 53 digits.
+    bool setsRounding(const SsaInsn& insn, bool* other) const {
+        if (insn.dead || insn.dest >= f_.values.size() || !controlsLater(f_.arch, f_.values[insn.dest].storage)) return false;
+        Case any;
+        const Partial word = partial(insn.dest, &any);
+        *other = ((word.value | word.unknown) & 0xc00) != 0 || ((word.unknown & 0x300) == 0 && (word.value & 0x300) != 0x300);
+        return true;
+    }
+    /// Something behind the instruction works under the rounding that it sets: a calculation, or code elsewhere.
+    bool roundingMatters(u32 index) const {
+        const auto depends = [&](const SsaInsn& insn) {
+            switch (insn.op) {
+                case MintOp::kReturn: case MintOp::kTailCall: case MintOp::kCall: case MintOp::kCallInd: return true;
+                case MintOp::kFloatConvert: return width(insn.use[0]) == x86::kStSize && width(insn.dest) < x86::kStSize;
+                case MintOp::kFloatAdd: case MintOp::kFloatSub: case MintOp::kFloatMul: case MintOp::kFloatDiv: case MintOp::kFloatSqrt: return width(insn.dest) == x86::kStSize;
+                default: return false;
+            }
+        };
+        std::vector<u8> seen(f_.blocks.size(), 0);
+        std::vector<std::pair<u32, u32>> pending{{f_.insns[index].block, index + 1}};  // A block, and where to start in it.
+        while (!pending.empty()) {
+            const auto [at, start] = pending.back();
+            pending.pop_back();
+            const SsaBlock& block = f_.blocks[at];
+            bool other = true, set = false;
+            for (u32 n = start; n < block.firstInsn + block.insnCount && !set; ++n) {
+                if (depends(f_.insns[n])) return true;
+                set = setsRounding(f_.insns[n], &other);
+            }
+            if (!set) for (u32 next : block.successors) if (next < seen.size() && !seen[next]) seen[next] = 1, pending.push_back({next, f_.blocks[next].firstInsn});
+        }
+        return false;
+    }
+    Address otherRounding() const {
+        bool other = false;
+        for (u32 n = 0; n < f_.insns.size(); ++n) if (setsRounding(f_.insns[n], &other) && other && roundingMatters(n)) return f_.insns[n].address;
+        return kNoAddress;
+    }
+
+    // ------------------------------------------------------------ conditions on two numbers
+
+    static bool comparesNumbers(MintOp op) { return op == MintOp::kFloatLess || op == MintOp::kFloatEqual || op == MintOp::kFloatUnordered; }
+
+    /// A value of which only some bits are known. The others are zero in `value`.
+    struct Partial { u64 value, unknown; };
+
+    /// What a comparison of x with y can say: x is less than y (0), equal (1) or greater (2), or one of them is
+    /// no number (3).
+    struct Case {
+        SsaId x = kNoValue, y = kNoValue;
+        unsigned outcome = 0;
+        std::vector<std::pair<SsaId, Partial>> seen;
+    };
+    /// The bits of `id` in this case.
+    Partial partial(SsaId id, Case* in) const {
+        const u64 all = mask(width(id));
+        u64 number = 0;
+        if (constant(id, &number)) return {number, 0};
+        id = source(id);
+        for (const auto& [known, bits] : in->seen) if (known == id) return bits;
+        if (in->seen.size() >= 64) return {0, all};
+        const size_t place = in->seen.size();
+        in->seen.push_back({id, {0, all}});
+        const Partial bits = calculated(id, all, in);
+        in->seen[place].second = bits;
+        return bits;
+    }
+    Partial calculated(SsaId id, u64 all, Case* in) const {
+        u64 number = 0;
+        const SsaInsn* insn = def(id);
+        // A program starts with a control word that rounds to the nearest number.
+        if (id < f_.values.size() && f_.values[id].def == SsaDef::kEntry && f_.values[id].storage == Varnode::reg(x86::kFpuControl, 2) &&
+            (f_.arch == Arch::kX86_32 || f_.arch == Arch::kX86_64)) return {0, all & ~u64{0xc00}};
+        if (!insn || width(id) == 0 || width(id) > 8) return {0, all};
+        const auto of = [&](unsigned slot) { return partial(insn->use[slot], in); };
+        if (comparesNumbers(insn->op)) {
+            const bool straight = same(insn->use[0], in->x) && same(insn->use[1], in->y);
+            if (!straight && !(same(insn->use[0], in->y) && same(insn->use[1], in->x))) return {0, all};
+            return {in->outcome == (insn->op == MintOp::kFloatLess ? (straight ? 0u : 2u) : insn->op == MintOp::kFloatEqual ? 1u : 3u), 0};
+        }
+        switch (insn->op) {
+            case MintOp::kZeroExt: return of(0);
+            case MintOp::kTrunc: { const Partial a = of(0); return {a.value & all, a.unknown & all}; }
+            case MintOp::kNot: { const Partial a = of(0); return {~a.value & ~a.unknown & all, a.unknown}; }
+            case MintOp::kAnd: {
+                const Partial a = of(0), b = of(1);
+                return {a.value & b.value, (a.unknown | b.unknown) & (a.value | a.unknown) & (b.value | b.unknown)};
+            }
+            case MintOp::kOr: {
+                const Partial a = of(0), b = of(1);
+                return {a.value | b.value, (a.unknown | b.unknown) & ~(a.value | b.value)};
+            }
+            case MintOp::kXor: {
+                const Partial a = of(0), b = of(1);
+                return {(a.value ^ b.value) & ~(a.unknown | b.unknown), a.unknown | b.unknown};
+            }
+            case MintOp::kShl: case MintOp::kShrU: {
+                if (!constant(insn->use[1], &number)) return {0, all};
+                const Partial a = of(0);
+                number %= unsigned(width(id)) * 8;
+                if (insn->op == MintOp::kShl) return {a.value << number & all, a.unknown << number & all};
+                return {a.value >> number, a.unknown >> number};
+            }
+            case MintOp::kEqual: case MintOp::kNotEqual: {
+                const Partial a = of(0), b = of(1);
+                const u64 unknown = a.unknown | b.unknown;
+                if ((a.value ^ b.value) & ~unknown) return {insn->op == MintOp::kNotEqual, 0};
+                return unknown ? Partial{0, 1} : Partial{insn->op == MintOp::kEqual, 0};
+            }
+            case MintOp::kPopCount: {
+                const Partial a = of(0);
+                return a.unknown ? Partial{0, all} : Partial{static_cast<u64>(__builtin_popcountll(a.value)), 0};
+            }
+            case MintOp::kLoad: {
+                const SsaId stored = stored_ ? stored_(static_cast<u32>(insn - f_.insns.data())) : kNoValue;
+                return stored < f_.values.size() && width(stored) == width(id) ? partial(stored, in) : Partial{0, all};
+            }
+            default: return {0, all};
+        }
+    }
+    /// The outcomes that make `id` true, as a set of bits, or false when something else has a say in it.
+    bool outcomes(SsaId id, SsaId x, SsaId y, unsigned* set) const {
+        *set = 0;
+        for (unsigned outcome = 0; outcome < 4; ++outcome) {
+            Case in{x, y, outcome, {}};
+            const Partial value = partial(id, &in);
+            if (value.unknown != 0 || value.value > 1) return false;
+            *set |= static_cast<unsigned>(value.value) << outcome;
+        }
+        return true;
+    }
+    /// A condition put together from the codes of one comparison. It is one of a few relations, however the
+    /// processor hands the codes over: in its flags, or in the status word of the x87 next to bits nobody knows.
+    bool relation(SsaInsn& insn) {
+        switch (insn.op) {
+            case MintOp::kAnd: case MintOp::kOr: case MintOp::kXor: case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kTrunc: break;
+            default: return false;
+        }
+        std::vector<SsaId> below, tests;
+        const auto look = [&](SsaId id) {
+            id = source(id);
+            if (id != kNoValue && below.size() < 64 && std::find(below.begin(), below.end(), id) == below.end()) below.push_back(id);
+        };
+        look(insn.use[0]);
+        if (insn.op != MintOp::kTrunc) look(insn.use[1]);
+        const SsaInsn* comparison = nullptr;
+        for (size_t n = 0; n < below.size(); ++n) {
+            const SsaInsn* part = def(below[n]);
+            if (!part || width(below[n]) > 8) continue;
+            if (width(below[n]) == 1 && tests.size() < 12) tests.push_back(below[n]);
+            if (comparesNumbers(part->op)) { if (!comparison) comparison = part; continue; }
+            if (part->op == MintOp::kLoad || hasSideEffect(part->op) || isTerminator(part->op)) continue;
+            for (unsigned slot = 0; slot < 2; ++slot) look(part->use[slot]);
+        }
+        unsigned wanted = 0;
+        if (!comparison) return false;
+        const SsaId x = comparison->use[0], y = comparison->use[1];
+        if (!outcomes(insn.dest, x, y, &wanted)) return false;
+        const auto become = [&](MintOp op, SsaId a, SsaId b) {
+            return !(insn.op == op && insn.use[0] == a && insn.use[1] == b) && set(insn, op, a, b);
+        };
+        if (wanted == 0 || wanted == 15) return copy(insn, literal(wanted != 0, 1));
+        if (wanted == 1) return become(MintOp::kFloatLess, x, y);
+        if (wanted == 2) return become(MintOp::kFloatEqual, x, y);
+        if (wanted == 4) return become(MintOp::kFloatLess, y, x);
+        if (wanted == 8) return become(MintOp::kFloatUnordered, x, y);
+        // Three of four are the opposite of the last one. The rest are two tests that stand there already.
+        std::vector<std::pair<unsigned, SsaId>> known;
+        for (SsaId id : tests) if (unsigned set = 0; outcomes(id, x, y, &set)) known.push_back({set, id});
+        for (const auto& [set, id] : known) if (set == wanted) return copy(insn, id);
+        for (const auto& [set, id] : known) if (set == (~wanted & 15)) return become(MintOp::kEqual, id, literal(0, 1));
+        for (const auto& [left, a] : known) for (const auto& [right, b] : known)
+            if ((left | right) == wanted) return !(insn.op == MintOp::kOr && insn.use[0] != kNoValue) && become(MintOp::kOr, a, b);
+        return false;
+    }
+
     bool reduce(SsaInsn& insn) {
         const u8 size = width(insn.dest);
+        if (size == x86::kStSize) return reduceX87(insn);
         if (size == 0 || size > 8) return false;
+        if (numbers_ && size == 1 && relation(insn)) return true;
         const SsaId a = insn.use[0], b = insn.use[1];
         u64 value = 0, other = 0;
         // An address put together from two constants is one address.
@@ -192,8 +458,15 @@ private:
             case MintOp::kAnd:
                 if (same(a, b)) return copy(insn, a);
                 if (is(a, 0) || is(b, 0)) return copy(insn, literal(0, size));
-                if (constant(b, &value) && covers(value, bits(a))) return copy(insn, a);
-                if (constant(a, &value) && covers(value, bits(b))) return copy(insn, b);
+                for (const auto& [kept, of] : {std::make_pair(b, a), std::make_pair(a, b)}) {
+                    if (!constant(kept, &value)) continue;
+                    if ((possible(of) & ~value) == 0) return copy(insn, of);
+                    const SsaInsn* parts = def(of, MintOp::kOr);
+                    if (parts == nullptr) parts = def(of, MintOp::kXor);
+                    // A part that has no bits there is not in the result.
+                    for (unsigned slot = 0; parts != nullptr && slot < 2; ++slot)
+                        if ((possible(parts->use[slot]) & value) == 0) return set(insn, MintOp::kAnd, parts->use[1 - slot], kept);
+                }
                 return joined(insn, a, b, MintOp::kNotEqual, MintOp::kLessEqU, MintOp::kLessU, MintOp::kLessEqS, MintOp::kLessS);
             case MintOp::kOr:
                 if (same(a, b) || is(b, 0)) return copy(insn, a);
@@ -211,6 +484,14 @@ private:
                 return set(insn, MintOp::kLessEqU, literal(~value + 1, width(b)), a);
             case MintOp::kOverflowAdd: case MintOp::kOverflowSub:
                 return is(b, 0) && copy(insn, literal(0, size));
+            case MintOp::kFloatConvert: return leavesX87(insn, size);
+            case MintOp::kFloatToInt: return toInteger(insn, size);
+            case MintOp::kFloatLess: case MintOp::kFloatEqual: case MintOp::kFloatUnordered:
+                for (u8 narrow : {u8(4), u8(8)}) {
+                    const SsaId x = exact(a, narrow), y = x == kNoValue ? x : exact(b, narrow);
+                    if (y != kNoValue) return set(insn, insn.op, x, y);
+                }
+                return false;
             case MintOp::kLessU: case MintOp::kLessEqU: return narrowed(insn, a, b);
             case MintOp::kEqual: case MintOp::kNotEqual: return equality(insn, a, b, size);
             default: return false;
@@ -322,7 +603,9 @@ private:
     SsaFunction& f_;
     const std::vector<bool>& pinned_;
     const FixedWord& fixed_;
+    const StoredValue& stored_;
     std::map<std::pair<u64, u8>, SsaId> constants_;
+    bool numbers_ = false;  // The function compares floating-point numbers.
 };
 
 }  // namespace
@@ -340,7 +623,9 @@ SsaId copySource(const SsaFunction& function, SsaId id, const std::vector<bool>&
     return id;
 }
 
-void reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed) { Reducer(*function, pinned, fixed).run(); }
+Address reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored) {
+    return Reducer(*function, pinned, fixed, stored).run();
+}
 
 void countUses(SsaFunction* function, const std::vector<bool>& pinned, const UseRoots& roots) {
     SsaFunction& f = *function;

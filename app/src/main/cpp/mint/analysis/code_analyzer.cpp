@@ -1207,10 +1207,7 @@ CodeAnalyzer::LeavingJumps CodeAnalyzer::findLeavingJumps(const ElfImage& image)
                 code_.find(jump->first)->target != function.entry) sites.push_back(jump->first);
         if (sites.empty() || ((lifter.arch() != function.decodeArch || !lifter.ready()) && !lifter.open(function.decodeArch).ok()) ||
             !lifter.liftFunction(function, image.memory(), &ir).ok()) continue;
-        addCalleeCleanup(&ir, [&](Address target) -> u32 {
-            const Function* callee = at(target);
-            return callee == nullptr ? 0 : callee->removedArguments;
-        });
+        addCalleeCleanup(&ir, [&](Address target) { return calleeStack(image, target, at); }, image.format() == ImageFormat::kPe64);
         for (const Address site : mint::leavingJumps(ir, sites)) result[function.entry].emplace(site, jumps.at(site));
     }
     return result;
@@ -1620,7 +1617,13 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
     Lifter lifter; IrFunction ir; SsaFunction ssa;
     // Old tail annotations are never inputs to their own native-state proof.
     Function checked=function;checked.tailCalls.clear();
-    if (!lifter.open(function.decodeArch).ok() || !lifter.liftFunction(checked, image.memory(), &ir).ok() || !ir.verify().empty()) return "the function has no valid IR";
+    // Not every function is known yet, so only its own code tells what a callee does with the stack.
+    const auto lift = [&](const Function& body, IrFunction* output) {
+        if (!lifter.liftFunction(body, image.memory(), output).ok()) return false;
+        addCalleeCleanup(output, [&](Address target) { return calleeStack(image, target, [](Address) { return nullptr; }); }, image.format() == ImageFormat::kPe64);
+        return output->verify().empty();
+    };
+    if (!lifter.open(function.decodeArch).ok() || !lift(checked, &ir)) return "the function has no valid IR";
     normalizeRegisterAccesses(&ir);
     std::vector<SsaRegisterRead> registers;
     if (!buildSsa(ir, &ssa, nullptr, &registers).ok() || !ssa.verify().empty()) return "the function has no valid SSA form";
@@ -1715,7 +1718,7 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
             IrFunction reducedIr;
             SsaFunction reducedSsa;
             std::vector<SsaRegisterRead> reducedRegisters;
-            if (!lifter.liftFunction(without, image.memory(), &reducedIr).ok() || !reducedIr.verify().empty()) continue;
+            if (!lift(without, &reducedIr)) continue;
             normalizeRegisterAccesses(&reducedIr);
             if (!buildSsa(reducedIr, &reducedSsa, nullptr, &reducedRegisters).ok() || !reducedSsa.verify().empty() ||
                 !recoverGuardedSwitches(image, reducedSsa, reducedRegisters, &guarded).ok()) continue;

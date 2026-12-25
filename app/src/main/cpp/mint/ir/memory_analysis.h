@@ -213,8 +213,10 @@ Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
 // The convention model (full text: docs/production/memory-effect-model.md).
 //
 // The strict analysis above lets every unrooted write reach everything, which is
-// the only answer a proof may use. The model answers the reader's question instead:
-// what holds for code that follows its calling convention. It assumes that
+// what a proof builds on. The model answers the reader's question instead:
+// what holds for code that follows its calling convention. One proof uses it too:
+// what a jump table needs can wait in the own frame of 32-bit x86 while a callee
+// runs, as it waits elsewhere in a register that the callee keeps. It assumes that
 //  - memory below the entry stack pointer, a fresh allocation and errno are private
 //    objects: other code reaches them only through an address that was given out;
 //  - a callee without a counterexample in its body keeps the preserved registers
@@ -242,6 +244,10 @@ struct MemoryAnalysisOptions {
     // The bits of a word that the program cannot change. The text shows them in place of the read.
     std::function<bool(u64,u8,u64*)> fixedWord;
     bool convention=false;
+    // 32-bit x86: how many of ecx, edx and eax, in this order, a function without a body can take arguments
+    // from. On Windows two, as __fastcall and __thiscall do. A function that only its own file calls can
+    // take all three, so that is the number when nobody looked for the body. Elsewhere all are on the stack.
+    u8 registerArguments=0;
     // Separate models, each sound without the others.
     bool frame=true;       // Own frame is private until its address is given out.
     bool allocations=true; // So is the object an allocator returned.

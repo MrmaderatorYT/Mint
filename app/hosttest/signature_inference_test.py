@@ -52,8 +52,6 @@ def prototypes(target):
     declared = [f"T {body}" for body in TYPES]
     for name, text in FUNCTIONS.items():
         result, _, parameters = text.partition("(")
-        if target == "x86_32" and result in ("f32", "f64"):
-            result = "void"  # The x87 result is not modelled; the parameters are.
         parameters = [part if part == "..." else f"{part} a{n}" for n, part in enumerate(parameters[:-1].split(",")) if part]
         declared.append(f"F {name}\t{result}({', '.join(parameters)})")
     return "\n".join(declared).replace("WORD", WORD[target]) + "\n"

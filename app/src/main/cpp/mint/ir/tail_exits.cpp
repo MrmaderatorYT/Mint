@@ -169,7 +169,7 @@ private:
 
 unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>& isEntry,
                         const std::function<bool(Address)>& keepsTailCall,
-                        const std::function<u32(Address)>& removedArguments) {
+                        const std::function<i64(Address)>& removedArguments) {
     Machine machine;
     if (!machineFor(function->arch, &machine)) return 0;
     const u8 word = machine.word;
@@ -220,8 +220,10 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
             add(MintOp::kLoad, target, stack);
             add(MintOp::kAdd, stack, stack, Varnode::constant(word, word));
             add(MintOp::kCall, {}, callee);
-            const u32 removed = removedArguments ? removedArguments(callee.offset) : 0;
-            if (removed) add(MintOp::kAdd, stack, stack, Varnode::constant(removed, word));
+            const i64 removed = removedArguments ? removedArguments(callee.offset) : 0;
+            // Then nobody knows what this function takes off the stack either.
+            if (removed < 0) insns.back().stackBehind = StackBehindCall::kAssumed;
+            if (removed > 0) add(MintOp::kAdd, stack, stack, Varnode::constant(removed, word));
         }
         add(MintOp::kReturn, {}, target);
         ++changed;

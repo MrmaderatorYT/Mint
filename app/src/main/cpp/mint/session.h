@@ -12,6 +12,7 @@
 
 #include "mint/analysis/call_signatures.h"
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/stack_balance.h"
 #include "mint/analysis/invalidation.h"
 #include "mint/analysis/program.h"
 #include "mint/base/mapped_file.h"
@@ -205,7 +206,8 @@ public:
     /// The name of a call target in pseudo-C, where the address of a slot stands for its import.
     std::string calleeNameAt(Address address) const;
     std::string displayNameAt(Address address) const;
-    UserPrototype prototypeAt(Address address) const;
+    /// `named` tells whether the declaration itself names its calling convention.
+    UserPrototype prototypeAt(Address address, bool* named = nullptr) const;
     UserPrototype effectivePrototype(UserPrototype prototype) const;
     struct ListingRow { Address address = 0; u32 size = 1; FlowKind flow = FlowKind::kNormal; Address target = kNoAddress; std::string text, comment; };
     std::vector<ListingRow> programListing(Address start, size_t limit);
@@ -447,7 +449,7 @@ private:
     };
     MemoryBodies memoryBodies_;
     /// Forgets what was derived from other functions. Every edit and every analysis does.
-    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); registerEffects_.clear(); }
+    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); registerEffects_.clear(); importRemovals_.reset(); }
     /// The calling convention model with the contracts of this image's imports.
     MemoryAnalysisOptions decompilerMemoryModel(const MemoryFunctionResolver& functions);
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
@@ -460,6 +462,25 @@ private:
     /// Gives transfers that leave the body their meaning once every function is known:
     /// calls that do not return end their block, proved tail branches call and return.
     void lowerExits(IrFunction* ir) const;
+    /// addCalleeCleanup() with everything that the program says about the callees.
+    void cleanUpBehindCalls(IrFunction* ir) const;
+    /// The bytes that a callee takes off the stack of 32-bit x86, or -1 when nothing in the program says it.
+    i64 removedArguments(Address target) const;
+    CalleeStack calleeStackAt(Address target) const;
+    CalleeStack knownCalleeStack(Address target) const;
+    /// What the code around the calls of an import shows. `further` rounds use what that says about other imports.
+    StackRemoval importRemoval(Address slot, unsigned further) const;
+    std::shared_ptr<const StackBalance> callerBalance(const Function& caller) const;
+    /// Follows from the code and the declarations, and is dropped with the memory bodies.
+    struct ImportRemovals {
+        std::map<Address, CalleeStack> known;
+        bool indexed = false;
+        std::map<Address, std::vector<const Function*>> callers;  // By slot. The shortest ones first.
+        std::map<Address, std::shared_ptr<const StackBalance>> balances;
+        std::map<std::pair<Address, unsigned>, StackRemoval> removals;
+        Lifter lifter;
+    };
+    mutable std::unique_ptr<ImportRemovals> importRemovals_;
     /// The slot through which the call or jump at `site` reaches an import, or kNoAddress.
     Address importSlotAt(Address function, Address site) const;
     /// See Function::leavesFor().

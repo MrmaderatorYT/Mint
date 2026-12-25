@@ -7,6 +7,7 @@ the other ways to build an address are covered as well. The images are only read
 
 The limits of the rule have functions of their own: a word that the program or the loader can write stays a read, and
 so does the word that the loader fills with the address of an import, or on Windows with a check of indirect calls.
+A number that is also an address in a table of the loader, such as the names of the symbols, stays a number.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -175,6 +176,29 @@ def check(target, level, source, folder):
     return shown, [f"{target} {level} {problem}" for problem in problems]
 
 
+def tables(target, folder):
+    """Numbers that are also addresses in the names of the symbols, which only the loader reads."""
+    source, image, bare = folder / f"{target}-tables.c", folder / f"{target}-tables.so", folder / f"{target}-bare.so"
+    names = [f"a_name_that_only_the_loader_reads_{n:02d}" for n in range(24)]
+    numbers = range(0x180, 0x1000, 0x20)
+    source.write_text("".join(f"void {name}(void) {{}}\n" for name in names) + "void numbers(volatile __SIZE_TYPE__ *out) {" +
+                      "".join(f" out[{n}] = {number:#x};" for n, number in enumerate(numbers)) + " }\n", encoding="utf-8")
+    run(CLANG, *TARGETS[target], "-O1", "-ffreestanding", "-nostdlib", "-fuse-ld=lld", "-w", source, "-o", image)
+    # Without section headers the loader itself still knows where the names are.
+    run(Path(CLANG).parent / "llvm-objcopy", "--strip-sections", image, bare)
+    problems, data = [], image.read_bytes()
+    first, last = data.find(names[0].encode()), data.find(names[-1].encode())
+    if not numbers[0] <= first < last < numbers[-1]:
+        problems.append(f"the names are at {first:#x} to {last:#x}")
+    for file in (image, bare):
+        symbols = dict(reversed(line.split()[:2]) for line in run(TOOL, file, "functions").splitlines() if line.startswith("0x"))
+        text = body(run(TOOL, file, "decompile", symbols["numbers"]))
+        missing = [number for number in numbers if f"{number:#x}" not in text]
+        if '"' in text or missing:
+            problems.append(f"{file.name}: {len(missing)} numbers are missing\n{text}")
+    return 0, [f"{target} tables: {problem}" for problem in problems]
+
+
 def main():
     rows = [FILLER % n for n in range(64)]
     with tempfile.TemporaryDirectory(prefix="mint-strings-") as temporary:
@@ -184,6 +208,7 @@ def main():
         with ThreadPoolExecutor(4) as pool:
             jobs = [pool.submit(check if target in TARGETS else windows, target, level, source, folder)
                     for target in (*TARGETS, *WINDOWS) for level in ("O0", "O1", "O2", "Os")]
+            jobs += [pool.submit(tables, target, folder) for target in ("aarch64", "x86_64", "arm", "thumb", "x86_32")]
             results = [job.result() for job in jobs]
     problems = [problem for _, found in results for problem in found]
     print(f"{sum(shown for shown, _ in results)} strings shown in {len(results)} images, {len(problems)} problems")

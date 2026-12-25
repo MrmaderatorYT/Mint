@@ -68,6 +68,7 @@ struct SsaInsn {
     std::vector<SsaId> callInputs; // Explicit uses; positional for kTailCall.
     u64 kept = 0;        // See IrInsn. A kept register has no entry in `clobbers`.
     bool checks = false;
+    StackBehindCall stackBehind = StackBehindCall::kKnown;
     u32 block = 0;
     bool dead = false;
 };

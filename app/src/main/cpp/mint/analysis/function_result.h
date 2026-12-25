@@ -18,6 +18,9 @@ enum class ResultKind : u8 {
     kFloat,    ///< Four bytes in the floating-point register.
     kDouble,   ///< Eight.
     kVector,   ///< All sixteen.
+    kX87Float,     ///< Four bytes of a number on top of the x87 stack, where 32-bit x86 returns them.
+    kX87Double,    ///< Eight.
+    kX87Extended,  ///< The whole register: a `long double`, also of 64-bit code outside Windows.
     kNever,    ///< It does not come back, so nobody learns anything about a result.
 };
 inline bool noResult(ResultKind kind) { return kind == ResultKind::kNone || kind == ResultKind::kNever; }
@@ -27,6 +30,11 @@ inline bool integerResult(ResultKind kind) {
 /// Bytes of a result in the floating-point register, or zero.
 inline u8 floatingBytes(ResultKind kind) {
     return kind == ResultKind::kFloat ? 4 : kind == ResultKind::kDouble ? 8 : kind == ResultKind::kVector ? 16 : 0;
+}
+
+/// Bytes of a result on top of the x87 stack, or zero.
+inline u8 x87Bytes(ResultKind kind) {
+    return kind == ResultKind::kX87Float ? 4 : kind == ResultKind::kX87Double ? 8 : kind == ResultKind::kX87Extended ? 10 : 0;
 }
 
 /// Who wrote the result registers last on the paths to a return. A copy that SSA removed counts
@@ -50,6 +58,9 @@ struct ResultEvidence {
     std::vector<Exit> calls, tails;
     /// Calls that can have left a floating-point value: the last ones, and those a moved value comes from.
     std::vector<Exit> floatingCalls;
+    /// The same for the top of the x87 stack. Whatever a function leaves there is for its caller, who has to take it off.
+    u8 x87 = 0;
+    std::vector<Exit> x87Calls;
     SecondResult second;      ///< The other integer register. Whoever has the instructions fills it in.
 };
 

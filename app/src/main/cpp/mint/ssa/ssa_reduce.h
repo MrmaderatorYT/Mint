@@ -12,6 +12,8 @@ SsaId copySource(const SsaFunction& function, SsaId id, const std::vector<bool>&
 
 /// The bits of a word that the program cannot change, or false.
 using FixedWord = std::function<bool(u64 address, u8 size, u64* value)>;
+/// The value that the load with this index certainly reads, or kNoValue.
+using StoredValue = std::function<SsaId(u32 instruction)>;
 
 /// Rewrites pure instructions into shorter ones that compute the same bits, for display only.
 ///
@@ -21,8 +23,12 @@ using FixedWord = std::function<bool(u64 address, u8 size, u64* value)>;
 /// and every other effect stay as they are. The function it returns no longer has consistent use
 /// counts: call countUses() after it.
 ///
-/// `pinned` marks values the user named or typed: they are never looked through.
-void reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed = {});
+/// `pinned` marks values the user named or typed: they are never looked through. `stored` only tells how the
+/// x87 rounds, because its control word goes through memory.
+///
+/// Returns an instruction that sets another rounding of the x87 than the usual one, which every operation shows,
+/// for a calculation or for code behind this function, or kNoAddress.
+Address reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed = {}, const StoredValue& stored = {});
 
 struct UseRoots {
     /// Values read by something that is not an operand: a call argument placed by the

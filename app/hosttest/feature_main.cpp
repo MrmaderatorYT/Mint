@@ -306,6 +306,19 @@ int main(int argc, char** argv) {
     InterpResult execution;
     if (!check(emulator.run(function, {}, &execution).ok(), "IR executes")) return 1;
     if (!check(execution.returned && execution.returnValue.concreteLike() && execution.returnValue.bits == 42, "emulator returns 42")) return 1;
+    // Nobody knows what is in ecx, but some results do not depend on it.
+    const auto fromUnknown = [&](std::vector<u8> bytes) {
+        const IrFunction body = liftX86Bytes(std::move(bytes));
+        Emulator machine(Arch::kX86_64);
+        InterpResult result;
+        const bool ran = machine.run(body, {}, &result).ok();
+        return ran ? machine.state().registerValue(x86::kRcx, 4) : InterpValue::unknown(4);
+    };
+    const auto isValue = [](const InterpValue& value, u32 bits) { return value.concreteLike() && static_cast<u32>(value.bits) == bits; };
+    if (!check(isValue(fromUnknown({0x31, 0xc9, 0xc3}), 0) && isValue(fromUnknown({0x29, 0xc9, 0xc3}), 0) &&
+                   isValue(fromUnknown({0x83, 0xc9, 0xff, 0xc3}), 0xffffffff) && isValue(fromUnknown({0x83, 0xe1, 0x00, 0xc3}), 0) &&
+                   fromUnknown({0x83, 0xc9, 0x7f, 0xc3}).isUnknown() && fromUnknown({0x31, 0xd1, 0xc3}).isUnknown(),
+               "xor ecx, ecx and or ecx, -1 give a known value")) return 1;
 
     DecompileResult decompiled;
     if (!check(decompileIr(function, &decompiled).ok(), "decompiler accepts IR")) return 1;

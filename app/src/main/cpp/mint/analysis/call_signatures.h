@@ -56,6 +56,8 @@ struct CalleeSignature {
     bool keeps = false;   ///< It puts every register it uses into its frame first, as unoptimized code does.
     bool more = false;    ///< It can load stack words behind the counted ones.
     bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called.
+    /// The callee takes this many bytes of arguments off the stack. So it has them, whether it reads them or not.
+    void takes(u32 bytes);
 };
 using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
 
@@ -95,6 +97,7 @@ struct CallSignature {
         kCallee,    ///< The code of the callee reads them.
         kContract,
         kDeclared,  ///< A variadic declaration, continued by what is written for the call.
+        kStack,     ///< The callee takes the arguments off the stack. Nobody looked for others in registers.
     };
     Source source = Source::kSite;
     UserPrototype prototype;
@@ -121,6 +124,7 @@ struct CallSignatureOptions {
     CalleeSignatureResolver callees;
     std::function<ResultKind(Address)> results;
     std::function<CallEffect(Address, u64 always, u64 ifCheck)> effects;
+    bool takesAll = false;   ///< A callee that takes arguments off the stack takes all of them, as on 32-bit Windows.
 };
 
 /// Notes the registers that the calls of `function` leave alone for the code behind them and for its caller.

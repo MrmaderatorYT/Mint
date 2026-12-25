@@ -32,7 +32,7 @@ std::string Session::interproceduralText() {
             if(!lifter.ready() || lifter.arch()!=mode)if(!lifter.open(mode).ok()){++excluded;continue;}
             IrFunction ir;if(!lifter.liftFunction(function,image_.memory(),&ir).ok() || !ir.verify().empty()){++excluded;continue;}
             // A call through the slot of an import has the declaration of that import.
-            bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});unbindJumps(&ir);
+            bindImports(&ir,[&](Address site){return importSlotAt(function.entry,site);});cleanUpBehindCalls(&ir);unbindJumps(&ir);
             const auto prototype=prototypeAt(function.entry);
             normalizeRegisterAccesses(&ir);if(!prototype.valid())expectResult(&ir);
             bindKeptRegisters(&ir,signatures);
@@ -74,6 +74,7 @@ std::string Session::interproceduralText() {
         text<<"  result: ";if(function.returnsVoid)text<<"declared void";
         else if(noResult(function.returned) && !function.result.width && !function.result.pointer)text<<"none, as far as the code shows";
         else if(floatingBytes(function.returned) && !function.result.width && !function.result.pointer)text<<unsigned(floatingBytes(function.returned))*8<<"-bit, in the floating-point register";
+        else if(x87Bytes(function.returned) && !function.result.width && !function.result.pointer)text<<unsigned(x87Bytes(function.returned))*8<<"-bit, on the x87 stack";
         else {
             scalar(function.result);
             if(!function.authoritative && (function.result.width || function.result.pointer))

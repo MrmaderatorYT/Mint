@@ -229,6 +229,22 @@
   "conditional_code": {
    "kind": "recovered-c",
    "proof": "interprets random conditional instructions together and one at a time, and runs the recovered functions of ARM and Thumb beside their source"
+  },
+  "x86_instructions": {
+   "kind": "recovered-c",
+   "proof": "runs each instruction on the processor, in the interpreter and as recovered C for 32 and 64 bits, and compares every result"
+  },
+  "float80_arithmetic": {
+   "kind": "model",
+   "proof": "compares the 80-bit arithmetic of the interpreter with exact results, for ordinary, huge, tiny and special numbers"
+  },
+  "removed_arguments": {
+   "kind": "recovered-c",
+   "proof": "builds one source ten ways for 32-bit Windows and three ways for Linux, compares the arguments of every call with the declarations and runs the recovered functions beside the source"
+  },
+  "stack_room": {
+   "kind": "recovered-c",
+   "proof": "builds functions with large and variable frames for 32-bit Windows, with six variants of the helper that makes room for them, and runs the recovered functions beside the source"
   }
  },
  "classes": [
@@ -417,6 +433,10 @@
    "call_signatures",
    "function_results"
   ],
+  "app/src/main/cpp/mint/analysis/callee_cleanup.cpp": [
+   "removed_arguments",
+   "callee_cleanup"
+  ],
   "app/src/main/cpp/mint/analysis/cfg.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
@@ -491,6 +511,14 @@
    "function_results",
    "no_return"
   ],
+  "app/src/main/cpp/mint/analysis/stack_balance.cpp": [
+   "removed_arguments",
+   "callee_cleanup"
+  ],
+  "app/src/main/cpp/mint/analysis/stack_room.cpp": [
+   "stack_room",
+   "callee_cleanup"
+  ],
   "app/src/main/cpp/mint/decompile/c_emitter.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
@@ -526,7 +554,12 @@
   ],
   "app/src/main/cpp/mint/interp/executor.cpp": [
    "floating_atomic_semantics",
-   "arm_vfp_semantics"
+   "arm_vfp_semantics",
+   "x86_instructions"
+  ],
+  "app/src/main/cpp/mint/interp/float80.cpp": [
+   "x86_instructions",
+   "float80_arithmetic"
   ],
   "app/src/main/cpp/mint/interp/memory.cpp": [
    "floating_atomic_semantics"
@@ -586,6 +619,10 @@
    "floating_atomic_semantics",
    "elf64_production_semantics_x86_64",
    "native_isa"
+  ],
+  "app/src/main/cpp/mint/ir/lifter_x87.cpp": [
+   "x86_instructions",
+   "floating_atomic_semantics"
   ],
   "app/src/main/cpp/mint/ir/memory_analysis.cpp": [
    "semantic_differential",
@@ -675,6 +712,7 @@
   "app/src/main/cpp/mint/analysis/abi_model.cpp",
   "app/src/main/cpp/mint/analysis/address_entries.cpp",
   "app/src/main/cpp/mint/analysis/call_signatures.cpp",
+  "app/src/main/cpp/mint/analysis/callee_cleanup.cpp",
   "app/src/main/cpp/mint/analysis/cfg.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer.cpp",
   "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp",
@@ -685,6 +723,8 @@
   "app/src/main/cpp/mint/analysis/interprocedural_prototypes.cpp",
   "app/src/main/cpp/mint/analysis/kept_registers.cpp",
   "app/src/main/cpp/mint/analysis/local_variables.cpp",
-  "app/src/main/cpp/mint/analysis/no_return.cpp"
+  "app/src/main/cpp/mint/analysis/no_return.cpp",
+  "app/src/main/cpp/mint/analysis/stack_balance.cpp",
+  "app/src/main/cpp/mint/analysis/stack_room.cpp"
  ]
 }

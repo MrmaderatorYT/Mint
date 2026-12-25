@@ -189,12 +189,13 @@ void x86AtomicOrder(){
     InterpState narrow(Arch::kX86_64);narrow.setRegister(x86::kRdi,0x3000,8);narrow.memory().write(0x3000,InterpValue::concrete(0xffff,2),2);execute(word,narrow);
     expect(same(narrow.memory().read(0x3000,2),0),"LOCK ADD wraps at the machine width instead of widening");
     // Negative pair: register-only XCHG and the unlocked RMW are not atomic.
-    struct Plain{std::vector<u8> bytes;const char* name;unsigned intrinsics;};
+    struct Plain{std::vector<u8> bytes;const char* name;};
     for(const auto& plain:std::vector<Plain>{
-            {{0x48,0x93,0xc3},"XCHG rax,rbx",1},{ {0x48,0x89,0x07,0xc3},"MOV [rdi],rax",0},{ {0x48,0x83,0x07,0x01,0xc3},"ADD [rdi],1 without LOCK",0}}){
-        const auto ir=lift(Arch::kX86_64,plain.bytes,plain.name,plain.intrinsics);
-        expect(!hasAtomicOp(ir),"plain x86 form gains no atomic marker");
-    }
+            {{0x48,0x93,0xc3},"XCHG rax,rbx"},{ {0x48,0x89,0x07,0xc3},"MOV [rdi],rax"},{ {0x48,0x83,0x07,0x01,0xc3},"ADD [rdi],1 without LOCK"}})
+        expect(!hasAtomicOp(lift(Arch::kX86_64,plain.bytes,plain.name)),"plain x86 form gains no atomic marker");
+    InterpState exchanged(Arch::kX86_64);exchanged.setRegister(x86::kRax,1,8);exchanged.setRegister(x86::kRbx,2,8);
+    execute(lift(Arch::kX86_64,{0x48,0x93,0xc3},"XCHG rax,rbx"),exchanged);
+    expect(same(exchanged.registerValue(x86::kRax,8),2)&&same(exchanged.registerValue(x86::kRbx,8),1),"XCHG of two registers");
     // The remaining LOCK families stay intrinsic, but the barrier keeps the
     // memory effect and the written flags become unknown instead of stale.
     const auto adc=lift(Arch::kX86_64,{0xf0,0x48,0x83,0x17,0x01,0xc3},"LOCK ADC [rdi],1 keeps a barrier",1);
@@ -632,7 +633,7 @@ void environmentAccess(){
     for(const Case& c:std::vector<Case>{{Arch::kAArch64,a64(0xd51b4400),a64Add,"MSR FPCR",arm64::kVn(0)},{Arch::kAArch64,a64(0xd53b4400),a64Add,"MRS FPCR",arm64::kVn(0)},
         {Arch::kAArch64,a64(0xd51b4420),a64Add,"MSR FPSR",arm64::kVn(0)},{Arch::kAArch64,a64(0xd53b4420),a64Add,"MRS FPSR",arm64::kVn(0)},
         {Arch::kX86_64,{0x0f,0xae,0x17},x64Add,"LDMXCSR",x86::kXmm0},{Arch::kX86_64,{0x0f,0xae,0x1f},x64Add,"STMXCSR",x86::kXmm0},
-        {Arch::kX86_64,{0xd9,0x3f},x64Add,"FNSTCW",x86::kXmm0},{Arch::kX86_64,{0xd9,0x2f},x64Add,"FLDCW",x86::kXmm0}}){
+        {Arch::kX86_64,{0xd9,0x37},x64Add,"FNSTENV",x86::kXmm0},{Arch::kX86_64,{0xd9,0x27},x64Add,"FLDENV",x86::kXmm0}}){
         auto bytes=c.access;bytes.insert(bytes.end(),c.rest.begin(),c.rest.end());
         const auto ir=lift(c.arch,bytes,c.name,1);
         DecompileResult result;
@@ -643,6 +644,22 @@ void environmentAccess(){
         InterpOptions options;options.assumeDefaultFloatingPoint=true;InterpResult run;
         executeIr(ir,&state,options,&run);
         expect(!run.returned||state.registerValue(c.result,8).isUnknown(),std::string(c.name)+" ends the default-environment assumption");
+    }
+    // The control word of the x87 is a register of its own, and SSE does not ask for it.
+    for(const auto& [name,access]:std::vector<std::pair<std::string,std::vector<u8>>>{{"FNSTCW",{0xd9,0x3f}},{"FLDCW",{0xd9,0x2f}}}){
+        auto bytes=access;bytes.insert(bytes.end(),x64Add.begin(),x64Add.end());
+        const auto ir=lift(Arch::kX86_64,bytes,name.c_str(),0);
+        DecompileResult result;
+        expect(decompileIr(ir,&result).ok()&&result.cSource.find("unmodelled instruction")==std::string::npos,name+" has a model");
+        const bool sets=name=="FLDCW";
+        expect((result.report.status==DecompileStatus::kPartial)==sets&&std::any_of(result.report.diagnostics.begin(),result.report.diagnostics.end(),[](const auto& item){return item.reason.find("sets another rounding of the x87")!=std::string::npos;})==sets,name+" tells of a rounding that the caller goes on with");
+        InterpState state(Arch::kX86_64);
+        state.setRegisterWide(x86::kXmm0,raw(1.0),0);state.setRegisterWide(x86::kXmmN(1),raw(2.0),0);
+        state.setRegister(x86::kGpr(7),0x3000,8);state.setRegister(x86::kFpuControl,0x37f,2);state.memory().write(0x3000,InterpValue::concrete(0xf7f,2),2);
+        execute(ir,state);
+        expect(same(state.registerValue(x86::kXmm0,8),raw(3.0)),name+" leaves the arithmetic of SSE alone");
+        if(sets)expect(same(state.registerValue(x86::kFpuControl,2),0xf7f),"FLDCW reads the control word");
+        else expect(same(state.memory().read(0x3000,2),0x37f),"FNSTCW stores the control word");
     }
 }
 int main(){environmentAccess();scalarFloating();simd();rearrangedLanes();scalarSelections();comparePredicates();bitwiseVectorsKeepFlags();roundingModes();simplification();atomics();a64Exclusive();x86AtomicOrder();riscvAtomics();riscvFloatingTransfers();a64Lse();x86LockedArithmetic();unknownMemoryWrites();opaqueCalls();std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;}

@@ -232,10 +232,20 @@
     ]
    },
    "x87": {
-    "widths": "not supported: x87 stays explicit intrinsics",
-    "flags": "not supported: x87 stays explicit intrinsics",
-    "aliasing": "not supported: x87 stays explicit intrinsics",
-    "compiler": "not supported: x87 stays explicit intrinsics"
+    "widths": [
+     "x86_instructions",
+     "float80_arithmetic"
+    ],
+    "flags": [
+     "x86_instructions"
+    ],
+    "aliasing": [
+     "x86_instructions"
+    ],
+    "compiler": [
+     "function_results",
+     "machine_execution"
+    ]
    }
   }
  },
@@ -658,7 +668,7 @@
       4
      ],
      "flags": "rw",
-     "aliasing": 45
+     "aliasing": 43
     },
     "missing": {
      "assembled": [
@@ -2440,7 +2450,7 @@
       4
      ],
      "flags": "rw",
-     "aliasing": 39
+     "aliasing": 37
     },
     "missing": {
      "assembled": [
@@ -3295,7 +3305,7 @@
   "x86_32": {
    "integer": {
     "mnemonics": 29,
-    "uses": 42062,
+    "uses": 42891,
     "shown": {
      "widths": [
       1,
@@ -3338,14 +3348,15 @@
    },
    "packed_float": {
     "mnemonics": 24,
-    "uses": 353,
+    "uses": 402,
     "shown": {
      "widths": [
       4,
+      8,
       16
      ],
      "flags": "",
-     "aliasing": 7
+     "aliasing": 14
     },
     "missing": {
      "assembled": [
@@ -3376,25 +3387,16 @@
      ],
      "verified": [
       "addps",
-      "andnpd",
-      "andnps",
       "cmplepd",
       "cmpltpd",
       "movlhps",
-      "movlpd",
-      "movlps",
-      "movshdup",
-      "mulps",
-      "orpd",
-      "orps",
-      "subpd",
-      "unpckhpd"
+      "movlps"
      ]
     }
    },
    "scalar_float": {
     "mnemonics": 26,
-    "uses": 1683,
+    "uses": 1712,
     "shown": {
      "widths": [
       4,
@@ -3402,7 +3404,7 @@
       16
      ],
      "flags": "w",
-     "aliasing": 9
+     "aliasing": 17
     },
     "missing": {
      "assembled": [
@@ -3434,17 +3436,8 @@
       "ucomiss"
      ],
      "verified": [
-      "addsd",
-      "cmpltsd",
-      "cmpltss",
       "cmpneqsd",
-      "cvtsd2ss",
-      "cvtsi2sd",
-      "divss",
-      "maxsd",
-      "sqrtsd",
-      "sqrtss",
-      "subss"
+      "sqrtsd"
      ]
     }
    },
@@ -3473,7 +3466,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 15435,
+    "uses": 15690,
     "shown": {
      "widths": [
       4
@@ -3506,7 +3499,7 @@
    },
    "compare_select": {
     "mnemonics": 30,
-    "uses": 5341,
+    "uses": 5448,
     "shown": {
      "widths": [
       1,
@@ -3559,34 +3552,17 @@
    },
    "x87": {
     "mnemonics": 5,
-    "uses": 384,
+    "uses": 387,
     "shown": {
-     "widths": [],
+     "widths": [
+      4,
+      8,
+      10
+     ],
      "flags": "",
-     "aliasing": 0
+     "aliasing": 4
     },
     "missing": {
-     "lifted": [
-      "fild",
-      "fisttp",
-      "fld",
-      "fst",
-      "fstp"
-     ],
-     "optimized": [
-      "fild",
-      "fisttp",
-      "fld",
-      "fst",
-      "fstp"
-     ],
-     "executed": [
-      "fild",
-      "fisttp",
-      "fld",
-      "fst",
-      "fstp"
-     ],
      "assembled": [
       "fild",
       "fisttp",
@@ -3595,11 +3571,7 @@
       "fstp"
      ],
      "verified": [
-      "fild",
-      "fisttp",
-      "fld",
-      "fst",
-      "fstp"
+      "fst"
      ]
     }
    },
@@ -3685,7 +3657,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 14067,
+    "uses": 14222,
     "shown": {
      "widths": [
       4

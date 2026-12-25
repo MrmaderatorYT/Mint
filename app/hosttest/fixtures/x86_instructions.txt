@@ -1,0 +1,195 @@
+# Single x86 instructions for x86_instructions_test.py.
+#
+# name [marks] | operands | code | results
+#
+# Operands and results have 16 bytes each, behind `in` and `out`. Their kinds: b w i q are integers of 1, 2, 4 and
+# 8 bytes, f d t are numbers of 4, 8 and 10 bytes, x is a vector. `{ax}` is eax or rax, `{name}` any other label.
+# rbx is saved. Flags that an instruction leaves undefined must not reach a result.
+#
+# The mark 64 keeps a case out of 32-bit code. With `vague` the interpreter may give no answer, because it does not
+# know some bits that the result does not depend on. With `open` the text may say that a value is unknown. With
+# `rounding` the text has to say that it shows another rounding than the one that is set, and is not compared.
+
+# ---- x87: loads and stores
+fld_m32             | f   | fld dword ptr [in]; fstp tbyte ptr [out] | t
+fld_m64             | d   | fld qword ptr [in]; fstp tbyte ptr [out] | t
+fld_m80             | t   | fld tbyte ptr [in]; fstp tbyte ptr [out] | t
+fld_st1             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fld st(1); fstp tbyte ptr [out]; fstp tbyte ptr [out+16]; fstp tbyte ptr [out+32] | t t t
+fst_m32             | t   | fld tbyte ptr [in]; fst dword ptr [out]; fstp tbyte ptr [out+16] | f t
+fst_m64             | t   | fld tbyte ptr [in]; fst qword ptr [out]; fstp tbyte ptr [out+16] | d t
+fstp_m32            | t   | fld tbyte ptr [in]; fstp dword ptr [out] | f
+fstp_m64            | t   | fld tbyte ptr [in]; fstp qword ptr [out] | d
+fst_st1             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fst st(1); fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fstp_st1            | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fstp st(1); fstp tbyte ptr [out] | t
+fxch                | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fxch; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fxch_st2            | t t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fld tbyte ptr [in+32]; fxch st(2); fstp tbyte ptr [out]; fstp tbyte ptr [out+16]; fstp tbyte ptr [out+32] | t t t
+ffree               | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; ffree st(1); fstp tbyte ptr [out] | t
+fincstp             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fincstp; fstp tbyte ptr [out]; fdecstp; fdecstp; fstp tbyte ptr [out+16] | t t
+fild_m16            | w   | fild word ptr [in]; fstp tbyte ptr [out] | t
+fild_m32            | i   | fild dword ptr [in]; fstp tbyte ptr [out] | t
+fild_m64            | q   | fild qword ptr [in]; fstp tbyte ptr [out] | t
+fild_to_m32         | q   | fild qword ptr [in]; fstp dword ptr [out] | f
+fild_to_m64         | q   | fild qword ptr [in]; fstp qword ptr [out] | d
+fild_fistp          | q   | fild qword ptr [in]; fistp qword ptr [out] | q
+fist_m16            | t   | fld tbyte ptr [in]; fist word ptr [out]; fstp tbyte ptr [out+16] | w t
+fist_m32            | t   | fld tbyte ptr [in]; fist dword ptr [out]; fstp tbyte ptr [out+16] | i t
+fistp_m16           | t   | fld tbyte ptr [in]; fistp word ptr [out] | w
+fistp_m32           | t   | fld tbyte ptr [in]; fistp dword ptr [out] | i
+fistp_m64           | t   | fld tbyte ptr [in]; fistp qword ptr [out] | q
+fisttp_m16          | t   | fld tbyte ptr [in]; fisttp word ptr [out] | w
+fisttp_m32          | t   | fld tbyte ptr [in]; fisttp dword ptr [out] | i
+fisttp_m64          | t   | fld tbyte ptr [in]; fisttp qword ptr [out] | q
+fisttp_double       | d   | fld qword ptr [in]; fisttp dword ptr [out] | i
+fistp_float         | f   | fld dword ptr [in]; fistp dword ptr [out] | i
+fld1                |     | fld1; fstp tbyte ptr [out] | t
+fldz                |     | fldz; fstp tbyte ptr [out] | t
+fldpi               |     | fldpi; fstp tbyte ptr [out] | t
+fldl2t              |     | fldl2t; fstp tbyte ptr [out] | t
+fldl2e              |     | fldl2e; fstp tbyte ptr [out] | t
+fldlg2              |     | fldlg2; fstp tbyte ptr [out] | t
+fldln2              |     | fldln2; fstp tbyte ptr [out] | t
+
+# ---- x87: arithmetic
+fadd_m32            | t f | fld tbyte ptr [in]; fadd dword ptr [in+16]; fstp tbyte ptr [out] | t
+fadd_m64            | t d | fld tbyte ptr [in]; fadd qword ptr [in+16]; fstp tbyte ptr [out] | t
+fadd_st0_st1        | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fadd st(0), st(1); fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fadd_st1_st0        | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fadd st(1), st(0); fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+faddp               | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; faddp st(1), st(0); fstp tbyte ptr [out] | t
+fmul_m32            | t f | fld tbyte ptr [in]; fmul dword ptr [in+16]; fstp tbyte ptr [out] | t
+fmul_m64            | t d | fld tbyte ptr [in]; fmul qword ptr [in+16]; fstp tbyte ptr [out] | t
+fmul_st0_st1        | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fmul st(0), st(1); fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fmul_st1_st0        | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fmul st(1), st(0); fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fmulp               | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fmulp st(1), st(0); fstp tbyte ptr [out] | t
+fsub_m32            | t f | fld tbyte ptr [in]; fsub dword ptr [in+16]; fstp tbyte ptr [out] | t
+fsub_m64            | t d | fld tbyte ptr [in]; fsub qword ptr [in+16]; fstp tbyte ptr [out] | t
+fsubr_m32           | t f | fld tbyte ptr [in]; fsubr dword ptr [in+16]; fstp tbyte ptr [out] | t
+fsubr_m64           | t d | fld tbyte ptr [in]; fsubr qword ptr [in+16]; fstp tbyte ptr [out] | t
+# Assemblers disagree about the names of these. The bytes are what counts: D8 E1, D8 E9, DC E1, DC E9, DE E1, DE E9.
+fsub_d8_e1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xd8, 0xe1; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fsubr_d8_e9         | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xd8, 0xe9; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fsub_dc_e1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xdc, 0xe1; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fsub_dc_e9          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xdc, 0xe9; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fsub_de_e1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xde, 0xe1; fstp tbyte ptr [out] | t
+fsub_de_e9          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xde, 0xe9; fstp tbyte ptr [out] | t
+fdiv_m32            | t f | fld tbyte ptr [in]; fdiv dword ptr [in+16]; fstp tbyte ptr [out] | t
+fdiv_m64            | t d | fld tbyte ptr [in]; fdiv qword ptr [in+16]; fstp tbyte ptr [out] | t
+fdivr_m32           | t f | fld tbyte ptr [in]; fdivr dword ptr [in+16]; fstp tbyte ptr [out] | t
+fdivr_m64           | t d | fld tbyte ptr [in]; fdivr qword ptr [in+16]; fstp tbyte ptr [out] | t
+fdiv_d8_f1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xd8, 0xf1; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fdivr_d8_f9         | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xd8, 0xf9; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fdiv_dc_f1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xdc, 0xf1; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fdiv_dc_f9          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xdc, 0xf9; fstp tbyte ptr [out]; fstp tbyte ptr [out+16] | t t
+fdiv_de_f1          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xde, 0xf1; fstp tbyte ptr [out] | t
+fdiv_de_f9          | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; .byte 0xde, 0xf9; fstp tbyte ptr [out] | t
+fiadd_m16           | t w | fld tbyte ptr [in]; fiadd word ptr [in+16]; fstp tbyte ptr [out] | t
+fiadd_m32           | t i | fld tbyte ptr [in]; fiadd dword ptr [in+16]; fstp tbyte ptr [out] | t
+fimul_m16           | t w | fld tbyte ptr [in]; fimul word ptr [in+16]; fstp tbyte ptr [out] | t
+fimul_m32           | t i | fld tbyte ptr [in]; fimul dword ptr [in+16]; fstp tbyte ptr [out] | t
+fisub_m16           | t w | fld tbyte ptr [in]; fisub word ptr [in+16]; fstp tbyte ptr [out] | t
+fisub_m32           | t i | fld tbyte ptr [in]; fisub dword ptr [in+16]; fstp tbyte ptr [out] | t
+fisubr_m16          | t w | fld tbyte ptr [in]; fisubr word ptr [in+16]; fstp tbyte ptr [out] | t
+fisubr_m32          | t i | fld tbyte ptr [in]; fisubr dword ptr [in+16]; fstp tbyte ptr [out] | t
+fidiv_m16           | t w | fld tbyte ptr [in]; fidiv word ptr [in+16]; fstp tbyte ptr [out] | t
+fidiv_m32           | t i | fld tbyte ptr [in]; fidiv dword ptr [in+16]; fstp tbyte ptr [out] | t
+fidivr_m16          | t w | fld tbyte ptr [in]; fidivr word ptr [in+16]; fstp tbyte ptr [out] | t
+fidivr_m32          | t i | fld tbyte ptr [in]; fidivr dword ptr [in+16]; fstp tbyte ptr [out] | t
+fchs                | t   | fld tbyte ptr [in]; fchs; fstp tbyte ptr [out] | t
+fabs                | t   | fld tbyte ptr [in]; fabs; fstp tbyte ptr [out] | t
+fsqrt               | t   | fld tbyte ptr [in]; fsqrt; fstp tbyte ptr [out] | t
+frndint             | t   | fld tbyte ptr [in]; frndint; fstp tbyte ptr [out] | t
+# What a compiler writes for operations on `float`.
+float_add           | f f | fld dword ptr [in]; fadd dword ptr [in+16]; fstp dword ptr [out] | f
+float_sub           | f f | fld dword ptr [in]; fsub dword ptr [in+16]; fstp dword ptr [out] | f
+float_mul           | f f | fld dword ptr [in]; fmul dword ptr [in+16]; fstp dword ptr [out] | f
+float_div           | f f | fld dword ptr [in]; fdiv dword ptr [in+16]; fstp dword ptr [out] | f
+float_sqrt          | f   | fld dword ptr [in]; fsqrt; fstp dword ptr [out] | f
+float_negate        | f   | fld dword ptr [in]; fchs; fstp dword ptr [out] | f
+float_copy          | f   | fld dword ptr [in]; fstp dword ptr [out] | f
+float_widen         | f   | fld dword ptr [in]; fstp qword ptr [out] | d
+double_copy         | d   | fld qword ptr [in]; fstp qword ptr [out] | d
+double_narrow       | d   | fld qword ptr [in]; fstp dword ptr [out] | f
+double_add          | d d | fld qword ptr [in]; fadd qword ptr [in+16]; fstp qword ptr [out] | d
+double_absolute     | d   | fld qword ptr [in]; fabs; fstp qword ptr [out] | d
+double_round        | d   | fld qword ptr [in]; frndint; fstp qword ptr [out] | d
+
+# ---- x87: comparisons
+fcom_m32 vague      | t f | fld tbyte ptr [in]; fcom dword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp tbyte ptr [out+16] | w t
+fcom_m64 vague      | t d | fld tbyte ptr [in]; fcom qword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp tbyte ptr [out+16] | w t
+fcomp_m32 vague     | t f | fld tbyte ptr [in]; fcomp dword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax | w
+fcomp_m64 vague     | t d | fld tbyte ptr [in]; fcomp qword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax | w
+fcom_st1 vague      | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcom st(1); fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0); fstp st(0) | w
+fcomp_st1 vague     | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomp st(1); fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp tbyte ptr [out+16] | w t
+fcompp vague        | t t | fld1; fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcompp; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp tbyte ptr [out+16] | w t
+fucom_st1 vague     | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fucom st(1); fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0); fstp st(0) | w
+fucomp_st1 vague    | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fucomp st(1); fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0) | w
+fucompp vague open  | t t | fld1; fld tbyte ptr [in]; fld tbyte ptr [in+16]; fucompp; fnstsw word ptr [out]; and word ptr [out], 0x4500; fstp tbyte ptr [out+16] | w t
+ftst vague          | t   | fld tbyte ptr [in]; ftst; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0) | w
+ficom_m16 vague     | t w | fld tbyte ptr [in]; ficom word ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0) | w
+ficom_m32 vague     | t i | fld tbyte ptr [in]; ficom dword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax; fstp st(0) | w
+ficomp_m16 vague    | t w | fld tbyte ptr [in]; ficomp word ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax | w
+ficomp_m32 vague    | t i | fld tbyte ptr [in]; ficomp dword ptr [in+16]; fnstsw ax; and ax, 0x4500; mov word ptr [out], ax | w
+fcomi               | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); setb byte ptr [out]; sete byte ptr [out+16]; setp byte ptr [out+32]; fstp st(0); fstp st(0) | b b b
+fcomip              | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomip st(0), st(1); seta byte ptr [out]; setne byte ptr [out+16]; fstp tbyte ptr [out+32] | b b t
+fucomi              | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fucomi st(0), st(1); setbe byte ptr [out]; setnp byte ptr [out+16]; setae byte ptr [out+32]; fstp st(0); fstp st(0) | b b b
+fucomip             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fucomip st(0), st(1); setb byte ptr [out]; sete byte ptr [out+16]; fstp tbyte ptr [out+32] | b b t
+fcmovb              | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovb st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmove              | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmove st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovbe             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovbe st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovu              | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovu st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovnb             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovnb st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovne             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovne st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovnbe            | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovnbe st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+fcmovnu             | t t | fld tbyte ptr [in]; fld tbyte ptr [in+16]; fcomi st(0), st(1); fcmovnu st(0), st(1); fstp tbyte ptr [out]; fstp st(0) | t
+# Conditions as MSVC writes them: a byte of the status word against a mask.
+status_41 vague     | d d | fld qword ptr [in]; fcomp qword ptr [in+16]; fnstsw ax; test ah, 0x41; sete byte ptr [out]; setne byte ptr [out+16]; setnp byte ptr [out+32] | b b b
+status_05 vague     | d d | fld qword ptr [in]; fcomp qword ptr [in+16]; fnstsw ax; test ah, 0x5; setp byte ptr [out]; setnp byte ptr [out+16]; sete byte ptr [out+32] | b b b
+status_44 vague     | d d | fld qword ptr [in]; fcomp qword ptr [in+16]; fnstsw ax; test ah, 0x44; setp byte ptr [out]; setnp byte ptr [out+16]; sete byte ptr [out+32] | b b b
+status_01 vague     | d d | fld qword ptr [in]; fcomp qword ptr [in+16]; fnstsw ax; test ah, 0x1; sete byte ptr [out]; setne byte ptr [out+16] | b b
+status_and_cmp vague| f f | fld dword ptr [in]; fcomp dword ptr [in+16]; fnstsw ax; and ah, 0x45; cmp ah, 0x40; sete byte ptr [out]; setne byte ptr [out+16] | b b
+status_xor vague    | f f | fld dword ptr [in]; fcomp dword ptr [in+16]; fnstsw ax; and ah, 0x45; xor ah, 0x40; setne byte ptr [out]; sete byte ptr [out+16] | b b
+
+# ---- x87: the control word
+fnstcw              |     | fnstcw word ptr [out] | w
+fninit              |     | mov dword ptr [out], 0xc7f; fldcw word ptr [out]; fninit; fnstcw word ptr [out] | w
+fnclex              | t   | fld tbyte ptr [in]; fnclex; fstp tbyte ptr [out] | t
+fwait               | t   | fld tbyte ptr [in]; fwait; fstp tbyte ptr [out] | t
+round_down          | t   | fnstcw word ptr [out+32]; mov dword ptr [out+16], 0x77f; fldcw word ptr [out+16]; fld tbyte ptr [in]; frndint; fstp tbyte ptr [out]; fldcw word ptr [out+32] | t
+round_up            | t   | fnstcw word ptr [out+32]; mov dword ptr [out+16], 0xb7f; fldcw word ptr [out+16]; fld tbyte ptr [in]; frndint; fstp tbyte ptr [out]; fldcw word ptr [out+32] | t
+round_to_zero       | t   | fnstcw word ptr [out+32]; mov dword ptr [out+16], 0xf7f; fldcw word ptr [out+16]; fld tbyte ptr [in]; frndint; fstp tbyte ptr [out]; fldcw word ptr [out+32] | t
+fistp_down          | t   | fnstcw word ptr [out+32]; mov dword ptr [out+16], 0x77f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fistp dword ptr [out]; fldcw word ptr [out+32] | i
+fistp_up            | t   | fnstcw word ptr [out+32]; mov dword ptr [out+16], 0xb7f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fistp qword ptr [out]; fldcw word ptr [out+32] | q
+# `(int)x` before SSE3.
+truncate            | d   | fld qword ptr [in]; fnstcw word ptr [out+16]; movzx eax, word ptr [out+16]; or ah, 0xc; mov word ptr [out+32], ax; fldcw word ptr [out+32]; fistp dword ptr [out]; fldcw word ptr [out+16] | i w
+truncate_and_add    | d d | fld qword ptr [in]; fnstcw word ptr [out+8]; movzx eax, word ptr [out+8]; or ah, 0xc; mov word ptr [out+24], ax; fldcw word ptr [out+24]; fistp dword ptr [out]; fldcw word ptr [out+8]; fld qword ptr [in]; fadd qword ptr [in+16]; fstp qword ptr [out+16] | i d
+add_down rounding   | t t | mov word ptr [out+16], 0x77f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fld tbyte ptr [in+16]; faddp; fstp tbyte ptr [out] | t
+store_up rounding   | t   | mov word ptr [out+16], 0xb7f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fstp qword ptr [out] | d
+divide_53 rounding  | t t | mov word ptr [out+16], 0x27f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fld tbyte ptr [in+16]; fdivp; fstp tbyte ptr [out] | t
+sometimes rounding  | i t t | cmp dword ptr [in], 5; jb {skip}; mov word ptr [out+16], 0xf7f; fldcw word ptr [out+16]; {skip}:; fld tbyte ptr [in+16]; fld tbyte ptr [in+32]; fmulp; fstp tbyte ptr [out] | t
+left_down rounding  |     | mov dword ptr [out], 0x77f; fldcw word ptr [out] | w
+set_the_usual_one   | t t | mov word ptr [out+16], 0x37f; fldcw word ptr [out+16]; fld tbyte ptr [in]; fld tbyte ptr [in+16]; faddp; fstp tbyte ptr [out] | t
+
+# ---- x87: functions without a value in the model leave the stack as they should
+below_f2xm1         | t   | fld tbyte ptr [in]; fldz; f2xm1; fstp st(0); fstp tbyte ptr [out] | t
+below_fsin          | t   | fld tbyte ptr [in]; fld1; fsin; fstp st(0); fstp tbyte ptr [out] | t
+below_fcos          | t   | fld tbyte ptr [in]; fld1; fcos; fstp st(0); fstp tbyte ptr [out] | t
+below_fsincos       | t   | fld tbyte ptr [in]; fld1; fsincos; fstp st(0); fstp st(0); fstp tbyte ptr [out] | t
+fptan               | t   | fld tbyte ptr [in]; fld1; fptan; fstp tbyte ptr [out+16]; fstp st(0); fstp tbyte ptr [out] | t t
+below_fpatan        | t   | fld tbyte ptr [in]; fld1; fld1; fpatan; fstp st(0); fstp tbyte ptr [out] | t
+below_fyl2x         | t   | fld tbyte ptr [in]; fld1; fld1; fyl2x; fstp st(0); fstp tbyte ptr [out] | t
+below_fyl2xp1       | t   | fld tbyte ptr [in]; fld1; fldz; fyl2xp1; fstp st(0); fstp tbyte ptr [out] | t
+below_fscale        | t   | fld tbyte ptr [in]; fld1; fscale; fstp st(0); fstp tbyte ptr [out] | t
+below_fprem         | t   | fld tbyte ptr [in]; fld1; fprem; fstp st(0); fstp tbyte ptr [out] | t
+below_fprem1        | t   | fld tbyte ptr [in]; fld1; fprem1; fstp st(0); fstp tbyte ptr [out] | t
+below_fxtract       | t   | fld tbyte ptr [in]; fld1; fxtract; fstp st(0); fstp st(0); fstp tbyte ptr [out] | t
+
+# ---- registers that change places
+xchg_32             | i i | mov eax, dword ptr [in]; mov ecx, dword ptr [in+16]; xchg eax, ecx; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+xchg_32_others      | i i | mov edx, dword ptr [in]; mov ecx, dword ptr [in+16]; xchg ecx, edx; mov dword ptr [out], ecx; mov dword ptr [out+16], edx | i i
+xchg_32_itself      | i   | mov ecx, dword ptr [in]; xchg ecx, ecx; mov dword ptr [out], ecx | i
+xchg_16             | i i | mov eax, dword ptr [in]; mov ecx, dword ptr [in+16]; xchg ax, cx; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+xchg_8              | i i | mov eax, dword ptr [in]; mov ecx, dword ptr [in+16]; xchg al, cl; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+xchg_8_high         | i i | mov eax, dword ptr [in]; mov ecx, dword ptr [in+16]; xchg ah, cl; mov dword ptr [out], eax; mov dword ptr [out+16], ecx | i i
+xchg_8_of_one       | i   | mov eax, dword ptr [in]; xchg al, ah; mov dword ptr [out], eax | i
+xchg_memory         | i i | mov eax, dword ptr [in]; mov dword ptr [out], eax; mov ecx, dword ptr [in+16]; xchg dword ptr [out], ecx; mov dword ptr [out+16], ecx | i i
+xchg_64 64          | q q | mov rax, qword ptr [in]; mov rcx, qword ptr [in+16]; xchg rax, rcx; mov qword ptr [out], rax; mov qword ptr [out+16], rcx | q q
+xchg_32_wide 64     | q q | mov rax, qword ptr [in]; mov rcx, qword ptr [in+16]; xchg eax, ecx; mov qword ptr [out], rax; mov qword ptr [out+16], rcx | q q

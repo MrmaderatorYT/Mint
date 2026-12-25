@@ -27,6 +27,14 @@ inline bool validCallInputs(MintOp op, size_t count) {
     return count == 0 || (op == MintOp::kTailCall ? count <= 6 : (op == MintOp::kCall || op == MintOp::kCallInd) && count <= kMaxCallInputs);
 }
 
+/// Where the stack pointer is behind a call. Only on 32-bit x86 does the convention leave that open: there
+/// a callee can take its arguments off the stack.
+enum class StackBehindCall : u8 {
+    kKnown,
+    kAssumed,  ///< The number of bytes is an assumption. Nothing that is read from the stack depends on it.
+    kOpen,     ///< It is an assumption, and something that is read behind the call depends on it.
+};
+
 struct IrInsn {
     MintOp op = MintOp::kInvalid;
     Varnode dest;
@@ -69,6 +77,8 @@ struct IrInsn {
     u64 kept = 0;
     // kCall only: the callee just comes back or ends the program, as a stack check does.
     bool checks = false;
+    // kCall and kCallInd only. See addCalleeCleanup().
+    StackBehindCall stackBehind = StackBehindCall::kKnown;
 
     const Varnode& source(unsigned index) const {
         if(index>=3)return callInputs.at(index-3);

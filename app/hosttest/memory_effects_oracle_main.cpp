@@ -56,13 +56,14 @@ struct Function {
     Address entry = 0;
     Signature signature;
     u64 removed = 0;  // Bytes of its arguments a 32-bit x86 function takes off the stack.
+    unsigned held = 0;  // Arguments that it takes from registers, see Abi::inRegisters().
     IrFunction ir;
     std::shared_ptr<SsaFunction> ssa;
     std::vector<u32> position;  // IR instruction to SSA instruction.
     MemoryAnalysis analysis[2];  // Strict, then model.
     std::map<u32, const MemoryCallEffect*> effects[2];
 };
-struct Program { const Abi* abi = nullptr; std::vector<Function> functions; };
+struct Program { const Abi* abi = nullptr; std::vector<Function> functions; unsigned registers = 0; };
 
 using Random = std::mt19937_64;
 unsigned pick(Random& random, size_t count) { return static_cast<unsigned>(random() % count); }
@@ -84,7 +85,7 @@ struct Choice {
 
 class Author : Writer {
 public:
-    Author(const Program& program, Function* out, Random* random) : Writer(*program.abi, out->entry), program_(program), out_(out), random_(*random), globals_{w_} {}
+    Author(const Program& program, Function* out, Random* random) : Writer(*program.abi, out->entry), program_(program), out_(out), random_(*random), globals_{w_} { held_ = out->held; }
     enum class Shape { kProgram, kEscapes, kHelper };
     void write(Shape shape, unsigned statements) {
         if (shape == Shape::kHelper) return helper(statements);
@@ -100,8 +101,9 @@ public:
         if (pick(random_, 3) == 0) {
             copy_ = copies_[0];
             Varnode next = constant(globals_.node(0));
-            for (size_t n = 0; n < std::min(abi_.arguments.size(), out_->signature.parameters.size()); ++n) if (out_->signature.parameters[n] == P) next = reg(abi_.arguments[n]);
-            store(local(copy_), !abi_.arguments.empty() && pick(random_, 2) ? reg(abi_.arguments[0]) : used[0]);
+            const size_t registers = abi_.inRegisters(held_);
+            for (size_t n = 0; n < std::min(registers, out_->signature.parameters.size()); ++n) if (out_->signature.parameters[n] == P) next = reg(abi_.argumentRegister(n));
+            store(local(copy_), registers && pick(random_, 2) ? reg(abi_.argumentRegister(0)) : used[0]);
             store(local(copy_ + w_), next);
             store(local(copy_ + 2 * w_), used[1]);
         }
@@ -177,7 +179,7 @@ private:
         store(local(slot), pointer());
         branch(more, body, done);
         enter(body);
-        for (unsigned n = 0; n < statements; ++n) switch (pick(random_, abi_.arch == Arch::kX86_32 ? 14 : 16)) {
+        for (unsigned n = 0; n < statements; ++n) switch (pick(random_, 16)) {
             case 0: store(pointer(), number()); break;
             case 1: store(plus(pointer(), w_), pointer()); break;
             case 2: store(cell(), pointer()); break;
@@ -196,7 +198,7 @@ private:
                 for (Kind kind : callee.signature.parameters) values.push_back(kind == P ? pointer() : kind == E ? call(kErrno, {}) : number());
                 values[0] = temp();
                 op(MintOp::kSub, values[0], load(local(depth)), constant(1));
-                call(callee.entry, values, callee.removed);
+                call(callee.entry, values, callee.removed, callee.held);
                 break;
             }
             case 14: call(kOpaque, {pointer()}); break;
@@ -232,10 +234,9 @@ private:
             for (Kind kind : callee.signature.parameters) arguments.push_back(kind == P ? (values.empty() ? foreign() : values[next++ % values.size()]) : kind == E ? call(kErrno, {}) : constant(pick(random_, 8)));
             arguments[0] = temp();
             op(MintOp::kSub, arguments[0], load(local(depth_)), constant(1));
-            const Varnode result = call(callee.entry, arguments, callee.removed);
+            const Varnode result = call(callee.entry, arguments, callee.removed, callee.held);
             return callee.signature.result == P ? result : Varnode{};
         };
-        const bool open = abi_.arch != Arch::kX86_32;
         const Varnode hidden = own(0);
         store(hidden, constant(pick(random_, 64)));
         store(plus(hidden, w_), constant(globals_.node(1)));
@@ -250,7 +251,7 @@ private:
             }
             shown = box;
         }
-        switch (pick(random_, open ? 11 : 9)) {
+        switch (pick(random_, 11)) {
             case 0: store(cell(), shown); break;
             case 1: store(plus(foreign(), w_), shown); break;
             case 2: call(kKeep, {shown}); break;
@@ -263,7 +264,7 @@ private:
             default: call(kOpaque + 5 * 0x100, {constant(1), foreign(), constant(1), constant(1), foreign(), constant(1), constant(1), constant(1), shown, constant(1)}); break;
         }
         const Varnode cached = load(cell());
-        switch (pick(random_, open ? 6 : 5)) {
+        switch (pick(random_, 6)) {
             case 0: call(kLibrary, {foreign(), constant(1)}); break;
             case 1: op(MintOp::kMemoryFence); break;
             case 2: known({}); break;
@@ -306,7 +307,7 @@ private:
     // Where the error number is: asked for, handed in, or found by a function nobody knows.
     Varnode error() {
         if (!errors_.empty() && pick(random_, 2)) return errors_[0];
-        return pick(random_, 3) || abi_.arch == Arch::kX86_32 ? call(kErrno, {}) : call(kOpaque + 6 * 0x100, {});
+        return pick(random_, 3) ? call(kErrno, {}) : call(kOpaque + 6 * 0x100, {});
     }
     Varnode any(Kind kind, Use use) { return kind == P ? pointer(use) : kind == E ? error() : integer(); }
     // Reads some of what this function can still see.
@@ -343,7 +344,7 @@ private:
         for (Kind kind : callee.signature.parameters) values.push_back(any(kind, kKnownArgument));
         values[0] = temp();
         op(MintOp::kSub, values[0], load(local(depth_)), constant(1));
-        const Varnode result = call(callee.entry, values, callee.removed);
+        const Varnode result = call(callee.entry, values, callee.removed, callee.held);
         if (pick(random_, 4)) keep(callee.signature.result, result);
     }
     void initialize(Varnode node) { store(node, constant(7)); store(plus(node, w_), pointer(kStored)); }
@@ -385,8 +386,7 @@ private:
             }
             case kGlobalInteger: { const u64 cell = globals_.integer(pick(random_, kGlobalInts)); if (pick(random_, 2)) store(constant(cell), integer()); else keep(I, load(constant(cell))); break; }
             case kGlobalPointer: { const u64 cell = globals_.pointer(pick(random_, kGlobalPointers)); if (pick(random_, 2)) store(constant(cell), pointer(kStored)); else keep(P, load(constant(cell))); break; }
-            // Without its body a 32-bit x86 callee ends the model: it may remove its arguments.
-            case kOpaqueCall: if (abi_.arch != Arch::kX86_32 || pick(random_, 12) == 0) callOpaque(); else callContract(); break;
+            case kOpaqueCall: callOpaque(); break;
             case kKnownCall: callKnown(); break;
             case kContractCall: callContract(); break;
             case kErrorNumber: {  // Written here, then perhaps by somebody else.
@@ -467,8 +467,8 @@ public:
         for (size_t n = 0; n < f.signature.parameters.size(); ++n) {
             const Kind kind = f.signature.parameters[n];
             const u64 value = kind == P || (lawless_ && kind == E) ? nodes[pick(random_, nodes.size())] : kind == E ? kErrnoCell : n == 0 ? 3 : junk();
-            if (n < abi_.arguments.size()) registers_[abi_.arguments[n]] = value;
-            else write(registers_[abi_.sp] + static_cast<u64>(abi_.stackArgument(n)), value, w_, {});
+            if (n < abi_.inRegisters(f.held)) registers_[abi_.argumentRegister(n)] = value;
+            else write(registers_[abi_.sp] + static_cast<u64>(abi_.stackArgument(n, f.held)), value, w_, {});
         }
         call(f.entry);
     }
@@ -542,6 +542,7 @@ private:
             count = signature.parameters.size();
             std::vector<u64> roots;
             for (size_t n = 0; n < count; ++n) if (signature.parameters[n] == P) roots.push_back(argument(n));
+            for (unsigned n = 0; n < program_.registers; ++n) roots.push_back(registers_[abi_.further.at(n)]);
             const u64 found = havoc(roots, true);
             if (signature.result == P) result = random_() & 1 ? found : foreignNode();
             if (signature.result == E) result = kErrnoCell;
@@ -707,6 +708,7 @@ private:
                         std::vector<u64> arguments;
                         for (u64 name : abi_.arguments) arguments.push_back(registers_[name]);
                         if (abi_.arguments.empty()) for (unsigned n = 0; n < 8; ++n) arguments.push_back(read(sp + n * w_, w_));
+                        for (u64 name : abi_.further) arguments.push_back(registers_[name]);
                         std::vector<u64> kept;
                         for (u64 name : abi_.saved) kept.push_back(registers_[name]);
                         call(x);
@@ -744,6 +746,7 @@ std::string checkProgram(const Abi& abi, u64 seed, Statistics* statistics) {
         for (unsigned k = 0; k < count; ++k) f.signature.parameters.push_back(pick(random, 3) ? P : pick(random, 3) ? I : E);
         f.signature.result = pick(random, 2) ? P : I;
         if (abi.arch == Arch::kX86_32 && pick(random, 3) == 0) f.removed = 4 * (pick(random, 2) ? f.signature.parameters.size() : 1);
+        if (!abi.further.empty() && pick(random, 2)) f.held = std::min<unsigned>(1 + pick(random, abi.further.size()), static_cast<unsigned>(f.signature.parameters.size()));
     }
     for (size_t n = 0; n < program.functions.size(); ++n) {
         Function& f = program.functions[n];
@@ -766,6 +769,9 @@ std::string checkProgram(const Abi& abi, u64 seed, Statistics* statistics) {
     };
     MemoryAnalysisOptions options;
     options.functions = bodies;
+    // Which registers a function without a body can have arguments in: none, those of Windows, or all.
+    if (!abi.further.empty()) program.registers = std::array{0u, 2u, 3u}[pick(random, 3)];
+    options.registerArguments = static_cast<u8>(program.registers);
     std::map<Address, std::shared_ptr<const MemoryContract>> contracts;
     options.contracts = [&](Address target, bool slot) { auto& known = contracts[target]; if (!known && !slot) known = contractFor(target, abi.width); return known; };
     options.convention = true;

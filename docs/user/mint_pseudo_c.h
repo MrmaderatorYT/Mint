@@ -14,6 +14,8 @@
  * the target: op_undefined, op_trap, op_tail_transfer, op_unmapped_abi_call,
  * op_abi_hidden_result_pointer, op_abi_stack_argument. In a landing pad,
  * op_exception_object and op_exception_selector are what the unwinder passes in.
+ * op_abi_unpack_T and op_abi_aggregate_result_T put a structure T of your own together
+ * from its registers or stack words, so they need its definition.
  */
 #ifndef MINT_PSEUDO_C_H
 #define MINT_PSEUDO_C_H
@@ -95,8 +97,64 @@ MINT_TO_INT(64, 64, 9223372036854775808.0)
     MINT_OP uint64_t op_inttof##I##_64(uint##I##_t a) { return op_f64_bits((double)(int##I##_t)a); }             \
     MINT_OP uint32_t op_uinttof##I##_32(uint##I##_t a) { return op_f32_bits((float)a); }                         \
     MINT_OP uint64_t op_uinttof##I##_64(uint##I##_t a) { return op_f64_bits((double)a); }
+MINT_FROM_INT(16)
 MINT_FROM_INT(32)
 MINT_FROM_INT(64)
+
+/* ---- the registers of the x87 ------------------------------------------------- */
+/* Ten bytes each: 64 significant bits, an exponent of 15 bits and the sign. They are the low bits of an
+ * `__uint128_t` here. Where `long double` has that format, as with Clang and GCC on x86, the helpers are
+ * exact. Elsewhere they calculate in the `long double` of the compiler, which may have only 53 bits. */
+#if __LDBL_MANT_DIG__ == 64
+MINT_OP long double op_bits_f80(__uint128_t v) { long double f = 0; memcpy(&f, &v, 10); return f; }
+MINT_OP __uint128_t op_f80_bits(long double f) { __uint128_t v = 0; memcpy(&v, &f, 10); return v; }
+#else
+MINT_OP long double op_bits_f80(__uint128_t v) {
+    const uint64_t m = (uint64_t)v;
+    const int e = (int)(v >> 64) & 0x7fff;
+    const long double f = e < 0x7fff ? __builtin_ldexpl((long double)m, (e ? e : 1) - 16446) : m << 1 ? __builtin_nanl("") : __builtin_infl();
+    return v >> 79 & 1 ? -f : f; }
+MINT_OP __uint128_t op_f80_bits(long double f) {
+    const __uint128_t sign = (__uint128_t)(__builtin_signbit(f) != 0) << 79, last = (__uint128_t)0x7fff << 64;
+    if (f != f) return sign | last | 3ull << 62;
+    if (__builtin_isinf(f)) return sign | last | 1ull << 63;
+    int e = 0;
+    const long double part = __builtin_frexpl(__builtin_fabsl(f), &e);
+    if (part == 0) return sign;
+    const int small = e < -16381 ? -16381 - e : 0;  /* The exponent ends there, and the digits move down. */
+    const long double m = __builtin_nearbyintl(__builtin_ldexpl(part, 64 - small)), all = 18446744073709551616.0L;
+    if (m >= all) return sign | (__uint128_t)(e + 16383) << 64 | 1ull << 63;
+    return sign | (__uint128_t)((uint64_t)m >> 63 ? e + small + 16382 : 0) << 64 | (uint64_t)m; }
+#endif
+MINT_OP __uint128_t op_fload80(uint64_t address) { __uint128_t v = 0; memcpy(&v, (const void *)(uintptr_t)address, 10); return v; }
+MINT_OP void op_fstore80(uint64_t address, __uint128_t v) { memcpy((void *)(uintptr_t)address, &v, 10); }
+MINT_OP __uint128_t op_fadd80(__uint128_t a, __uint128_t b) { return op_f80_bits(op_bits_f80(a) + op_bits_f80(b)); }
+MINT_OP __uint128_t op_fsub80(__uint128_t a, __uint128_t b) { return op_f80_bits(op_bits_f80(a) - op_bits_f80(b)); }
+MINT_OP __uint128_t op_fmul80(__uint128_t a, __uint128_t b) { return op_f80_bits(op_bits_f80(a) * op_bits_f80(b)); }
+MINT_OP __uint128_t op_fdiv80(__uint128_t a, __uint128_t b) { return op_f80_bits(op_bits_f80(a) / op_bits_f80(b)); }
+MINT_OP __uint128_t op_fabs80(__uint128_t a) { return a & ~((__uint128_t)1 << 79); }
+MINT_OP __uint128_t op_fneg80(__uint128_t a) { return a ^ (__uint128_t)1 << 79; }
+MINT_OP bool op_feq80(__uint128_t a, __uint128_t b) { return op_bits_f80(a) == op_bits_f80(b); }
+MINT_OP bool op_flt80(__uint128_t a, __uint128_t b) { return op_bits_f80(a) < op_bits_f80(b); }
+MINT_OP bool op_funord80(__uint128_t a, __uint128_t b) { return __builtin_isunordered(op_bits_f80(a), op_bits_f80(b)); }
+MINT_OP __uint128_t op_fsqrt80(__uint128_t a) { return op_f80_bits(__builtin_sqrtl(op_bits_f80(a))); }
+MINT_OP __uint128_t op_fround80(__uint128_t a, unsigned m) {
+    const long double v = op_bits_f80(a);
+    return op_f80_bits(m == 0 ? __builtin_nearbyintl(v) : m == 1 ? __builtin_floorl(v) : m == 2 ? __builtin_ceill(v)
+                     : m == 3 ? __builtin_truncl(v) : __builtin_roundl(v)); }
+MINT_OP __uint128_t op_fconvert32_80(uint32_t a) { return op_f80_bits(op_bits_f32(a)); }
+MINT_OP __uint128_t op_fconvert64_80(uint64_t a) { return op_f80_bits(op_bits_f64(a)); }
+MINT_OP uint32_t op_fconvert80_32(__uint128_t a) { return op_f32_bits((float)op_bits_f80(a)); }
+MINT_OP uint64_t op_fconvert80_64(__uint128_t a) { return op_f64_bits((double)op_bits_f80(a)); }
+MINT_OP __uint128_t op_inttof16_80(uint16_t a) { return op_f80_bits((int16_t)a); }
+MINT_OP __uint128_t op_inttof32_80(uint32_t a) { return op_f80_bits((int32_t)a); }
+MINT_OP __uint128_t op_inttof64_80(uint64_t a) { return op_f80_bits((long double)(int64_t)a); }
+MINT_OP uint32_t op_ftoint80_32_x86(__uint128_t a) {
+    const long double v = op_bits_f80(a);
+    return v > -2147483649.0L && v < 2147483648.0L ? (uint32_t)(int32_t)v : (uint32_t)INT32_MIN; }
+MINT_OP uint64_t op_ftoint80_64_x86(__uint128_t a) {
+    const long double v = op_bits_f80(a);
+    return v >= -9223372036854775808.0L && v < 9223372036854775808.0L ? (uint64_t)(int64_t)v : (uint64_t)INT64_MIN; }
 
 /* ---- 128-bit vectors --------------------------------------------------------- */
 MINT_OP __uint128_t op_vload(uint64_t address) { __uint128_t v; memcpy(&v, (const void *)(uintptr_t)address, 16); return v; }
@@ -179,13 +237,19 @@ MINT_OP __uint128_t op_vbit(__uint128_t a, __uint128_t b, __uint128_t mask) { re
 MINT_OP __uint128_t op_vbif(__uint128_t a, __uint128_t b, __uint128_t mask) { return (a & mask) | (b & ~mask); }
 
 /* ---- calling convention views ------------------------------------------------- */
-/* The bits of a float or double argument, and the float or double held by bits. */
+/* The bits of a float, double or 80-bit long double argument, and the number held by bits. */
 #define op_abi_fp_bits(value, bytes)                                                                             \
-    __builtin_choose_expr((bytes) == 4, op_f32_bits((float)(value)), op_f64_bits((double)(value)))
+    __builtin_choose_expr((bytes) == 4, op_f32_bits((float)(value)),                                             \
+        __builtin_choose_expr((bytes) == 10, op_f80_bits((long double)(value)), op_f64_bits((double)(value))))
 #define op_abi_result_bits(value, bytes) op_abi_fp_bits(value, bytes)
 #define op_abi_float_argument(bits, bytes)                                                                       \
-    __builtin_choose_expr((bytes) == 4, op_bits_f32((uint32_t)(bits)), op_bits_f64((uint64_t)(bits)))
+    __builtin_choose_expr((bytes) == 4, op_bits_f32((uint32_t)(bits)),                                           \
+        __builtin_choose_expr((bytes) == 10, op_bits_f80((__uint128_t)(bits)), op_bits_f64((uint64_t)(bits))))
 #define op_abi_float_result(bits, bytes) op_abi_float_argument(bits, bytes)
+/* A declared argument of eight bytes that a 32-bit target passes in two words. */
+MINT_OP uint64_t op_abi_unpack_uint64_t(uint32_t low, uint32_t high) { return (uint64_t)high << 32 | low; }
+MINT_OP int64_t op_abi_unpack_int64_t(uint32_t low, uint32_t high) { return (int64_t)((uint64_t)high << 32 | low); }
+MINT_OP double op_abi_unpack_double(uint32_t low, uint32_t high) { return op_bits_f64((uint64_t)high << 32 | low); }
 /* `bytes` little-endian bytes at `offset` of an lvalue. */
 #define op_abi_piece(value, offset, bytes)                                                                       \
     ({ uint64_t mint_piece = 0; memcpy(&mint_piece, (const char *)&(value) + (offset), (bytes)); mint_piece; })

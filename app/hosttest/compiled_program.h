@@ -62,9 +62,10 @@ private:
             recoverJumpTables(image, body.ir, &recovery);
             augmentIrCfg(&body.ir, recovery);
             endBlocksAtNoReturnCalls(&body.ir, [&](Address at, Address) { const auto* callee = known(at); return callee && callee->noReturn; });
-            const auto removed = [&](Address at) -> u32 { const auto* callee = known(at); return callee ? callee->removedArguments : 0; };
-            addCalleeCleanup(&body.ir, removed);
-            lowerTailExits(&body.ir, [&](Address at) { return known(at) != nullptr; }, [](Address) { return false; }, removed);
+            const CalleeStacks callees = [&](Address at) { return calleeStack(image, at, known); };
+            addCalleeCleanup(&body.ir, callees, image.format() == ImageFormat::kPe64);
+            lowerTailExits(&body.ir, [&](Address at) { return known(at) != nullptr; }, [](Address) { return false; },
+                           [&](Address at) { const StackRemoval removal = callees(at).removal; return removal.exact() ? i64{removal.least} : i64{-1}; });
             normalizeRegisterAccesses(&body.ir);
             body.ssa = std::make_shared<SsaFunction>();
             if (!simplifyIr(&body.ir).ok() || !buildSsa(body.ir, body.ssa.get()).ok() || !body.ssa->verify().empty() || body.ssa->insns.size() != body.ir.insns.size()) {

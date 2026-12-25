@@ -547,6 +547,11 @@ DecompileReport Session::renderReport(Address address) {
                                                                      : DecompileAction::kUseListingOrIr);
         }
     }
+    for (const IrInsn& insn : ir.insns)
+        if (insn.stackBehind == StackBehindCall::kOpen)
+            result.report.note(DecompileStatus::kPartial,
+                "Nothing shows how many bytes this callee takes off the stack, so what is read from the stack behind the call can be wrong",
+                insn.address, "abi", DecompileAction::kReviewPrototype);
     const auto sourceBytes = result.cSource.size();
     if (!imports.empty()) {
         constexpr size_t kShown = 32;
@@ -593,11 +598,7 @@ void Session::lowerExits(IrFunction* ir) const {
     bindImports(ir, [&](Address site) { return importSlotAt(ir->entry, site); });
     bindJumps(ir, [&](Address site) { return leavesFor(ir->entry, site); });
     endBlocksAtNoReturnCalls(ir, [&](Address target, Address site) { return neverReturns(ir->entry, site, target); });
-    const auto removed = [this](Address target) -> u32 {
-        const Function* callee = analyzer_.functionAt(target);
-        return callee != nullptr ? callee->removedArguments : 0;
-    };
-    addCalleeCleanup(ir, removed);
+    cleanUpBehindCalls(ir);
     // A tail transfer whose two prototypes have a typed contract keeps its stronger form.
     // Everything else is a call and a return, with the arguments a call takes.
     const UserPrototype caller = prototypeAt(ir->entry);
@@ -613,7 +614,7 @@ void Session::lowerExits(IrFunction* ir) const {
                        TailCallContract contract;
                        return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
                                                                       layouts, &contract).ok();
-                   }, removed);
+                   }, [this](Address target) { return removedArguments(target); });
     unbindJumps(ir);
 }
 
@@ -1700,6 +1701,9 @@ std::string Session::stringAt(Address address, size_t minLength) const {
     if (!memory.isMapped(address)) return {};
     // Text in an executable segment is almost always a coincidence in code bytes.
     if (memory.isExecutable(address)) return {};
+    // Only the loader reads the tables of the file. A number that is also an address in one stays a number.
+    for (const ContainerRegion& region : image_.metadataRegions())
+        if (address >= region.start && address < region.end) return {};
 
     std::string raw;
     if (!memory.readCString(address, &raw, kMaxLength)) return {};

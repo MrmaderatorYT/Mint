@@ -118,9 +118,13 @@ struct Function {
     /// Proved by deriveNoReturn(); false means "not proved". Re-derived on restore.
     bool noReturn = false;
 
-    /// Bytes of its stack arguments this function removes when it returns, on 32-bit x86.
-    /// Set by deriveRemovedArguments() and re-derived on restore.
+    /// Bytes of its stack arguments this function removes when it returns, on 32-bit x86, and whether its
+    /// code says so. Set by deriveRemovedArguments() and re-derived on restore.
     u16 removedArguments = 0;
+    bool removalKnown = false;
+    /// Set when this function lowers the stack pointer of its caller by eax, as `__chkstk` does: the new one is
+    /// a multiple of this number. Derived together with removedArguments. See stackRoom().
+    u8 stackRoom = 0;
 
     /// Bytes that failed to decode inside the function's span, which usually means
     /// data inlined into code.

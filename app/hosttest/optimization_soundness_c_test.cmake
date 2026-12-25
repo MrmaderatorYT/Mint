@@ -11,12 +11,17 @@ if(NOT generated EQUAL 0)
     message(FATAL_ERROR "Optimization audit failed before emission:\n${generation_out}\n${generation_error}")
 endif()
 
+# Operations of the target that C has no operator for come from the published header.
+if(DEFINED SUPPORT)
+    set(SUPPORT "-I${SUPPORT}")
+endif()
+
 # -Wunused-label is off on purpose: every emitted body opens with the label the
 # structured control flow needs on unsupported shapes, and a straight-line body
 # never branches to it. Every other warning is still an error here.
 execute_process(COMMAND "${COMPILER}" -std=c11 -O1
     -fsanitize=undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
-    -Wall -Wextra -Wno-unused-label ${ALLOWED_WARNINGS} "${TEMP_ROOT}/${CASES}.c"
+    -Wall -Wextra -Wno-unused-label ${ALLOWED_WARNINGS} ${SUPPORT} "${TEMP_ROOT}/${CASES}.c"
     -o "${TEMP_ROOT}/${CASES}"
     RESULT_VARIABLE compiled OUTPUT_VARIABLE compile_out ERROR_VARIABLE compile_error)
 if(NOT compiled EQUAL 0)

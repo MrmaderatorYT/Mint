@@ -60,14 +60,7 @@ public:
         for (u32 index : writers) integer(index);
         // Code that is not known can use an argument, too.
         out_.absent = guarded_ || (callers_ && !carriesArgument() && !(out_.open && f_.arch != Arch::kX86_64));
-        if (f_.arch == Arch::kX86_32) for (u32 index : lastWrites({}, &way)) {
-            if (index == kFromCaller) continue;
-            if (isCall(f_.insns[index].op)) { out_.floatingCalls.push_back(exit(index)); continue; }
-            // `fld` can leave the result on the x87 stack, which has no model. Then `eax` says nothing.
-            out_ = {};
-            out_.open = true;
-            break;
-        }
+        if (x86_ && !f_.windowsAbi) x87();
         return std::move(out_);
     }
 
@@ -415,6 +408,89 @@ private:
         return insn.op == MintOp::kOr && (constant(insn.use[0], ~u64{0} << 32) || constant(insn.use[1], ~u64{0} << 32)) ? 4 : 8;
     }
 
+    /// What the returns leave on top of the x87 stack.
+    void x87() {
+        std::vector<SsaId> pending, seen;
+        bool named = false;
+        for (const auto& returned : f_.abiReturnValues) {
+            if (returned.storage.offset != x86::kSt0) continue;
+            named = true;
+            if (live(f_.insns[returned.instruction].block)) pending.push_back(returned.value);
+        }
+        // Where nothing names the register, the last call can have left a number in it.
+        std::vector<Range> way;
+        if (!named) for (u32 index : lastWrites({}, &way)) if (index != kFromCaller) out_.x87Calls.push_back(exit(index));
+        while (!pending.empty()) {
+            const SsaId id = source(pending.back());
+            pending.pop_back();
+            if (id >= f_.values.size() || std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+            seen.push_back(id);
+            const SsaValue& value = f_.values[id];
+            if (value.def == SsaDef::kEntry) continue;
+            if (value.def == SsaDef::kPhi) {
+                pending.insert(pending.end(), f_.phis[value.defIndex].args.begin(), f_.phis[value.defIndex].args.end());
+                continue;
+            }
+            // A lower register of the stack that nobody filled moved up here.
+            const bool below = value.storage.isRegister() && value.storage.offset != x86::kSt0;
+            const SsaInsn* insn = value.def == SsaDef::kInsn ? &f_.insns[value.defIndex] : nullptr;
+            if (insn != nullptr && insn->dest != id) {
+                if (!below) out_.x87Calls.push_back(exit(value.defIndex));
+            } else if (!below || insn->op != MintOp::kUndefined) {
+                std::vector<SsaId> visited;
+                out_.x87 = std::max(out_.x87, x87Width(id, &visited));
+            }
+        }
+        // 64-bit code returns nothing else there than a `long double`.
+        if (out_.x87 != 0 && f_.arch == Arch::kX86_64) out_.x87 = x86::kStSize;
+    }
+    /// How wide the number is that the code puts there. An exact constant does not say, and a sum has at least
+    /// the bits of a `double`.
+    u8 x87Width(SsaId id, std::vector<SsaId>* seen) const {
+        id = source(id);
+        if (id >= f_.values.size() || seen->size() >= 64 || std::find(seen->begin(), seen->end(), id) != seen->end()) return kAnyWidth;
+        seen->push_back(id);
+        const SsaValue& value = f_.values[id];
+        u8 width = kAnyWidth;
+        if (value.def == SsaDef::kPhi) for (SsaId argument : f_.phis[value.defIndex].args) width = std::max(width, x87Width(argument, seen));
+        if (value.def != SsaDef::kInsn) return width;
+        const SsaInsn& insn = f_.insns[value.defIndex];
+        const SsaId from = source(insn.use[0]);
+        if (insn.dest != id) return 8;
+        switch (insn.op) {
+            case MintOp::kLoad: return x87Kept(insn, value.storage.size, seen);
+            case MintOp::kFloatConvert: return from < f_.values.size() && f_.values[from].def != SsaDef::kConstant ? f_.values[from].storage.size : kAnyWidth;
+            case MintOp::kFloatAbs: case MintOp::kFloatNeg: return x87Width(from, seen);
+            case MintOp::kSelect: return std::max(x87Width(insn.use[1], seen), x87Width(insn.use[2], seen));
+            case MintOp::kFloatAdd: case MintOp::kFloatSub: case MintOp::kFloatMul: case MintOp::kFloatDiv:
+                return std::max<u8>(8, std::max(x87Width(from, seen), x87Width(insn.use[1], seen)));
+            case MintOp::kFloatSqrt: case MintOp::kFloatRound: return std::max<u8>(8, x87Width(from, seen));
+            default: return 8;
+        }
+    }
+
+    /// The whole register is kept in the frame while another function runs, whatever the number in it is.
+    u8 x87Kept(const SsaInsn& load, u8 size, std::vector<SsaId>* seen) const {
+        u8 width = 0;
+        if (size == x86::kStSize) for (const SsaInsn& store : f_.insns)
+            if (store.op == MintOp::kStore && !store.dead && distance(store.use[0]) == distance(load.use[0])) width = std::max(width, x87Width(store.use[1], seen));
+        return width != 0 ? width : size;
+    }
+    /// An address as another value and the constant distance from it. The frame can be aligned.
+    std::pair<SsaId, u32> distance(SsaId id) const {
+        u32 bytes = 0;
+        for (unsigned step = 0;; ++step) {
+            id = source(id);
+            if (step == 16 || id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return {id, bytes};
+            const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
+            const SsaId constant = source(insn.use[1]);
+            if ((insn.op != MintOp::kAdd && insn.op != MintOp::kSub) || constant >= f_.values.size() || f_.values[constant].def != SsaDef::kConstant) return {id, bytes};
+            const u32 more = static_cast<u32>(f_.values[constant].storage.offset);
+            bytes += insn.op == MintOp::kAdd ? more : 0 - more;
+            id = insn.use[0];
+        }
+    }
+
     const SsaFunction& f_;
     const Varnode integer_, floating_;
     const u64 integerBit_, floatingBit_;  // In the masks of kept registers.
@@ -451,18 +527,26 @@ ResultKind integerKind(const ResultEvidence& evidence, const Answer& callee) {
 std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer& callee) {
     // Whoever ends by jumping to a function that never comes back learns nothing about its own result there.
     if (!evidence.returns && evidence.tails.empty() && !evidence.open) return std::nullopt;
+    // A callee that nobody knows can have left a number on the x87 stack, where 32-bit code returns one.
+    u8 x87 = evidence.x87;
+    bool hidden = false;
+    for (const auto* exits : {&evidence.x87Calls, &evidence.tails}) for (const auto& exit : *exits) {
+        const ResultKind kind = callee(exit.target).value_or(ResultKind::kNone);
+        x87 = std::max(x87, x87Bytes(kind));
+        hidden |= kind == ResultKind::kUnknown && !evidence.separate && exits == &evidence.x87Calls;
+    }
+    if (x87 != 0) return x87 == 4 ? ResultKind::kX87Float : x87 == x86::kStSize ? ResultKind::kX87Extended : ResultKind::kX87Double;
     if (evidence.computed) return integerKind(evidence, callee);
-    // Elsewhere such a value is in an integer register, or on the x87 stack, which has no model.
+    // Without such a register the value of a callee is in an integer one.
     const auto ask = [&](const ResultEvidence::Exit& exit) {
         const std::optional<ResultKind> kind = callee(exit.target);
         return kind && floatingBytes(*kind) != 0 && !evidence.separate ? ResultKind::kUnknown : kind;
     };
     u8 floating = evidence.floatingMoved;
-    bool hidden = false, left = false;
+    bool left = false;
     for (const auto* exits : {&evidence.floatingCalls, &evidence.tails}) for (const auto& exit : *exits) {
         const std::optional<ResultKind> kind = ask(exit);
         floating = std::max(floating, floatingBytes(kind.value_or(ResultKind::kNone)));
-        hidden |= kind == ResultKind::kUnknown && !evidence.separate && exits == &evidence.floatingCalls;
         left |= kind == ResultKind::kNone && !exit.moved;
     }
     // Behind a call that has no result there is no value for the caller. What the other ways left in the register

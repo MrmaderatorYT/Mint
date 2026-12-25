@@ -100,6 +100,7 @@ mint_tool(mint_probe probe_main.cpp)
 mint_tool(mint_function_origin_test function_origin_main.cpp)
 mint_tool(mint_isa_inventory isa_inventory_main.cpp)
 mint_tool(mint_machine_execution_test machine_execution_main.cpp)
+mint_tool(mint_float80_test float80_main.cpp)
 mint_tool(mint_abi_matrix_test abi_matrix_main.cpp)
 mint_tool(mint_switch_matrix_test switch_matrix_main.cpp)
 mint_tool(mint_decided_branches_test decided_branches_main.cpp)
@@ -335,8 +336,10 @@ add_test(NAME expression_reduction_c COMMAND ${CMAKE_COMMAND}
     -DCOMPILER=${CMAKE_C_COMPILER}
     -DTEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}
     -DCASES=expression-reduction-cases
-    # Random code compares values with themselves and may not read a parameter.
-    "-DALLOWED_WARNINGS=-Wno-tautological-compare$<SEMICOLON>-Wno-tautological-constant-compare$<SEMICOLON>-Wno-unused-parameter$<SEMICOLON>-Wno-type-limits"
+    -DSUPPORT=${CMAKE_CURRENT_LIST_DIR}/../../docs/user
+    # Random code compares values with themselves and may not read a parameter. Conditions are joined as the
+    # processor joins them, bit by bit.
+    "-DALLOWED_WARNINGS=-Wno-bitwise-instead-of-logical$<SEMICOLON>-Wno-tautological-compare$<SEMICOLON>-Wno-tautological-constant-compare$<SEMICOLON>-Wno-unused-parameter$<SEMICOLON>-Wno-type-limits"
     -P ${CMAKE_CURRENT_LIST_DIR}/optimization_soundness_c_test.cmake)
 set_tests_properties(expression_reduction_c PROPERTIES TIMEOUT 180 LABELS prod006)
 add_test(NAME source_navigation COMMAND mint_source_navigation_test)
@@ -484,16 +487,29 @@ if(MINT_HOST_CORPUS)
     # Calls through the pointers the loader fills, for ELF, PE and Mach-O, against the same source linked with stubs.
     add_test(NAME import_slots COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/import_slots_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/import_slots.c")
+    # Callees of 32-bit Windows that take their arguments off the stack. The name of an import does not say so.
+    add_test(NAME removed_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/removed_arguments_test.py"
+        $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_callee_cleanup_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/removed_arguments.c")
+    # Helpers like `__chkstk` there, which lower the stack pointer of their caller.
+    add_test(NAME stack_room COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/stack_room_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/stack_room.c")
     # Jumps that the linker leads through its own instructions, in Thumb code to every import, elsewhere to far code.
     add_test(NAME linker_thunks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/linker_thunks_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/linker_thunks.c")
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots removed_arguments stack_room linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
+    # Single x86 instructions on the processor, in the interpreter and as recovered C.
+    add_test(NAME x86_instructions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/x86_instructions_test.py"
+        $<TARGET_FILE:mint_machine_execution_test> $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
+    set_tests_properties(x86_instructions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS prod004)
+    # The 80-bit numbers of the x87 registers against exact results.
+    add_test(NAME float80_arithmetic COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/float80_test.py" $<TARGET_FILE:mint_float80_test>)
+    set_tests_properties(float80_arithmetic PROPERTIES TIMEOUT 120 LABELS prod004)
     add_test(NAME isa_inventory COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/isa_inventory_test.py"
         $<TARGET_FILE:mint_isa_inventory> $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}"
         "${CORE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/corpus")

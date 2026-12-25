@@ -179,11 +179,13 @@ LayoutSuggestion suggestLayout(const std::vector<RecoveredField>& fields, bool c
     return result;
 }
 
+const char* numberType(u8 bytes) { return bytes == 4 ? "float" : bytes > 8 ? "long double" : "double"; }
+
 const char* typeName(RecoveredTypeKind kind, u8 width) {
     switch (kind) {
         case RecoveredTypeKind::kPointer: return "uintptr_t";
         case RecoveredTypeKind::kBoolean: return "bool";
-        case RecoveredTypeKind::kFloat: return width == 4 ? "float" : "double";
+        case RecoveredTypeKind::kFloat: return numberType(width);
         case RecoveredTypeKind::kSignedInteger:
             switch (width) {
                 case 1: return "int8_t";
@@ -196,7 +198,7 @@ const char* typeName(RecoveredTypeKind kind, u8 width) {
                 case 1: return "uint8_t";
                 case 2: return "uint16_t";
                 case 4: return "uint32_t";
-                case 16: return "__uint128_t";
+                case 10: case 16: return "__uint128_t";
                 default: return "uint64_t";
             }
     }
@@ -205,8 +207,8 @@ const char* typeName(RecoveredTypeKind kind, u8 width) {
 /// The declaration of one local. An SSA value is a bit pattern and every op_* helper
 /// takes and returns bits, so a C float here would convert numerically on assignment.
 std::string localDeclaration(const std::string& type, u8 width, const std::string& name) {
-    if (type != "float" && type != "double") return type + " " + name + ";";
-    return (width == 4 ? "uint32_t " : "uint64_t ") + name + "; /* " + type + " bits */";
+    if (type != "float" && type != "double" && type != "long double") return type + " " + name + ";";
+    return (width == 4 ? "uint32_t " : width > 8 ? "__uint128_t " : "uint64_t ") + name + "; /* " + type + " bits */";
 }
 
 /// The value of `unit` that reaches a point on every path to it.
@@ -399,18 +401,23 @@ static OwnResult ownResult(const SsaFunction& function, const CEmitterOptions& o
     own.evidence = resultEvidence(function, floating);
     if (options.calls != nullptr) own.evidence.second = options.calls->second;
     own.kind = resultKind(own.evidence, [&](Address target) { return calledResult(options, target); });
-    own.storage = floatingBytes(own.kind) != 0 ? floating : returnRegister(function.arch);
+    own.storage = floatingBytes(own.kind) != 0 ? floating : x87Bytes(own.kind) != 0 ? x86::x87Top() : returnRegister(function.arch);
     return own;
 }
 
-/// How many bytes a call without a declaration returns in the floating-point result register, by
-/// the index of the call. Somebody reads the register after such a call: otherwise it is only
+/// A number that comes back in a register of its own.
+struct NumberResult {
+    u8 bytes = 0;
+    Varnode storage;
+};
+/// The calls without a declaration that return a number in the floating-point result register or on
+/// the x87 stack, by their index. Somebody reads the register after such a call: otherwise it is only
 /// destroyed. A return counts only when the function itself is known to return such a value.
-static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmitterOptions& options, const OwnResult& own) {
-    std::map<u32, u8> found;
-    const ArgumentLayout layout = argumentStorageOf(function, options);
-    if (layout.integers >= layout.units.size()) return found;
-    const Varnode result = layout.units[layout.integers], integer = returnRegister(function.arch);
+static std::map<u32, NumberResult> floatingResults(const SsaFunction& function, const CEmitterOptions& options, const OwnResult& own) {
+    std::map<u32, NumberResult> found;
+    const Varnode result = floatingResultRegister(argumentStorageOf(function, options)), integer = returnRegister(function.arch);
+    const bool x87 = function.arch == Arch::kX86_32 || function.arch == Arch::kX86_64;
+    if (!result.valid() && !x87) return found;
     std::vector<u8> read(function.values.size());
     const auto raise = [&](SsaId id, u8 bytes) {
         if (id >= read.size() || read[id] >= bytes) return false;
@@ -423,11 +430,13 @@ static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmi
         for (size_t n = function.insns.size(); n--;) {
             const SsaInsn& insn = function.insns[n];
             if (insn.dead) continue;
-            const u8 width = insn.dest < function.values.size() ? function.values[insn.dest].storage.size : u8(8);
+            const bool single = (insn.op == MintOp::kTrunc || insn.op == MintOp::kFloatConvert) && insn.dest < function.values.size() && function.values[insn.dest].storage.size == 4;
             for (unsigned slot = 0; slot < 3; ++slot) {
+                // Only a `long double` goes to memory as a whole register of the x87.
+                const bool whole = insn.op == MintOp::kStore && slot == 1 && insn.use[1] < read.size() && function.values[insn.use[1]].storage.size == x86::kStSize;
                 if (insn.op == MintOp::kCopy) changed |= raise(insn.use[slot], insn.dest < read.size() ? read[insn.dest] : u8(8));
                 // A narrow write keeps the rest of the register, which nobody asked for.
-                else if (insn.op != MintOp::kVectorInsert || slot != 0) changed |= raise(insn.use[slot], insn.op == MintOp::kTrunc && width == 4 ? u8(4) : u8(8));
+                else if (insn.op != MintOp::kVectorInsert || slot != 0) changed |= raise(insn.use[slot], single ? 4 : whole ? x86::kStSize : 8);
             }
             for (SsaId id : insn.callInputs) changed |= raise(id, 8);
         }
@@ -435,20 +444,24 @@ static std::map<u32, u8> floatingResults(const SsaFunction& function, const CEmi
     for (u32 index = 0; index < function.insns.size(); ++index) {
         const SsaInsn& insn = function.insns[index];
         if (insn.dead || (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd) || shownCall(function, insn, options).authoritative) continue;
-        u8 bytes = 0;
+        u8 bytes = 0, top = 0;
         bool words = false;
         for (SsaId id : insn.clobbers) {
             if (function.values[id].storage == result) bytes = read[id];
             if (function.values[id].storage == integer) words = read[id] != 0;
+            if (x87 && function.values[id].storage == x86::x87Top() && read[id] != 0) top = function.arch == Arch::kX86_64 ? x86::kStSize : read[id];
         }
-        const u8 known = floatingBytes(calledResult(function, insn, options));
-        if (bytes != 0 && !words) found.emplace(index, known != 0 ? known : bytes);
+        const ResultKind kind = calledResult(function, insn, options);
+        // The x87 stack is empty behind any other call.
+        if (top != 0) found.emplace(index, NumberResult{x87Bytes(kind) != 0 ? x87Bytes(kind) : top, x86::x87Top()});
+        if (bytes != 0 && !words) found.emplace(index, NumberResult{floatingBytes(kind) != 0 ? floatingBytes(kind) : bytes, result});
     }
-    if (floatingBytes(own.kind) != 0) for (const auto& exit : own.evidence.floatingCalls) {
+    const bool top = x87Bytes(own.kind) != 0;
+    if (top || floatingBytes(own.kind) != 0) for (const auto& exit : top ? own.evidence.x87Calls : own.evidence.floatingCalls) {
         const ResultKind callee = calledResult(options, exit.target);
-        const u8 known = floatingBytes(callee);
+        const u8 known = top ? x87Bytes(callee) : floatingBytes(callee), wanted = top ? x87Bytes(own.kind) : floatingBytes(own.kind);
         if ((known != 0 || callee == ResultKind::kUnknown) && !shownCall(function, function.insns[exit.instruction], options).authoritative)
-            found.emplace(exit.instruction, known != 0 ? known : floatingBytes(own.kind));
+            found.emplace(exit.instruction, NumberResult{known != 0 ? known : wanted, own.storage});
     }
     return found;
 }
@@ -676,7 +689,12 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     const FixedWord fixed = !options.memoryModel.fixedWord ? FixedWord{} : [&](u64 address, u8 size, u64* value) {
         return (!options.strings || options.strings(address).empty()) && options.memoryModel.fixedWord(address, size, value);
     };
-    reduceForDisplay(&function, pinned, fixed);
+    const StoredValue stored = [&](u32 index) {
+        const u32 at = memoryStatus.ok() && index < memory.accessByInstruction.size() ? memory.accessByInstruction[index] : kNoValue;
+        return at < memory.accesses.size() && !memory.accesses[at].store ? memory.accesses[at].reachingValue : kNoValue;
+    };
+    if (const Address rounded = reduceForDisplay(&function, pinned, fixed, stored); rounded != kNoAddress)
+        note(DecompileStatus::kPartial, "The function sets another rounding of the x87 here, and calculations are shown with the usual one", rounded, "ir", DecompileAction::kInspectListing);
     ExprBuilder expr(function, &pinned);
     {
         const auto generated = valueNames(source);
@@ -754,8 +772,22 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         }
     }
     const ReachingDefs reaching(function, pinned);
-    const std::map<u32, u8> floatingCalls = floatingResults(function, options, own);
+    const std::map<u32, NumberResult> floatingCalls = floatingResults(function, options, own);
     const std::set<u32> wideCalls = wideResults(function, options, own);
+    // The callee is known to return a float or a double there. The variable has that type then, and not the
+    // one of the register.
+    if (function.arch == Arch::kX86_32 || function.arch == Arch::kX86_64) for (u32 index = 0; index < function.insns.size(); ++index) {
+        const SsaInsn& insn = function.insns[index];
+        if (insn.dead || (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd)) continue;
+        const auto top = std::find_if(insn.clobbers.begin(), insn.clobbers.end(), [&](SsaId id) { return function.values[id].storage == x86::x87Top(); });
+        if (top == insn.clobbers.end() || function.values[*top].uses == 0) continue;
+        const auto number = floatingCalls.find(index);
+        u8 bytes = number != floatingCalls.end() && number->second.storage == x86::x87Top() ? number->second.bytes : u8(0);
+        AbiModel model;
+        if (const ShownCall shown = shownCall(function, insn, options); shown.authoritative && buildAbiModel(function.arch, shown.prototype, &model, options.typeLayouts).ok() &&
+            model.result.pieces.size() == 1 && model.result.pieces[0].storage == x86::x87Top()) bytes = model.result.pieces[0].width;
+        if (bytes == 4 || bytes == 8) expr.setNarrow(*top, bytes);
+    }
     const Varnode secondResult = secondResultRegister(function.arch, function.windowsAbi);
     const ArgumentLayout argumentStorage = argumentStorageOf(function, options);
     std::map<u32, std::vector<Varnode>> resultsOfCalls;
@@ -767,8 +799,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if (op == MintOp::kCall || op == MintOp::kCallInd) {
             auto known = resultsOfCalls.find(value.defIndex);
             if (known == resultsOfCalls.end()) {
-                known = resultsOfCalls.emplace(value.defIndex, floatingCalls.count(value.defIndex) ? std::vector<Varnode>{argumentStorage.units[argumentStorage.integers]}
-                                                                                                   : callResults(function, function.insns[value.defIndex], options)).first;
+                const auto number = floatingCalls.find(value.defIndex);
+                known = resultsOfCalls.emplace(value.defIndex, number != floatingCalls.end() ? std::vector<Varnode>{number->second.storage}
+                                                                                             : callResults(function, function.insns[value.defIndex], options)).first;
                 if (wideCalls.count(value.defIndex)) known->second.push_back(secondResult);
             }
             return std::find(known->second.begin(), known->second.end(), value.storage) == known->second.end();
@@ -981,7 +1014,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // Those bytes as an expression of the parameters, and the type it has.
     const auto stackBits=[&](const std::vector<size_t>& held,i64 low,unsigned width) -> std::pair<std::string,std::string> {
         const bool big=function.byteOrder==ByteOrder::kBig;
-        const std::string type=width==16 ? "__uint128_t" : "uint"+std::to_string(width*8)+"_t";
+        const std::string type=width>8 ? "__uint128_t" : "uint"+std::to_string(width*8)+"_t";
         const auto& first=stackArguments[held[0]];
         if(held.size()==1 && first.width==width)return {first.bits,first.type};
         std::string text;
@@ -1069,7 +1102,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // result registers say so.
     const Varnode result = returnRegister(function.arch);
     const bool returnsValue = userPrototype.valid() ? userPrototype.returnType != "void" : !noResult(own.kind);
-    const u8 ownFloating = userPrototype.valid() ? u8(0) : floatingBytes(own.kind);
+    const u8 ownFloating = userPrototype.valid() ? u8(0) : std::max(floatingBytes(own.kind), x87Bytes(own.kind));
     const bool ownWide = !userPrototype.valid() && own.kind == ResultKind::kWide;
     // The type of a value in both integer registers.
     const std::string wideType = result.valid() && result.size == 4 ? "uint64_t" : "__uint128_t";
@@ -1115,6 +1148,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     if (ownWide) roots.values.push_back(entry.value);
                     if (ownWide || !computed || (own.kind != ResultKind::kInteger && own.kind != ResultKind::kUnknown)) continue;
                 }
+                if (!userPrototype.valid() && entry.storage == x86::x87Top() && (function.arch == Arch::kX86_32 || function.arch == Arch::kX86_64)) {
+                    // Whatever lies there at a return is the result, and nothing else is a value.
+                    if (own.storage == entry.storage) roots.values.push_back(entry.value);
+                    continue;
+                }
                 roots.values.push_back(entry.value);
                 if (!userPrototype.valid() && function.values[id].def == SsaDef::kInsn && function.values[id].storage != result && !expr.isKnown(id)) expr.materialize(id);
             }
@@ -1150,7 +1188,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         for (u32 index = 0; index < function.insns.size(); ++index) {
             const SsaInsn& insn = function.insns[index];
             const StackSlot* slot = slotOf(index);
-            roots.namedAddress[index] = argumentAccesses[index] || (slot && !slot->overlaps && (slot->width != 16 || slot->promoted));
+            roots.namedAddress[index] = argumentAccesses[index] || (slot && !slot->overlaps && (slot->width <= 8 || slot->promoted));
             if ((insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad) && insn.dest < source.values.size())
                 roots.keptLoads[index] = !insn.dead && source.values[insn.dest].uses != 0 && !slot && !importPointer(insn);
             if (insn.op != MintOp::kReturn) continue;
@@ -1193,6 +1231,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             if(!sources.empty())
                 out<<"/* Inferred call signatures: "<<sources[CallSignature::Source::kCallee]<<" from the code of the callee, "
                    <<sources[CallSignature::Source::kContract]<<" from library contracts, "
+                   <<(sources[CallSignature::Source::kStack]!=0 ? std::to_string(sources[CallSignature::Source::kStack])+" from the bytes that the callee takes off the stack, " : "")
                    <<sources[CallSignature::Source::kSite]+sources[CallSignature::Source::kDeclared]<<" from what is written for the call. Types are only the storage"
                    <<(mixed ? "; the order of integer and floating-point arguments is not known" : "")<<". */\n";
         }
@@ -1232,7 +1271,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     }
 
     const std::string returnType =
-        userPrototype.valid() ? localCType(userPrototype.returnType) : !returnsValue ? "void" : ownWide ? wideType : ownFloating != 0 ? (ownFloating == 4 ? "float" : ownFloating == 8 ? "double" : "__uint128_t") :
+        userPrototype.valid() ? localCType(userPrototype.returnType) : !returnsValue ? "void" : ownWide ? wideType : ownFloating != 0 ? (ownFloating == 16 ? "__uint128_t" : numberType(ownFloating)) :
                                 typeName(RecoveredTypeKind::kUnknown, result.valid() ? result.size : u8(8));
     // What the caller had in the result register is no parameter when nothing but the return names it.
     if (!header.valid() && (!returnsValue || ownFloating != 0))
@@ -1422,8 +1461,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         const StackSlot& slot = stack.slots[access.slot];
         const SsaId address = function.insns[access.instruction].use[0];
         if (slot.overlaps || argumentSlots[access.slot]) continue;
-        // Nothing proves 16-byte alignment for a memory-backed slot.
-        if (slot.width == 16 && !slot.promoted) continue;
+        // Nothing proves 16-byte alignment for a memory-backed slot, and C has no type for ten bytes.
+        if (slot.width > 8 && !slot.promoted) continue;
         expr.setFieldAccess(address,slot.promoted ? slot.name : "*"+slot.name);
     }
 
@@ -1569,9 +1608,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                             expr.needsStatement(id);
         if (!wanted) continue;
         const auto edited=editedTypes.find(id);
-        if (edited == editedTypes.end()) expr.setDeclared(id, typeName(kindOf(id), widthOf(id)));
-        out << "    " << localDeclaration(edited==editedTypes.end() ? typeName(kindOf(id), widthOf(id)) : edited->second,
-                                           widthOf(id), expr.name(id)) << "\n";
+        const u8 width = expr.variableWidth(id);
+        const std::string type = edited != editedTypes.end() ? edited->second : width != widthOf(id) ? numberType(width) : typeName(kindOf(id), width);
+        if (edited == editedTypes.end()) expr.setDeclared(id, type);
+        out << "    " << localDeclaration(type, width, expr.name(id)) << "\n";
     }
     const auto handlerJoins = [&](u32 pad) {
         std::vector<SsaId> joined;
@@ -1583,11 +1623,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     };
     for (const u32 pad : rethrowing)
         for (const SsaId id : handlerJoins(pad))
-            out << "    " << (widthOf(id) == 16 ? "__uint128_t " : "uint64_t ") << handlerCopy(id) << ";\n";
+            out << "    " << (widthOf(id) > 8 ? "__uint128_t " : "uint64_t ") << handlerCopy(id) << ";\n";
     for (const StackSlot& slot : stack.slots) {
         if (slot.overlaps || stack.entryStackValue == kNoValue || !usedSlots[static_cast<size_t>(&slot - stack.slots.data())]) continue;
-        if (slot.width == 16 && !slot.promoted) continue;
-        std::string type = slot.width == 16 ? "__uint128_t"
+        if (slot.width > 8 && !slot.promoted) continue;
+        std::string type = slot.width > 8 ? "__uint128_t"
             : "uint" + std::to_string(unsigned(slot.width) * 8) + "_t";
         const auto edited=editedStack.find({slot.offset,slot.width});
         if(edited!=editedStack.end() && !edited->second.type.empty() && options.typeLayouts) {
@@ -1660,7 +1700,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         for (size_t i = 0; i < copies.size(); ++i) {
             if (expr.reads(copies[i].second, written)) {
                 captured[i] = "phi" + std::to_string(i) + "_" + std::to_string(from) + "_" + std::to_string(successor);
-                out << "    " << (widthOf(copies[i].first) == 16 ? "__uint128_t " : "uint64_t ") << captured[i] << " = " << expr.assigned(copies[i].second) << ";\n";
+                out << "    " << (widthOf(copies[i].first) > 8 ? "__uint128_t " : "uint64_t ") << captured[i] << " = " << expr.assigned(copies[i].second) << ";\n";
             }
             if (!later) written.insert(copies[i].first);
         }
@@ -1832,7 +1872,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     }
                     if (value != kNoValue && returnsValue && !ownWide) {
                         const u8 floating=userPrototype.valid() && abiStatus.ok() && functionAbi.result.pieces.size()==1 && functionFloatingResult ? functionAbi.result.pieces[0].width : ownFloating == 16 ? u8(0) : ownFloating;
-                        out << "    return " << (floating ? "op_abi_float_result("+expr.value(value)+", "+std::to_string(floating)+")" : userPrototype.valid() ? "("+returnType+")("+expr.assigned(value)+")" : expr.assigned(value)) << ";\n";
+                        const bool x87 = widthOf(value) == x86::kStSize;
+                        out << "    return " << (floating ? "op_abi_float_result("+(x87 ? expr.narrowed(value, floating) : expr.value(value))+", "+std::to_string(floating)+")" : userPrototype.valid() ? "("+returnType+")("+expr.assigned(value)+")" : expr.assigned(value)) << ";\n";
                     } else {
                         if (returnsValue)
                             note(DecompileStatus::kPartial, "Return value could not be proven for the ABI",
@@ -1949,9 +1990,9 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                             << ";\n";
                         continue;
                     }
-                    if (widthOf(insn.use[1]) == 16) {
+                    if (widthOf(insn.use[1]) > 8) {
                         // The machine access needs no alignment; a C object of this width does.
-                        out << "    op_vstore(" << expr.value(insn.use[0]) << ", " << expr.value(insn.use[1]) << ");\n";
+                        out << (widthOf(insn.use[1]) == 16 ? "    op_vstore(" : "    op_fstore80(") << expr.value(insn.use[0]) << ", " << expr.value(insn.use[1]) << ");\n";
                         continue;
                     }
                     out << "    *(uint" << unsigned(widthOf(insn.use[1])) * 8 << "_t*)"
@@ -1968,10 +2009,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     const ShownCall shown=shownCall(function,insn,options);
                     UserPrototype calleePrototype=shown.prototype;
                     const auto floatingCall=floatingCalls.find(index);
-                    const u8 floatingResult=calleePrototype.valid() && floatingCall!=floatingCalls.end() ? floatingCall->second : u8(0);
-                    const bool vectorResult=floatingResult==16;
+                    const u8 floatingResult=calleePrototype.valid() && floatingCall!=floatingCalls.end() ? floatingCall->second.bytes : u8(0);
+                    // C has no type with the bits of such a register that every convention knows.
+                    const bool vectorResult=floatingResult>8;
                     const bool wideResult=wideCalls.count(index)!=0;
-                    if(floatingResult!=0 && !vectorResult)calleePrototype.returnType=floatingResult==4 ? "float" : "double";
+                    if(floatingResult!=0 && !vectorResult)calleePrototype.returnType=numberType(floatingResult);
                     std::vector<std::string> shownTypes;
                     for(const auto& parameter:calleePrototype.parameters)shownTypes.push_back(localCType(parameter.type));
                     AbiModel calleeAbi;
@@ -1980,6 +2022,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     if (!shown.authoritative || !calleeStatus.ok()) {
                         const auto source=shown.found==nullptr || shown.authoritative ? CallSignature::Source::kSite : shown.found->source;
                         note(DecompileStatus::kPartial,
+                             source == CallSignature::Source::kStack ? "Call signature is inferred from the bytes that the callee takes off the stack" :
                              insn.op == MintOp::kCallInd ? "Indirect call signature is unknown" :
                              source == CallSignature::Source::kCallee ? "Call signature is inferred from the code of the callee" :
                              source == CallSignature::Source::kContract ? "Call signature comes from a library contract, which has no types" :
@@ -2070,7 +2113,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     // saying so is better than leaving a variable that is declared
                     // and never assigned.
                     SsaId produced = kNoValue;
-                    const auto calleeResult=vectorResult ? argumentStorage.units[argumentStorage.integers] : calleeStatus.ok() && calleeAbi.result.pieces.size()==1 ? calleeAbi.result.pieces[0].storage : result;
+                    const auto calleeResult=floatingResult!=0 ? floatingCall->second.storage : calleeStatus.ok() && calleeAbi.result.pieces.size()==1 ? calleeAbi.result.pieces[0].storage : result;
                     for (SsaId clobber : insn.clobbers) {
                         if (clobber < function.values.size() &&
                             function.values[clobber].storage == calleeResult) {
@@ -2119,7 +2162,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     if(!shown.authoritative && calleePrototype.valid() && floatingResult==0 && !wideResult && !wantsResult && noResult(calledResult(function,insn,options)))
                         calleePrototype.returnType="void";
                     const std::string site = unmappedAbi ? "op_unmapped_abi_call("+(callee=="call"?expr.value(targetValue):callee)+")" :
-                            "((" + (vectorResult ? "__uint128_t" : wideResult ? wideType : calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
+                            "((" + (floatingResult == 16 ? "__uint128_t" : vectorResult ? numberType(floatingResult) : wideResult ? wideType : calleePrototype.valid() ? localCType(calleePrototype.returnType) : typeName(RecoveredTypeKind::kUnknown,result.valid() ? result.size : u8(8))) + "(*)("+parameterTypes+"))" + callee + ")(" + arguments + ")";
                     DataTypeLayout calleeReturnLayout;
                     const bool knownReturnLayout=calleePrototype.valid()&&declaredLayout(calleePrototype.returnType,&calleeReturnLayout).ok();
                     const bool compositeReturn=calleeStatus.ok() && (calleeAbi.result.indirect || calleeAbi.result.pieces.size()>1 || (knownReturnLayout&&compositeLayout(calleeReturnLayout)));
@@ -2171,7 +2214,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         if (wantsResult) out << "    " << assign(produced, "op_undefined()") << " /* declared ABI cannot be mapped */\n";
                     } else if (wantsResult && !(calleePrototype.valid() && calleePrototype.returnType=="void")) {
                         const bool floating=calleeStatus.ok() && calleeAbi.result.pieces.size()==1 && knownReturnLayout && calleeReturnLayout.isFloating;
-                        const std::string rawResult=floating ? "op_abi_result_bits("+site+", "+std::to_string(calleeAbi.result.pieces[0].width)+")" : site;
+                        const std::string rawResult=floatingResult==x86::kStSize ? "op_abi_result_bits("+site+", 10)" : floating ? "op_abi_result_bits("+site+", "+std::to_string(calleeAbi.result.pieces[0].width)+")" : site;
                         out << "    " << assign(produced, !vectorResult&&calleeStatus.ok()&&calleeAbi.result.pieces.size()==1&&knownReturnLayout ? abiScalarBits(function.arch,calleeAbi.result.pieces[0],calleeReturnLayout,rawResult) : rawResult) << "\n";
                         assignedResults.insert(produced);
                     } else {

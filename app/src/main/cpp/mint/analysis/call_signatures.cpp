@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "mint/analysis/abi_model.h"
+#include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/interprocedural_prototypes.h"
 #include "mint/ir/call_arguments.h"
 #include "mint/ir/registers.h"
@@ -183,6 +184,8 @@ ResultKind declaredResult(const AbiModel& model) {
     if (model.result.indirect) return ResultKind::kUnknown;  // Some conventions return the address of the object.
     const std::vector<AbiStoragePiece>& pieces = model.result.pieces;
     if (pieces.empty()) return ResultKind::kNone;
+    if (pieces.front().storage == x86::x87Top())
+        return pieces.front().width == 4 ? ResultKind::kX87Float : ResultKind::kX87Double;
     if (pieces.front().floating) return pieces.front().width == 4 ? ResultKind::kFloat : ResultKind::kDouble;
     return pieces.size() == 2 && !pieces.back().floating ? ResultKind::kWide : ResultKind::kNarrow;
 }
@@ -257,14 +260,15 @@ SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentL
     if (contract.floatingBytes == 4) facts.own.single = registers;
     using Returns = MemoryContract::Returns;
     const ResultKind eightBytes = layout.word == 4 ? ResultKind::kWide : ResultKind::kNarrow;
-    // A convention that passes numbers in integer registers returns them there, too.
-    const bool soft = layout.integers != 0 && floating == 0;
+    // A convention that passes numbers in integer registers returns them there, too. No library uses a convention
+    // that the compiler chose for one file: 32-bit x86 returns them on the x87 stack.
+    const bool soft = layout.integers != 0 && floating == 0, x87 = layout.local || layout.integers == 0;
     switch (contract.returns) {
         case Returns::kUnknown: break;
         case Returns::kNothing: facts.returned = ResultKind::kNone; break;
         case Returns::kWord: facts.returned = ResultKind::kNarrow; break;
-        case Returns::kFloat: facts.returned = soft ? ResultKind::kNarrow : ResultKind::kFloat; break;
-        case Returns::kDouble: facts.returned = soft ? eightBytes : ResultKind::kDouble; break;
+        case Returns::kFloat: facts.returned = x87 ? ResultKind::kX87Float : soft ? ResultKind::kNarrow : ResultKind::kFloat; break;
+        case Returns::kDouble: facts.returned = x87 ? ResultKind::kX87Double : soft ? eightBytes : ResultKind::kDouble; break;
         case Returns::kEightBytes: facts.returned = eightBytes; break;
     }
     return facts;
@@ -292,6 +296,10 @@ static u8 floatingWidth(Address function, u32 unit, const std::function<Signatur
             if ((item.registers & bit) && facts(item.target).own.source != CalleeSignature::Source::kNone) pending.push_back({item.target, at.unit, at.over});
     }
     return width;
+}
+
+void CalleeSignature::takes(u32 bytes) {
+    if (bytes % 4 == 0 && bytes / 4 <= kMaxStackWords) stackWords = std::max(stackWords, bytes / 4);
 }
 
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts) {
@@ -386,6 +394,9 @@ void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options
         if (integerResult(kind) || kind == ResultKind::kUnknown) returned.push_back(integer);
         if (kind == ResultKind::kWide) returned.push_back(second);
         if (floatingBytes(kind) != 0 || !options.results) returned.push_back(floating);
+        // Nobody passes an argument there, so it can be asked about before the result is known.
+        const bool x87 = function->arch == Arch::kX86_32 || (function->arch == Arch::kX86_64 && !function->windowsAbi);
+        if (x87Bytes(kind) != 0 || (x87 && !options.results)) returned.push_back(x86::x87Top());
     }
     // `real(double)` on soft-float ARM can leave the upper half of its argument where the one of its result is.
     for (const Varnode& unit : evidenceLayout(function->arch, function->windowsAbi, options.convention).units)
@@ -408,7 +419,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     std::vector<u64> keptBits;
     for (const Varnode& unit : evidence.units) keptBits.push_back(keptRegisterBit(function->arch, function->windowsAbi, unit));
 
-    struct Call { CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, hidden = false; };
+    struct Call { CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, taken = false, hidden = false; };
     std::vector<Call> calls;
     {
         const auto sites = callRegisters(*function, evidence.units);
@@ -432,6 +443,10 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
                 }
                 call.declared = target->second.first;
                 call.callee = target->second.second;
+            }
+            if (options.takesAll && call.callee.source == CalleeSignature::Source::kNone && !call.declared.valid() && insn.stackBehind == StackBehindCall::kKnown) {
+                call.callee.takes(removedBehind(*function, block, index));
+                call.taken = call.callee.stackWords != 0;
             }
             // A result this function reads, in a register the callee can leave alone: that is an argument
             // passed back. How much of a floating-point register it fills nobody says.
@@ -486,6 +501,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             CallSignature signature;
             signature.source = declared ? CallSignature::Source::kDeclared :
                                callee.source == CalleeSignature::Source::kContract ? CallSignature::Source::kContract :
+                               call.taken ? CallSignature::Source::kStack :
                                callee.source == CalleeSignature::Source::kNone || (callee.open != 0 && callee.read == 0 && callee.stackWords == 0) ?
                                                                                       CallSignature::Source::kSite : CallSignature::Source::kCallee;
             signature.complete = callee.source != CalleeSignature::Source::kNone && callee.open == 0 && !callee.variadic && !dropped;
@@ -534,7 +550,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) facts->own.open = ~u32{0};
 
-    bool floating = false;
+    bool floating = false, x87 = false;
     for (const IrInsn& insn : function->insns) {
         if ((insn.op != MintOp::kCall && insn.op != MintOp::kTailCall) || !insn.a.isConstant()) continue;
         const auto [target, added] = result.returned.try_emplace(insn.a.offset, ResultKind::kUnknown);
@@ -544,16 +560,18 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             else if (options.results) target->second = options.results(insn.a.offset);
         }
         floating |= insn.op == MintOp::kCall && floatingBytes(target->second) != 0;
+        x87 |= insn.op == MintOp::kCall && x87Bytes(target->second) != 0;
     }
     if (!options.prototypes || !options.prototypes(function->entry).valid()) {
         const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
         const Varnode second = kind == ResultKind::kWide ? secondResultRegister(function->arch, function->windowsAbi) : Varnode{};
-        expectResult(function, {floating ? floatingResultRegister(result.layout) : Varnode{}, second});
+        expectResult(function, {floating ? floatingResultRegister(result.layout) : Varnode{}, second, x87 ? x86::x87Top() : Varnode{}});
         const CalleeSignature own = options.callees ? options.callees(function->entry) : CalleeSignature{};
         if (own.source != CalleeSignature::Source::kNone) {
             const auto registers = abiResultRegisters(function->arch);
             std::vector<Varnode> returned;
             if (floatingBytes(kind) != 0) returned = {floatingResultRegister(result.layout)};
+            else if (x87Bytes(kind) != 0) returned = {x86::x87Top()};
             else if (!noResult(kind) && !registers.empty()) returned = {registers.front(), second};
             result.own = ownSignature(own, returned, result.layout, evidence, clang);
         }
@@ -572,6 +590,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
     options.convention = layout.convention;
     options.returned = [&](Address) {
         const u8 bytes = std::max(facts->result->floating, facts->result->floatingMoved);
+        if (facts->result->x87 != 0) return ResultKind::kX87Double;
         return bytes == 16 ? ResultKind::kVector : bytes == 4 ? ResultKind::kFloat : ResultKind::kUnknown;
     };
     options.handed = true;

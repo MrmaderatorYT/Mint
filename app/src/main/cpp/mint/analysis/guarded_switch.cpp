@@ -6,6 +6,7 @@
 #include "mint/analysis/address_entries.h"
 #include "mint/analysis/label_tables.h"
 #include "mint/ir/memory_analysis.h"
+#include "mint/ir/memory_model.h"
 #include "mint/ir/registers.h"
 
 namespace mint {
@@ -45,7 +46,7 @@ class Recovery {
 public:
     Recovery(const ElfImage& image, const SsaFunction& function, const std::vector<SsaRegisterRead>& reads,
              const GuardedSwitchOptions& options)
-        : image_(image), f_(function), registers_(reads), o_(options), sig_(function.values.size(), kUnset) {}
+        : image_(image), f_(function), registers_(reads), o_(options), sig_(function.values.size(), kUnset), calculated_(function.values.size()) {}
 
     Status run(std::vector<GuardedSwitch>* output) {
         std::vector<const SsaBlock*> open;
@@ -57,9 +58,13 @@ public:
         if (open.size() > o_.maxSites) return limit();
         std::vector<GuardedSwitch> result;
         // Unoptimized code keeps the index in a stack slot between the test and the
-        // dispatch. Only what is left open pays for the memory proof.
-        for (const bool memory : {false, true}) {
-            if (open.empty() || (memory && !forwardLoads())) break;
+        // dispatch, and position-independent code for 32-bit x86 the address of its
+        // tables across calls. Only what is left open pays for the memory proof.
+        for (const Loads loads : {Loads::kOpaque, Loads::kProven, Loads::kConvention}) {
+            if (open.empty()) break;
+            if (loads == Loads::kConvention && std::none_of(open.begin(), open.end(), [&](const SsaBlock* block) {
+                    return waitsInFrame(f_.insns[block->firstInsn + block->insnCount - 1]); })) break;
+            if (loads != Loads::kOpaque && !forwardLoads(loads == Loads::kConvention)) continue;
             collectGuards();
             collectFacts();
             std::vector<const SsaBlock*> left;
@@ -102,13 +107,17 @@ public:
 
 private:
     static constexpr u8 kUnset = 0xff, kActive = 0xfe;
+    /// Which loads are taken for the value that was stored: none, those that the code proves, or also words of the
+    /// own frame that wait there while a callee runs. No callee writes there that keeps the calling convention, and
+    /// nothing else says that a register still holds its value behind a call.
+    enum class Loads : u8 { kOpaque, kProven, kConvention };
 
     const ElfImage& image_;
     const SsaFunction& f_;
     const std::vector<SsaRegisterRead>& registers_;
     const GuardedSwitchOptions& o_;
     std::vector<u8> sig_;
-    std::vector<SsaId> forwarded_;  ///< Per instruction: the stored value a load is proven to read.
+    std::vector<SsaId> forwarded_;  ///< Per instruction: the stored value a load reads.
     std::vector<Guard> guards_;
     std::vector<Fact> facts_;
     size_t work_ = 0, reduceWork_ = 0;
@@ -119,6 +128,8 @@ private:
     u64 index_ = 0;
     std::vector<IndirectFlowDependency> reads_;
     std::vector<const SsaInsn*> loads_;  ///< Distinct table loads, at most two.
+    std::vector<std::pair<u32, u64>> calculated_;  ///< By value: the round that calculated it, and the result.
+    u32 round_ = 1;
 
     static Status limit() {
         return Status::error(ErrorCode::kTooLarge, "guarded switch recovery limit exceeded");
@@ -141,9 +152,33 @@ private:
         if (insn->op == MintOp::kCopy) return insn->use[0];
         return forwarded_.empty() ? kNoValue : forwarded_[static_cast<size_t>(insn - f_.insns.data())];
     }
-    bool forwardLoads() {
+    /// True when the target depends on a word of the own frame, and no store is proven to have left it there.
+    bool waitsInFrame(const SsaInsn& branch) const {
+        const Varnode sp = Varnode::reg(memory::stackOffset(f_.arch), memory::pointerWidth(f_.arch));
+        std::vector<SsaId> pending{branch.use[0]}, seen;
+        while (!pending.empty() && seen.size() < 256) {
+            const SsaId id = copied(pending.back());
+            pending.pop_back();
+            if (id >= f_.values.size() || std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+            seen.push_back(id);
+            const SsaValue& value = f_.values[id];
+            if (value.def == SsaDef::kEntry && value.storage == sp) return true;
+            if (value.def == SsaDef::kPhi && value.defIndex < f_.phis.size()) {
+                const auto& args = f_.phis[value.defIndex].args;
+                pending.insert(pending.end(), args.begin(), args.end());
+            } else if (const SsaInsn* insn = definition(id)) {
+                pending.insert(pending.end(), std::begin(insn->use), std::end(insn->use));
+            }
+        }
+        return false;
+    }
+    bool forwardLoads(bool convention) {
+        MemoryAnalysisOptions options;
+        options.convention = convention;
+        options.registerArguments = 3;
+        options.allocations = false;
         MemoryAnalysis memory;
-        if (!analyzeMemory(f_, &memory).ok()) return false;
+        if (!analyzeMemory(f_, &memory, options).ok()) return false;
         std::vector<SsaId> forwarded(f_.insns.size(), kNoValue);
         bool any = false;
         for (const MemoryAccess& access : memory.accesses) {
@@ -153,7 +188,7 @@ private:
             forwarded[access.instruction] = access.reachingValue;
             any = true;
         }
-        if (!any) return false;
+        if (!any || forwarded == forwarded_) return false;
         forwarded_ = std::move(forwarded);
         guards_.clear();
         facts_.clear();
@@ -548,22 +583,35 @@ private:
         return true;
     }
 
-    bool evaluate(SsaId id, u64* out, bool useIndex, unsigned depth = 0) {
-        return compute(id, out, useIndex, depth) || (assume_ && (*assume_)(id, out));
+    /// Starts a calculation for one index.
+    void begin() {
+        loads_.clear();
+        ++round_;
     }
-    bool compute(SsaId id, u64* out, bool useIndex, unsigned depth) {
+    /// A value that others share is calculated once.
+    bool evaluate(SsaId id, u64* out, unsigned depth = 0) {
+        const bool valid = id < calculated_.size();
+        if (valid && calculated_[id].first == round_) {
+            *out = calculated_[id].second;
+            return true;
+        }
+        if (!compute(id, out, depth) && !(assume_ && (*assume_)(id, out))) return false;
+        if (valid) calculated_[id] = {round_, *out};
+        return true;
+    }
+    bool compute(SsaId id, u64* out, unsigned depth) {
         const unsigned size = width(id);
         if (!size || size > 8 || depth > kMaxDepth || !tick()) return false;
         if (constant(id, out)) return true;
-        if (useIndex && same(low(id), bound_)) {
+        if (same(low(id), bound_)) {
             *out = index_ & mask(size * 8);
             return true;
         }
         const SsaInsn* insn = definition(id);
         if (!insn) return invariant(id, out);
-        if (const SsaId source = passed(insn); source != kNoValue) return evaluate(source, out, useIndex, depth + 1);
+        if (const SsaId source = passed(insn); source != kNoValue) return evaluate(source, out, depth + 1);
         u64 a = 0, b = 0;
-        if (!evaluate(insn->use[0], &a, useIndex, depth + 1)) return false;
+        if (!evaluate(insn->use[0], &a, depth + 1)) return false;
         const unsigned input = width(insn->use[0]);
         switch (insn->op) {
             case MintOp::kZeroExt:
@@ -584,16 +632,16 @@ private:
             case MintOp::kNot: *out = ~a & mask(size * 8); return true;
             case MintOp::kSelect:
                 // A predicated write before the dispatch depends on the guard's own condition.
-                return evaluate(insn->use[a != 0 ? 1 : 2], out, useIndex, depth + 1);
+                return evaluate(insn->use[a != 0 ? 1 : 2], out, depth + 1);
             case MintOp::kBorrowSub:
-                if (!evaluate(insn->use[1], &b, useIndex, depth + 1)) return false;
+                if (!evaluate(insn->use[1], &b, depth + 1)) return false;
                 *out = a < b;
                 return true;
             case MintOp::kAdd: case MintOp::kSub: case MintOp::kMul: case MintOp::kAnd:
             case MintOp::kOr: case MintOp::kXor: case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS:
             case MintOp::kEqual: case MintOp::kNotEqual: case MintOp::kLessU: case MintOp::kLessEqU:
             case MintOp::kLessS: case MintOp::kLessEqS:
-                return evaluate(insn->use[1], &b, useIndex, depth + 1) &&
+                return evaluate(insn->use[1], &b, depth + 1) &&
                        foldIntegerBinary(insn->op, a, b, static_cast<u8>(input), static_cast<u8>(size), out);
             default: return false;
         }
@@ -616,8 +664,8 @@ private:
             bool exact = true;
             for (index_ = 0; index_ <= bound && exact && !tested; ++index_) {
                 u64 value = 0;
-                loads_.clear();
-                exact = evaluate(read->value, &value, true) && loads_.empty() && (value & mask(bytes * 8)) == index_;
+                begin();
+                exact = evaluate(read->value, &value) && loads_.empty() && (value & mask(bytes * 8)) == index_;
             }
             if (!exact) continue;
             result->jump.selectorAddress = read->address;
@@ -650,9 +698,9 @@ private:
         const bool interworking = arm && insn && insn->op == MintOp::kAnd && constant(insn->use[1], &clear) &&
                                   clear == 0xfffffffeu;
         if (interworking) id = insn->use[0];
-        loads_.clear();
+        begin();
         // Without a table the jump leads into a row of branches, or into the middle of an unrolled loop.
-        if (!evaluate(id, out, true)) return false;
+        if (!evaluate(id, out)) return false;
         // The case has to be decoded in the mode of the dispatcher.
         if (interworking && (*out & 1) != (f_.arch == Arch::kThumb ? 1u : 0u) &&
             (f_.arch != Arch::kThumb || !staysInThumb(image_, branch.address))) return false;
@@ -676,8 +724,8 @@ private:
             bound_ = byte;
             for (index_ = 0; index_ < 256 && most < seen.size(); ++index_) {
                 u64 rest = 0;
-                loads_.clear();
-                if (!evaluate(used[n], &rest, true) || !loads_.empty()) rest = seen.size();
+                begin();
+                if (!evaluate(used[n], &rest) || !loads_.empty()) rest = seen.size();
                 if (rest < seen.size()) seen[rest] = 1;
                 most = std::max(most, rest);
             }

@@ -341,9 +341,6 @@ def main():
             stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
             for label, reports in ((level, undeclared), (f"{level} stripped", reports_of(args.tool, stripped, (), wanted, named))):
                 for name, report in reports.items():
-                    # The result travels in an x87 register, whose instructions have no model.
-                    if target == "x86_32" and name in ("real_result", "real_kept", "halved", "kept_real"):
-                        continue
                     problems += [f"{target} {label} {row}" for row in compare_header(target, level, name, report)]
                     if name not in CALLERS:
                         continue

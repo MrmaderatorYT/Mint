@@ -48,11 +48,13 @@ Varnode registerView(unsigned capstoneRegister, u8 operandSize,IrBuilder& builde
     return value;
 }
 
-/// The address of a memory operand. It wraps at the address size of the instruction, which the
-/// prefix 67h makes smaller than a pointer, and the base of FS or GS is added after that. The
-/// other segments start at 0 in 64-bit code and in every 32-bit system Mint reads.
+}  // namespace
+
+/// It wraps at the address size of the instruction, which the prefix 67h makes smaller than a
+/// pointer, and the base of FS or GS is added after that. The other segments start at 0 in 64-bit
+/// code and in every 32-bit system Mint reads.
 Varnode effectiveAddress(const cs_insn& insn, const cs_x86_op& operand,
-                         IrBuilder& builder, bool segmentBase = true) {
+                         IrBuilder& builder, bool segmentBase) {
     const x86_op_mem& mem = operand.mem;
     const u8 word = wordSize(builder), size = insn.detail->x86.addr_size;
     const u8 width = size == 2 || size == 4 ? std::min(size, word) : word;
@@ -81,6 +83,8 @@ Varnode effectiveAddress(const cs_insn& insn, const cs_x86_op& operand,
     }
     return address;
 }
+
+namespace {
 
 Operand readOperand(const cs_insn& insn, const cs_x86_op& operand, IrBuilder& builder) {
     Operand result;
@@ -869,7 +873,8 @@ bool liftPacked(const cs_insn& insn, const cs_x86_op* ops, u8 count,
 }
 
 /// The instructions that 0.9 had no model for.
-bool unmodelledInRelease09(const cs_insn& insn) {
+bool unmodelledInRelease09(const cs_insn& insn, Arch arch) {
+    if (isX87(insn, arch)) return true;
     switch (insn.id) {
         case X86_INS_ADDPD: case X86_INS_ADDPS: case X86_INS_ANDNPD: case X86_INS_ANDNPS: case X86_INS_BLENDPD:
         case X86_INS_BLENDPS: case X86_INS_BSWAP: case X86_INS_BT: case X86_INS_BTC: case X86_INS_BTR: case X86_INS_BTS:
@@ -895,6 +900,7 @@ bool unmodelledInRelease09(const cs_insn& insn) {
         case X86_INS_SHLD: case X86_INS_SHRD: case X86_INS_SHUFPD: case X86_INS_SHUFPS: case X86_INS_SQRTPD: case X86_INS_SQRTPS:
         case X86_INS_SUBPD: case X86_INS_SUBPS: case X86_INS_TZCNT: case X86_INS_UD0: case X86_INS_UD1: case X86_INS_UNPCKHPD:
         case X86_INS_UNPCKHPS: case X86_INS_UNPCKLPD: case X86_INS_UNPCKLPS:
+        case X86_INS_XCHG:  // Of two registers. The one with memory has its own path.
             return true;
         default: break;
     }
@@ -917,7 +923,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
     const auto& ops = x86Insn.operands;
     const u8 count = x86Insn.op_count;
 
-    const bool unmodelled = builder.asRelease09() && unmodelledInRelease09(insn);
+    const bool unmodelled = builder.asRelease09() && unmodelledInRelease09(insn, builder.function()->arch);
     if (!unmodelled && liftFloatMask(insn, ops, count, builder)) return;  // before anything trusts the id
     if (insn.id == X86_INS_NOP || insn.id == X86_INS_PAUSE || insn.id == X86_INS_ENDBR64 || insn.id==X86_INS_ENDBR32) return;
     if(insn.id==X86_INS_MFENCE||insn.id==X86_INS_LFENCE||insn.id==X86_INS_SFENCE){builder.emit(MintOp::kMemoryFence,Varnode::invalid());return;}
@@ -1006,6 +1012,7 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
         builder.emitIntrinsic(static_cast<u16>(insn.id));
         return;
     }
+    if (isX87(insn, builder.function()->arch)) { liftX87(insn, builder); return; }
     // String MOVSD shares its Capstone id with scalar SSE MOVSD. It updates
     // RSI/RDI according to DF and possibly repeats; ordinary move is unsound.
     if(insn.id==X86_INS_MOVSD && count==2 && ops[0].type==X86_OP_MEM && ops[1].type==X86_OP_MEM){builder.emitIntrinsic(u16(insn.id));return;}
@@ -1303,6 +1310,14 @@ void liftX86(const cs_insn& insn, IrBuilder& builder) {
                 writeOperand(ops[0], dst, product, builder);
                 return;
             }
+        }
+        if (insn.id == X86_INS_XCHG && dst.value.valid() && src.value.size == dst.value.size) {
+            const Varnode first = builder.newTemp(dst.value.size), second = builder.newTemp(dst.value.size);
+            builder.assign(first, dst.value);
+            builder.assign(second, src.value);
+            writeOperand(ops[0], dst, second, builder);
+            writeOperand(ops[1], src, first, builder);
+            return;
         }
         if (insn.id == X86_INS_XADD && dst.value.valid() && src.value.valid()) {
             Varnode source = src.value;
