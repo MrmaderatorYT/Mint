@@ -60,6 +60,7 @@ public:
     void adrTable(u32 reg) { const auto distance = static_cast<u32>(kTables + words_.size() * 4 - pc());
         op({0x10000000u | (distance & 3) << 29 | ((distance >> 2) & 0x7ffff) << 5 | reg}); }
     void b(int label) { reach(label, 0, [](i64 distance) { return 0x14000000u | (static_cast<u32>(distance >> 2) & 0x3ffffff); }); }
+    void bl(int label) { reach(label, 0, [](i64 distance) { return 0x94000000u | (static_cast<u32>(distance >> 2) & 0x3ffffff); }); }
     void bhi(int label) { reach(label, 0, [](i64 distance) { return 0x54000008u | (static_cast<u32>(distance >> 2) & 0x7ffff) << 5; }); }
     void cbz(int label) { reach(label, 0, [](i64 distance) { return 0xb4000000u | (static_cast<u32>(distance >> 2) & 0x7ffff) << 5; }); }  // of x0
     /// The next words of the read-only tables: the distance from here to each label.
@@ -154,10 +155,12 @@ void chain(Assembly* program, const std::string& name, size_t steps) {
     program->name(name, from);
 }
 
-/// The same with a table: only the first instruction of the function gives its address.
-void walk(Assembly* program, const std::string& name, size_t steps, size_t filler) {
+/// The same with a table: only the first instruction of the function gives its address. With `other` the function first
+/// goes there when x0 is 0.
+void walk(Assembly* program, const std::string& name, size_t steps, size_t filler, int other = -1) {
     const Address from = program->pc();
     std::vector<int> places;
+    if (other >= 0) program->cbz(other);
     program->adrTable(11);
     for (size_t step = 0; step < steps; ++step) {
         places.push_back(program->label());
@@ -374,6 +377,27 @@ void chainsThroughTable() {
     subject.closed("walk", 100);
     subject.straight("walk");
     subject.runs("walk", "walk", {{2, 102}});
+    neighbours.intact(program, subject);
+}
+
+/// Nobody can follow the computed jump of another function, and that does not matter for the one that ends with a jump
+/// to it.
+void chainNextToAnother() {
+    Assembly program;
+    const int other = program.label();
+    const Address from = program.pc();
+    program.op({0xa9bf7bfd});                                        // stp x29, x30, [sp, #-16]!
+    program.bl(other);
+    program.op({0xa8c17bfd, kRet});                                  // ldp x29, x30, [sp], #16; ret
+    program.name("calls", from);
+    walk(&program, "walk", 100, 0, other);
+    program.at(other);
+    program.op({0xd61f0020});                                        // br x1
+    const Neighbours neighbours(&program);
+    const Subject subject("chain next to another function", program.bytes());
+    subject.closed("walk", 100);
+    const Function* called = subject.analyzer.functionAt(program.place(other));
+    check(called != nullptr && called->incomplete && called->instructions.size() == 1, subject.label + ": the other one stays open", state(subject.analyzer));
     neighbours.intact(program, subject);
 }
 
@@ -786,6 +810,7 @@ int main(int argc, char** argv) {
     }
     longChains();
     chainsThroughTable();
+    chainNextToAnother();
     otherInstructionSets();
     labelledForm();
     if (argc == 1) {

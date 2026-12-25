@@ -843,9 +843,9 @@ final class CodeBrowser {
         if (body == null || body.isEmpty()) body = activity.getString(R.string.ws_no_output);
         final CharSequence coloured = highlighter.code(body);
         final long entry = subject.program ? NO_FUNCTION : subject.entry;
-        final SpannableStringBuilder linked = link(coloured, names, entry);
+        final SpannableStringBuilder linked = link(coloured, names);
         if (subject.program || pane == Pane.C && view == null) return new Code(linked, null, null, null);
-        final SourceMap map = pane == Pane.IR ? SourceMap.ofIr(body, names.shift(entry)) : SourceMap.parse(view.anchors, names.shift(entry));
+        final SourceMap map = pane == Pane.IR ? SourceMap.ofIr(body) : SourceMap.parse(view.anchors);
         final String[] lines = body.split("\n", -1);
         final SourceMap.Row[] rows = map.rowsByLine(lines.length);
         if (pane == Pane.C) linkStatements(linked, lines, rows, entry);
@@ -871,7 +871,7 @@ final class CodeBrowser {
     }
 
     /** Links the names of functions and the constants in the code of a function, or of all of them, to their addresses. */
-    private SpannableStringBuilder link(CharSequence source, ProgramIndex names, long entry) {
+    private SpannableStringBuilder link(CharSequence source, ProgramIndex names) {
         final SpannableStringBuilder out = new SpannableStringBuilder(source);
         final Map<String, Long> functions = names.linkable();
         final Matcher words = WORD.matcher(source);
@@ -882,7 +882,7 @@ final class CodeBrowser {
         final Matcher constants = CONSTANT.matcher(source);
         while (constants.find()) {
             try {
-                final long target = names.target(Long.parseUnsignedLong(constants.group().substring(2), 16), entry);
+                final long target = names.target(Long.parseUnsignedLong(constants.group().substring(2), 16));
                 if (target != ListingRow.NO_TARGET) out.setSpan(new Link(target), constants.start(), constants.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } catch (NumberFormatException ignored) {
                 // Wider than an address.
@@ -1005,14 +1005,13 @@ final class CodeBrowser {
         final List<Block> blocks = new ArrayList<>();
         final ProgramFunction function = names.entryAt(entry);
         final boolean code = function != null && function.instructions() <= GRAPH_CODE_LIMIT;
-        final long shift = names.shift(entry);
         final String flow = active.cfg(entry).trim();
         for (String row : flow.split("\\R")) {
             final String[] fields = row.trim().split("\\s+");
             // Without blocks the engine says why it has none.
             if (fields.length < 3 || !Character.isDigit(fields[0].charAt(0))) continue;
             final int id = Integer.parseInt(fields[0]);
-            final long start = Long.parseUnsignedLong(fields[1]) + shift, end = Long.parseUnsignedLong(fields[2]) + shift;
+            final long start = Long.parseUnsignedLong(fields[1]), end = Long.parseUnsignedLong(fields[2]);
             final GraphView.Node node = new GraphView.Node(id, String.format(Locale.US, "B%d  %x-%x", id, start, end));
             node.address = start;
             for (int i = 3; i < fields.length; ++i) node.successors.add(Integer.parseInt(fields[i]));
@@ -1144,7 +1143,7 @@ final class CodeBrowser {
             final long all = ReportTree.allStrings(report);
             if (all > 0) rows.add(TreeNode.leaf(TreeNode.Kind.NOTE, "…", activity.getString(R.string.tree_omitted, all - rows.size()), "", TreeNode.NO_ADDRESS));
             // Without a row the report itself says why there is none.
-            if (rows.isEmpty()) strings.message(report.startsWith("/*") ? activity.getString(R.string.strings_empty) : report.trim(), 0, null);
+            if (rows.isEmpty()) strings.message(report.startsWith("/*") ? activity.getString(R.string.strings_empty) : engine.report(report).trim(), 0, null);
             else strings.show(rows);
         });
     }

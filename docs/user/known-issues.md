@@ -8,10 +8,9 @@ qualification.
 Status of this page: `restated from the register on 2026-12-25`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-09, BLK-26, BLK-31, BLK-42, BLK-44 to BLK-49, BLK-55
-and BLK-58. BLK-10 to BLK-25, BLK-27 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56
-and BLK-57 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and
-BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
+Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-49, BLK-55 and BLK-58.
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56, BLK-57 and BLK-59 to BLK-64
+are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
 ## Open
@@ -35,8 +34,6 @@ open. Compiled code does not read this half.
 
 | ID | What you see | What you can do |
 | --- | --- | --- |
-| BLK-09 | DEX: a method that ends with `return-void` has no IR view. | Use the listing, which is right. |
-| BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appears as an address. | Go to that address: the text is there, two bytes for each character. |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
 | BLK-44 | A `switch` without a test in front of its table ends at `Unresolved indirect transfer`. It is typical of the `match` of Rust. ARM and Thumb code is not concerned. | The table is in the read-only data; open its address and add its entries to it. |
 | BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
@@ -70,7 +67,7 @@ open. Compiled code does not read this half.
 | BLK-14 | 32-bit ARM: Pseudo-C went on into the constants behind a call that never returns, and stopped at a `switch` with a table of distances. Calls of such functions could lose arguments. | The path ends at the call, and the cases are there. |
 | BLK-15 | 32-bit ARM: a string argument appeared as a number plus a loaded word. | The string is shown. |
 | BLK-16 | The header of a function could name other parameters than its calls. On 32-bit x86 it always said `(void)`. | The header names the parameters that the calls show; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
-| BLK-17 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
+| BLK-17, BLK-64 | Development builds after 0.9 left out most names that 0.9 had given to local variables. | They are shown, and the Log says which ones were not found; see [names from 0.9](backup-and-recovery.md#names-from-09). |
 | BLK-18 | A listing that starts in ARM code of a mostly Thumb library showed wrong instructions. | The listing uses the mode of the function. |
 | BLK-19 | 32-bit targets: the upper half of a 64-bit call result was `op_undefined()`. | The call has a 64-bit result. |
 | BLK-27 | An interpreter loop or another function with a computed `goto` ended at `__builtin_trap()` after `Unresolved indirect transfer`. The code behind the labels was missing. | The labels are cases of a `switch`. The text says that the [list is not proven](unknown-and-fallback.md#a-jump-through-a-table-of-labels). |
@@ -95,6 +92,12 @@ open. Compiled code does not read this half.
 | BLK-37 | x86: Pseudo-C stopped at some common instructions, for example `leave`, `rep movs` and `shlx`. | They are shown. AVX and a few others still stop it; see [the list](../production/semantic-suite.md#instruction-inventory). |
 | BLK-56 | AArch64: Pseudo-C stopped at `umsubl` and three related multiplications. | They are shown as a product and a difference. |
 | BLK-57 | A function with a complete text could have the status `budget-exhausted`, only because the target of a call was not found. | The status is `partial` and names the call. |
+| BLK-09, BLK-62 | DEX: a method that ends with `return-void` had no IR view. The listing had a row for every two bytes, so longer instructions were shown in pieces and as other instructions, and Pseudo-C was wrong behind them. | The listing has one row for each instruction, with the name of the called method and the text of a string. Pseudo-C reads the same instructions. Handlers of exceptions and arguments of calls are still missing there. |
+| BLK-26 | A string of 16-bit characters (`L"..."` on Windows) appeared as an address. | It is shown as `u"..."`. A string of 32-bit characters (`L"..."` on Linux and Android) is still an address. |
+| BLK-59 | A string of more than 200 characters ended after 200 of them, and nothing said so. | It shows 1,000 characters, and a comment says how many more there are. |
+| BLK-60 | A string with other letters than English ones, for example a message in Ukrainian, appeared as an address. The list of strings left out those with a line end. | They are shown, in Pseudo-C and in the list. |
+| BLK-61 | Pseudo-C with a table of strings did not compile when one of them had `*/` in it. | It does. |
+| BLK-63 | A file with a broken name in it, for example of a function, could stop a debug build of the app. | The name is shown with `�` in place of the broken bytes. |
 
 ## Gaps, not defects
 

@@ -10,7 +10,8 @@
 # The mark 64 keeps a case out of 32-bit code. `bmi`, `bmi2`, `adx`, `movbe` and `cx16` name what the processor needs,
 # and `real` asks for one that does not run the program in translation.
 # With `vague` the interpreter may give no answer, because it does not know some bits that the result does not depend
-# on. With `open` the text may say that a value is unknown. With `rounding` the text has to say that it shows another
+# on. With `open` the text may say that a value is unknown. With `unknown` the result depends on such bits, so neither
+# the interpreter nor the text may claim to know it. With `rounding` the text has to say that it shows another
 # rounding than the one that is set, and is not compared.
 
 # ---- x87: loads and stores
@@ -203,6 +204,7 @@ leave_pops          | i   | push {bp}; mov ecx, dword ptr [in]; push {cx}; mov {
 enter               | i   | enter 16, 0; mov eax, dword ptr [in]; mov dword ptr [{bp}-8], eax; add dword ptr [{bp}-8], 5; mov eax, dword ptr [{sp}+8]; mov dword ptr [out], eax; leave | i
 enter_nothing       | i   | mov ecx, dword ptr [in]; push {cx}; enter 0, 0; mov eax, dword ptr [{bp}+{word}]; leave; pop {cx}; mov dword ptr [out], eax | i
 xlatb               | x b | mov {bx}, in; movzx eax, byte ptr [in+16]; and eax, 15; xlatb; mov dword ptr [out], eax | i
+xlatb_high          | x b | lea {bx}, [in-240]; movzx eax, byte ptr [in+16]; and eax, 15; add eax, 240; xlatb; mov dword ptr [out], eax | i
 
 # ---- flags as a word
 clc                 | i   | mov eax, dword ptr [in]; stc; clc; adc eax, 0; mov dword ptr [out], eax | i
@@ -210,10 +212,13 @@ stc                 | i   | mov eax, dword ptr [in]; clc; stc; adc eax, 0; mov d
 cmc                 | i i | mov eax, dword ptr [in]; cmp eax, dword ptr [in+16]; cmc; sbb eax, 0; mov dword ptr [out], eax | i
 lahf                | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; mov eax, 0; lahf; mov dword ptr [out], eax | i
 sahf                | b   | mov ah, byte ptr [in]; sahf; sete byte ptr [out]; setb byte ptr [out+1]; sets byte ptr [out+2]; setp byte ptr [out+3] | i
+sahf_overflow       | b   | mov eax, 0x7fffffff; add eax, 1; mov ah, byte ptr [in]; sahf; seto byte ptr [out]; setl byte ptr [out+1]; setg byte ptr [out+2] | i
 sahf_lahf           | b   | mov ah, byte ptr [in]; sahf; mov eax, 0; lahf; mov dword ptr [out], eax | i
 compare_80387 vague | d d | fld qword ptr [in+16]; fld qword ptr [in]; fucompp; fnstsw ax; sahf; seta byte ptr [out]; setb byte ptr [out+1]; sete byte ptr [out+2]; setp byte ptr [out+3] | i
 pushf vague open    | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; pushf{q}; pop {ax}; and eax, 0xcd7; mov dword ptr [out], eax | i
+pushf_system unknown | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; pushf{q}; pop {ax}; mov dword ptr [out], eax | i
 pushf_16 vague open 64 | i i | mov eax, dword ptr [in]; sub eax, dword ptr [in+16]; .byte 0x66, 0x9c; pop ax; movzx eax, ax; and eax, 0xcd7; mov dword ptr [out], eax | i
+pushf_16_room vague open 64 | i | mov ecx, dword ptr [in]; push {cx}; .byte 0x66, 0x9c; pop ax; pop {cx}; mov dword ptr [out], ecx | i
 popf                | w   | movzx eax, word ptr [in]; and eax, 0x8d5; push {ax}; popf{q}; sete byte ptr [out]; setb byte ptr [out+1]; sets byte ptr [out+2]; setp byte ptr [out+3]; seto byte ptr [out+16] | i b
 saved_flags vague open | i i | mov eax, dword ptr [in]; cmp eax, dword ptr [in+16]; pushf{q}; add eax, 77; popf{q}; setb byte ptr [out+16]; setg byte ptr [out+17]; mov dword ptr [out], eax | i w
 

@@ -136,7 +136,7 @@ Status simplifyIr(IrFunction* function, IrSimplifyStats* stats) {
     else if(function->arch==Arch::kX86_32)nativeResult=Varnode::reg(x86::kRax,4);
     else if(function->arch==Arch::kArm32 || function->arch==Arch::kThumb)nativeResult=Varnode::reg(arm32::kRn(0),4);
     else if(function->arch==Arch::kRiscV32 || function->arch==Arch::kRiscV64)nativeResult=Varnode::reg(riscv::kXn(10),function->arch==Arch::kRiscV32?4:8);
-    const auto nativeResults=abiResultRegisters(function->arch);
+    const auto nativeResults=abiResultRegisters(*function);
     const bool hasNativeReturn = !nativeResults.empty() &&
         std::any_of(function->insns.begin(), function->insns.end(),
                     [](const IrInsn& insn) { return insn.op == MintOp::kReturn; });

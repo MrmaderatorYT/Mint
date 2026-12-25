@@ -791,27 +791,30 @@
     },
     "dalvik_list": {
       "status": "experimental",
-      "limits": "List known method instructions. Native xref/search/ABI facilities do not qualify this legacy path.",
-      "source": "app/src/main/cpp/mint/session.cpp",
-      "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
-      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
+      "limits": "Every instruction of a method with its operands, checked against its length. Native xref/search/ABI facilities do not qualify this legacy path.",
+      "source": "app/src/main/cpp/mint/loader/dex_code.cpp",
+      "suites": [
+        "dalvik_methods"
+      ],
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "dalvik_flow": {
       "status": "experimental",
-      "limits": "Bounded CFG and partial method lifting. Unsupported instructions stay explicit; this is not an ART execution model.",
+      "limits": "Bounded CFG and partial method lifting. Unsupported instructions stay explicit, exception handlers are left out with a note; this is not an ART execution model.",
       "source": "app/src/main/cpp/mint/ir/lifter_dalvik.cpp",
-      "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
-      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
+      "suites": [
+        "dalvik_methods"
+      ],
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "dalvik_c": {
       "status": "experimental",
-      "limits": "SSA/pseudo-C through the partial Dalvik lifter. Decompile report explicitly marks the Dalvik path partial.",
+      "limits": "SSA/pseudo-C through the partial Dalvik lifter, without arguments of calls. Decompile report explicitly marks the Dalvik path partial.",
       "source": "app/src/main/cpp/mint/session.cpp",
-      "suites": [],
-      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted.",
-      "coverage_gap": "No dedicated behavior suite is recorded for this operation."
+      "suites": [
+        "dalvik_methods"
+      ],
+      "release_observation": "Suite listed for qualification; no per-cell 0.6 result asserted."
     },
     "dalvik_none": {
       "status": "unsupported",

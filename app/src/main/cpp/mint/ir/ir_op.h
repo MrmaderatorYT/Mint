@@ -195,7 +195,7 @@ enum class MintOp : u8 {
     kBranchInd,
     kCall,
     kCallInd,
-    kReturn,  ///< a is the return address when known, otherwise invalid
+    kReturn,  ///< a is the return address when known, otherwise invalid; for Dalvik it is the result
 
     /// A machine instruction with no MintIR modelling yet.
     ///

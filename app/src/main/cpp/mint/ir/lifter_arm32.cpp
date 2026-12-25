@@ -52,6 +52,12 @@ private:
     Varnode shift(const Varnode& value, arm_shifter type, unsigned amount, bool carry) {
         if (type == ARM_SFT_INVALID) return value;
         if (type == ARM_SFT_RRX) {
+            if (b_.asRelease09()) {
+                // It compared the count of every shift first, also of this one that has none.
+                (void)b_.binary(MintOp::kEqual, imm(amount), imm(0));
+                (void)b_.binary(MintOp::kLessU, imm(32), imm(amount));
+                (void)b_.binary(MintOp::kLessEqU, imm(32), imm(amount));
+            }
             const auto result = b_.binary(MintOp::kOr, b_.binary(MintOp::kShrU, value, imm(1)),
                 b_.binary(MintOp::kShl, b_.resize(flag(arm32::kFlagC),4,false), imm(31)));
             const auto shiftedOut = carry || b_.asRelease09() ? bit(value, imm(0)) : Varnode::invalid();

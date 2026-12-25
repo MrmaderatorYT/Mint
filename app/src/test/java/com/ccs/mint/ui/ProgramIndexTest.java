@@ -76,14 +76,17 @@ public final class ProgramIndexTest {
     }
 
     @Test
-    public void theCodeOfAMethodIsShiftedToItsPlaceInTheListing() {
+    public void onlyMethodsWithCodeHaveAddressesInADexFile() {
         ProgramIndex index = new ProgramIndex(List.of(new ProgramFunction(0xd0000000L, 0, 0, "named"), new ProgramFunction(0xd0100000L, 8, 3, "first"),
                 new ProgramFunction(0xd0200000L, 0, 0, "abstract"), new ProgramFunction(0xd0300000L, 4, 2, "second")), new ProgramOutline(), Map.of(), true);
-        assertEquals(0x300000, index.shift(0xd0300000L));
-        assertEquals(0xd0300006L, index.target(0xd0000006L, 0xd0300000L));
-        // The number of a method or a constant is not an address, and without a method nothing is.
-        assertEquals(ListingRow.NO_TARGET, index.target(0x2f6, 0xd0300000L));
-        assertEquals(ListingRow.NO_TARGET, index.target(0xd0000006L, ProgramIndex.NO_ENTRY));
+        assertEquals(0xd0300002L, index.target(0xd0300002L));
+        // A call leads to another method, unless its code is not in this file.
+        assertEquals(0xd0100000L, index.target(0xd0100000L));
+        assertEquals(ListingRow.NO_TARGET, index.target(0xd0200000L));
+        assertEquals(ListingRow.NO_TARGET, index.target(0xd0000000L));
+        // Behind the end of a method there is nothing, and the number of a text or a field is not an address.
+        assertEquals(ListingRow.NO_TARGET, index.target(0xd0300004L));
+        assertEquals(ListingRow.NO_TARGET, index.target(0x2f6));
         // Methods without code have no rows, so the Listing goes past them.
         assertEquals("second", index.next(0xd0100000L).name());
         assertEquals("first", index.previous(0xd0300000L).name());
@@ -95,9 +98,7 @@ public final class ProgramIndexTest {
     @Test
     public void aNativeProgramHasRealAddresses() {
         ProgramIndex index = pieces();
-        assertEquals(0, index.shift(0x1000));
-        assertEquals(0x2f6, index.target(0x2f6, 0x1000));
-        assertEquals(0x2f6, index.target(0x2f6, ProgramIndex.NO_ENTRY));
+        assertEquals(0x2f6, index.target(0x2f6));
         assertNull(index.continues(0x1000));
     }
 }

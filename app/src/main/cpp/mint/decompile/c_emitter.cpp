@@ -28,6 +28,7 @@
 #include "mint/ir/registers.h"
 #include "mint/ir/stack_analysis.h"
 #include "mint/ir/type_recovery.h"
+#include "mint/loader/image_text.h"
 #include "mint/ssa/ssa_reduce.h"
 
 namespace mint {
@@ -356,9 +357,9 @@ static ShownCall shownCall(const SsaFunction& function, const SsaInsn& insn, con
     return shown;
 }
 
-/// The words of the arguments a literal format asks for. Negative: `text` is no literal.
+/// The words of the arguments a literal format asks for. Negative: `text` is no literal, or not all of one.
 static int formatWords(const std::string& text, u8 word) {
-    if (text.empty() || text[0] != '"') return -1;
+    if (text.empty() || text[0] != '"' || text.back() != '"') return -1;
     int words = 0;
     for (size_t at = 1; at + 1 < text.size(); ++at) {
         if (text[at] != '%' || text[++at] == '%') continue;
@@ -850,13 +851,14 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // the image: the override already exists for parameters, and a constant has no
     // defining instruction to intercept. A constant narrower than an address is a number.
     const u8 addressBytes = memory::pointerWidth(function.arch);
+    std::map<SsaId, std::string> texts;
     if (options.strings) {
         for (SsaId id = 0; id < function.values.size(); ++id) {
             const SsaValue& value = function.values[id];
             if (value.def != SsaDef::kConstant) continue;
             if (value.storage.space != Space::kConstant || value.storage.size < addressBytes) continue;
             const std::string literal = options.strings(value.storage.offset);
-            if (!literal.empty()) expr.setName(id, literal);
+            if (!literal.empty()) expr.setName(id, texts[id] = literal);
         }
     }
 
@@ -1201,6 +1203,23 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             roots.ignored[index] = entryLink(target) || (saved && holdsReturnAddress(*saved));
         }
         countUses(&function, pinned, roots);
+        std::set<u64> places;
+        for (const SsaValue& value : function.values)
+            if (value.def == SsaDef::kConstant && value.uses != 0 && value.storage.size >= addressBytes) places.insert(value.storage.offset);
+        for (const SsaInsn& insn : function.insns)  // A long text is read in several parts.
+            if (insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad)
+                if (const SsaId from = copySource(function, insn.use[0], pinned); from < function.values.size() && function.values[from].def == SsaDef::kConstant)
+                    places.erase(function.values[from].storage.offset);
+        for (const auto& [id, literal] : texts) {
+            const u64 start = function.values[id].storage.offset;
+            const auto next = places.upper_bound(start);
+            const bool inside = next != places.end() && *next < start + 2 * charactersOf(literal);
+            // Texts of one letter that stand in a row read like one of 16-bit characters. Then the others are used here, too.
+            if (literal[0] == 'u' && (places.count(start + 2) != 0 || places.count(start - 2) != 0 ||
+                                      (inside && options.strings(*next).compare(0, 1, "u") != 0))) expr.clearName(id);
+            else if (literal.back() != '"' && function.values[id].uses != 0)
+                note(DecompileStatus::kPartial, "A text is longer than what is shown", function.entry, "ir", DecompileAction::kInspectListing);
+        }
         for (const StackAccess& access : stack.accesses) {
             const SsaInsn& insn = function.insns[access.instruction];
             if (!argumentSlots[access.slot] && (access.store || (insn.dest < function.values.size() && function.values[insn.dest].uses != 0))) usedSlots[access.slot] = true;
@@ -1439,7 +1458,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                    " paired by address order:";
             auto member = entry.second.begin();
             for (const Address at : literals) {
-                out << "\n     *   " << *member << " -> " << options.strings(at);
+                out << "\n     *   " << *member << " -> " << insideComment(options.strings(at));
                 ++member;
             }
             out << "\n     */\n";
@@ -2095,6 +2114,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                             else if(inferred && pieces.size()==1) {
                                 // A word needs no conversion. A literal is an address, and C wants to see one.
                                 if(pieces[0][0]=='"')shownTypes[i]="const char*";
+                                else if(pieces[0].compare(0,2,"u\"")==0)shownTypes[i]="const uint16_t*";
                                 arguments+=pieces[0];
                             }
                             else if(pieces.size()==1 && !(known&&compositeLayout(argumentLayout)))arguments+="("+type+")("+pieces[0]+")";

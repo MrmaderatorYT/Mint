@@ -36,6 +36,7 @@
         <item>lifting failed: %s</item>
         <item>analysis failed: %s</item>
         <item>Prototypes are not available for DEX input yet.</item>
+        <item>String listing is not available for DEX input yet.</item>
         <item>No functions were decompiled.</item>
         <item>/* %s — %s functions */</item>
         <item>/* open a function for its body */</item>
@@ -60,7 +61,8 @@
         <item>/* Stack analysis unavailable: %s; raw addresses retained. */</item>
         <item>/* stack slots: %s; exact store/load dependencies: %s; alias/call barriers: %s; unresolved stack accesses: %s */</item>
         <item>/* Exception flow: %s landing-pad edge(s) from validated LSDA call sites. Entry points are marked; the target is reached by the unwinder, not by a branch, and no try/catch nesting is claimed. */</item>
-        <item>/* Exception support boundary: %s. The protected calls stay visible, their dispatch is unproven. */</item>
+        <item>/* Exception support boundary: %t. The protected calls stay visible, their dispatch is unproven. */</item>
+        <item>code that no branch leads to, such as an exception handler, is not shown</item>
         <item>/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */</item>
         <item>/* Imports the loader binds: %s. It decides what these calls reach. */</item>
         <item>/* Jumps whose condition never changes: %s. The code right before them decides that, and their other way is not followed. */</item>
@@ -108,6 +110,8 @@
         <item>Declared calling convention could not be mapped</item>
         <item>Control-flow structuring reached a depth or size limit</item>
         <item>Dalvik lifting models only selected instructions</item>
+        <item>Exception handlers are not shown</item>
+        <item>A text is longer than what is shown</item>
         <item>%s boundary: %s; %s remains available</item>
         <item>%s boundary: %s</item>
         <item>format=%s</item>
@@ -188,6 +192,7 @@
         <item>Mint could not translate this function: %s</item>
         <item>Mint could not analyze this function: %s</item>
         <item>Prototypes are not available for DEX files yet.</item>
+        <item>Strings are not available for DEX files yet.</item>
         <item>Mint has not decompiled any function.</item>
         <item>/* functions of the program: %2$s */</item>
         <item>/* open a function to see its code */</item>
@@ -213,6 +218,7 @@
         <item>/* Stack: places for variables %s; reads with a known write %s; places after which the contents are unknown %s; accesses without an exact address %s. */</item>
         <item>/* Exceptions: ways to a handler %s. Their starts are marked. No jump leads there but the mechanism of the exceptions, so there is no try/catch here. */</item>
         <item>/* Exceptions were not analyzed: %s. */</item>
+        <item>the code that no jump leads to, such as a handler of an exception, is not shown</item>
         <item>/* This function has no table of exceptions. That does not prove that it throws none. */</item>
         <item>/* The system fills in the addresses of these functions when it loads the program: %s. */</item>
         <item>/* Jumps whose condition never changes: %s. The code right before them decides that, so the other way is not shown. */</item>
@@ -260,6 +266,8 @@
         <item>the calling convention that was set cannot be used</item>
         <item>the function is too large or too nested to show its structure</item>
         <item>Mint knows only a part of the instructions of Dalvik</item>
+        <item>the handlers of exceptions are not shown</item>
+        <item>a text is longer than what is shown</item>
         <item>there is no code like C for this function (%1$s: %2$s). The other windows still show it</item>
         <item>there is no code like C for this function (%s: %s)</item>
         <item>File format: %s</item>

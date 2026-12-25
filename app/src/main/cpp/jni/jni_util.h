@@ -4,6 +4,8 @@
 
 #include <string>
 
+#include "mint/base/utf8.h"
+
 namespace mint::jni {
 
 /// Scoped accessor for a Java primitive array.
@@ -59,14 +61,14 @@ inline IntArrayRef intArray(JNIEnv* env, jintArray array) {
 }
 
 inline jstring toJava(JNIEnv* env, const std::string& value) {
-    return env->NewStringUTF(value.c_str());
+    return env->NewStringUTF(toJavaText(value).c_str());
 }
 
 inline std::string fromJava(JNIEnv* env, jstring value) {
     if (value == nullptr) return {};
     const char* chars = env->GetStringUTFChars(value, nullptr);
     if (chars == nullptr) return {};
-    std::string result(chars);
+    std::string result = fromJavaText(chars);
     env->ReleaseStringUTFChars(value, chars);
     return result;
 }

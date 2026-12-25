@@ -9,7 +9,9 @@
 #include <iterator>
 #include <unistd.h>
 
+#include "mint/base/utf8.h"
 #include "mint/loader/elf_image.h"
+#include "mint/loader/image_text.h"
 #include "mint/session.h"
 
 namespace {
@@ -1043,11 +1045,136 @@ void selectedMachOSessionTests() {
 }
 }  // namespace
 
+/// 16-bit characters with the zero at their end.
+std::vector<u8> wide(const std::u16string& text, ByteOrder order = ByteOrder::kLittle) {
+    std::vector<u8> bytes;
+    for (const char16_t unit : text + u'\0') {
+        const u8 low = static_cast<u8>(unit), high = static_cast<u8>(unit >> 8);
+        bytes.push_back(order == ByteOrder::kBig ? high : low);
+        bytes.push_back(order == ByteOrder::kBig ? low : high);
+    }
+    return bytes;
+}
+
+void imageTextTests() {
+    const auto mapped = [](const std::vector<u8>& bytes, ByteOrder order = ByteOrder::kLittle) {
+        MemoryMap map;
+        map.setByteOrder(order);
+        // The loader fills the end of the segment with zeros.
+        map.addSegment(0x1000, bytes.size() + 0x10, view(bytes), kMemRead, "data");
+        map.finalize();
+        return map;
+    };
+    const auto asBytes = [&](const std::string& text, size_t least = 4) {
+        return byteTextAt(mapped(std::vector<u8>(text.c_str(), text.c_str() + text.size() + 1)), 0x1000, least).literal;
+    };
+    const auto asWide = [&](const std::u16string& text) { return wideTextAt(mapped(wide(text)), 0x1000).literal; };
+
+    expect(asBytes("plain") == "\"plain\"" && asBytes("abc").empty() && asBytes("abc", 3) == "\"abc\"" && asBytes("", 0).empty(), "a text has at least the wanted length");
+    expect(asBytes("a\tb\nc\r\\\"") == "\"a\\tb\\nc\\r\\\\\\\"\"", "characters with a meaning in C are escaped");
+    expect(asBytes("bell\a").empty() && asBytes("end\x7f").empty() && asBytes("\x80Text").empty() && asBytes("Text\xc0\xaf").empty() && asBytes("Text\xed\xa0\x80").empty() &&
+           asBytes("Text\xf5\x80\x80\x80").empty() && asBytes("Text\xc2\x85").empty() && asBytes("Text\xd0").empty() && asBytes("Text\xe0\x80\xaf").empty(),
+           "a byte that belongs to no character says that there is no text");
+    expect(asBytes("Гра: €") == "\"Гра: €\"" && asBytes("Гра").empty() && asBytes("Гра", 3) == "\"Гра\"", "characters of UTF-8 are counted, not their bytes");
+    expect(asBytes("left\xe2\x80\xaeright") == "\"left\\u202eright\"" && asBytes("cat \xf0\x9f\x90\x88") == "\"cat \\U0001f408\"" && asBytes("a\xc2\xa0 b") == "\"a\\u00a0 b\"",
+           "characters that nobody can see or that turn the others around are escaped");
+    const std::vector<u8> open = {'o', 'p', 'e', 'n'};
+    expect(byteTextAt(mapped(open), 0x1000).literal.empty() && byteTextAt(mapped(open), 0x2000).literal.empty() && wideTextAt(mapped(open), 0x2000).literal.empty() &&
+           byteTextAt(mapped(open), 0x1008).literal.empty(), "a text ends inside of the file");
+
+    const std::string thousand(1000, 'x'), more = thousand + "yz";
+    expect(asBytes(thousand) == "\"" + thousand + "\"" && asBytes(more) == "\"" + thousand + "\" /* and 2 more characters */", "a long text is cut and says so");
+    expect(asWide(std::u16string(1001, u'x')) == "u\"" + thousand + "\" /* and 1 more characters */", "a long text of 16-bit characters is cut and says so");
+    expect(!asBytes(std::string(65536, 'x')).empty() && asBytes(std::string(65537, 'x')).empty() && asWide(std::u16string(65537, u'x')).empty(), "one address is worth a bounded amount of work");
+    expect(charactersOf("\"plain\"") == 5 && charactersOf("u\"\\n\\\\\\\"\\u202eГ\\U0001f408\"") == 6 && charactersOf(asBytes(more)) == 0 && charactersOf("") == 0, "the characters of a literal are counted");
+
+    expect(asWide(u"Wide text\n") == "u\"Wide text\\n\"" && asWide(u"abc").empty() && asWide(u"").empty(), "16-bit characters make a text");
+    expect(asWide(u"Гра: %d €") == "u\"Гра: %d €\"" && asWide(u"Größe: %d") == "u\"Größe: %d\"" && asWide(u"αβγδ ε") == "u\"αβγδ ε\"", "one more alphabet belongs to it");
+    expect(asWide(u"Гра äöü").empty() && asWide(u"αβγ Гра").empty(), "two more alphabets do not");
+    expect(asWide(u"\u00c0\u00c1\u00e9a").empty() && asWide(u"\u4e2d\u6587\u5b57\u7b26").empty() && asWide(u"text\u0007").empty() && asWide(u"text\xd83d\xdc08").empty(),
+           "numbers without a letter of the alphabets are none");
+    expect(asWide(u"\x20\x30\x40\x60").empty() && asWide(u"~}|{").empty() && asWide(u"\x20\x30\x40\x41\x35") == "u\" 0@A5\"", "numbers that only rise or fall are a table");
+    expect(asWide(u"abcd") == "u\"abcd\"" && asWide(u"9876") == "u\"9876\"", "letters and digits in their order are a text");
+    std::vector<u8> shifted = wide(u"shifted");
+    shifted.insert(shifted.begin(), 0);
+    expect(wideTextAt(mapped(shifted), 0x1001).literal.empty() && wideTextAt(mapped(wide(u"shifted")), 0x1002).literal == "u\"hifted\"", "16-bit characters stand at even addresses");
+    std::vector<u8> endless = wide(u"endless");
+    endless.resize(endless.size() - 2);
+    expect(wideTextAt(mapped(endless), 0x1000).literal.empty(), "a text of 16-bit characters ends inside of the file, too");
+    const std::vector<u8> big = wide(u"big end", ByteOrder::kBig);
+    expect(wideTextAt(mapped(big, ByteOrder::kBig), 0x1000).literal == "u\"big end\"" && wideTextAt(mapped(big), 0x1000).literal.empty(), "the byte order of the image counts");
+
+    // The list goes over all bytes once, and each text stands in it one time.
+    std::vector<u8> all;
+    const auto put = [&all](const std::vector<u8>& bytes) { all.insert(all.end(), bytes.begin(), bytes.end()); };
+    const auto bytesOf = [](const std::string& text) { return std::vector<u8>(text.c_str(), text.c_str() + text.size() + 1); };
+    put(bytesOf("first\nline"));               // 0x1000
+    put({7, 7, 7});                            // 0x100b
+    put(wide(u"wide one"));                    // 0x100e
+    put(bytesOf("no\x01thing"));               // 0x1020, and only its end is a text
+    put({0});
+    put(bytesOf("Гра"));                       // 0x102a, too short
+    put({0});
+    put(wide(u"\x20\x30\x40\x60"));            // 0x1032, a table
+    put(bytesOf(std::string(70000, 'x')));     // 0x103c
+    put({'e', 'n', 'd', 's'});
+    const MemoryMap map = mapped(all);
+    std::vector<std::pair<Address, std::string>> found;
+    forEachText(map, map.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
+    expect(found.size() == 4 && found[0] == std::make_pair(Address{0x1000}, std::string("\"first\\nline\"")) && found[1] == std::make_pair(Address{0x100e}, std::string("u\"wide one\"")) &&
+           found[2] == std::make_pair(Address{0x1023}, std::string("\"thing\"")) && found[3].first == 0x103c && found[3].second.find("/* and 69000 more characters */") != std::string::npos,
+           "the list holds every text once");
+    // Without an end they are no texts. To find that out for every start takes hours.
+    std::vector<u8> longRuns(4u << 20, 'x');
+    longRuns.push_back(0xff);
+    for (size_t n = 0; n < (2u << 20); ++n) longRuns.insert(longRuns.end(), {0x36, 0x04});
+    const MemoryMap runs = mapped(longRuns);
+    found.clear();
+    forEachText(runs, runs.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
+    expect(found.empty(), "a long run is read once");
+    expect(insideComment("a */ b /* c **/ d") == "a * / b /* c ** / d" && insideComment("*/*/") == "* /* /" && insideComment("plain") == "plain", "a text does not end the comment around it");
+}
+
+// Names of a file reach Java, and it takes only its own form of UTF-8.
+void javaTextTests() {
+    const auto read = [](const std::string& bytes, size_t left = std::string::npos) {
+        size_t size = 0;
+        const u32 character = utf8Character(reinterpret_cast<const u8*>(bytes.data()), std::min(left, bytes.size()), &size);
+        return std::make_pair(character, size);
+    };
+    const auto one = [](u32 character, size_t size) { return std::make_pair(character, size); };
+    for (const u32 character : {0x01u, 0x41u, 0x7fu, 0x80u, 0x7ffu, 0x800u, 0xd800u, 0xdfffu, 0xffffu, 0x10000u, 0x1f408u, 0x10ffffu}) {
+        std::string text;
+        appendUtf8(character, &text);
+        const size_t size = character < 0x80 ? 1 : character < 0x800 ? 2 : character < 0x10000 ? 3 : 4;
+        expect(text.size() == size && read(text) == one(character, size) && read(text + "\x80") == one(character, size), ("a character is read as it was written: " + std::to_string(character)).c_str());
+        for (size_t less = 1; less < size; ++less) expect(read(text, less) == one(kNoCharacter, 1), ("a part of a character is none: " + std::to_string(character)).c_str());
+    }
+    expect(read("\xc0\x80") == one(0, 2) && read(std::string(1, '\0')) == one(0, 1), "a zero has two forms");
+    for (const char* wrong : {"\x80", "\xbf", "\xc0\x81", "\xc1\xbf", "\xc3(", "\xe0\x80\x80", "\xe0\x9f\xbf", "\xe2(\xa1", "\xe2\x82(", "\xf0\x80\x80\x80", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xff"})
+        expect(read(wrong) == one(kNoCharacter, 1), "bytes that are no character");
+
+    const std::string cat = "\xf0\x9f\x90\x88", halves = "\xed\xa0\xbd\xed\xb0\x88", zero("a\0b", 3), unknown = "\xef\xbf\xbd";
+    expect(toJavaText("plain name") == "plain name" && toJavaText("Гра €") == "Гра €" && toJavaText("").empty(), "text that Java writes the same way stays");
+    expect(toJavaText("a " + cat + ".") == "a " + halves + "." && fromJavaText("a " + halves + ".") == "a " + cat + ".", "a character above U+FFFF has two halves in Java");
+    expect(toJavaText(halves) == halves && fromJavaText(cat) == cat, "the other form is kept");
+    expect(toJavaText(zero) == "a\xc0\x80" "b" && fromJavaText("a\xc0\x80" "b") == "a\xc0\x80" "b", "a zero does not end the text");
+    expect(toJavaText("\xff\xfe") == unknown + unknown && toJavaText("sub_\xe2\x82") == "sub_" + unknown + unknown && toJavaText("\xc3(") == unknown + "(", "bytes that are no character are replaced");
+    expect(fromJavaText("\xed\xa0\xbd!") == "\xed\xa0\xbd!" && fromJavaText("\xed\xb0\x88\xed\xa0\xbd") == "\xed\xb0\x88\xed\xa0\xbd" &&
+           fromJavaText("\xed\xa0\xbd" + halves) == "\xed\xa0\xbd" + cat, "a half alone stays as it is");
+
+    expect(quotedText("say \"hi\"\n") == "\"say \\\"hi\\\"\\n\"" && quotedText("") == "\"\"" && quotedText("Гра") == "\"Гра\"", "a known text has any length");
+    expect(quotedText("a " + halves) == "\"a \\U0001f408\"" && quotedText("\x01\x7f") == "\"\\u0001\\u007f\"" && quotedText("a\xc0\x80") == "\"a\\u0000\"" &&
+           quotedText("\xed\xa0\xbd") == "\"\\ud83d\"" && quotedText("\xff") == "\"\\ufffd\"", "a known text can hold any character");
+}
+
 int main(int argc, char** argv) {
+    javaTextTests();
     peTests();
     machoTests();
     rawTests();
     memoryMapTests();
+    imageTextTests();
     elfFormatTests();
     elfPatchTests();
     patchBoundaryTests();

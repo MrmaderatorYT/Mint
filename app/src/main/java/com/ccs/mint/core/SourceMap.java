@@ -59,11 +59,7 @@ public final class SourceMap {
 
     /** Reads the rows and skips any that is not well formed. */
     @NonNull
-    public static SourceMap parse(@NonNull String anchors) { return parse(anchors, 0); }
-
-    /** The same with {@code shift} added to every address, for code that counts from another place than its listing. */
-    @NonNull
-    public static SourceMap parse(@NonNull String anchors, long shift) {
+    public static SourceMap parse(@NonNull String anchors) {
         final List<Row> rows = new ArrayList<>();
         for (String text : anchors.split("\n")) {
             final String[] fields = text.split(" ");
@@ -71,8 +67,8 @@ public final class SourceMap {
             try {
                 final int first = Integer.parseInt(fields[0]), last = Integer.parseInt(fields[1]);
                 if (first < 0 || last < first) continue;
-                rows.add(new Row(first, last, Long.parseUnsignedLong(fields[2], 16) + shift,
-                        Long.parseUnsignedLong(fields[3], 16) + shift, fields.length == 4));
+                rows.add(new Row(first, last, Long.parseUnsignedLong(fields[2], 16),
+                        Long.parseUnsignedLong(fields[3], 16), fields.length == 4));
             } catch (NumberFormatException ignored) {
                 // A damaged row maps nothing.
             }
@@ -82,7 +78,7 @@ public final class SourceMap {
 
     /** Reads an IR listing: an instruction has its address and its operations, and a block has its header. */
     @NonNull
-    public static SourceMap ofIr(@NonNull String ir, long shift) {
+    public static SourceMap ofIr(@NonNull String ir) {
         final List<Row> rows = new ArrayList<>();
         final String[] lines = ir.split("\n", -1);
         int first = -1;
@@ -95,10 +91,10 @@ public final class SourceMap {
             if (first >= 0) rows.add(new Row(first, at - 1, address, address + 1, true));
             first = -1;
             try {
-                if (block) rows.add(new Row(at, at, Long.parseUnsignedLong(header.group(1), 16) + shift,
-                        Long.parseUnsignedLong(header.group(2), 16) + shift, false));
+                if (block) rows.add(new Row(at, at, Long.parseUnsignedLong(header.group(1), 16),
+                        Long.parseUnsignedLong(header.group(2), 16), false));
                 if (next) {
-                    address = Long.parseUnsignedLong(instruction.group(1), 16) + shift;
+                    address = Long.parseUnsignedLong(instruction.group(1), 16);
                     first = at;
                 }
             } catch (NumberFormatException ignored) {
@@ -122,7 +118,7 @@ public final class SourceMap {
      * block that contains it when the operations are gone.
      */
     @NonNull
-    public static Lines irLines(@NonNull String ir, long address) { return ofIr(ir, 0).linesFor(address); }
+    public static Lines irLines(@NonNull String ir, long address) { return ofIr(ir).linesFor(address); }
 
     /** For every line, the row a tap opens: its own statement first, then its block, or null. */
     @NonNull

@@ -20,10 +20,6 @@ final class ProgramIndex {
     /** The names that Ghidra looks for when it opens a program, and the first call of an Android library. */
     private static final List<String> STARTS = List.of("main", "_main", "wmain", "WinMain", "wWinMain");
     private static final String LIBRARY_START = "JNI_OnLoad";
-    /** The IR, the graph and the code of every method of a DEX file count from here, whichever method it is. */
-    private static final long METHOD_START = 0xd0000000L;
-    /** The Listing has room for this much of a method before the next one begins. */
-    private static final long METHOD_ROOM = 0x100000L;
     static final long NO_ENTRY = -1;
 
     /** Code that runs on without any of another function in between. */
@@ -110,16 +106,14 @@ final class ProgramIndex {
     /** False for a method that a DEX file only names. Its code is elsewhere, so the Listing has no row for it. */
     private boolean isListed(ProgramFunction function) { return !dalvik || function.instructions() > 0; }
 
-    /** What to add to an address in the IR, the graph or the code of a function to find it in the Listing. */
-    long shift(long entry) { return dalvik ? entry - METHOD_START : 0; }
-
     /**
-     * Where a number in the code of the function with this entry leads, or {@link ListingRow#NO_TARGET}. The only
-     * addresses in a method of a DEX file are its own.
+     * Where a number in the code leads, or {@link ListingRow#NO_TARGET}. In a DEX file only the methods with code have
+     * addresses, and the other numbers there count its texts, fields and methods.
      */
-    long target(long number, long entry) {
+    long target(long number) {
         if (!dalvik) return number;
-        return entry != NO_ENTRY && Long.compareUnsigned(number - METHOD_START, METHOD_ROOM) < 0 ? number + shift(entry) : ListingRow.NO_TARGET;
+        final ProgramFunction method = functionAt(number);
+        return method != null && isListed(method) ? number : ListingRow.NO_TARGET;
     }
 
     /** The function whose rows come after those of the address when the Listing has no memory in between, or null. */

@@ -8,6 +8,9 @@ the other ways to build an address are covered as well. The images are only read
 The limits of the rule have functions of their own: a word that the program or the loader can write stays a read, and
 so does the word that the loader fills with the address of an import, or on Windows with a check of indirect calls.
 A number that is also an address in a table of the loader, such as the names of the symbols, stays a number.
+
+Texts of 16-bit characters, texts with other letters and very long ones have a source of their own (BLK-26, BLK-59 and
+BLK-60). Beside them stands data that only looks like a text, and that stays a number.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -66,6 +69,48 @@ void nothing(void) {}
 static void (*const volatile checks_calls)(void) = nothing;
 void *read_check(void) { return (void *)checks_calls; }
 """
+LONG = "".join(f"line {n:03d};" for n in range(120))  # 1,080 characters
+KINDS = r"""
+typedef unsigned short unit;
+typedef __SIZE_TYPE__ word;
+const void *volatile last;
+__attribute__((noinline, optnone)) int note(const void *first, const void *second) { last = first; return first < second; }
+int names(void) { return note("BINARY", u"BINARY"); }
+int languages(void) { return note(u"Помилка: %s", u"Größe: %d €\n"); }
+int letters(void) { return note("Помилка: %s", "€ 5,\u00a0- \U0001f408"); }
+const unit *choose(int which) { return which ? u"open file" : u"close file"; }
+int step(word n) { return note((const char *)u"moving text" + n, u"moving text"); }
+int part(word n) { return u"abcdefgh"[n]; }
+int cut(void) { return note("LONG", u"LONG"); }
+
+/* Numbers that rise, or that fall, or one of them is no character. */
+static const unit rising[] = {32, 48, 64, 96, 0}, falling[] = {'~', '}', '|', '{', 0}, broken[] = {'A', 'B', 7, 'C', 'D', 0};
+int tables(void) { return note(rising, falling) + note(broken, 0); }
+/* No zero at the end, and characters of 32 bits. */
+static const struct { unit open[4], other; } unfinished = {{'o', 'p', 'e', 'n'}, 0x8000};
+static const unsigned wide[] = {'w', 'i', 'd', 'e', 0};
+int others(void) { return note(&unfinished, wide); }
+/* 16-bit characters at an odd address. */
+static const _Alignas(4) char shifted[] = "\0o\0d\0d\0t\0e\0x\0t\0\0";
+int odd(void) { return note(shifted + 1, 0); }
+/* Texts of one letter that stand in a row, and other ones of them are used here, too. */
+static const _Alignas(4) char keys[] = "a\0b\0c\0d\0e\0f\0\0";
+int pieces(void) { return note(keys, keys + 2) + note(keys + 4, keys + 6); }
+int some(void) { return note(keys, keys + 8); }
+/* Two places in one text, the way a long text is copied, and one text that is all there is. */
+static const unit row[] = u"0123456789abcdef";
+int places(void) { return note(row, row + 3); }
+int whole(void) { return note(keys, 0); }
+/* One text that is read in two parts, which overlap. */
+static const _Alignas(4) unit twice[] = u"read in two parts";
+void parts(unsigned *to) { to[0] = *(const volatile unsigned *)twice; to[1] = *(const volatile unsigned *)(twice + 1); }
+""".replace("LONG", LONG)
+SHOWN = {"names": {'"BINARY"', 'u"BINARY"'}, "languages": {'u"Помилка: %s"', 'u"Größe: %d €\\n"'}, "letters": {'"Помилка: %s"', '"€ 5,\\u00a0- \\U0001f408"'},
+         "choose": {'u"open file"', 'u"close file"'}, "step": {'u"moving text"'}, "part": {'u"abcdefgh"'},
+         "cut": {f'{sign}"{LONG[:1000]}" /* and {len(LONG) - 1000} more characters */' for sign in ("", "u")},
+         "tables": set(), "others": set(), "odd": set(), "pieces": set(), "some": set(),
+         "places": {'u"0123456789abcdef"', 'u"3456789abcdef"'}, "whole": {'u"abcdef"'},
+         "parts": {'u"read in two parts"', 'u"ead in two parts"'}}
 EXPECTED = {"show_first": {"first text"}, "give_second": {"second text"}, "give_both": {"first text", "second text"},
             "choose": {"first text", "third text of the table"}, "inside": {"second text"}, "number": set(),
             # Only four bytes are read, and the text says more than the number they make.
@@ -95,6 +140,36 @@ def windows(target, level, source, folder):
               "read_place": place is not None and f"return {place[1]};" in texts["read_place"],
               "read_check": re.search(r"\*\(uint(32|64)_t\*\)0x", texts["read_check"]) is not None}
     return 0, [f"{target} {level} {name}:\n{texts[name]}" for name, right in wanted.items() if not right]
+
+
+def kinds(target, level, folder):
+    """Texts of other kinds. The type of the argument is the one of the literal, and a text that is cut says so."""
+    name = f"{target}-{level}-kinds"
+    source, image, symbols, problems, shown = folder / f"{name}.c", folder / name, {}, [], 0
+    source.write_text(KINDS, encoding="utf-8")
+    if target in WINDOWS:
+        run(CLANG, f"--target={WINDOWS[target]}-pc-windows-msvc", "-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,/noentry", "-Wl,/safeseh:no" if target == "pe32" else "-Wl,/dynamicbase",
+            *(f"-Wl,/export:{function}" for function in SHOWN), f"-{level}", "-ffreestanding", "-w", source, "-o", image)
+    else:
+        run(CLANG, *TARGETS[target], f"-{level}", "-ffreestanding", "-nostdlib", "-fuse-ld=lld", "-w", source, "-o", image)
+    symbols = dict(reversed(line.split()[:2]) for line in run(TOOL, image, "functions").splitlines() if line.startswith("0x"))
+    listed = run(TOOL, image, "strings")
+    for function, expected in SHOWN.items():
+        # The code adds a chosen distance to the page, or it goes a long way ahead and back again.
+        if (function, target) in (("choose", "riscv64"), ("part", "x86_32")):
+            continue
+        # There the zero stands in front of the letter in a text of 16-bit characters.
+        expected = set() if (function, target) == ("whole", "aarch64_be") else expected
+        text = run(TOOL, image, "decompile", symbols[function])
+        found = set(re.findall(r'u?"(?:[^"\\]|\\.)*"(?: /\* and \d+ more characters \*/)?', body(text)))
+        shown += len(found & expected)
+        problems += [f"{function}: expected {sorted(expected)}\n{text}"] * (found != expected)
+        problems += [f"{function}: the list has no {literal}\n{listed}" for literal in expected if f"  {literal}\n" not in listed and function not in ("places", "parts")]
+        problems += [f"{function}: the remark about a cut text\n{text}"] * (("A text is longer than what is shown" in text) != (function == "cut"))
+        # On 32-bit x86 an argument is a word on the stack.
+        if function == "names" and target not in ("x86_32", "pe32") and "(const char*, const uint16_t*))" not in body(text):
+            problems.append(f"{function}: the types of the literals\n{text}")
+    return shown, [f"{target} {level} {problem}" for problem in problems]
 
 
 def reaches_call(text):
@@ -199,6 +274,39 @@ def tables(target, folder):
     return 0, [f"{target} tables: {problem}" for problem in problems]
 
 
+USES = r'''int printf(const char *, ...);
+int cut(int unused, int a, int b) { return printf("%s %%d", a, b) + 1; }
+int plain(int unused, int a, int b) { return printf("no words", a, b) + 1; }
+int named(int which) {
+    if (which == 3) return printf("one */ two");
+    if (which == 500) return printf("three");
+    return which == 90000 ? printf("four") : 0;
+}
+/* A table of offsets. The last one leads into code, which holds no text. */
+__asm__(".section .rodata\n .balign 4\n entries: .long one - entries, two - entries, code - entries\n"
+        "one: .asciz \"elf\"\n two: .asciz \"one */ two\"\n .text\n code: .asciz \"in the code\"\n .balign 4\n");
+extern const int entries[] __attribute__((visibility("hidden")));
+const char *entry(unsigned which) { return (const char *)entries + entries[which]; }
+''' % LONG
+
+
+def formats(target, folder):
+    """A format says how many words follow. One that is cut does not, so the call says that there can be more. A text can also
+    be the name of a case or an entry in a table, and then it stands in a comment, which it must not end."""
+    source, image = folder / f"{target}-formats.c", folder / f"{target}-formats.so"
+    source.write_text(USES, encoding="utf-8")
+    run(CLANG, *TARGETS[target], "-O2", "-ffreestanding", "-nostdlib", "-fuse-ld=lld", "-w", source, "-lc", "-o", image)
+    symbols = dict(reversed(line.split()[:2]) for line in run(TOOL, image, "functions").splitlines() if line.startswith("0x"))
+    texts = {name: run(TOOL, image, "decompile", symbols[name]) for name in ("cut", "plain", "named", "entry")}
+    problems = [name for name in ("cut", "plain") if ("A call can have more arguments than are shown" in texts[name]) != (name == "cut")]
+    # The cases are only listed where the number is a whole register, and a table only where an address is a number.
+    if target == "arm":
+        problems += ["named"] * ('3 -> "one * / two"\n' not in texts["named"])
+    elif re.findall(r"^     \*   (\d+ -> .*)$", texts["entry"], re.M) != ['0 -> "elf"', '1 -> "one * / two"']:
+        problems.append("entry")
+    return 0, [f"{target} formats: {name}\n{texts[name]}" for name in problems]
+
+
 def main():
     rows = [FILLER % n for n in range(64)]
     with tempfile.TemporaryDirectory(prefix="mint-strings-") as temporary:
@@ -209,6 +317,8 @@ def main():
             jobs = [pool.submit(check if target in TARGETS else windows, target, level, source, folder)
                     for target in (*TARGETS, *WINDOWS) for level in ("O0", "O1", "O2", "Os")]
             jobs += [pool.submit(tables, target, folder) for target in ("aarch64", "x86_64", "arm", "thumb", "x86_32")]
+            jobs += [pool.submit(formats, target, folder) for target in ("aarch64", "x86_64", "arm")]
+            jobs += [pool.submit(kinds, target, level, folder) for target in (*TARGETS, *WINDOWS) for level in ("O0", "O1", "O2", "Os")]
             results = [job.result() for job in jobs]
     problems = [problem for _, found in results for problem in found]
     print(f"{sum(shown for shown, _ in results)} strings shown in {len(results)} images, {len(problems)} problems")

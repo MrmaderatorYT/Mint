@@ -397,9 +397,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
 
     @Override
     public void showDiagnostics(@NonNull MintSession.DecompileView result, long entry) {
-        final long shift = browser.index().shift(entry);
-        activity.showPseudoDiagnostics(result, shift, () -> browser.isDecompiled(result, entry),
-                item -> browser.showInstructions(entry, item.address + shift, item.instructionEnd + shift));
+        activity.showPseudoDiagnostics(result, () -> browser.isDecompiled(result, entry),
+                item -> browser.showInstructions(entry, item.address, item.instructionEnd));
     }
 
     @Override

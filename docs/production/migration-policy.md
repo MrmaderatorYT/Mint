@@ -57,4 +57,8 @@ of AArch64, x86-64, 32-bit x86, ARM, Thumb and RISC-V, and two of an interpreter
 the 1213 names in them says where 0.9 saw the variable. The test compares that with the place where the name stands now,
 checks the report and the unchanged file, saves and reopens the project, and patches one instruction.
 
+`app/hosttest/release09_forms_main.cpp` (CTest `release09_forms`) holds 3,460 small pieces of code with the fingerprint that
+0.9 gave to each: single instructions of all six architectures and some whole functions. A better model of an instruction
+must leave the old form as it was, and this test says when it did not.
+
 The recovery suite additionally checks read-only reopening of a current bound Program under injected write failure, rollback before publication, a failed migration against an incompatible mapping, and rejection of a newer header. Android update qualification still requires creating work with the oldest supported signed app and confirming reopen, edit and export after an in-place upgrade on the same data directory.

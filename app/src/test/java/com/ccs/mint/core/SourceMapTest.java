@@ -61,7 +61,7 @@ public class SourceMapTest {
     @Test
     public void aTapOnAnIrLineOpensItsInstructionAndOnAHeaderItsBlock() {
         final String ir = "f  (2 machine insns -> 2 ir ops)\n  block 0 [0x1000..0x1008)\n   0x1000:\n    t0:8 = copy x0\n\n   0x1004:\n    return\n";
-        final SourceMap.Row[] rows = SourceMap.ofIr(ir, 0).rowsByLine(8);
+        final SourceMap.Row[] rows = SourceMap.ofIr(ir).rowsByLine(8);
         assertNull(rows[0]);
         assertEquals(0x1000, rows[1].start);
         assertEquals(0x1008, rows[1].end);
@@ -69,16 +69,5 @@ public class SourceMapTest {
         assertEquals(0x1001, rows[3].end);
         assertEquals(0x1004, rows[6].start);
         assertNull(rows[7]);
-    }
-
-    @Test
-    public void everyAddressCanBeShifted() {
-        final String ir = "  block 0 [0xd0000000..0xd0000004)\n   0xd0000002:\n    return\n";
-        final SourceMap shifted = SourceMap.ofIr(ir, 0x300000);
-        assertEquals("{1, 2}", shifted.linesFor(0xd0300002L).lines.toString());
-        assertFalse(shifted.linesFor(0xd0300000L).exact);
-        assertTrue(shifted.linesFor(0xd0000002L).lines.isEmpty());
-        assertEquals("{5}", SourceMap.parse(ANCHORS, 0x100).linesFor(0x1104).lines.toString());
-        assertEquals(0x1100, SourceMap.parse(ANCHORS, 0x100).rowsByLine(9)[6].start);
     }
 }

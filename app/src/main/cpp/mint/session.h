@@ -22,6 +22,7 @@
 #include "mint/decompile/tail_call.h"
 #include "mint/ir/lifter.h"
 #include "mint/loader/elf_image.h"
+#include "mint/loader/dex_code.h"
 #include "mint/loader/dex_image.h"
 #include "mint/loader/zip_reader.h"
 #include "mint/detectors/detector.h"
@@ -66,9 +67,7 @@ public:
 
     /// Stable synthetic address space for Dalvik methods. It keeps the existing
     /// JNI arrays useful without pretending a DEX has ELF virtual addresses.
-    static Address dexMethodAddress(u32 index) {
-        return 0xd0000000ull + static_cast<Address>(index) * 0x00100000ull;
-    }
+    static Address dexMethodAddress(u32 index) { return dexCodeAddress(index, 0); }
     static u32 dexMethodIndex(Address address) {
         return address >= 0xd0000000ull
                    ? static_cast<u32>((address - 0xd0000000ull) / 0x00100000ull)
@@ -210,6 +209,7 @@ public:
     UserPrototype prototypeAt(Address address, bool* named = nullptr) const;
     UserPrototype effectivePrototype(UserPrototype prototype) const;
     struct ListingRow { Address address = 0; u32 size = 1; FlowKind flow = FlowKind::kNormal; Address target = kNoAddress; std::string text, comment; };
+    /// Up to 4096 rows from `start` on. A row of a DEX method is one instruction, and the rows end with the method.
     std::vector<ListingRow> programListing(Address start, size_t limit);
     /// Where a listing has to start to show up to `rows` rows before the one at `address`.
     Address listingStartBefore(Address address, size_t rows) const;
@@ -400,19 +400,12 @@ public:
     /// contents decide its length.
     std::string offsetTableText(Address base) const;
 
-    /// A C string literal for `address`, quoted and escaped, or empty when the
-    /// address does not hold one.
-    ///
-    /// Deliberately strict. Any run of bytes can be read as text, so a loose test
-    /// turns pointers and small integers into nonsense strings, which is worse than
-    /// leaving them as numbers: a wrong literal reads as recovered information.
-    /// Requires mapped, non-executable memory, a NUL terminator within a bounded
-    /// distance, and every byte printable.
-    /// `minLength` guards against reading noise as text, and belongs to the caller:
-    /// four is right when hunting for strings among arbitrary bytes, but a table
-    /// entry that already points somewhere deliberate needs no such help — "elf" and
-    /// "apk" are three characters and perfectly real.
-    std::string stringAt(Address address, size_t minLength = 4) const;
+    /// The text at `address` as a C literal, or empty when the address does not hold one: bytes, or 16-bit characters as
+    /// u"...". See ImageText for what counts as a text.
+    std::string stringAt(Address address) const;
+
+    /// False for code and for the tables of the file, which hold no text.
+    bool canHoldText(Address address) const;
 
     /// The whole program's call graph, in the same line-oriented shape:
     /// `index entry callee...`, where `index` and each `callee` are positions in
@@ -592,6 +585,8 @@ private:
     std::map<RenderKey, RenderedText> renderedCfg_;
     std::map<RenderKey, RenderedReport> renderedReports_;
     std::map<std::string, bool> analysisOverrides_;
+    std::vector<ListingRow> dexListing(Address start, size_t limit) const;
+    std::string nameOfDexMethod(Address address) const;
     std::string renderIr(Address address);
     std::string renderCfg(Address address);
     DecompileReport renderReport(Address address);

@@ -454,6 +454,12 @@ It is the fastest way to the right place. Look here for a message that the
 program shows, for example “Connection failed”, then for the function that uses
 it, and you are at the code for the network.
 
+**How to read it**
+
+A text stands in quotation marks, as in C, and \n inside is the start of a new
+line. A u in front of the marks says that every character takes two bytes.
+Programs for Windows keep their texts like that.
+
 **What you can do**
 
 1. Type a part of the text into the field at the bottom to shorten the list.
@@ -468,8 +474,9 @@ current function. A text that is missing here can still exist, because a program
 can decode it at run time.
 
 ```text
-Hello, world    00002000
-invalid input   00002020
+"Hello, world"      00002000
+"invalid input\n"   00002020
+u"Open file"        00002040
 ```
 
 Each entry shows a text and the address where its bytes start.

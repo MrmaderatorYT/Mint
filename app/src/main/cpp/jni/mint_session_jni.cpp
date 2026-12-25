@@ -22,15 +22,8 @@
 #include "mint/plugin/architecture_bridge.h"
 
 using mint::Address;
-using mint::DexMethod;
-using mint::i8;
-using mint::i16;
-using mint::i32;
-using mint::i64;
 using mint::kNoAddress;
 using mint::Session;
-using mint::u8;
-using mint::u16;
 using mint::u32;
 
 namespace {
@@ -52,50 +45,6 @@ enum FunctionFlags : jint {
     kFlagHasIndirect = 1 << 1,
     kFlagUndecodable = 1 << 2,
 };
-
-std::string dexInstructionText(u16 unit, const DexMethod& method, u32 pc) {
-    const u8 op = static_cast<u8>(unit & 0xff);
-    const u8 va = static_cast<u8>((unit >> 8) & 0xff);
-    const u8 vb = static_cast<u8>((unit >> 12) & 0xf);
-    switch (op) {
-        case 0x00: return "nop";
-        case 0x01: return "move v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x0e: return "return-void";
-        case 0x0f: return "return v" + std::to_string(va);
-        case 0x12: return "const/4 v" + std::to_string(va) + ", #" + std::to_string(static_cast<i8>(unit >> 12));
-        case 0x13: return "const/16 v" + std::to_string(va);
-        case 0x14: return "const v" + std::to_string(va);
-        case 0x28: return "goto " + std::to_string(static_cast<i8>(unit >> 8));
-        case 0x29: return "goto/16";
-        case 0x2a: return "goto/32";
-        case 0x32: return "if-eq v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x33: return "if-ne v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x34: return "if-lt v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x35: return "if-ge v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x36: return "if-gt v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x37: return "if-le v" + std::to_string(va) + ", v" + std::to_string(vb);
-        case 0x38: return "if-eqz v" + std::to_string(va);
-        case 0x39: return "if-nez v" + std::to_string(va);
-        case 0x3a: return "if-ltz v" + std::to_string(va);
-        case 0x3b: return "if-gez v" + std::to_string(va);
-        case 0x3c: return "if-gtz v" + std::to_string(va);
-        case 0x3d: return "if-lez v" + std::to_string(va);
-        default: return "op_0x" + [&] { char buf[8]; snprintf(buf, sizeof(buf), "%02x", op); return std::string(buf); }();
-    }
-}
-
-Address dexBranchTarget(const DexMethod& method, u32 pc) {
-    if (pc >= method.code.size()) return kNoAddress;
-    const u16 unit = method.code[pc];
-    const u8 op = static_cast<u8>(unit & 0xff);
-    i32 delta = 0;
-    if (op == 0x28) delta = static_cast<i8>(unit >> 8);
-    else if (op == 0x29 && pc + 1 < method.code.size()) delta = static_cast<i16>(method.code[pc + 1]);
-    else if (op == 0x2a && pc + 2 < method.code.size()) delta = static_cast<i32>(method.code[pc + 1] | (static_cast<u32>(method.code[pc + 2]) << 16));
-    else if ((op >= 0x32 && op <= 0x3d) && pc + 1 < method.code.size()) delta = static_cast<i16>(method.code[pc + 1]);
-    else return kNoAddress;
-    return static_cast<Address>(static_cast<i64>(pc) + delta);
-}
 
 }  // namespace
 
@@ -270,7 +219,7 @@ Java_com_ccs_mint_core_MintSession_nativeStats(JNIEnv* env, jclass, jlong handle
 
     if (session->isDexLike()) {
         size_t instructions = 0;
-        for (const mint::DexMethod& method : session->dex().methods()) instructions += method.code.size();
+        for (const mint::DexMethod& method : session->dex().methods()) instructions += mint::dexInstructionCount(method.code);
         values.data()[0] = static_cast<jlong>(instructions);
         values.data()[1] = static_cast<jlong>(session->dex().methods().size());
         values.data()[2] = static_cast<jlong>(session->dex().methods().size());
@@ -341,7 +290,7 @@ Java_com_ccs_mint_core_MintSession_nativeFunctions(JNIEnv* env, jclass, jlong ha
             entries.data()[i] = static_cast<jlong>(Session::dexMethodAddress(static_cast<u32>(offset + i)));
             sizes.data()[i] = static_cast<jint>(method.code.size() * 2);
             blocks.data()[i] = method.code.empty() ? 0 : 1;
-            insns.data()[i] = static_cast<jint>(method.code.size());
+            insns.data()[i] = static_cast<jint>(mint::dexInstructionCount(method.code));
             flags.data()[i] = 0;
             if (outNames != nullptr) {
                 jstring name = mint::jni::toJava(env, method.classDescriptor + "->" + method.name);
@@ -416,36 +365,7 @@ Java_com_ccs_mint_core_MintSession_nativeListing(JNIEnv* env, jclass, jlong hand
     Session* session = asSession(handle);
     if (session == nullptr || limit <= 0) return 0;
 
-    if (session->isDexLike()) {
-        const u32 index = Session::dexMethodIndex(static_cast<Address>(startAddress));
-        const std::vector<mint::DexMethod>& methods = session->dex().methods();
-        if (index >= methods.size()) return 0;
-        const mint::DexMethod& method = methods[index];
-        const Address entry = Session::dexMethodAddress(index);
-        const Address requested = static_cast<Address>(startAddress);
-        const u32 first = requested > entry ? static_cast<u32>((requested - entry) / 2) : 0;
-        auto addresses = mint::jni::longArray(env, outAddress); auto sizes = mint::jni::intArray(env, outSize);
-        auto flows = mint::jni::intArray(env, outFlow); auto targets = mint::jni::longArray(env, outTarget);
-        if (!addresses.valid() || !sizes.valid() || !flows.valid() || !targets.valid()) return 0;
-        jint capacity = std::min(limit, addresses.length()); capacity = std::min(capacity, sizes.length());
-        capacity = std::min(capacity, flows.length()); capacity = std::min(capacity, targets.length());
-        if (outText != nullptr) capacity = std::min(capacity, env->GetArrayLength(outText));
-        if (outComment != nullptr) capacity = std::min(capacity, env->GetArrayLength(outComment));
-        jint written = 0;
-        for (u32 pc = first; written < capacity && pc < method.code.size(); ++pc, ++written) {
-            const Address address = entry + pc * 2ull;
-            addresses.data()[written] = static_cast<jlong>(address); sizes.data()[written] = 2;
-            const Address branch = dexBranchTarget(method, pc);
-            flows.data()[written] = branch == kNoAddress ? 0 : 1;
-            targets.data()[written] = branch == kNoAddress ? -1 : static_cast<jlong>(entry + branch * 2ull);
-            if (outText != nullptr) { jstring value = mint::jni::toJava(env, dexInstructionText(method.code[pc], method, pc)); env->SetObjectArrayElement(outText, written, value); env->DeleteLocalRef(value); }
-            if (outComment != nullptr) { jstring value = mint::jni::toJava(env, ""); env->SetObjectArrayElement(outComment, written, value); env->DeleteLocalRef(value); }
-        }
-        return written;
-    }
-
-    const mint::CodeMap& code = session->analyzer().code();
-    if (!code.finalized()) return 0;
+    if (!session->isDexLike() && !session->analyzer().code().finalized()) return 0;
 
     auto addresses = mint::jni::longArray(env, outAddress);
     auto sizes = mint::jni::intArray(env, outSize);

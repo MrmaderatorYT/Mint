@@ -244,7 +244,8 @@ Status Builder::collectClobbers() {
         callerSaved_.push_back(found->second);
         callerSavedBits_.push_back(bit < 64 ? u64{1} << bit : 0);
     }
-    if (std::any_of(input_.insns.begin(), input_.insns.end(),
+    // An instruction of Dalvik changes no other register than the one it names, and the lifter says so.
+    if (input_.arch != Arch::kDalvik && std::any_of(input_.insns.begin(), input_.insns.end(),
             [](const auto& insn) { return insn.op == MintOp::kIntrinsic; })) {
         for (u32 id = 0; id < variables_.size(); ++id) {
             if (variables_[id].space == Space::kRegister) intrinsicClobbers_.push_back(id);
@@ -302,7 +303,7 @@ void Builder::computeVariableLiveness() {
                 // dead in the epilogue, pruned placement drops the phi that merges
                 // the values the branches computed, and the function is reported as
                 // returning nothing at all.
-                for(const auto& result:abiResultRegisters(input_.arch)) {
+                for(const auto& result:abiResultRegisters(input_)) {
                     const u32 variable=variableFor(result,false);
                     if(variable!=Dominance::kUnreachable && !marked(killed,variable))mark(upwardExposed,variable);
                 }
@@ -539,7 +540,9 @@ void Builder::renameBlock(u32 block) {
             insn.dest = dest;
             define(variable, dest);
         }
-        if (insn.op == MintOp::kReturn) {
+        if (insn.op == MintOp::kReturn && input_.arch == Arch::kDalvik) {
+            if (insn.use[0] != kNoValue) { output_->returnValues.push_back({instructionIndex, insn.use[0]}); ++output_->values[insn.use[0]].uses; }
+        } else if (insn.op == MintOp::kReturn) {
             const Varnode result = resultRegister(input_.arch);
             const u32 variable =
                 result.valid() ? variableFor(result, false) : Dominance::kUnreachable;
@@ -548,10 +551,8 @@ void Builder::renameBlock(u32 block) {
                 output_->returnValues.push_back({instructionIndex, value});
                 ++output_->values[value].uses;
             }
-            for(const auto& alternative:abiResultRegisters(input_.arch)) {
+            for(const auto& alternative:abiResultRegisters(input_)) {
                 if(alternative==result)continue;
-                // 0.9 knew only the result registers r0 and r1 on ARM.
-                if(input_.form==LiftForm::kRelease09 && alternative.size==16 && (input_.arch==Arch::kArm32 || input_.arch==Arch::kThumb))continue;
                 const auto alternativeVariable=variableFor(alternative,false);
                 if(alternativeVariable==Dominance::kUnreachable)continue;
                 const auto value=currentValue(alternativeVariable,false);

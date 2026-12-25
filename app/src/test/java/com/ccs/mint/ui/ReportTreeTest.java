@@ -35,6 +35,17 @@ public final class ReportTreeTest {
         assertEquals(0x401000000000L, strings.get(1).address);
     }
 
+    /** The engine writes a text as C does, also one of 16-bit characters, and says behind a very long one how much is missing. */
+    @Test
+    public void aTextStaysAsTheEngineWritesIt() {
+        String report = "/* strings in this image */\n\n/* .rodata */\n  00004000  u\"Привіт\"\n  00004010  \"two\\nlines\" /* and 12 more characters */\n\n/* 2 of 2 */\n";
+        List<TreeNode> strings = ReportTree.strings(report);
+        assertEquals(2, strings.size());
+        assertEquals("u\"Привіт\"", strings.get(0).title);
+        assertEquals("\"two\\nlines\" /* and 12 more characters */", strings.get(1).title);
+        assertEquals(-1, ReportTree.allStrings(report));
+    }
+
     @Test
     public void aReportThatStoppedNamesHowManyStringsThereAre() {
         assertEquals(7, ReportTree.allStrings("/* 2 of 7 strings, 300 of 400 bytes shown */\n  00004000  a\n"));

@@ -98,6 +98,11 @@ and no published build of it.
 - The command line tool lists the callers and callees of a function: `xrefs ADDRESS`.
 - Windows programs with a large `SizeOfHeaders` open with a warning instead of being refused.
 - Strings on AArch64 are shown as themselves, not as another string plus a distance.
+- Strings of 16-bit characters, as Windows programs use them, are shown as `u"..."`, and strings in UTF-8 with their
+  letters. Long strings are no longer cut after 200 characters without a word. The list of strings has all of them,
+  and the command line tool prints it: `strings`, or `strings ADDRESS` for one function.
+- DEX: the listing has one row for each instruction, with the name of the called method and the text of a string.
+  Before, it had one for every two bytes. Pseudo-C knows the result of a method, its numbers, branches and `switch`.
 - The workspace has a second look, **Ghidra-style windows**, for people who know Ghidra: Listing and Decompile
   side by side with one selection, Symbol Tree with imports, exports, labels and namespaces, the menus, the
   context menus and the default keys of the CodeBrowser. **Workspace look** switches to it and back; the tabs stay

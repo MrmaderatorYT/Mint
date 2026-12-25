@@ -117,6 +117,13 @@ Varnode IrBuilder::resize(const Varnode& value, u8 size, bool signExtend) {
 
 // ----------------------------------------------------------------- IrFunction
 
+std::vector<Varnode> abiResultRegisters(const IrFunction& function) {
+    std::vector<Varnode> result = abiResultRegisters(function.arch);
+    const bool onArm = function.arch == Arch::kArm32 || function.arch == Arch::kThumb;
+    if (onArm && function.form == LiftForm::kRelease09) result.resize(2);
+    return result;
+}
+
 void separateEntryBlock(IrFunction* function, u32 entry) {
     std::vector<IrBlock>& blocks = function->blocks;
     if (entry >= blocks.size()) return;
@@ -413,6 +420,8 @@ std::vector<std::string> IrFunction::verify() const {
         }
         for (unsigned slot = 0; slot < 3; ++slot) {
             const bool wanted = slot < info.sources || (slot == 1 && insn.op == MintOp::kBranchInd && !insn.switchCases.empty());
+            // A method of Dalvik that gives nothing back has no operand at its end.
+            if (insn.op == MintOp::kReturn && arch == Arch::kDalvik && !insn.source(slot).valid()) continue;
             if (insn.source(slot).valid() != wanted) {
                 report(i, "source slot " + std::to_string(slot) +
                               (wanted ? " is missing" : " should be unused"));

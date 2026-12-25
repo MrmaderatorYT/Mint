@@ -344,6 +344,7 @@ private:
             // Whole registers only: a 64-bit arrangement was not modelled.
             const unsigned bytes = laneBytesFrom(op(0).vas) * laneCount(0);
             if (oneOf({"dup", "movi"})) return bytes != 16 || op(0).vector_index >= 0;
+            if (oneOf({"orr", "bic"}) && opCount() < 3) return true;  // With a constant.
             return (bytes != 16 && op(0).vas != AARCH64LAYOUT_INVALID) ||
                    !oneOf({"add", "sub", "mul", "bit", "bif", "and", "orr", "eor", "bic", "mov"});
         }
@@ -853,6 +854,10 @@ private:
                 return finish(b_.binary(MintOp::kOr, b_.binary(MintOp::kAnd, ones, mask),
                                         b_.binary(MintOp::kAnd, zeros, invert(mask))));
             };
+            if (b_.asRelease09() && (mnemonic == "bit" || mnemonic == "bif")) {
+                b_.emit(mnemonic == "bit" ? MintOp::kVectorBit : MintOp::kVectorBif, destination, destination, a, c);
+                return true;
+            }
             if (mnemonic == "bsl") return mix(destination, a, c);
             if (mnemonic == "bit") return mix(c, a, destination);
             if (mnemonic == "bif") return mix(c, destination, a);
@@ -1096,6 +1101,11 @@ private:
                                  ((mnemonic == "ld1" || mnemonic == "st1") && !insn_.detail->writeback && whole());
         // Interleaved, single-element and post-indexed structure accesses stay unmodelled.
         if (plainMemory) return vectorMemory(mnemonic[0] == 'l');
+        // 0.9 took the whole register, whichever element was named.
+        if (b_.asRelease09() && mnemonic == "mov" && opCount() == 2 && vectorRegister(op(1).reg).valid())
+            return writeVectorReg(op(0).reg, vectorRegister(op(1).reg));
+        if (b_.asRelease09() && mnemonic == "mul" && opCount() == 3 && op(2).vector_index >= 0)
+            return writeVectorReg(op(0).reg, b_.vector(MintOp::kVectorMul, laneBytesFrom(op(0).vas), vectorRegister(op(1).reg), vectorRegister(op(2).reg)));
         if (mnemonic == "mov" && opCount() == 2 && op(1).type == AARCH64_OP_REG && op(0).vector_index < 0 &&
             op(1).vector_index < 0 && vectorRegister(op(1).reg).valid() && laneCount(0)) {
             return writeArrangement(vectorRegister(op(1).reg), laneBytesFrom(op(0).vas) * laneCount(0));

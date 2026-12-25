@@ -57,7 +57,8 @@ distinguish the two reads the status header.
 
 Read commands: `summary`, `functions`, `listing ADDRESS`, `decompile ADDRESS`,
 `ir ADDRESS`, `cfg ADDRESS`, `refs ADDRESS`, `xrefs ADDRESS` (callers and
-callees of a function), `provenance ADDRESS`, `search QUERY`, `types`,
+callees of a function), `provenance ADDRESS`, `search QUERY`,
+`strings [ADDRESS]` (all strings, or those that a function uses), `types`,
 `types-c`, `prototypes`, `abi ADDRESS`, `locals ADDRESS`, `layouts ADDRESS`,
 `signatures`, `cxx`, `dwarf`, `source ADDRESS`, `source-map ADDRESS`, `source-text ADDRESS [CONTEXT]`,
 `source-lines FILE:LINE`, `source-roots`, `json`, `diff PATH`.

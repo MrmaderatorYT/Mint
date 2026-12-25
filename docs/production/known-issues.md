@@ -195,6 +195,64 @@ not write keeps its upper half, also with `lock` and for `cmpxchg8b`.
 
 Regressions: `floating_atomic_semantics`, `x86_instructions`, `expression_reduction`, `compiler_idioms`.
 
+**BLK-26 is fixed in the development tree, and so are BLK-59 to BLK-61 and BLK-63, which were found on the way.** The
+pseudo-C and the list of texts read a text by the same rules now.
+
+- **Bytes.** A text is ASCII or valid UTF-8, has at least four characters and ends with a zero. Letters stand in the
+  pseudo-C as they are. Characters that nobody sees, and those above U+FFFF, are written as `\u200b` or `\U0001f600`.
+- **16-bit characters.** `u"..."` needs an even address, at least four characters and a zero word at the end, in the
+  byte order of the file. Besides ASCII and signs there is only one more alphabet in it: Latin, Greek or Cyrillic.
+  Numbers that only rise or only fall are a table, unless all of them are letters, digits or spaces.
+- **Texts of one letter in a row.** `"a"` and `"b"` behind each other look like one 16-bit text. When the function also
+  uses an address two bytes away or inside, the number stays.
+- **Long texts.** A literal shows 1,000 characters. A comment behind it says how many more there are, and when it is
+  used in the code the report says `A text is longer than what is shown.` Such a format does not decide how many
+  arguments a call has.
+- **Lists.** The list of texts has texts with a line end, with other letters and with 16-bit characters: 3,395 instead
+  of 3,312 in the x86-64 `libc++` of the NDK, and 819 instead of 812 in Lua for AArch64.
+- **Java.** Whatever a file has in place of a name or a text reaches the app as characters (BLK-63).
+- **Limits.** Texts of 32-bit characters, such as `L"..."` on Linux and Android, and 16-bit texts in other alphabets,
+  such as Chinese, stay numbers. So does a text of more than 65,536 characters in the pseudo-C. A row of one-letter
+  texts is still shown as one text when the function uses only the first of them. In the list a 16-bit text can begin
+  one character too early when a short text of bytes ends right in front of it. On 32-bit x86 a text behind a computed
+  address stays a number.
+
+Regressions: `string_addresses` compares 1,011 texts in 96 images: ELF for seven instruction sets, PE32 and PE32+, with
+four levels of optimization. `native_loaders` has data that only looks like a text, and the forms of UTF-8. The JNI
+probe opens a file with broken names.
+
+**BLK-09 is fixed in the development tree, and so is BLK-62, which was found on the way.** A method of a DEX file is
+read by one table with the length and the operands of every instruction. The listing and the IR both use it.
+
+- **Results.** `return-void` has no operand in the IR, and the verifier accepts that for Dalvik. The operand of the
+  other returns is the result of the method.
+- **Model.** Moves, constants, the arithmetic of `int` and `long`, the four basic operations of `float` and `double`,
+  comparisons, branches, both kinds of `switch` and calls have a model. An instruction without one takes away only the
+  value of the register that it writes. The name of the instruction stands in the pseudo-C.
+- **Checked against another tool.** The listing of five DEX files, three of them from the Android build of Mint, has
+  the same instructions at the same places as `dexdump`: 840,839 instructions in 55,147 methods. Registers, numbers and
+  targets were compared for 542,853 of them, and none differs.
+- **Limits.** Arguments of calls are not shown, and a parameter of a method looks like a local variable. A handler of
+  exceptions is left out of the pseudo-C, and the report says so. A `switch` with more than 256 ways has no model.
+  Dalvik stays outside the scope of 1.0.
+
+Regressions: `dalvik_methods`.
+
+**BLK-64 is fixed in the development tree.** The form of 0.9 that Mint rebuilds to find old names (BLK-17) was another
+one for some instructions, so functions with one of them lost all their names. It was found by comparing small pieces
+of code with the release itself: 8,820 of single instructions and 1,460 whole functions from the C fixtures.
+
+- **Results.** 59 of the single instructions and one function gave another fingerprint; now none does. They are
+  `pause`, `cmpxchg` without `lock`, `loop`, shifts by a count in a vector register and short reads into a 32-byte
+  register on x86; `bit`, `bif`, `mov` and `mul` with one element, and `orr` and `bic` with a constant on AArch64;
+  `rrx` and writes to `d0` to `d7` or `s0` to `s15` on ARM and Thumb.
+- **Measured.** In the OpenMP library of the NDK 1,943 of 2,129 functions are recognised on x86-64, before 1,864, and
+  1,919 of 1,989 on AArch64, before 1,907. When 0.9 had named every variable in them, 620,881 names are carried over on
+  x86-64, before 558,327, and 304,649 on AArch64, before 298,772. Nothing changed in Lua and googletest.
+
+Regressions: `release09_forms` reads 3,460 of these pieces. Each place in the lifters that keeps the old form is needed
+by one of them.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -254,6 +312,12 @@ Regressions: `floating_atomic_semantics`, `x86_instructions`, `expression_reduct
 | BLK-56 | P2 · AArch64 multiplications, ISA-02 | `umsubl`, `smsubl`, `umnegl` and `smnegl` had no model, so the pseudo-C stopped with `Instruction semantics are unmodeled`. Clang writes them for `x - (uint64_t)a * b` with 32-bit factors. Found in a comparison with another decompiler. | Functions with them give the same results as their source. |
 | BLK-57 | P2 · Status of a function with an unproven call, CFG-05 / DECOMP-01 | When the search for the targets of indirect calls ran out of its budget, the whole function got the status `budget-exhausted`, and the command line tool ended with an error. The text itself was complete: only the target of a call was open. Found in the same comparison. | The status is `partial` and names the call. A branch without a proven target still ends the text. |
 | BLK-58 | P2 · Arguments of unknown callees, ABI-03 | A parameter that goes on unchanged to a callee nobody knows is not shown as an argument, because no instruction writes it for the call. Clang for AArch64 makes a call with three arguments of `return (*f)(a + 1, b + 1, c) + 1;`, and the pseudo-C shows two. It says `Indirect call signature is unknown`, but not that a register still holds a parameter. Found in the same comparison. | The call shows the argument or says that there can be more. |
+| BLK-59 | P2 · Long texts in the pseudo-C, DECOMP-01 | A text of more than 200 characters ended after 200 of them, and nothing said so. Then a call seemed to get another text, and a cut format named too few arguments. Found while fixing BLK-26. | A cut text says how many characters are missing. A format that is cut decides nothing. |
+| BLK-60 | P2 · Texts with other letters, DECOMP-01 | A text in UTF-8, such as an error message in Ukrainian, was shown as a number. The list of texts left out those with a line end or a tab, although the pseudo-C showed them. Found while fixing BLK-26. | The pseudo-C and the list show the same texts, checked with letters of two, three and four bytes. |
+| BLK-61 | P2 · Texts in comments, DECOMP-01 | The names of an enumeration and the entries of a table of texts stand in a comment. A text with `*/` in it ended that comment, and the rest of the comment became code that does not compile. Found while fixing BLK-26. | A text with `*/` stays inside of the comment. |
+| BLK-62 | P2 · Dalvik instructions, ISA-01 | The listing had a row for every 16 bits of the code, and the IR took the second unit of many instructions for one of its own. `if-ltz`, `if-gez`, `if-gtz` and `if-lez` ended no block, `const/16 v17` wrote `v1`, shifts of `int` and the arithmetic of `long` became `xor`, and every method was shown without a result. A method that ends inside of a branch made the lifter read up to four bytes behind the code; AddressSanitizer shows it for `if-eqz` as the last unit. Found while fixing BLK-09. | Every opcode has its length and its operands. The operations give the results of Java. Code that is cut is refused or ends there, checked with 20,000 random methods. |
+| BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
+| BLK-64 | P2 · Names of local variables saved by 0.9, STATE-04 | A function that holds `pause`, `cmpxchg` without `lock`, `bit` or one of a dozen other instructions was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found by comparing the form of each instruction with the release. | Every instruction in the fixture has the fingerprint that 0.9 gave it. |
 
 ## Qualification gaps
 

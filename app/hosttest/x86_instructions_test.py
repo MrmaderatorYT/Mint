@@ -62,6 +62,7 @@ class Case:
         self.wide = "64" in marks  # Needs the registers of 64-bit code.
         self.vague = "vague" in marks  # The interpreter meets bits that it does not know, although no result depends on them.
         self.open = "open" in marks  # The text says that a value is unknown.
+        self.unknown = "unknown" in marks  # The result depends on bits that nobody knows here, and nobody may claim to.
         self.rounding = "rounding" in marks  # The function sets another rounding than the text shows, and that says so.
         self.needs = set(marks) & {*FEATURES, UNTRANSLATED}
         self.inputs, self.outputs = inputs.split(), outputs.split()
@@ -162,7 +163,9 @@ def missing_features(native, directory):
     missing = set()
     for name, code in FEATURES.items():
         source = directory / f"has-{name}.c"
-        source.write_text('int main(void) { static __attribute__((aligned(16))) char at[16]; __asm__ volatile("' + code.replace("rdi", "%0") +
+        # Without the handler the system writes a report about a crash each time.
+        source.write_text('#include <signal.h>\n#include <unistd.h>\nstatic void stop(int number) { _exit(1); }\nint main(void) { signal(SIGILL, stop); '
+                          'static __attribute__((aligned(16))) char at[16]; __asm__ volatile("' + code.replace("rdi", "%0") +
                           '" : : "r"(at) : "rax", "rcx", "rdx", "rbx", "memory", "cc"); return 0; }', encoding="utf-8")
         run(*native, "-w", "-masm=intel", source, "-o", source.with_suffix(""))
         if subprocess.run([str(source.with_suffix(""))], capture_output=True, timeout=60, check=False).returncode != 0:
@@ -189,7 +192,9 @@ def recovered(tool, elf, chosen, wide, directory):
         status = re.match(r"/\* Decompilation status: ([\w-]+)", report).group(1)
         if case.rounding != ("sets another rounding of the x87" in report):
             incomplete.append(f"{case.name}: another rounding is {'not ' if case.rounding else ''}reported")
-        elif status != "complete" and not case.rounding and not (case.open and "value is undefined" in report):
+        elif case.unknown and "value is undefined" not in report:
+            incomplete.append(f"{case.name}: the text claims to know the result")
+        elif status != "complete" and not case.rounding and not ((case.open or case.unknown) and "value is undefined" in report):
             incomplete.append(f"{case.name}: {status}: {report.split(chr(10), 2)[1][:160]}")
         report = re.sub(rf"(?m)^    (uint\w+_t) {pointer};$", rf"    \1 {pointer} = (\1)0x50008000;", report)
         report = report.replace("    uint16_t in_fpcw;\n", "    uint16_t in_fpcw = 0x37f;\n")
@@ -231,7 +236,7 @@ def main():
         # Every target has its own answer to a number that does not fit an integer, and the operation has none.
         lanes = {kind: LANES.get(kind, (kind, 1))[0] for kind in WIDTHS}
         lowest = {case.name: {f"{1 << (WIDTHS[lanes[kind]] * 8 - 1):#x}" for kind in case.outputs if lanes[kind] in "wiq" and {lanes[kind] for kind in case.inputs} & set("fdt")} | {"nan"} for case in chosen}
-        undefined = {case.name: count[case.name] if case.vague or case.rounding else sum(name == case.name and bool(lowest[name] & set(values)) for name, values in expected) for case in chosen}
+        undefined = {case.name: count[case.name] if case.vague or case.unknown or case.rounding else sum(name == case.name and bool(lowest[name] & set(values)) for name, values in expected) for case in chosen}
 
         def one(wide):
             bits, found, mine = 64 if wide else 32, [], [case for case in chosen if wide or not case.wide]
@@ -250,7 +255,7 @@ def main():
                     continue
                 seen.add(name)
                 unknown = int(rest[1]) if state == "equal" else count[name]
-                if state not in ("equal", "unknown") or unknown > undefined[name]:
+                if state not in ("equal", "unknown") or unknown > undefined[name] or (by_name[name].unknown and unknown != count[name]):
                     found.append(f"x86-{bits} {name}: {state} {' '.join(rest)}")
             found += [f"x86-{bits} {name}: no answer" for name in names - seen]
             # As text.
@@ -268,7 +273,7 @@ def main():
             different = {}
             for (name, values), row in zip(wanted, answers):
                 got = results(by_name[name], row)
-                if got != values and name not in different and not by_name[name].rounding:
+                if got != values and name not in different and not by_name[name].rounding and not by_name[name].unknown:
                     different[name] = f"x86-{bits} text of {name}: {row.split()[5][:SLOT * 2 * len(by_name[name].inputs)]} gives {got}, not {values}"
             if len(answers) != len(wanted):
                 found.append(f"x86-{bits} text: {len(answers)} rows of {len(wanted)}")

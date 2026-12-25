@@ -1682,7 +1682,7 @@ public final class WorkspaceActivity extends MintActivity {
                         && !diagnostics.diagnostics.isEmpty()) {
                     pseudoDiagnostics.setText(diagnostics.status == MintSession.DecompilationStatus.PARTIAL
                             ? R.string.ws_decompile_why_partial : R.string.ws_decompile_details);
-                    pseudoDiagnostics.setOnClickListener(view -> showPseudoDiagnostics(diagnostics, 0,
+                    pseudoDiagnostics.setOnClickListener(view -> showPseudoDiagnostics(diagnostics,
                             () -> isCurrentPseudoC(active, requestGeneration, function.entry),
                             item -> openPseudoCListing(function.entry, item.address, item.instructionEnd)));
                     pseudoDiagnostics.setVisibility(View.VISIBLE);
@@ -1721,7 +1721,7 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     /** Says why the code is not complete. {@code current} is false once the result is not on the screen any more. */
-    void showPseudoDiagnostics(MintSession.DecompileView result, long shift, java.util.function.BooleanSupplier current,
+    void showPseudoDiagnostics(MintSession.DecompileView result, java.util.function.BooleanSupplier current,
                                java.util.function.Consumer<MintSession.DecompileDiagnostic> open) {
         if (!current.getAsBoolean() || pseudoDiagnosticsDialog != null) return;
 
@@ -1747,7 +1747,7 @@ public final class WorkspaceActivity extends MintActivity {
             reason.setPadding(0, margin / 2, 0, 0);
             String detail = words == null ? getString(R.string.ws_decompile_reason_stage, item.analysis, item.reason) : sentence(words.phrase(item.reason));
             reason.setText(item.address != null && item.instructionEnd == null
-                    ? getString(R.string.ws_decompile_reason_address, detail, item.address + shift) : detail);
+                    ? getString(R.string.ws_decompile_reason_address, detail, item.address) : detail);
             reasons.addView(reason);
             int action = switch (item.action) {
                 case "inspect-listing" -> R.string.ws_decompile_action_listing;
@@ -1766,7 +1766,7 @@ public final class WorkspaceActivity extends MintActivity {
             if (item.address != null && item.instructionEnd != null) {
                 MaterialButton jump = new MaterialButton(this, null,
                         com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                jump.setText(getString(R.string.ws_decompile_go_to_instruction, item.address + shift));
+                jump.setText(getString(R.string.ws_decompile_go_to_instruction, item.address));
                 jump.setOnClickListener(view -> {
                     if (current.getAsBoolean()) open.accept(item);
                 });

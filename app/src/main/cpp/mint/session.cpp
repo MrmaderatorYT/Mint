@@ -16,6 +16,7 @@
 #include "mint/ir/tail_exits.h"
 #include "mint/base/log.h"
 #include "mint/ir/lifter_dalvik.h"
+#include "mint/loader/image_text.h"
 #include "mint/ir/registers.h"
 #include "mint/obfuscation/deobfuscator.h"
 
@@ -462,7 +463,7 @@ DecompileReport Session::renderReport(Address address) {
         if (!status.ok()) return failure(status, "decompiler lifting failed", "ir");
         DecompileResult result;
         const DeobfuscationResult obfuscation = deobfuscate(&ir);
-        status = decompileIr(ir, &result);
+        status = decompileIr(ir, &result, [this](Address method) { return nameOfDexMethod(method); });
         if (!status.ok()) {
             // A boundary rejection already named its stage and the safer level that
             // is still available; keep that instead of collapsing it to "failed".
@@ -473,9 +474,9 @@ DecompileReport Session::renderReport(Address address) {
         const auto sourceBytes = result.cSource.size();
         result.report.stampScope(completenessScope("decompile"));
         result.report.note(DecompileStatus::kPartial, "Dalvik lifting models only selected instructions", address);
+        if (!ir.exceptionDiagnostic.empty()) result.report.note(DecompileStatus::kPartial, "Exception handlers are not shown", address);
         result.cSource = controlFlowComment(obfuscation.findings) + result.cSource;
         result.report.sourcePrefixBytes = result.cSource.size() - sourceBytes;
-        result.report.sourceRanges.clear(); // Dalvik uses a different listing address space.
         result.report.cSource = std::move(result.cSource);
         return std::move(result.report);
     }
@@ -570,11 +571,8 @@ DecompileReport Session::renderReport(Address address) {
     if (const auto& decided = function->cfg.decidedJumps(); !decided.empty())
         result.cSource = "/* Jumps whose condition never changes: " + decidedJumpsText(decided, 32) +
                          ". The code right before them decides that, and their other way is not followed. */\n" + result.cSource;
-    std::string userComment=program_.get(function->entry,"comment");
-    if (!userComment.empty()) {
-        size_t at=0; while ((at=userComment.find("*/",at))!=std::string::npos) {userComment.replace(at,2,"* /");at+=3;}
-        result.cSource="/* User comment: "+userComment+" */\n"+result.cSource;
-    }
+    const std::string userComment=program_.get(function->entry,"comment");
+    if (!userComment.empty()) result.cSource="/* User comment: "+insideComment(userComment)+" */\n"+result.cSource;
     result.cSource = controlFlowComment(obfuscation.findings) + result.cSource;
     if(image_.format()==ImageFormat::kPe64)result.cSource="/* PE: authoritative prototypes use explicit target ABI storage; undeclared signatures remain uncertain. Unmodeled instructions and exception semantics require listing/IR verification. */\n"+result.cSource;
     else if(image_.format()==ImageFormat::kMachO64)result.cSource="/* EXPERIMENTAL Mach-O: dyld fixups and platform exception/ABI metadata are incomplete. */\n"+result.cSource;
@@ -1616,50 +1614,29 @@ std::string Session::stringsText(Address functionAddress) {
         // real strings in noise.
         if (segment.executable() || segment.data.empty()) continue;
 
-        const u8* bytes = segment.data.data();
-        const size_t length = segment.data.size();
-        size_t i = 0;
-        while (i < length) {
-            // Walk to the end of a printable run, then decide whether it is long
-            // enough and NUL-terminated — the same two conditions stringAt applies.
-            size_t run = i;
-            while (run < length && bytes[run] >= 0x20 && bytes[run] < 0x7f) ++run;
-            const size_t runLength = run - i;
-            const bool terminated = run < length && bytes[run] == 0;
-            if (runLength >= 4 && terminated) {
-                ++total;
-                if (shown < kLimit) {
-                    // Named by section, not by segment. Program headers carry no
-                    // names, so segments come out as "seg1" — which fails to answer
-                    // the only question a strings list raises about location: is
-                    // this .rodata, or something less interesting.
-                    const Address at = segment.start + i;
-                    std::string where = "unnamed";
-                    for (const ElfSection& section : image_.sections()) {
-                        if (section.addr == 0 || section.size == 0) continue;
-                        if (at >= section.addr && at < section.addr + section.size) {
-                            where = section.name;
-                            break;
-                        }
-                    }
-                    if (where != lastSection) {
-                        out += "\n/* " + where + " */\n";
-                        lastSection = where;
-                    }
-                    std::snprintf(line, sizeof(line), "  %08llx  \"",
-                                  static_cast<unsigned long long>(at));
-                    out += line;
-                    for (size_t at = i; at < run; ++at) {
-                        const char c = static_cast<char>(bytes[at]);
-                        if (c == '"' || c == '\\') out += '\\';
-                        out += c;
-                    }
-                    out += "\"\n";
-                    ++shown;
+        forEachText(image_.memory(), segment, [&](Address at, const std::string& literal) {
+            ++total;
+            if (shown >= kLimit) return;
+            // Named by section, not by segment. Program headers carry no
+            // names, so segments come out as "seg1" — which fails to answer
+            // the only question a strings list raises about location: is
+            // this .rodata, or something less interesting.
+            std::string where = "unnamed";
+            for (const ElfSection& section : image_.sections()) {
+                if (section.addr == 0 || section.size == 0) continue;
+                if (at >= section.addr && at < section.addr + section.size) {
+                    where = section.name;
+                    break;
                 }
             }
-            i = run + 1;
-        }
+            if (where != lastSection) {
+                out += "\n/* " + where + " */\n";
+                lastSection = where;
+            }
+            std::snprintf(line, sizeof(line), "  %08llx  ", static_cast<unsigned long long>(at));
+            out += line + literal + "\n";
+            ++shown;
+        });
     }
 
     if (total == 0) return "/* strings in this image */\n\n  none found\n";
@@ -1681,56 +1658,31 @@ std::string Session::offsetTableText(Address base) const {
     for (unsigned i = 0; i < kMaxEntries; ++i) {
         i32 offset = 0;
         if (!memory.readInt(base + i * 4, &offset)) break;
-        const std::string text = stringAt(static_cast<Address>(base + offset), 1);
+        // An entry leads somewhere on purpose, so a short text counts: "elf" and "apk" are perfectly real.
+        const Address at = static_cast<Address>(base + offset);
+        const std::string text = canHoldText(at) ? byteTextAt(memory, at, 1).literal : std::string();
         if (text.empty()) break;
         std::snprintf(line, sizeof(line), "     *   %u -> ", i);
-        out += line;
-        out += text;
-        out += '\n';
+        out += line + insideComment(text) + '\n';
         ++found;
     }
     // One entry is a coincidence; a table is at least two.
     return found >= 2 ? out : std::string();
 }
 
-std::string Session::stringAt(Address address, size_t minLength) const {
-    constexpr size_t kMaxLength = 200;
-    const size_t kMinLength = minLength == 0 ? 1 : minLength;
-
-    if (address == 0) return {};
+bool Session::canHoldText(Address address) const {
     const MemoryMap& memory = image_.memory();
-    if (!memory.isMapped(address)) return {};
     // Text in an executable segment is almost always a coincidence in code bytes.
-    if (memory.isExecutable(address)) return {};
+    if (address == 0 || !memory.isMapped(address) || memory.isExecutable(address)) return false;
     // Only the loader reads the tables of the file. A number that is also an address in one stays a number.
-    for (const ContainerRegion& region : image_.metadataRegions())
-        if (address >= region.start && address < region.end) return {};
+    const std::vector<ContainerRegion>& tables = image_.metadataRegions();
+    return std::none_of(tables.begin(), tables.end(), [&](const ContainerRegion& region) { return address >= region.start && address < region.end; });
+}
 
-    std::string raw;
-    if (!memory.readCString(address, &raw, kMaxLength)) return {};
-    if (raw.size() < kMinLength) return {};
-
-    std::string out;
-    out.reserve(raw.size() + 8);
-    out += '"';
-    for (const char c : raw) {
-        const auto byte = static_cast<unsigned char>(c);
-        switch (c) {
-            case '\\': out += "\\\\"; continue;
-            case '"': out += "\\\""; continue;
-            case '\n': out += "\\n"; continue;
-            case '\r': out += "\\r"; continue;
-            case '\t': out += "\\t"; continue;
-            default: break;
-        }
-        // One unprintable byte and this was not a string. Rejecting outright rather
-        // than escaping it: \x1f in the middle of a "literal" means the guess was
-        // wrong, and printing it anyway dresses a wrong guess as a finding.
-        if (byte < 0x20 || byte >= 0x7f) return {};
-        out += c;
-    }
-    out += '"';
-    return out;
+std::string Session::stringAt(Address address) const {
+    if (!canHoldText(address)) return {};
+    std::string text = byteTextAt(image_.memory(), address).literal;
+    return text.empty() ? wideTextAt(image_.memory(), address).literal : text;
 }
 
 std::string Session::callGraphText() const {
