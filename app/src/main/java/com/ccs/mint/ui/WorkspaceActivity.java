@@ -343,11 +343,9 @@ public final class WorkspaceActivity extends MintActivity {
         configureLesson(state == null);
         screen = ghidra ? new GhidraWorkspace(this, model, highlighter, state) : createTabs();
 
-        // The filters of the windows are at their lower edges, so the keyboard must not cover them.
-        final int keyboard = ghidra ? WindowInsetsCompat.Type.ime() : 0;
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout() | keyboard);
+                    | WindowInsetsCompat.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
@@ -507,8 +505,11 @@ public final class WorkspaceActivity extends MintActivity {
 
     @Override
     public boolean dispatchTouchEvent(@NonNull MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) screen.onTouchDown(event);
-        return super.dispatchTouchEvent(event);
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) screen.onTouchDown(event);
+        final boolean handled = super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) screen.onTouchUp();
+        return handled;
     }
 
     /** What the system lists when the user asks for the keys of the app. */
@@ -1602,7 +1603,7 @@ public final class WorkspaceActivity extends MintActivity {
                         && !diagnostics.diagnostics.isEmpty()) {
                     pseudoDiagnostics.setText(diagnostics.status == MintSession.DecompilationStatus.PARTIAL
                             ? R.string.ws_decompile_why_partial : R.string.ws_decompile_details);
-                    pseudoDiagnostics.setOnClickListener(view -> showPseudoDiagnostics(diagnostics,
+                    pseudoDiagnostics.setOnClickListener(view -> showPseudoDiagnostics(diagnostics, 0,
                             () -> isCurrentPseudoC(active, requestGeneration, function.entry),
                             item -> openPseudoCListing(function.entry, item.address, item.instructionEnd)));
                     pseudoDiagnostics.setVisibility(View.VISIBLE);
@@ -1641,7 +1642,7 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     /** Says why the code is not complete. {@code current} is false once the result is not on the screen any more. */
-    void showPseudoDiagnostics(MintSession.DecompileView result, java.util.function.BooleanSupplier current,
+    void showPseudoDiagnostics(MintSession.DecompileView result, long shift, java.util.function.BooleanSupplier current,
                                java.util.function.Consumer<MintSession.DecompileDiagnostic> open) {
         if (!current.getAsBoolean() || pseudoDiagnosticsDialog != null) return;
 
@@ -1665,7 +1666,7 @@ public final class WorkspaceActivity extends MintActivity {
             reason.setPadding(0, margin / 2, 0, 0);
             String detail = getString(R.string.ws_decompile_reason_stage, item.analysis, item.reason);
             reason.setText(item.address != null && item.instructionEnd == null
-                    ? getString(R.string.ws_decompile_reason_address, detail, item.address) : detail);
+                    ? getString(R.string.ws_decompile_reason_address, detail, item.address + shift) : detail);
             reasons.addView(reason);
             int action = switch (item.action) {
                 case "inspect-listing" -> R.string.ws_decompile_action_listing;
@@ -1684,7 +1685,7 @@ public final class WorkspaceActivity extends MintActivity {
             if (item.address != null && item.instructionEnd != null) {
                 MaterialButton jump = new MaterialButton(this, null,
                         com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                jump.setText(getString(R.string.ws_decompile_go_to_instruction, item.address));
+                jump.setText(getString(R.string.ws_decompile_go_to_instruction, item.address + shift));
                 jump.setOnClickListener(view -> {
                     if (current.getAsBoolean()) open.accept(item);
                 });

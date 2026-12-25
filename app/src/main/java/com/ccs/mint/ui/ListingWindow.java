@@ -15,6 +15,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.ColorRes;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** The Listing: the whole program, read in pages as the user scrolls either way. */
 final class ListingWindow {
@@ -48,10 +50,13 @@ final class ListingWindow {
     }
 
     /** Rows in address order. {@code end} is the address after them, and {@code last} says that nothing follows. */
-    record Page(List<ListingRow> rows, long end, boolean last) {}
+    record Page(List<ListingRow> rows, long end, boolean last) {
+        /** True when there is nothing more on the side that the page was read for. */
+        boolean isEnd() { return rows.isEmpty() || rows.get(0).kind() == ListingRow.Kind.NOTE; }
+    }
 
-    /** A row and how far below the top edge it is, to find the same place again. */
-    record Anchor(long address, int offset) {}
+    /** What is at the top edge: the rows of an address, how many of them are above the edge, and how far the next one is off it. */
+    record Anchor(long address, int row, int offset) {}
 
     private static final int PAGE = 512;
     /** How many instructions above an address are read with it. */
@@ -76,14 +81,16 @@ final class ListingWindow {
     private ProgramIndex index = ProgramIndex.EMPTY;
     private long end;
     private boolean first, last, reading;
-    /** The address whose rows are being read in place of the present ones, or null. */
+    /** The address whose rows are being read in place of the present ones, or null, and what will be at the top then. */
     @Nullable private Long asked;
+    @Nullable private Anchor askedAnchor;
     /** The rows are from before an edit. */
     private boolean stale;
     /** Grows with every new list, so a page that was asked for the old one is not added. */
     private int content;
     private long here = ListingRow.NO_TARGET, rangeStart, rangeEnd;
     private int instructionBytes = 4;
+    private final ImageButton bytesButton;
     /** Null follows the width of the window. */
     @Nullable private Boolean showBytes;
     private boolean bytesShown;
@@ -99,6 +106,8 @@ final class ListingWindow {
         list.setLayoutManager(layout);
         list.setAdapter(adapter);
         list.setItemAnimator(null);
+        // Another place fills the whole window again. The rows of the former one serve for it.
+        list.getRecycledViewPool().setMaxRecycledViews(0, 64);
         list.setSaveEnabled(false);
         // The keys go to the window itself, which moves the selection.
         list.setFocusable(false);
@@ -108,6 +117,8 @@ final class ListingWindow {
         TextView sample = (TextView) LayoutInflater.from(context).inflate(R.layout.item_listing, list, false);
         sample.setTypeface(Typeface.MONOSPACE);
         columnWidth = sample.getPaint().measureText("0");
+        bytesButton = window.addAction(R.drawable.ic_bytes, R.string.window_bytes, view -> setBytes(!areBytesShown()));
+        window.setChecked(bytesButton, false);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) { more(); }
         });
@@ -122,19 +133,27 @@ final class ListingWindow {
         instructionBytes = bytes;
     }
 
-    boolean areBytesShown() {
+    private boolean areBytesShown() {
         return showBytes != null ? showBytes : columns() >= BYTES_FROM_COLUMNS;
     }
 
-    void setBytesShown(@Nullable Boolean value) {
+    /** What the user has chosen for the bytes, or null as long as the width of the window decides. */
+    @Nullable Boolean bytes() { return showBytes; }
+
+    void setBytes(@Nullable Boolean value) {
         showBytes = value;
         redraw();
     }
 
     @SuppressLint("NotifyDataSetChanged")
     private void redraw() {
-        bytesShown = areBytesShown();
+        updateBytes();
         adapter.notifyDataSetChanged();
+    }
+
+    private void updateBytes() {
+        bytesShown = areBytesShown();
+        window.setChecked(bytesButton, bytesShown);
     }
 
     private int columns() { return (int) ((list.getWidth() - 24 * list.getResources().getDisplayMetrics().density) / columnWidth); }
@@ -149,31 +168,45 @@ final class ListingWindow {
         adapter.notifyItemRangeRemoved(0, count);
     }
 
-    /** The row at the top of the window, or null for an empty list. */
+    /** The address that was marked last. */
+    long address() { return here; }
+
+    /** What is at the top of the window, or null for an empty list. */
     @Nullable
-    private Anchor anchor() {
+    Anchor anchor() {
+        if (asked != null) return askedAnchor;
         int at = layout.findFirstVisibleItemPosition();
         if (at < 0 || at >= rows.size()) return null;
         View view = layout.findViewByPosition(at);
-        return new Anchor(rows.get(at).address(), view == null ? 0 : view.getTop());
+        long address = rows.get(at).address();
+        return new Anchor(address, at - ListingRow.indexOf(rows, address), view == null ? 0 : view.getTop());
+    }
+
+    private void scrollTo(Anchor anchor) {
+        int first = ListingRow.indexOf(rows, anchor.address), at = first + anchor.row;
+        boolean same = at < rows.size() && rows.get(at).address() == anchor.address;
+        layout.scrollToPositionWithOffset(same ? at : first, anchor.offset);
     }
 
     /**
-     * Marks an address and the range that belongs to it, and brings the address on the screen.
-     * After an edit the rows are read anew, and the window stays where it was.
+     * Marks an address and the range that belongs to it, and brings the address on the screen, or with {@code wanted}
+     * the same rows as before. After an edit the rows are read anew, and the window stays where it was.
      */
-    void show(long address, long start, long end, boolean anew) {
+    void show(long address, long start, long end, boolean anew, @Nullable Anchor wanted) {
         stale |= anew;
-        Anchor kept = stale && here == address ? anchor() : null;
+        Anchor top = wanted != null ? wanted : stale && here == address ? anchor() : null;
         mark(address, start, end);
-        if (!stale && ListingRow.indexOf(rows, address) >= 0) {
+        // Its rows are on their way already.
+        if (!anew && wanted == null && asked != null && asked == address) return;
+        if (!stale && ListingRow.indexOf(rows, top == null ? address : top.address) >= 0) {
             // The user is back before the rows of the other place have come, so they must not take the place of these.
             if (asked != null) cancel();
+            if (top != null) scrollTo(top);
             // A window that has just come to the front has no size yet.
-            if (list.getHeight() == 0) list.post(() -> reveal(address));
+            else if (list.getHeight() == 0) list.post(() -> reveal(address));
             else reveal(address);
-        } else if (anew || asked == null || asked != address) {
-            load(address, kept);
+        } else {
+            load(address, top);
         }
     }
 
@@ -182,6 +215,7 @@ final class ListingWindow {
         ++content;
         reading = false;
         asked = null;
+        askedAnchor = null;
     }
 
     private void mark(long address, long start, long end) {
@@ -206,25 +240,27 @@ final class ListingWindow {
         layout.scrollToPositionWithOffset(at, list.getHeight() / 4);
     }
 
-    /** Reads the rows around an address in place of the present ones. */
+    /** Reads the rows around an address in place of the present ones, or around the ones that were at the top before. */
     private void load(long address, @Nullable Anchor anchor) {
         cancel();
         int request = content;
         reading = true;
         asked = address;
+        askedAnchor = anchor;
         ProgramIndex program = index;
-        host.read(session -> {
-            long from = session.listingStartBefore(address, ABOVE);
-            if (from == address) {
+        long around = anchor == null ? address : anchor.address;
+        host.read(session -> safely(around, () -> {
+            long from = session.listingStartBefore(around, ABOVE);
+            if (from == around) {
                 // Nothing in front, or a DEX file, whose methods are read from their start.
-                ProgramFunction function = program.functionAt(address);
-                if (function != null && Long.compareUnsigned(address - function.entry(), PAGE) < 0) from = function.entry();
+                ProgramFunction function = program.functionAt(around);
+                if (function != null && Long.compareUnsigned(around - function.entry(), PAGE) < 0) from = function.entry();
             }
             return page(session, program, from, 2, null);
-        }, page -> {
+        }), page -> {
             if (request != content) return;
-            reading = stale = false;
-            asked = null;
+            cancel();
+            stale = false;
             int before = rows.size();
             rows.clear();
             adapter.notifyItemRangeRemoved(0, before);
@@ -232,15 +268,23 @@ final class ListingWindow {
             if (rows.isEmpty()) rows.add(ListingRow.note(address, list.getContext().getString(R.string.listing_no_memory, address)));
             end = page.end;
             last = page.last;
-            first = false;
-            bytesShown = areBytesShown();
+            first = page.isEnd();
+            updateBytes();
             adapter.notifyItemRangeInserted(0, rows.size());
-            int at = anchor == null ? -1 : ListingRow.indexOf(rows, anchor.address);
-            if (at >= 0) layout.scrollToPositionWithOffset(at, anchor.offset);
+            if (anchor != null && ListingRow.indexOf(rows, anchor.address) >= 0) scrollTo(anchor);
             else layout.scrollToPositionWithOffset(nearest(address), list.getHeight() / 4);
             host.onLoaded();
             list.post(this::more);
         });
+    }
+
+    /** One side of the list ends with a note where the program could not be read. */
+    private Page safely(long at, Supplier<Page> work) {
+        try {
+            return work.get();
+        } catch (RuntimeException e) {
+            return new Page(new ArrayList<>(List.of(ListingRow.note(at, list.getContext().getString(R.string.listing_failed, e.getMessage())))), at, true);
+        }
     }
 
     /** The row of the address, or the first one after it when nothing is there. */
@@ -256,7 +300,7 @@ final class ListingWindow {
         if (!last && layout.findLastVisibleItemPosition() > rows.size() - NEAR) {
             long from = end;
             ProgramIndex program = index;
-            add(session -> page(session, program, from, 1, null), page -> {
+            add(session -> safely(from, () -> page(session, program, from, 1, null)), page -> {
                 int at = rows.size();
                 rows.addAll(page.rows);
                 end = page.end;
@@ -267,13 +311,17 @@ final class ListingWindow {
         } else if (!first && layout.findFirstVisibleItemPosition() < NEAR) {
             long to = rows.get(0).address();
             ProgramIndex program = index;
-            add(session -> {
+            add(session -> safely(to, () -> {
                 long from = session.listingStartBefore(to, PAGE);
+                // Nothing in front, or a DEX file, whose methods can be much shorter than a page.
                 ProgramFunction function = from == to ? program.previous(to) : null;
-                if (function != null) from = function.entry();
+                for (int found = 0; function != null && found < PAGE; function = program.previous(from)) {
+                    from = function.entry();
+                    found += Math.max(1, function.instructions());
+                }
                 return from == to ? new Page(List.of(), to, true) : page(session, program, from, MOST / PAGE, to);
-            }, page -> {
-                first = page.rows.isEmpty();
+            }), page -> {
+                first = page.isEnd();
                 rows.addAll(0, page.rows);
                 adapter.notifyItemRangeInserted(0, page.rows.size());
                 int extra = rows.size() - MOST;
@@ -328,15 +376,22 @@ final class ListingWindow {
         String[] text = new String[most], comment = new String[most];
         List<ListingRow> out = new ArrayList<>();
         long next = from;
-        for (int page = 0; page < pages; page++) {
+        for (int left = pages * most; left > 0; ) {
             int got = session.listing(next, most, address, size, flow, target, text, comment);
             int used = 0;
             while (used < got && (stop == null || Long.compareUnsigned(address[used], stop) < 0)) ++used;
             ListingRow.append(out, index, used, address, size, target, text, comment);
+            left -= Math.max(1, used);
             long after = used == 0 ? next : address[used - 1] + Math.max(1, size[used - 1]);
-            boolean ends = got < most || used < got || Long.compareUnsigned(after, next) <= 0;
+            if (used < got) return new Page(out, after, true);
+            if (got < most) {
+                // The program ends here, or a method of a DEX file.
+                ProgramFunction other = index.continues(used == 0 ? next : address[used - 1]);
+                if (other == null || stop != null && Long.compareUnsigned(other.entry(), stop) >= 0) return new Page(out, after, true);
+                after = other.entry();
+            }
+            if (Long.compareUnsigned(after, next) <= 0) return new Page(out, after, true);
             next = after;
-            if (ends) return new Page(out, next, true);
         }
         return new Page(out, next, false);
     }
@@ -402,6 +457,14 @@ final class ListingWindow {
             default -> { return false; }
         }
         return true;
+    }
+
+    /** Opens the menu of the selected row, as a long touch on it does. */
+    void openMenu() {
+        final int at = ListingRow.codeIndexOf(rows, here);
+        if (at < 0) return;
+        final View row = layout.findViewByPosition(at);
+        menu(rows.get(at), row == null ? list : row);
     }
 
     private void step(int by) {

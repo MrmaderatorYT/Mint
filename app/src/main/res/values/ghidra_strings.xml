@@ -56,6 +56,8 @@
     <string name="menu_help_support">Support for This File</string>
     <string name="keys_select">Move the selection in the window in use</string>
     <string name="keys_follow">Follow the selection</string>
+    <string name="keys_menu">Open the menu of the selection</string>
+    <string name="keys_window">Go to the next button or window</string>
     <!-- The names of the windows are those of Ghidra in every language. -->
     <string name="window_symbol_tree">Symbol Tree</string>
     <string name="window_program_trees">Program Trees</string>
@@ -84,6 +86,7 @@
     <string name="state_off">Off</string>
     <string name="listing_no_memory">There is no memory at 0x%1$x</string>
     <string name="listing_failed">Could not read the Listing: %1$s</string>
+    <string name="tree_filter">Filter</string>
     <string name="tree_omitted">%1$,d more</string>
     <string name="bookmarks_empty">No bookmarks yet. Long-press a row of the Listing to add one, or press Ctrl+D.</string>
     <string name="strings_empty">No strings found.</string>

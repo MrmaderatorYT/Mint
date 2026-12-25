@@ -61,6 +61,9 @@ interface WorkspaceScreen {
 
     /** True when the key was one of this look. */
     default boolean onKey(@NonNull KeyEvent event) { return false; }
+    /** Before the views get a new touch. */
     default void onTouchDown(@NonNull MotionEvent event) {}
+    /** After the views got the end of a touch. */
+    default void onTouchUp() {}
     default void listShortcuts(@NonNull List<KeyboardShortcutGroup> groups) {}
 }

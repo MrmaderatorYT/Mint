@@ -59,7 +59,14 @@ final class TreeNode {
         return this;
     }
 
-    static String hex(long address) { return String.format(Locale.US, "%08x", address); }
+    /** True when something is under the entry, or can be. */
+    boolean isFolder() { return children != null && (loads || !children.isEmpty()); }
+
+    /** With eight digits or more. A filter needs this for every entry of a large program, so it is not a format. */
+    static String hex(long address) {
+        String digits = Long.toHexString(address);
+        return digits.length() >= 8 ? digits : "00000000".substring(digits.length()) + digits;
+    }
 
     private boolean matches(String query) {
         if (key == null) key = (title + '\n' + (address == NO_ADDRESS ? "" : hex(address)) + '\n' + detail).toLowerCase(Locale.ROOT);

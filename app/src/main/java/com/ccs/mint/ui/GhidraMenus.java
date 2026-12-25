@@ -1,6 +1,11 @@
 package com.ccs.mint.ui;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -21,6 +26,7 @@ import androidx.core.view.ViewCompat;
 import com.ccs.mint.R;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -102,11 +108,11 @@ final class GhidraMenus {
         popup = new PopupMenu(activity, anchor);
         Menu menu = popup.getMenu();
         MenuCompat.setGroupDividerEnabled(menu, true);
+        boolean keyboard = activity.getResources().getConfiguration().keyboard != Configuration.KEYBOARD_NOKEYS;
         for (int group = 0; group < groups.size(); group++) for (Item item : groups.get(group)) {
-            MenuItem line = menu.add(group + 1, Menu.NONE, Menu.NONE, item.label);
+            String key = keyboard && item.action != null ? item.action.shortcut() : "";
+            MenuItem line = menu.add(group + 1, Menu.NONE, Menu.NONE, key.isEmpty() ? item.label : withKey(item.label, key));
             line.setEnabled(item.enabled);
-            // The system shows the keys only when a keyboard is connected.
-            if (item.action != null && item.action.shortcutCharacter() != 0) line.setAlphabeticShortcut(item.action.shortcutCharacter(), item.action.modifiers);
             if (item.checked != null) line.setCheckable(true).setChecked(item.checked);
             line.setOnMenuItemClickListener(chosen -> {
                 item.run.run();
@@ -116,12 +122,20 @@ final class GhidraMenus {
         popup.show();
     }
 
+    /** Android has a place for the key of a menu line, but most devices never show it. */
+    private CharSequence withKey(CharSequence label, String key) {
+        int dimmed = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOutline, Color.GRAY);
+        return new SpannableStringBuilder(label).append("    ").append(key, new ForegroundColorSpan(dimmed), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
     /** Opens a menu at a point of the screen. */
     void open(float x, float y, @NonNull List<List<Item>> groups) {
         int[] corner = new int[2];
-        ((View) point.getParent()).getLocationOnScreen(corner);
+        View root = (View) point.getParent();
+        root.getLocationOnScreen(corner);
         point.setX(x - corner[0]);
-        point.setY(y - corner[1]);
+        // The keyboard can have moved the workspace up.
+        point.setY(y - corner[1] + root.getScrollY());
         open(point, groups);
     }
 

@@ -20,6 +20,8 @@ final class ReportTree {
     private static final Pattern TOTAL = Pattern.compile("^/\\* (\\d+) of (\\d+) .*$");
     private static final Pattern INDIRECT = Pattern.compile("^/\\* (\\d+) indirect branch.*$");
     private static final String IMPORT = "  (import)", CALLEES = "/* calls ";
+    /** The engine cuts the row of a function with a long name here, and the next row follows without a new line. */
+    private static final int CUT = 191;
 
     /** The types that the engine always knows, with their sizes. */
     private static final Object[][] BUILT_IN = {{"bool", 1}, {"char", 1}, {"f32", 4}, {"f64", 8}, {"i8", 1}, {"i16", 2}, {"i32", 4}, {"i64", 8},
@@ -78,20 +80,30 @@ final class ReportTree {
         return out;
     }
 
-    /** The functions and imports that the function of the report calls. */
+    /** The functions and imports that the function of the report calls. {@code entryAt} has the whole name of a function. */
     @NonNull
-    static List<TreeNode> callees(@NonNull String report, @NonNull String parent) {
+    static List<TreeNode> callees(@NonNull String report, @NonNull String parent, @NonNull LongFunction<ProgramFunction> entryAt) {
         List<TreeNode> out = new ArrayList<>();
         boolean called = false;
-        for (String line : report.split("\n")) {
+        for (String line : rows(report)) {
             if (line.startsWith(CALLEES)) called = true;
             Matcher row = called ? ROW.matcher(line) : null;
             if (row == null || !row.matches()) continue;
             String name = row.group(2);
             long address = Long.parseUnsignedLong(row.group(1), 16);
+            ProgramFunction function = entryAt.apply(address);
             if (name.endsWith(IMPORT)) out.add(TreeNode.leaf(TreeNode.Kind.IMPORT, parent + '/' + row.group(1),
                     name.substring(0, name.length() - IMPORT.length()), row.group(1), address));
-            else out.add(call(TreeNode.Kind.CALL_OUT, parent, row.group(1), name, row.group(1), address));
+            else out.add(call(TreeNode.Kind.CALL_OUT, parent, row.group(1), function == null ? name : function.label(), row.group(1), address));
+        }
+        return out;
+    }
+
+    private static List<String> rows(String report) {
+        List<String> out = new ArrayList<>();
+        for (String line : report.split("\n")) {
+            for (; line.length() > CUT && ROW.matcher(line.substring(CUT)).matches(); line = line.substring(CUT)) out.add(line.substring(0, CUT));
+            out.add(line);
         }
         return out;
     }

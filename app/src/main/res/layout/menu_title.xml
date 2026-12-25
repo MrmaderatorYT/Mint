@@ -6,7 +6,7 @@
     android:gravity="center"
     android:maxLines="1"
     android:minWidth="44dp"
-    android:minHeight="38dp"
+    android:minHeight="42dp"
     android:paddingHorizontal="10dp"
     android:textAppearance="?attr/textAppearanceBodyMedium"
     android:textColor="?attr/colorOnSurface" />

@@ -151,7 +151,7 @@ public final class WorkspaceViewModel extends ViewModel {
     private int pane = Pane.FUNCTIONS;
     private boolean initialLaunchHandled;
     private final NavigationHistory navigationHistory = new NavigationHistory();
-    private final LocationHistory locationHistory = new LocationHistory();
+    private final LocationHistory<CodeBrowser.Place> locationHistory = new LocationHistory<>();
 
     @NonNull
     public LiveData<State> state() { return state; }
@@ -186,7 +186,7 @@ public final class WorkspaceViewModel extends ViewModel {
 
     /** The same for the look that has several windows. */
     @NonNull
-    LocationHistory locationHistory() { return locationHistory; }
+    LocationHistory<CodeBrowser.Place> locationHistory() { return locationHistory; }
 
     /** A look knows nothing of the places that were visited in the other one. */
     void clearHistory() {

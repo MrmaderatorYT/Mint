@@ -11,17 +11,21 @@ Mint is an independent program. The authors of Ghidra did not make, review or
 endorse it.
 
 Status of this page: `mixed`. The table of keys is `verified here`: a unit test
-compares it with the actions of the app. The names and keys of Ghidra come from
-the files of its `stable` branch as of 2026-12-24.
+compares it with the actions of the app. Device tests on a tablet with Android
+15 cover selecting, following, the menus, the keys and the way back. The keys
+came from the tests, not from a connected keyboard, and the layout of a phone
+was only rendered on a computer. The names and keys of Ghidra come from the
+files of its `stable` branch as of 2026-12-24.
 
 ## Choose the look
 
 - On the start screen: **Workspace look**, then **Ghidra-style windows**.
-- In an open program: **Workspace tools**, then **Workspace look**.
+- In an open program: **Workspace tools → Project & files → Workspace look**.
 - Back to the tabs: **Edit → Workspace Look…**, then **Mint tabs**.
 
 Mint remembers the choice for every program. The program stays open at the same
-address, and nothing in the project changes.
+address and nothing in the project changes; only the list of visited places
+starts anew.
 
 A tablet shows the windows side by side with the menus on top. A phone shows one
 window at a time: the tabs at the bottom switch between them, and the button in
@@ -31,19 +35,19 @@ the upper right corner opens the same menus.
 
 | In Ghidra | In the Ghidra-style windows | In the tabs |
 | --- | --- | --- |
-| Program Trees | **Program Trees** | **Workspace tools → Memory blocks** |
+| Program Trees | **Program Trees** | **Memory blocks** in Workspace tools |
 | Symbol Tree | **Symbol Tree** with Imports, Exports, Functions, Labels and Namespaces | **Functions** |
-| Data Type Manager | **Data Type Manager** | **Workspace tools → Data Type Manager** |
+| Data Type Manager | **Data Type Manager** | **Data Type Manager** in Workspace tools |
 | Listing | **Listing** | **Disasm** |
 | Decompile | **Decompile** | **Pseudo-C** |
 | Function Graph | **Function Graph** | **CFG** |
-| Function Call Graph | **Graph → Calls**, drawn in Function Graph | **CFG** of the whole program |
+| Function Call Graph | **Graph → Calls**, drawn in Function Graph | **CFG** without a selected function |
 | Function Call Trees | **Function Call Trees** | **Xrefs** |
 | Defined Strings | **Defined Strings** | **Strings** |
 | Bookmarks | **Bookmarks** | none; the listing marks them |
 | Console | **Console** | **Log** |
-| Memory Map | **Memory Map**, a dialog | **Workspace tools → Memory blocks** |
-| Script Manager | **Script Manager**, a dialog for Lua scripts | **Workspace tools → Lua script editor** |
+| Memory Map | **Memory Map**, a dialog | **Memory blocks** in Workspace tools |
+| Script Manager | **Script Manager**, a dialog for Lua scripts | **Lua script editor** in Workspace tools |
 | P-Code | **IR**, the representation of Mint | **IR** |
 | none | **Memory Writes** | **Writes** |
 
@@ -59,16 +63,22 @@ marks its statement, and the other way round.
 | --- | --- | --- |
 | Click: select a place | Touch | Arrow keys, in the window in use |
 | Double click: follow a name or an address | Double touch | Enter |
-| Right click: the menu of the place | Long touch | |
+| Right click: the menu of the place | Long touch | `Shift+F10` or the menu key |
 | Drag the line between two windows | Drag it | |
 
-A mouse works as in Ghidra. Previous and next location return to exactly the
-place where you were, in the same function.
+A mouse works as in Ghidra. Previous and next location show a place as you left
+it: the same window, the same lines on the screen and the same word.
+
+The title of the window in use has a colour. The arrow keys stay in that window,
+and `Tab` goes on to the next button or window. In a tree, `Right` opens a
+folder and `Left` closes it. From the filter below a tree, `Enter` or `Down`
+goes on to the first match, and `Escape` clears the filter.
 
 ## Keys
 
-These are the default keys of Ghidra. They need a connected keyboard and do the
-same with a Ukrainian layout.
+These are the default keys of Ghidra. They need a connected keyboard, and then
+the menus show them as well. With a Ukrainian layout the same keys work: `G` is
+the key П, `;` is Ж and `Shift+[` is Shift and Х.
 
 | Action | Menu | Key |
 | --- | --- | --- |
@@ -105,17 +115,20 @@ in that menu and in **Edit**.
 
 ## The first minutes
 
-Open `libmintdemo.so` with **Try example** on the start screen.
+A built-in lesson has a small program to try this on. Choose **Learn** on the
+start screen, open **Trace a loop** and close its guide with **Cancel**.
 
-1. Press `G` or choose **Navigation → Go To…** and enter `header_is_valid`.
-   Listing and Decompile show the function.
-2. Touch the line with `if` in Decompile. Listing selects the instruction that
-   it came from.
-3. Double-touch the target of a branch in Listing to go there. **Previous
-   Location in History** returns to the row that you left.
-4. Touch a variable in Decompile and press `L`, or touch it long and choose
-   **Rename Variable…**. The new name appears in the whole function.
-5. **Undo** takes it back.
+1. Touch the line with `if` in Decompile. Listing selects the instruction that
+   it came from, `b.ne 0x4238`.
+2. Double-touch this row in Listing. The selection follows the branch to its
+   target. **Previous Location in History**, or Back on the device, returns to
+   the row that you left.
+3. Touch `v8_x0` in Decompile and press `L`. Without a keyboard, touch it long
+   and choose **Rename Variable…**. Enter `total`: the new name appears
+   everywhere in the function.
+4. `Ctrl+Z` or **Edit → Undo** takes it back.
+5. Press `G` or choose **Navigation → Go To…**, and enter `repeat_add` or an
+   address. All windows go there.
 
 ## What works differently
 
@@ -126,6 +139,8 @@ Open `libmintdemo.so` with **Try example** on the start screen.
 - **Create Function** removes a function that you created, after a question.
 - **Edit Function Signature…** and **Choose Data Type…** take text, for example
   `uint64_t(int32_t count, void* buffer)`, `Packet*`, `u8[16]` or `cstring`.
+- The name and the type of a parameter belong to the signature, so **Rename
+  Variable…** on a parameter opens **Edit Function Signature…**.
 - **Patch Instruction…** and **Patch Bytes…** change the project only.
   **Export Program…** writes a new file with the patches. See
   [Patch limitations](patch-limitations.md).

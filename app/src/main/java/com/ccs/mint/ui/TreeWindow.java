@@ -18,6 +18,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -28,6 +29,7 @@ import com.google.android.material.color.MaterialColors;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -48,9 +50,15 @@ final class TreeWindow {
     private final EditText filter;
     private final Rows adapter = new Rows();
     private final Set<String> open = new HashSet<>();
+    /** The entries whose children are on their way. */
+    private final Set<TreeNode> asked = new HashSet<>();
     private final TouchPoint touch = new TouchPoint();
     private List<TreeNode> roots = new ArrayList<>();
     private Predicate<TreeNode> current = node -> false;
+    /** The entry of the current place that was marked last. */
+    @Nullable private String marked;
+    /** The entry that the user chose last with a key or a touch, where the keys go on from. */
+    @Nullable private String cursor;
 
     TreeWindow(@NonNull ToolWindow window, boolean filtered, @NonNull Listener listener) {
         this.window = window;
@@ -62,9 +70,11 @@ final class TreeWindow {
         list.setItemAnimator(null);
         // The windows with trees have the same view ids, so the system would mix up their positions.
         list.setSaveEnabled(false);
+        // The keys go to the window itself, which moves the cursor. A row that had them could be gone after the next edit.
+        list.setFocusable(false);
         list.addOnItemTouchListener(touch);
         list.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (right - left != oldRight - oldLeft) list.post(() -> adapter.notifyItemRangeChanged(0, adapter.rows.size(), current));
+            if (right - left != oldRight - oldLeft) list.post(adapter::redraw);
         });
         filter = window.findViewById(R.id.filter);
         filter.setVisibility(filtered ? View.VISIBLE : View.GONE);
@@ -76,11 +86,26 @@ final class TreeWindow {
                 list.scrollToPosition(0);
             }
         });
+        filter.setOnKeyListener((view, key, event) -> {
+            if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_NUMPAD_ENTER && key != KeyEvent.KEYCODE_DPAD_DOWN && key != KeyEvent.KEYCODE_ESCAPE) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) leaveFilter(key == KeyEvent.KEYCODE_ESCAPE);
+            return true;
+        });
+    }
+
+    /** Goes from the text of the filter on to the first match, or back to the whole tree. */
+    private void leaveFilter(boolean clear) {
+        if (clear) filter.setText("");
+        window.requestFocus();
+        int at = filter.length() == 0 ? cursorRow() : -1;
+        if (at < 0) do ++at; while (at < adapter.rows.size() && adapter.rows.get(at).open());
+        if (at < adapter.rows.size()) moveTo(at);
     }
 
     /** Replaces the entries. The folders that were open stay open. */
     void show(@NonNull List<TreeNode> next) {
         roots = next;
+        asked.clear();
         hideMessage();
         adapter.update();
     }
@@ -126,51 +151,104 @@ final class TreeWindow {
     /** Marks the entries of the current place, and brings the first of them on the screen. */
     void mark(@NonNull Predicate<TreeNode> next) {
         current = next;
-        adapter.notifyItemRangeChanged(0, adapter.rows.size(), current);
-        // The row that the keys are on stays under them.
-        if (filter.length() != 0 || list.hasFocus()) return;
         final int at = currentRow();
-        if (at < 0) return;
+        final String now = at < 0 ? null : adapter.rows.get(at).node().id;
+        // The user has gone on in another window, so the keys do not go on from the old entry.
+        if (!Objects.equals(now, marked) && !Objects.equals(now, cursor)) cursor = null;
+        marked = now;
+        adapter.redraw();
+        if (at < 0 || filter.length() != 0) return;
         int first = layout.findFirstCompletelyVisibleItemPosition(), last = layout.findLastCompletelyVisibleItemPosition();
         if (first < 0 || at < first || at > last) layout.scrollToPositionWithOffset(at, list.getHeight() / 3);
     }
 
-    /** The first row of the current place, or -1. */
+    /** The row of the current place, or -1. An entry can be in several folders, and then it is the one that the user chose. */
     private int currentRow() {
-        for (int at = 0; at < adapter.rows.size(); at++) if (current.test(adapter.rows.get(at).node())) return at;
-        return -1;
+        int found = -1;
+        for (int at = 0; at < adapter.rows.size(); at++) {
+            final TreeNode node = adapter.rows.get(at).node();
+            if (!current.test(node)) continue;
+            if (node.id.equals(cursor)) return at;
+            if (found < 0) found = at;
+        }
+        return found;
+    }
+
+    private int cursorRow() {
+        for (int at = 0; cursor != null && at < adapter.rows.size(); at++) if (adapter.rows.get(at).node().id.equals(cursor)) return at;
+        return currentRow();
+    }
+
+    private void moveTo(int at) {
+        final int to = Math.max(0, Math.min(adapter.rows.size() - 1, at));
+        cursor = adapter.rows.get(to).node().id;
+        adapter.redraw();
+        layout.scrollToPosition(to);
     }
 
     /**
-     * The first arrow key after a touch puts the focus on a row, next to the current one when there is one. From then
-     * on the list moves it. False for a key that means nothing here.
+     * Up and Down go from row to row. Right opens a folder and then goes to its first entry, Left goes back to the
+     * folder and closes it, and Enter does the same as a touch. False for a key that means nothing here.
      */
     boolean onKey(int key) {
-        final int by = key == KeyEvent.KEYCODE_DPAD_UP ? -1 : key == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0;
-        if (by == 0 || adapter.rows.isEmpty()) return false;
-        final int here = currentRow(), last = adapter.rows.size() - 1;
-        final int at = Math.max(0, Math.min(last, here < 0 ? layout.findFirstCompletelyVisibleItemPosition() : here + by));
-        if (!focusRow(at)) {
-            layout.scrollToPosition(at);
-            list.post(() -> focusRow(at));
+        final List<TreeNode.Row> rows = adapter.rows;
+        if (rows.isEmpty()) return false;
+        final int first = Math.max(0, layout.findFirstCompletelyVisibleItemPosition()), here = cursorRow();
+        final int page = Math.max(1, layout.findLastCompletelyVisibleItemPosition() - first);
+        final TreeNode.Row row = here < 0 ? null : rows.get(here);
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_UP -> moveTo(here < 0 ? first : here - 1);
+            case KeyEvent.KEYCODE_DPAD_DOWN -> moveTo(here < 0 ? first : here + 1);
+            case KeyEvent.KEYCODE_PAGE_UP -> moveTo(here < 0 ? first : here - page);
+            case KeyEvent.KEYCODE_PAGE_DOWN -> moveTo(here < 0 ? first : here + page);
+            case KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (row == null) break;
+                if (row.node().isFolder() && !row.open()) toggle(row.node());
+                else if (here + 1 < rows.size() && rows.get(here + 1).depth() > row.depth()) moveTo(here + 1);
+            }
+            case KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (row == null) break;
+                int parent = here - 1;
+                while (parent >= 0 && rows.get(parent).depth() >= row.depth()) --parent;
+                // With a filter every folder of a match stays open.
+                if (row.open() && filter.length() == 0) toggle(row.node());
+                else if (parent >= 0) moveTo(parent);
+            }
+            case KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> { if (row != null) choose(row.node()); }
+            default -> { return false; }
         }
         return true;
     }
 
-    private boolean focusRow(int at) {
-        final RecyclerView.ViewHolder row = list.findViewHolderForAdapterPosition(at);
-        return row != null && row.itemView.requestFocus();
+    /** Opens the menu of the entry that the keys are at, as a long touch on it does. */
+    void openMenu() {
+        final int at = cursorRow();
+        if (at < 0) return;
+        final View row = layout.findViewByPosition(at);
+        menu(adapter.rows.get(at).node(), row == null ? list : row);
+    }
+
+    /** The keys go on from an entry that the user chose, also when the filter had them before. */
+    private void take(TreeNode node) {
+        cursor = node.id;
+        if (!window.isFocused()) window.requestFocus();
+    }
+
+    /** What a touch on a row does. An entry with an address leads there, and only its arrow opens it. */
+    private void choose(TreeNode node) {
+        take(node);
+        if (node.address == TreeNode.NO_ADDRESS && node.isFolder()) toggle(node);
+        else listener.onOpen(node);
     }
 
     private void toggle(TreeNode node) {
-        if (!open.remove(node.id)) {
-            open.add(node.id);
-            if (node.loads && node.children.isEmpty()) listener.onLoad(node);
-        }
+        take(node);
+        if (!open.remove(node.id)) open.add(node.id);
         adapter.update();
     }
 
     private boolean menu(TreeNode node, View row) {
+        take(node);
         float[] at = touch.on(row);
         listener.onMenu(node, at[0], at[1]);
         return true;
@@ -207,6 +285,8 @@ final class TreeWindow {
             title = view.findViewById(R.id.tree_title);
             detail = view.findViewById(R.id.tree_detail);
             view.setForeground(ripple(view.getContext()));
+            view.setFocusable(false);
+            arrow.setFocusable(false);
         }
     }
 
@@ -223,7 +303,12 @@ final class TreeWindow {
         void update() {
             rows = TreeNode.rows(roots, open, filter.getText().toString());
             notifyDataSetChanged();
+            // A folder can be open before its entries are known, also after an edit has made all of them anew.
+            for (TreeNode.Row row : rows) if (row.open() && row.node().loads && row.node().children.isEmpty() && asked.add(row.node())) listener.onLoad(row.node());
         }
+
+        /** The entries are the same, and only their marks are not. */
+        void redraw() { notifyItemRangeChanged(0, rows.size(), current); }
 
         @NonNull
         @Override
@@ -236,33 +321,41 @@ final class TreeWindow {
             TreeNode.Row row = rows.get(position);
             TreeNode node = row.node();
             View view = holder.itemView;
-            int indent = view.getResources().getDimensionPixelSize(R.dimen.tree_indent);
-            view.setPaddingRelative(indent * row.depth(), 0, view.getPaddingEnd(), 0);
-            boolean folder = node.children != null && (node.loads || !node.children.isEmpty());
+            // All of the space in front of the icon belongs to the arrow, because the arrow alone is hard to touch.
+            int indent = view.getResources().getDimensionPixelSize(R.dimen.tree_indent) * row.depth();
+            ViewGroup.LayoutParams place = holder.arrow.getLayoutParams();
+            place.width = indent + view.getResources().getDimensionPixelSize(R.dimen.tree_arrow);
+            holder.arrow.setLayoutParams(place);
+            holder.arrow.setPaddingRelative(indent, 0, 0, 0);
+            boolean folder = node.isFolder();
             holder.arrow.setImageResource(!folder ? 0 : row.open() ? R.drawable.ic_arrow_open : R.drawable.ic_arrow_closed);
             int icon = icon(node.kind);
             holder.icon.setImageResource(icon);
             holder.icon.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
             holder.title.setText(node.title);
             holder.detail.setText(node.detail);
-            holder.detail.setVisibility(node.detail.isEmpty() || !hasRoom(holder, indent * row.depth()) ? View.GONE : View.VISIBLE);
+            holder.detail.setVisibility(node.detail.isEmpty() || !hasRoom(holder, indent) ? View.GONE : View.VISIBLE);
             boolean here = current.test(node);
-            view.setBackgroundColor(here ? MaterialColors.getColor(view, com.google.android.material.R.attr.colorSecondaryContainer, Color.LTGRAY) : Color.TRANSPARENT);
+            // As with the focus of a button, a touch needs no sign of where the keys are.
+            boolean chosen = node.id.equals(cursor) && !list.isInTouchMode();
+            view.setBackgroundColor(chosen ? MaterialColors.getColor(view, com.google.android.material.R.attr.colorPrimaryContainer, Color.LTGRAY)
+                    : here ? MaterialColors.getColor(view, com.google.android.material.R.attr.colorSecondaryContainer, Color.LTGRAY) : Color.TRANSPARENT);
             view.setSelected(here);
-            ViewCompat.setStateDescription(view, folder ? view.getContext().getString(row.open() ? R.string.help_expanded : R.string.help_collapsed) : null);
             // Only the arrow opens an entry that also leads somewhere.
             holder.arrow.setOnClickListener(folder && node.address != TreeNode.NO_ADDRESS ? arrow -> toggle(node) : null);
             holder.arrow.setClickable(folder && node.address != TreeNode.NO_ADDRESS);
-            view.setOnClickListener(clicked -> {
-                if (node.address == TreeNode.NO_ADDRESS && folder) toggle(node);
-                else listener.onOpen(node);
-            });
+            view.setOnClickListener(clicked -> choose(node));
             view.setOnLongClickListener(clicked -> menu(node, clicked));
             view.setOnContextClickListener(clicked -> menu(node, clicked));
-            // Right opens a folder and Left closes it. Otherwise these keys lead to the next window.
-            view.setOnKeyListener((focused, key, event) -> {
-                if (!folder || !event.hasNoModifiers() || key != (row.open() ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT)) return false;
-                if (event.getAction() == KeyEvent.ACTION_DOWN) toggle(node);
+            ViewCompat.setStateDescription(view, folder ? view.getContext().getString(row.open() ? R.string.help_expanded : R.string.help_collapsed) : null);
+            offer(view, AccessibilityActionCompat.ACTION_EXPAND, folder && !row.open(), node);
+            offer(view, AccessibilityActionCompat.ACTION_COLLAPSE, folder && row.open(), node);
+        }
+
+        /** A screen reader cannot tell the arrow from the rest of the row, so it gets an action for it. */
+        private void offer(View view, AccessibilityActionCompat action, boolean available, TreeNode node) {
+            ViewCompat.replaceAccessibilityAction(view, action, null, !available ? null : (row, arguments) -> {
+                toggle(node);
                 return true;
             });
         }

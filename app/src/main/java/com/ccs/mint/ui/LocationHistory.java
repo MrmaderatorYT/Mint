@@ -7,44 +7,38 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /** The places that the jumps of the user started from, for Back and Forward between several windows. */
-final class LocationHistory {
-    /** An address, the entry of the function that it was read in or -1, and the window. */
-    record Place(long address, long function, int pane) {}
+final class LocationHistory<P> {
+    private final Deque<P> back = new ArrayDeque<>();
+    private final Deque<P> forward = new ArrayDeque<>();
+    @Nullable private P kept;
 
-    private final Deque<Place> back = new ArrayDeque<>();
-    private final Deque<Place> forward = new ArrayDeque<>();
-    @Nullable private Place current;
-
-    /** The cursor moved without a jump. Back returns to it, not to where the last jump ended. */
-    void move(@NonNull Place place) { current = place; }
-
-    void push(@NonNull Place place) {
-        // Going Back renders the restored place through the same path as a jump. The
-        // current place again must stay a no-op, or the last entry recreates itself.
-        if (place.equals(current)) return;
-        if (current != null) back.push(current);
-        current = place;
+    /** A jump leads away from {@code here}, and nothing is ahead of the new place. */
+    void leave(@NonNull P here) {
+        back.push(here);
         forward.clear();
     }
 
-    @Nullable
-    Place back() {
-        if (back.isEmpty()) return current;
-        forward.push(current);
-        current = back.pop();
-        return current;
-    }
+    /** The place that the last jump started from, or null. The user leaves {@code here}, which is ahead then. */
+    @Nullable P back(@NonNull P here) { return go(back, forward, here); }
+    @Nullable P forward(@NonNull P here) { return go(forward, back, here); }
 
     @Nullable
-    Place forward() {
-        if (forward.isEmpty()) return current;
-        back.push(current);
-        current = forward.pop();
-        return current;
+    private static <P> P go(Deque<P> from, Deque<P> to, P here) {
+        if (from.isEmpty()) return null;
+        to.push(here);
+        return from.pop();
     }
 
-    @Nullable Place current() { return current; }
+    /** Remembers the place on the screen, for a screen that is made anew over the same program. */
+    void keep(@NonNull P here) { kept = here; }
+    @Nullable P kept() { return kept; }
+
     boolean canGoBack() { return !back.isEmpty(); }
     boolean canGoForward() { return !forward.isEmpty(); }
-    void clear() { back.clear(); forward.clear(); current = null; }
+
+    void clear() {
+        back.clear();
+        forward.clear();
+        kept = null;
+    }
 }

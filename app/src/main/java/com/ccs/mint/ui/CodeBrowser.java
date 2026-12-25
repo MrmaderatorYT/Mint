@@ -72,18 +72,25 @@ final class CodeBrowser {
         void showDiagnostics(@NonNull MintSession.DecompileView result, long entry);
     }
 
+    /**
+     * Where the user was and what was on the screen: the window in use and whether it had the whole program, the chosen
+     * statement, and how far every window was scrolled. A window without its position shows the address as after a jump.
+     */
+    record Place(long address, long entry, int pane, boolean whole, long start, long end, @Nullable ListingWindow.Anchor rows,
+                 @Nullable CodeWindow.Position decompile, @Nullable CodeWindow.Position ir, @Nullable GraphView.Position graph) {}
+
     /** What a window shows: the whole program or one function. */
     private record Subject(boolean program, long entry) {}
 
-    /** The text of a code window. {@code addresses} has the instruction of every IR line. */
-    private record Code(CharSequence text, @Nullable MintSession.DecompileView view, @Nullable SourceMap map,
-                        @Nullable SourceMap.Row[] rows, @Nullable long[] addresses) {}
+    /** The text of a code window, and the instructions of its lines when it shows one function. */
+    private record Code(CharSequence text, @Nullable MintSession.DecompileView view, @Nullable SourceMap map, @Nullable SourceMap.Row[] rows) {}
 
     private record Block(int id, long start, long end) {}
-    private record Graph(List<GraphView.Node> nodes, List<Block> blocks, int dropped) {}
+    /** {@code message} says why there are no nodes. */
+    private record Graph(List<GraphView.Node> nodes, List<Block> blocks, int dropped, @Nullable String message) {}
     private record Index(ProgramIndex index, List<TreeNode> symbols, int instructionBytes, @Nullable String failure) {}
 
-    private static final long NO_FUNCTION = -1;
+    private static final long NO_FUNCTION = ProgramIndex.NO_ENTRY;
     private static final int PAGE = 512, MOST_OPEN = 12, CHIP_WIDTH_DP = 200;
     /**
      * Largest call graph that gets drawn. Beyond this the functions with most connections are kept and the rest
@@ -100,24 +107,28 @@ final class CodeBrowser {
     /** The windows that show either the whole program or the current function. */
     private static final int[] SWITCHED = {Pane.C, Pane.IR, Pane.WRITES, Pane.GRAPH, Pane.STRINGS};
     private static final Pattern WORD = Pattern.compile("\\b[A-Za-z_][A-Za-z0-9_]*\\b"), CONSTANT = Pattern.compile("\\b0x[0-9a-fA-F]+\\b");
-    private static final String STATE_PROGRAM = "browser_program", STATE_FOLDERS = "browser_folders", STATE_FILTER = "browser_filter", STATE_OPEN = "browser_open";
+    private static final String STATE_PROGRAM = "browser_program", STATE_FOLDERS = "browser_folders_", STATE_FILTER = "browser_filter_",
+            STATE_OPEN = "browser_open", STATE_SELECT = "browser_select", STATE_BYTES = "browser_bytes";
 
     private final Activity activity;
     private final WorkspaceViewModel model;
     private final Highlighter highlighter;
     private final Host host;
-    private final LocationHistory history;
+    private final LocationHistory<Place> history;
     private final Handler main = new Handler(Looper.getMainLooper());
     final GhidraWindows windows;
 
     private final ListingWindow listing;
     private final CodeWindow decompile, ir, writes, console;
     private final TreeWindow symbols, sections, types, bookmarks, strings, calls;
+    private final TreeWindow[] trees = new TreeWindow[GhidraWindows.COUNT];
     private final GraphView graph;
     private final MaterialButton diagnostics;
     private final ImageButton[] switches = new ImageButton[GhidraWindows.COUNT];
 
-    private final Subject[] shown = new Subject[GhidraWindows.COUNT];
+    /** What each window was asked for, and what it really has. Until the new content is there, the user can still touch the old one. */
+    private final Subject[] asked = new Subject[GhidraWindows.COUNT], shown = new Subject[GhidraWindows.COUNT];
+    private final Code[] codes = new Code[GhidraWindows.COUNT];
     private final boolean[] loading = new boolean[GhidraWindows.COUNT];
     private final boolean[] program = new boolean[GhidraWindows.COUNT];
     private final LogRing log = new LogRing();
@@ -141,8 +152,12 @@ final class CodeBrowser {
     private int codePane = Pane.DISASM;
     /** The window that was asked to show an address, and has to say what it found. Otherwise -1. */
     private int revealing = -1;
-    @Nullable private Code decompiled, lifted;
-    private long decompiledEntry = NO_FUNCTION, liftedEntry = NO_FUNCTION;
+    /** Where Back or a rotation scrolls the windows to, each of them as soon as it has its content. Another address ends that. */
+    @Nullable private ListingWindow.Anchor returningRows;
+    @Nullable private GraphView.Position returningGraph;
+    private final CodeWindow.Position[] returning = new CodeWindow.Position[GhidraWindows.COUNT];
+    /** The address that the graph marks. */
+    private long graphAddress;
     private List<Block> blocks = List.of();
     /** Every address of the graph in order, for the arrow keys. */
     private long[] graphAddresses = {};
@@ -156,7 +171,7 @@ final class CodeBrowser {
         program[Pane.STRINGS] = true;
         windows = new GhidraWindows(activity, state, new GhidraWindows.Listener() {
             @Override public void onFront(int pane, boolean again) {
-                if (again) shown[pane] = null;
+                if (again) asked[pane] = null;
                 refresh(pane);
             }
 
@@ -169,11 +184,10 @@ final class CodeBrowser {
         listing = new ListingWindow(windows.window(Pane.DISASM), highlighter, new ListingWindow.Host() {
             @Override public void read(@NonNull Function<MintSession, ListingWindow.Page> work, @NonNull Consumer<ListingWindow.Page> show) { readListing(work, show); }
             @Override public void onLoaded() { updateStatus(); }
-            @Override public void onRow(@NonNull ListingRow row) { move(row.address(), index.functionAt(row.address()), 0, 0, Pane.DISASM); }
+            @Override public void onRow(@NonNull ListingRow row) { move(row.address(), functionFor(row.address()), 0, 0, Pane.DISASM); }
             @Override public void onFollow(@NonNull ListingRow row) { if (row.target() != ListingRow.NO_TARGET) follow(row.target()); }
             @Override public void onMenu(@NonNull ListingRow row, float x, float y) { host.addressMenu(row.address(), row.target(), x, y); }
         });
-        listing.window.addAction(R.drawable.ic_bytes, R.string.window_bytes, view -> listing.setBytesShown(!listing.areBytesShown()));
 
         decompile = new CodeWindow(windows.window(Pane.C), R.id.text);
         ir = new CodeWindow(windows.window(Pane.IR), R.id.ir_text);
@@ -199,7 +213,7 @@ final class CodeBrowser {
         bookmarks = tree(Pane.BOOKMARKS, false);
         strings = tree(Pane.STRINGS, true);
         calls = tree(Pane.XREFS, false);
-        types = new TreeWindow(windows.window(Pane.TYPES), true, node -> {
+        types = trees[Pane.TYPES] = new TreeWindow(windows.window(Pane.TYPES), true, node -> {
             ProgramOutline.Type type = ReportTree.typeOf(node, index.outline);
             if (type != null) host.typeChosen(type);
         });
@@ -211,17 +225,22 @@ final class CodeBrowser {
         graph = windows.window(Pane.GRAPH).findViewById(R.id.graph);
         graph.setDetailed(new GraphView.OnDetailListener() {
             @Override public void onClick(@NonNull GraphView.Node node, long at) {
-                if (at == -1) return;
-                if (program[Pane.GRAPH]) goTo(at, Pane.GRAPH);
-                else {
-                    graph.mark(node.id, at);
-                    move(at, function, 0, 0, Pane.GRAPH);
+                final Subject subject = shown[Pane.GRAPH];
+                if (at == -1 || subject == null) return;
+                if (subject.program) {
+                    jump(at, functionFor(at), 0, 0, Pane.GRAPH, false, false);
+                    return;
                 }
+                move(at, index.entryAt(subject.entry), 0, 0, Pane.GRAPH);
+                // This block, because others can have the same instruction.
+                graph.mark(node.id, at);
+                graphAddress = at;
             }
 
             @Override public void onMenu(@NonNull GraphView.Node node, long at, float x, float y) {
-                if (at == -1) return;
-                if (!program[Pane.GRAPH]) onClick(node, at);
+                final Subject subject = shown[Pane.GRAPH];
+                if (at == -1 || subject == null) return;
+                if (!subject.program) onClick(node, at);
                 host.addressMenu(at, ListingRow.NO_TARGET, x, y);
             }
         });
@@ -237,7 +256,7 @@ final class CodeBrowser {
     }
 
     private TreeWindow tree(int pane, boolean filtered) {
-        return new TreeWindow(windows.window(pane), filtered, new TreeWindow.Listener() {
+        return trees[pane] = new TreeWindow(windows.window(pane), filtered, new TreeWindow.Listener() {
             @Override public void onOpen(@NonNull TreeNode node) {
                 if (node.address != TreeNode.NO_ADDRESS) goTo(node.address);
             }
@@ -253,24 +272,41 @@ final class CodeBrowser {
     // ------------------------------------------------------------------- state
 
     void save(@NonNull Bundle out) {
+        // The history stays with the program, and so does the place, which means nothing without the program.
+        if (placed) history.keep(place());
         windows.save(out);
         out.putBooleanArray(STATE_PROGRAM, program);
-        out.putStringArrayList(STATE_FOLDERS, symbols.openFolders());
-        out.putString(STATE_FILTER, symbols.filter());
+        out.putBooleanArray(STATE_SELECT, new boolean[]{decompile.isSelectable(), ir.isSelectable()});
+        if (listing.bytes() != null) out.putBoolean(STATE_BYTES, listing.bytes());
+        for (int pane = 0; pane < trees.length; pane++) {
+            if (trees[pane] == null) continue;
+            out.putStringArrayList(STATE_FOLDERS + pane, trees[pane].openFolders());
+            out.putString(STATE_FILTER + pane, trees[pane].filter());
+        }
         out.putLongArray(STATE_OPEN, placed ? open.stream().mapToLong(Long::longValue).toArray() : reopened);
     }
 
     private void restore(@Nullable Bundle state) {
         if (state == null) return;
         reopened = state.getLongArray(STATE_OPEN);
-        boolean[] whole = state.getBooleanArray(STATE_PROGRAM);
+        final boolean[] whole = state.getBooleanArray(STATE_PROGRAM), selectable = state.getBooleanArray(STATE_SELECT);
         if (whole != null) System.arraycopy(whole, 0, program, 0, Math.min(whole.length, program.length));
-        ArrayList<String> folders = state.getStringArrayList(STATE_FOLDERS);
-        if (folders != null) symbols.setOpenFolders(folders);
-        String filter = state.getString(STATE_FILTER);
-        if (filter != null) symbols.setFilter(filter);
+        if (selectable != null) {
+            setSelectable(Pane.C, selectable[0]);
+            setSelectable(Pane.IR, selectable[1]);
+        }
+        if (state.containsKey(STATE_BYTES)) listing.setBytes(state.getBoolean(STATE_BYTES));
+        for (int pane = 0; pane < trees.length; pane++) {
+            final ArrayList<String> folders = state.getStringArrayList(STATE_FOLDERS + pane);
+            final String filter = state.getString(STATE_FILTER + pane);
+            if (trees[pane] == null) continue;
+            if (folders != null) trees[pane].setOpenFolders(folders);
+            if (filter != null) trees[pane].setFilter(filter);
+        }
     }
 
+    /** True when the program has been read, so that there is an address. */
+    boolean isPlaced() { return placed; }
     long address() { return address; }
     @Nullable ProgramFunction function() { return function; }
     /** The entry of the current function, or the address itself outside of one. */
@@ -290,12 +326,18 @@ final class CodeBrowser {
     private void rememberWindow() {
         int active = windows.active();
         if (active == Pane.DISASM || active == Pane.C) codePane = active;
-        if (!placed) return;
-        model.rememberPane(active);
-        history.move(place(active));
+        if (placed) model.rememberPane(active);
     }
 
-    private LocationHistory.Place place(int pane) { return new LocationHistory.Place(address, function == null ? NO_FUNCTION : function.entry(), pane); }
+    /** The entry of the current function, or {@link #NO_FUNCTION}. */
+    private long entry() { return function == null ? NO_FUNCTION : function.entry(); }
+
+    /** The function to go to for an address: the one that starts there, or the present one when it has the address too. */
+    @Nullable
+    private ProgramFunction functionFor(long at) {
+        final ProgramFunction starting = index.entryAt(at);
+        return starting != null ? starting : index.functionAt(at, entry());
+    }
 
     // ----------------------------------------------------------------- program
 
@@ -321,6 +363,8 @@ final class CodeBrowser {
         function = null;
         address = 0;
         open.clear();
+        Arrays.fill(shown, null);
+        Arrays.fill(codes, null);
         listing.clear();
         for (CodeWindow code : new CodeWindow[]{decompile, ir, writes}) code.show("");
         for (TreeWindow tree : new TreeWindow[]{symbols, sections, types, bookmarks, strings, calls}) tree.show(List.of());
@@ -332,7 +376,7 @@ final class CodeBrowser {
 
     /** Drops what is being loaded, because the program is about to change. {@link #refresh()} loads it again. */
     void invalidate() {
-        Arrays.fill(shown, null);
+        Arrays.fill(asked, null);
         Arrays.fill(loading, false);
         diagnostics.setVisibility(View.GONE);
         host.onBusy();
@@ -343,19 +387,19 @@ final class CodeBrowser {
         invalidate();
         final MintSession active = session;
         if (active == null) return;
-        final int asked = ++indexings;
+        final int request = ++indexings;
         indexing = true;
         host.onBusy();
         model.worker().execute(() -> {
             final Index next = readIndex(active);
             main.post(() -> {
-                if (closed || active != session || asked != indexings) return;
+                if (closed || active != session || request != indexings) return;
                 indexing = false;
                 index = next.index;
                 symbolNodes = next.symbols;
                 listing.setProgram(index, next.instructionBytes);
                 log(next.failure);
-                if (placed) function = function == null ? index.functionAt(address) : containing(address, function.entry());
+                if (placed) function = index.functionAt(address, entry());
                 else start();
                 updateStatus();
                 refresh();
@@ -371,9 +415,9 @@ final class CodeBrowser {
         final List<ProgramFunction> rows = new ArrayList<>();
         ProgramOutline outline = new ProgramOutline();
         Map<Long, EntryReferences> references = Map.of();
-        String failure = null;
-        int bytes = 4;
+        String failure = null, summary = "";
         try {
+            summary = active.imageSummary();
             final int total = active.functionCount();
             long[] entry = new long[PAGE];
             int[] size = new int[PAGE], blocks = new int[PAGE], instructions = new int[PAGE], flags = new int[PAGE];
@@ -385,70 +429,68 @@ final class CodeBrowser {
             }
             outline = ProgramOutline.parse(active.outline());
             references = EntryReferences.parse(active.entryReferences());
-            if (active.imageSummary().contains("arch=x86")) bytes = 7;
         } catch (RuntimeException e) {
             failure = activity.getString(R.string.ws_functions_failed, e.getMessage());
         }
         final List<TreeNode> tree = SymbolTree.build(rows, outline, count -> activity.getString(R.string.tree_omitted, count));
-        return new Index(new ProgramIndex(rows, outline, references), tree, bytes, failure);
+        final ProgramIndex next = new ProgramIndex(rows, outline, references, summary.contains("arch=dalvik"));
+        return new Index(next, tree, summary.contains("arch=x86") ? 7 : 4, failure);
     }
 
     /** The place where the user left the program, or its entry when nobody has looked at it yet. */
     private void start() {
-        final long selected = model.selectedAddress(), kept = model.listingAddress();
-        final ProgramFunction in = selected == NO_FUNCTION ? null : containing(selected, selected);
-        address = kept != 0 ? kept : in != null ? in.entry() : selected != NO_FUNCTION ? selected : index.start();
-        function = containing(address, in == null ? NO_FUNCTION : in.entry());
-        rangeStart = rangeEnd = 0;
         placed = true;
+        final Place kept = history.kept();
+        if (kept != null) {
+            set(kept);
+        } else {
+            final long selected = model.selectedAddress(), row = model.listingAddress();
+            final ProgramFunction in = selected == NO_FUNCTION ? null : index.functionAt(selected);
+            final long at = row != 0 ? row : in != null ? in.entry() : selected != NO_FUNCTION ? selected : index.start();
+            set(at, index.functionAt(at, in == null ? NO_FUNCTION : in.entry()), 0, 0);
+        }
         if (reopened != null) for (long entry : reopened) if (index.entryAt(entry) != null) remember(index.entryAt(entry));
         reopened = null;
         if (function != null) remember(function);
-        model.rememberSelection(function == null ? NO_FUNCTION : function.entry(), address);
-        history.move(place(windows.active()));
-    }
-
-    /** The function with this entry when it holds the address, because code can belong to several. Otherwise the nearest one. */
-    @Nullable
-    private ProgramFunction containing(long at, long entry) {
-        final ProgramFunction preferred = index.entryAt(entry);
-        return preferred != null && preferred.contains(at) ? preferred : index.functionAt(at);
     }
 
     // -------------------------------------------------------------- navigation
 
     /** Moves the shared address without a jump, for a choice in the window {@code source}. */
     private void move(long next, @Nullable ProgramFunction in, long start, long end, int source) {
-        if (session == null) return;
+        if (session == null || !placed) return;
         set(next, in, start, end);
-        history.move(place(windows.active()));
-        for (int pane : ORDER) if (pane != source) refresh(pane);
+        // The window with the choice shows it already, unless the content of another function was on its way there.
+        for (int pane : ORDER) if (pane != source || !subject(pane).equals(asked[pane])) refresh(pane);
         updateChips();
         host.onPlace();
     }
 
     private void set(long next, @Nullable ProgramFunction in, long start, long end) {
         revealing = -1;
+        returningRows = null;
+        returningGraph = null;
+        Arrays.fill(returning, null);
         address = next;
         function = in;
         rangeStart = start;
         rangeEnd = end;
-        model.rememberSelection(in == null ? NO_FUNCTION : in.entry(), next);
+        model.rememberSelection(entry(), next);
         updateStatus();
     }
 
     /** Goes to an address, in the window that fits it best. Back returns from it. */
     void goTo(long target) {
-        final boolean code = index.functionAt(target) != null;
+        final ProgramFunction in = functionFor(target);
         int pane = windows.active();
-        if (pane != Pane.DISASM && !(code && (pane == Pane.C || pane == Pane.IR))) pane = code ? codePane : Pane.DISASM;
-        // With several windows on the screen the address is already in one of them.
-        if (windows.isDocked() && (windows.isShown(Pane.DISASM) || code && windows.isShown(Pane.C))) pane = windows.active();
-        goTo(target, pane);
+        // With several windows on the screen one of them shows the address anyway. Otherwise the window in use has to do it.
+        final boolean visible = windows.isDocked() && (windows.isShown(Pane.DISASM) || in != null && windows.isShown(Pane.C) && !program[Pane.C]);
+        if (!visible && pane != Pane.DISASM && !(in != null && (pane == Pane.C || pane == Pane.IR))) pane = in != null ? codePane : Pane.DISASM;
+        jump(target, in, 0, 0, pane, !visible, false);
     }
 
-    /** Goes to an address and brings a window to the front for it. */
-    void goTo(long target, int pane) { jump(target, index.functionAt(target), 0, 0, pane, false); }
+    /** Goes to an address and brings a window to the front that shows it. */
+    void goTo(long target, int pane) { jump(target, functionFor(target), 0, 0, pane, true, false); }
 
     /** Goes to what a symbol, a constant or an operand names. */
     void follow(long target) {
@@ -456,15 +498,19 @@ final class CodeBrowser {
         else goTo(target);
     }
 
-    private void jump(long target, @Nullable ProgramFunction in, long start, long end, int pane, boolean reveal) {
-        if (session == null) return;
+    /**
+     * Goes to an address, and Back returns from it. {@code single} asks the window for the function in place of the
+     * whole program, and {@code reveal} for a word about what it found.
+     */
+    private void jump(long target, @Nullable ProgramFunction in, long start, long end, int pane, boolean single, boolean reveal) {
+        if (session == null || !placed) return;
+        final boolean change = pane != windows.active() || single && program[pane];
+        // With several windows on the screen, only another address is another place.
+        if (target != address || in != function || change && !windows.isDocked()) history.leave(place());
         if (in != null) remember(in);
-        final boolean here = target == address && in == function;
+        if (single) setWhole(pane, false);
         set(target, in, start, end);
         if (reveal) revealing = pane;
-        // With several windows on the screen, only another address is another place.
-        if (here && windows.isDocked()) history.move(place(pane));
-        else history.push(place(pane));
         windows.select(pane);
         refresh();
         updateChips();
@@ -473,32 +519,53 @@ final class CodeBrowser {
 
     /** Shows an address in one window, and says there what belongs to it. */
     void showIn(long target, int pane) {
-        final ProgramFunction in = containing(target, functionOrAddress());
-        if (in == null && pane != Pane.DISASM) {
-            host.problem(activity.getString(R.string.ws_pseudo_no_function));
-            return;
-        }
-        if (program[pane]) {
-            program[pane] = false;
-            windows.window(pane).setChecked(switches[pane], false);
-        }
-        jump(target, in, 0, 0, pane, pane != Pane.DISASM);
+        final ProgramFunction in = index.functionAt(target, entry());
+        if (in == null && pane != Pane.DISASM) host.problem(activity.getString(R.string.ws_pseudo_no_function));
+        else jump(target, in, 0, 0, pane, true, pane != Pane.DISASM);
     }
 
     /** Returns to the place that the last jump started from. False when there was none. */
     boolean back() {
-        if (!history.canGoBack()) return false;
-        restore(history.back());
-        return true;
+        final Place to = placed ? history.back(place()) : null;
+        if (to != null) returnTo(to);
+        return to != null;
     }
 
-    void forward() { if (history.canGoForward()) restore(history.forward()); }
+    void forward() {
+        final Place to = placed ? history.forward(place()) : null;
+        if (to != null) returnTo(to);
+    }
 
-    private void restore(@Nullable LocationHistory.Place place) {
-        if (place == null || session == null) return;
-        set(place.address(), containing(place.address(), place.function()), 0, 0);
-        // A window that the user has closed since then stays closed when others show the address.
-        if (!windows.isDocked() || windows.isShown(place.pane())) windows.select(place.pane());
+    private Place place() {
+        final int pane = windows.active();
+        final boolean graphed = subject(Pane.GRAPH).equals(shown[Pane.GRAPH]) && graphAddress == address;
+        return new Place(address, entry(), pane, program[pane], rangeStart, rangeEnd,
+                returningRows != null ? returningRows : listing.address() == address ? listing.anchor() : null, position(Pane.C), position(Pane.IR),
+                returningGraph != null ? returningGraph : graphed ? graph.position() : null);
+    }
+
+    /** How a code window shows the present place, or null when it does not show it. */
+    @Nullable
+    private CodeWindow.Position position(int pane) {
+        final CodeWindow code = pane == Pane.C ? decompile : ir;
+        if (returning[pane] != null) return returning[pane];
+        return subject(pane).equals(shown[pane]) && (program[pane] || code.address() == address) ? code.position() : null;
+    }
+
+    private void set(Place place) {
+        set(place.address, index.functionAt(place.address, place.entry), place.start, place.end);
+        returningRows = place.rows;
+        returning[Pane.C] = place.decompile;
+        returning[Pane.IR] = place.ir;
+        returningGraph = place.graph;
+    }
+
+    /** Shows a place as the user left it. */
+    private void returnTo(Place place) {
+        set(place);
+        setWhole(place.pane, place.whole);
+        // A window that the user has closed since then stays closed, because others show the address.
+        if (windows.window(place.pane).isOpen()) windows.select(place.pane);
         refresh();
         updateChips();
         host.onPlace();
@@ -510,32 +577,49 @@ final class CodeBrowser {
     }
 
     /**
-     * Moves the selection in the window in use. False for a key that means nothing there. A list, a field or a button
+     * Moves the selection in the window in use. False for a key that means nothing there. A field, a button or a text
      * that has the focus itself keeps its keys.
      */
     boolean onKey(@NonNull KeyEvent event) {
         final int pane = windows.active(), key = event.getKeyCode();
         if (session == null || !placed || !event.hasNoModifiers() || !windows.window(pane).isFocused()) return false;
-        return switch (pane) {
+        final boolean used = trees[pane] != null ? trees[pane].onKey(key) : switch (pane) {
             case Pane.DISASM -> listing.onKey(key);
             case Pane.C -> decompile.onKey(key);
             case Pane.IR -> ir.onKey(key);
             case Pane.WRITES -> writes.onKey(key);
             case Pane.LOG -> console.onKey(key);
             case Pane.GRAPH -> stepGraph(key);
-            case Pane.FUNCTIONS -> symbols.onKey(key);
-            case Pane.SECTIONS -> sections.onKey(key);
-            case Pane.TYPES -> types.onKey(key);
-            case Pane.BOOKMARKS -> bookmarks.onKey(key);
-            case Pane.STRINGS -> strings.onKey(key);
-            case Pane.XREFS -> calls.onKey(key);
             default -> false;
         };
+        // An arrow with nothing to do here must not take the keys to another window. The Tab key does that.
+        return used || key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT;
     }
 
-    /** The code of the Decompile window while it shows one function, or null. */
+    /** Opens the menu of the place that is selected in the window in use. */
+    void openMenu() {
+        final int pane = windows.active();
+        final View window = windows.window(pane);
+        if (session == null || !placed || !window.isFocused()) return;
+        if (trees[pane] != null) trees[pane].openMenu();
+        else if (pane == Pane.DISASM) listing.openMenu();
+        else if (pane == Pane.C) decompile.openMenu();
+        else if (pane == Pane.IR) ir.openMenu();
+        else if (pane == Pane.GRAPH && !loading[pane]) {
+            final long at = program[pane] && function != null ? function.entry() : address;
+            final int[] corner = new int[2];
+            window.getLocationOnScreen(corner);
+            if (Arrays.binarySearch(graphAddresses, at) >= 0)
+                host.addressMenu(at, ListingRow.NO_TARGET, corner[0] + window.getWidth() / 2f, corner[1] + window.getHeight() / 2f);
+        }
+    }
+
+    /** The code of the Decompile window while it shows the current function, or null. */
     @Nullable
-    CodeWindow functionCode() { return function == null || program[Pane.C] || decompile.isSelectable() || decompiledEntry != function.entry() ? null : decompile; }
+    CodeWindow functionCode() {
+        final boolean current = function != null && !program[Pane.C] && subject(Pane.C).equals(shown[Pane.C]);
+        return current && !decompile.isSelectable() ? decompile : null;
+    }
 
     // ------------------------------------------------------------------- views
 
@@ -547,9 +631,14 @@ final class CodeBrowser {
 
     /** Switches a window between the whole program and the current function. */
     void setProgram(int pane, boolean whole) {
+        setWhole(pane, whole);
+        refresh(pane);
+    }
+
+    private void setWhole(int pane, boolean whole) {
+        if (switches[pane] == null) return;
         program[pane] = whole;
         windows.window(pane).setChecked(switches[pane], whole);
-        refresh(pane);
     }
 
     /** With a text that can be selected, a touch does not move the address. */
@@ -569,15 +658,16 @@ final class CodeBrowser {
     private void refresh(int pane) {
         if (session == null || !placed || !windows.isShown(pane)) return;
         final Subject wanted = subject(pane);
-        final boolean same = wanted.equals(shown[pane]);
+        final boolean same = wanted.equals(asked[pane]);
         if (same && loading[pane] && pane != Pane.DISASM) return;
         switch (pane) {
             case Pane.DISASM -> {
-                listing.show(address, rangeStart, rangeEnd, !same);
+                listing.show(address, rangeStart, rangeEnd, !same, returningRows);
+                returningRows = null;
             }
             case Pane.FUNCTIONS -> {
                 if (!same) symbols.show(symbolNodes);
-                final long entry = function == null ? NO_FUNCTION : function.entry(), at = address;
+                final long entry = entry(), at = address;
                 symbols.mark(node -> node.address == entry && node.kind == TreeNode.Kind.FUNCTION || node.address == at && node.kind == TreeNode.Kind.LABEL);
             }
             case Pane.SECTIONS -> {
@@ -609,13 +699,13 @@ final class CodeBrowser {
             default -> { }
         }
         // A load compares its own subject with this one, so an equal one must not take its place.
-        if (!same) shown[pane] = wanted;
+        if (!same) asked[pane] = wanted;
     }
 
     private Subject subject(int pane) {
         return switch (pane) {
             case Pane.C, Pane.IR, Pane.WRITES, Pane.GRAPH, Pane.STRINGS, Pane.XREFS ->
-                    program[pane] ? new Subject(true, 0) : new Subject(false, function == null ? NO_FUNCTION : function.entry());
+                    program[pane] ? new Subject(true, 0) : new Subject(false, entry());
             default -> new Subject(true, 0);
         };
     }
@@ -623,14 +713,14 @@ final class CodeBrowser {
     /** Runs the work off the screen thread. Its result is shown only when the window still wants it. */
     private <T> void load(int pane, Subject subject, Function<MintSession, T> work, Consumer<T> show) {
         final MintSession active = session;
-        shown[pane] = subject;
+        asked[pane] = subject;
         loading[pane] = true;
         host.onBusy();
         model.worker().execute(() -> {
             // The user can pass many functions while one of them is decompiled.
-            final T result = shown[pane] == subject ? work.apply(active) : null;
+            final T result = asked[pane] == subject ? work.apply(active) : null;
             main.post(() -> {
-                if (closed || active != session || shown[pane] != subject || result == null) return;
+                if (closed || active != session || asked[pane] != subject || result == null) return;
                 loading[pane] = false;
                 host.onBusy();
                 show.accept(result);
@@ -644,13 +734,7 @@ final class CodeBrowser {
         loading[Pane.DISASM] = true;
         host.onBusy();
         model.worker().execute(() -> {
-            ListingWindow.Page page;
-            try {
-                page = work.apply(active);
-            } catch (RuntimeException e) {
-                page = new ListingWindow.Page(new ArrayList<>(List.of(ListingRow.note(0, activity.getString(R.string.listing_failed, e.getMessage())))), 0, true);
-            }
-            final ListingWindow.Page result = page;
+            final ListingWindow.Page result = work.apply(active);
             main.post(() -> {
                 if (closed || active != session) return;
                 loading[Pane.DISASM] = false;
@@ -672,36 +756,28 @@ final class CodeBrowser {
         if (pane == Pane.C) diagnostics.setVisibility(View.GONE);
         if (!subject.program && subject.entry == NO_FUNCTION) {
             shown[pane] = subject;
+            codes[pane] = null;
             loading[pane] = false;
             host.onBusy();
             setSubject(pane, subject);
             code.message(activity.getString(R.string.window_no_function), R.string.window_show_program, () -> setProgram(pane, true));
             return;
         }
-        final Map<String, Long> names = index.linkable();
-        // The same function again, after an edit or a touch on its tab, stays where the user was reading.
-        final CodeWindow.Position kept = subject.equals(codeSubjects[pane]) ? code.position() : null;
+        final ProgramIndex names = index;
         load(pane, subject, active -> readCode(active, pane, subject, names), result -> {
-            codeSubjects[pane] = subject;
+            // The same text again, after an edit or a touch on its tab, stays where the user was reading.
+            final boolean kept = subject.equals(shown[pane]) && (subject.program || pane == Pane.WRITES || code.address() == address);
+            if (kept && returning[pane] == null) returning[pane] = code.position();
+            shown[pane] = subject;
+            codes[pane] = result;
             setSubject(pane, subject);
             code.show(result.text);
-            if (pane == Pane.C) {
-                decompiled = result;
-                decompiledEntry = subject.entry;
-                showDiagnosticsButton(result.view, subject.entry);
-            } else if (pane == Pane.IR) {
-                lifted = result;
-                liftedEntry = subject.entry;
-            }
-            if (kept != null) code.restore(kept);
-            if (pane != Pane.WRITES && !subject.program) markCode(pane);
+            if (pane == Pane.C) showDiagnosticsButton(result.view, subject.entry);
+            markCode(pane);
         });
     }
 
-    /** What each code window showed last, to keep its place when it is loaded again. */
-    private final Subject[] codeSubjects = new Subject[GhidraWindows.COUNT];
-
-    private Code readCode(MintSession active, int pane, Subject subject, Map<String, Long> names) {
+    private Code readCode(MintSession active, int pane, Subject subject, ProgramIndex names) {
         String body;
         MintSession.DecompileView view = null;
         try {
@@ -721,15 +797,15 @@ final class CodeBrowser {
         }
         if (body == null || body.isEmpty()) body = activity.getString(R.string.ws_no_output);
         final CharSequence coloured = highlighter.code(body);
-        if (pane == Pane.WRITES) return new Code(coloured, null, null, null, null);
-        final SpannableStringBuilder linked = link(coloured, names);
-        if (pane == Pane.IR) return new Code(linked, null, null, null, subject.program ? null : SourceMap.irAddresses(body));
-        if (view == null) return new Code(linked, null, null, null, null);
-        final SourceMap map = SourceMap.parse(view.anchors);
+        if (pane == Pane.WRITES) return new Code(coloured, null, null, null);
+        final long entry = subject.program ? NO_FUNCTION : subject.entry;
+        final SpannableStringBuilder linked = link(coloured, names, entry);
+        if (subject.program || pane == Pane.C && view == null) return new Code(linked, null, null, null);
+        final SourceMap map = pane == Pane.IR ? SourceMap.ofIr(body, names.shift(entry)) : SourceMap.parse(view.anchors, names.shift(entry));
         final String[] lines = body.split("\n", -1);
         final SourceMap.Row[] rows = map.rowsByLine(lines.length);
-        linkStatements(linked, lines, rows, subject.entry);
-        return new Code(linked, view, map, rows, null);
+        if (pane == Pane.C) linkStatements(linked, lines, rows, entry);
+        return new Code(linked, view, map, rows);
     }
 
     private String statusLine(MintSession.DecompilationStatus status, MintSession.CompletenessScope scope) {
@@ -746,21 +822,24 @@ final class CodeBrowser {
 
     /** True while the Decompile window shows this result for this function. */
     boolean isDecompiled(@NonNull MintSession.DecompileView view, long entry) {
-        return !closed && session != null && session == model.session() && decompiled != null && decompiled.view == view && decompiledEntry == entry;
+        final Code code = codes[Pane.C];
+        return !closed && session != null && session == model.session() && code != null && code.view == view && shown[Pane.C].entry == entry;
     }
 
-    /** Links the names of functions and the constants to their addresses. */
-    private SpannableStringBuilder link(CharSequence source, Map<String, Long> names) {
+    /** Links the names of functions and the constants in the code of a function, or of all of them, to their addresses. */
+    private SpannableStringBuilder link(CharSequence source, ProgramIndex names, long entry) {
         final SpannableStringBuilder out = new SpannableStringBuilder(source);
+        final Map<String, Long> functions = names.linkable();
         final Matcher words = WORD.matcher(source);
         while (words.find()) {
-            final Long target = names.get(words.group());
+            final Long target = functions.get(words.group());
             if (target != null) out.setSpan(new Link(target), words.start(), words.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         final Matcher constants = CONSTANT.matcher(source);
         while (constants.find()) {
             try {
-                out.setSpan(new Link(Long.parseUnsignedLong(constants.group().substring(2), 16)), constants.start(), constants.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                final long target = names.target(Long.parseUnsignedLong(constants.group().substring(2), 16), entry);
+                if (target != ListingRow.NO_TARGET) out.setSpan(new Link(target), constants.start(), constants.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } catch (NumberFormatException ignored) {
                 // Wider than an address.
             }
@@ -806,28 +885,28 @@ final class CodeBrowser {
     }
 
     /** Shows the instructions of a statement in the Listing. */
-    void showInstructions(long entry, long start, long end) { jump(start, index.entryAt(entry), start, end, Pane.DISASM, false); }
+    void showInstructions(long entry, long start, long end) { jump(start, index.entryAt(entry), start, end, Pane.DISASM, true, false); }
 
     private void chooseLine(int pane, int line) {
-        final Code code = pane == Pane.C ? decompiled : lifted;
-        if (code == null) return;
+        final SourceMap.Row[] rows = codes[pane] == null ? null : codes[pane].rows;
+        final SourceMap.Row row = rows == null || line >= rows.length ? null : rows[line];
+        if (row != null) move(row.start, index.entryAt(shown[pane].entry), row.start, row.end, pane);
+        // This line alone, because others can have the same instructions.
         final BitSet lines = new BitSet();
         lines.set(line);
-        (pane == Pane.C ? decompile : ir).mark(lines, false);
-        if (code.rows != null && line < code.rows.length && code.rows[line] != null) {
-            final SourceMap.Row row = code.rows[line];
-            move(row.start, index.entryAt(decompiledEntry), row.start, row.end, pane);
-        } else if (code.addresses != null && line < code.addresses.length && code.addresses[line] != -1) {
-            move(code.addresses[line], index.entryAt(liftedEntry), 0, 0, pane);
-        }
+        (pane == Pane.C ? decompile : ir).mark(lines, address, false);
     }
 
+    /** Marks the lines of the address and shows them, or the same part of the text as before when the user comes back to it. */
     private void markCode(int pane) {
-        final Code code = pane == Pane.C ? decompiled : lifted;
-        if (program[pane] || code == null || (pane == Pane.C ? code.map == null : code.addresses == null)) return;
-        final CodeWindow window = pane == Pane.C ? decompile : ir;
-        final SourceMap.Lines found = pane == Pane.C ? code.map.linesFor(address) : SourceMap.irLines(code.text.toString(), address);
-        window.mark(found.lines, true);
+        final CodeWindow window = pane == Pane.C ? decompile : pane == Pane.IR ? ir : writes;
+        final CodeWindow.Position before = returning[pane];
+        returning[pane] = null;
+        if (before != null) window.restore(before, address);
+        final SourceMap map = codes[pane] == null ? null : codes[pane].map;
+        if (map == null) return;
+        final SourceMap.Lines found = map.linesFor(address);
+        window.mark(found.lines, address, before == null);
         if (revealing != pane) return;
         revealing = -1;
         final int first = found.lines.nextSetBit(0), last = found.lines.length();
@@ -841,14 +920,10 @@ final class CodeBrowser {
     // ------------------------------------------------------------------- graph
 
     private void loadGraph(Subject subject) {
-        windows.window(Pane.GRAPH).findViewById(R.id.placeholder).setVisibility(View.GONE);
-        blocks = List.of();
-        graphAddresses = new long[0];
         if (!subject.program && subject.entry == NO_FUNCTION) {
             loading[Pane.GRAPH] = false;
             host.onBusy();
-            setSubject(Pane.GRAPH, subject);
-            graph.setNodes(new ArrayList<>());
+            showGraph(subject, new Graph(List.of(), List.of(), 0, activity.getString(R.string.window_no_function)));
             TreeWindow.placeholder(windows.window(Pane.GRAPH), activity.getString(R.string.window_no_function), R.string.window_show_calls, () -> setProgram(Pane.GRAPH, true));
             return;
         }
@@ -858,19 +933,26 @@ final class CodeBrowser {
                 return subject.program ? readCallGraph(active, names) : readFlow(active, names, subject.entry);
             } catch (RuntimeException e) {
                 final String failure = activity.getString(subject.program ? R.string.ws_calls_failed : R.string.ws_cfg_failed, e.getMessage());
-                main.post(() -> log(failure));
-                return new Graph(new ArrayList<>(), List.of(), 0);
+                return new Graph(List.of(), List.of(), 0, failure);
             }
         }, result -> {
-            setSubject(Pane.GRAPH, subject);
-            blocks = result.blocks;
-            graphAddresses = result.nodes.stream().flatMapToLong(node -> node.addresses == null ? LongStream.of(node.address) : Arrays.stream(node.addresses))
-                    .sorted().distinct().toArray();
-            graph.setNodes(result.nodes);
             if (result.dropped > 0) log(activity.getString(R.string.ws_calls_limit, CALL_GRAPH_LIMIT, result.dropped));
-            if (result.nodes.isEmpty() && subject.program) TreeWindow.placeholder(windows.window(Pane.GRAPH), activity.getString(R.string.call_graph_empty), 0, null);
-            markGraph();
+            showGraph(subject, result);
         });
+    }
+
+    private void showGraph(Subject subject, Graph result) {
+        // The same graph again, after an edit, stays where the user was reading.
+        if (returningGraph == null && subject.equals(shown[Pane.GRAPH]) && graphAddress == address) returningGraph = graph.position();
+        shown[Pane.GRAPH] = subject;
+        setSubject(Pane.GRAPH, subject);
+        blocks = result.blocks;
+        graphAddresses = result.nodes.stream().flatMapToLong(node -> node.addresses == null ? LongStream.of(node.address) : Arrays.stream(node.addresses))
+                .sorted().distinct().toArray();
+        graph.setNodes(result.nodes);
+        if (result.nodes.isEmpty()) TreeWindow.placeholder(windows.window(Pane.GRAPH), String.valueOf(result.message), 0, null);
+        else windows.window(Pane.GRAPH).findViewById(R.id.placeholder).setVisibility(View.GONE);
+        markGraph();
     }
 
     /** The blocks of a function with their instructions, as in Ghidra. A very large function shows the blocks alone. */
@@ -879,11 +961,14 @@ final class CodeBrowser {
         final List<Block> blocks = new ArrayList<>();
         final ProgramFunction function = names.entryAt(entry);
         final boolean code = function != null && function.instructions() <= GRAPH_CODE_LIMIT;
-        for (String row : active.cfg(entry).split("\\R")) {
+        final long shift = names.shift(entry);
+        final String flow = active.cfg(entry).trim();
+        for (String row : flow.split("\\R")) {
             final String[] fields = row.trim().split("\\s+");
-            if (fields.length < 3) continue;
+            // Without blocks the engine says why it has none.
+            if (fields.length < 3 || !Character.isDigit(fields[0].charAt(0))) continue;
             final int id = Integer.parseInt(fields[0]);
-            final long start = Long.parseUnsignedLong(fields[1]), end = Long.parseUnsignedLong(fields[2]);
+            final long start = Long.parseUnsignedLong(fields[1]) + shift, end = Long.parseUnsignedLong(fields[2]) + shift;
             final GraphView.Node node = new GraphView.Node(id, String.format(Locale.US, "B%d  %x-%x", id, start, end));
             node.address = start;
             for (int i = 3; i < fields.length; ++i) node.successors.add(Integer.parseInt(fields[i]));
@@ -891,7 +976,7 @@ final class CodeBrowser {
             nodes.add(node);
             blocks.add(new Block(id, start, end));
         }
-        return new Graph(nodes, blocks, 0);
+        return new Graph(nodes, blocks, 0, flow.isEmpty() ? activity.getString(R.string.ws_no_output) : flow);
     }
 
     private void describeBlock(GraphView.Node node, List<ListingRow> rows) {
@@ -914,7 +999,7 @@ final class CodeBrowser {
     private static String cut(String text, int most) { return text.length() <= most ? text : text.substring(0, most - 1) + "…"; }
 
     /** The call graph of the program: one node per function, one edge per direct call. */
-    private static Graph readCallGraph(MintSession active, ProgramIndex names) {
+    private Graph readCallGraph(MintSession active, ProgramIndex names) {
         final List<GraphView.Node> nodes = new ArrayList<>();
         final List<Block> blocks = new ArrayList<>();
         for (String row : active.callGraph().split("\\R")) {
@@ -929,7 +1014,7 @@ final class CodeBrowser {
         }
         final int dropped = cap(nodes);
         for (GraphView.Node node : nodes) blocks.add(new Block(node.id, node.address, node.address));
-        return new Graph(nodes, blocks, dropped);
+        return new Graph(nodes, blocks, dropped, activity.getString(R.string.call_graph_empty));
     }
 
     /**
@@ -959,19 +1044,25 @@ final class CodeBrowser {
     /** The arrow keys go from instruction to instruction, or from function to function in the call graph. */
     private boolean stepGraph(int key) {
         final int by = key == KeyEvent.KEYCODE_DPAD_UP ? -1 : key == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0;
-        if (by == 0) return false;
-        final int found = Arrays.binarySearch(graphAddresses, program[Pane.GRAPH] && function != null ? function.entry() : address);
+        final Subject subject = shown[Pane.GRAPH];
+        // The address belongs to another graph until that one is there.
+        if (by == 0 || loading[Pane.GRAPH] || subject == null) return false;
+        final int found = Arrays.binarySearch(graphAddresses, subject.program && function != null ? function.entry() : address);
         final int next = found >= 0 ? found + by : by > 0 ? -found - 1 : -found - 2;
         if (next < 0 || next >= graphAddresses.length) return true;
-        if (program[Pane.GRAPH]) goTo(graphAddresses[next], Pane.GRAPH);
+        final long at = graphAddresses[next];
+        if (subject.program) jump(at, functionFor(at), 0, 0, Pane.GRAPH, false, false);
         else {
-            move(graphAddresses[next], function, 0, 0, Pane.GRAPH);
+            move(at, function, 0, 0, Pane.GRAPH);
             markGraph();
         }
         return true;
     }
 
     private void markGraph() {
+        if (returningGraph != null) graph.restore(returningGraph);
+        returningGraph = null;
+        graphAddress = address;
         final long at = program[Pane.GRAPH] && function != null ? function.entry() : address;
         final List<Integer> found = new ArrayList<>();
         for (Block block : blocks) {
@@ -1029,7 +1120,7 @@ final class CodeBrowser {
             final TreeNode in = TreeNode.folder(TreeNode.Kind.FOLDER, "in/" + key, activity.getString(R.string.calls_incoming), "");
             final TreeNode out = TreeNode.folder(TreeNode.Kind.FOLDER, "out/" + key, activity.getString(R.string.calls_outgoing), "");
             callers(report, in.id, names).forEach(in::add);
-            callees(report, out.id).forEach(out::add);
+            callees(report, out.id, names).forEach(out::add);
             calls.open(in.id);
             calls.open(out.id);
             calls.show(List.of(in, out));
@@ -1037,15 +1128,15 @@ final class CodeBrowser {
     }
 
     private void loadCalls(TreeNode node) {
-        final Subject subject = shown[Pane.XREFS];
+        final Subject subject = asked[Pane.XREFS];
         final MintSession active = session;
         final ProgramIndex names = index;
         if (subject == null || active == null) return;
         model.worker().execute(() -> {
             final String report = readXrefs(active, node.address);
             main.post(() -> {
-                if (closed || active != session || shown[Pane.XREFS] != subject) return;
-                calls.loaded(node, node.kind == TreeNode.Kind.CALL_IN ? callers(report, node.id, names) : callees(report, node.id));
+                if (closed || active != session || asked[Pane.XREFS] != subject) return;
+                calls.loaded(node, node.kind == TreeNode.Kind.CALL_IN ? callers(report, node.id, names) : callees(report, node.id, names));
             });
         });
     }
@@ -1064,8 +1155,8 @@ final class CodeBrowser {
         return out;
     }
 
-    private List<TreeNode> callees(String report, String parent) {
-        final List<TreeNode> out = ReportTree.callees(report, parent);
+    private List<TreeNode> callees(String report, String parent, ProgramIndex names) {
+        final List<TreeNode> out = ReportTree.callees(report, parent, names::entryAt);
         final long unknown = ReportTree.unknownCallees(report);
         if (unknown > 0) out.add(note(parent, activity.getResources().getQuantityString(R.plurals.calls_unknown, (int) unknown, unknown)));
         if (out.isEmpty()) out.add(note(parent, activity.getString(report.startsWith("/*") || report.isEmpty() ? R.string.calls_no_callees : R.string.calls_unavailable)));

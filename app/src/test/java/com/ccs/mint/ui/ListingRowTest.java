@@ -14,7 +14,7 @@ public class ListingRowTest {
     private static List<ListingRow> page() {
         ProgramIndex index = new ProgramIndex(List.of(new ProgramFunction(0x1000, 8, 2, "main")),
                 ProgramOutline.parse("section\t1000\t16\tr-x\t.text\nlabel\t1008\ttable\nname\t100c\tcount\n"),
-                EntryReferences.parse("1000\t7\t2000 c 1f00\t8930 *"));
+                EntryReferences.parse("1000\t7\t2000 c 1f00\t8930 *"), false);
         List<ListingRow> out = new ArrayList<>();
         ListingRow.append(out, index, 4, new long[]{0x1000, 0x1004, 0x1008, 0x100c}, new int[]{4, 4, 4, 1}, new long[]{0x3000, -1, -1, -1},
                 new String[]{"94 00 08 00   main:  bl 0x3000", "c0 03 5f d6   ret", "01 00 00 00   u32 0x1", "7f   count:  db 0x7f"},

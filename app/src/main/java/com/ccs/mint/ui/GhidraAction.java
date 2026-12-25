@@ -199,9 +199,4 @@ enum GhidraAction {
             default -> String.valueOf((char) ('A' + key - KEYCODE_A));
         };
     }
-
-    /** The character of the key for a system menu, or 0 for a key without one. */
-    char shortcutCharacter() {
-        return key >= KEYCODE_A && key <= KEYCODE_Z ? (char) ('a' + key - KEYCODE_A) : key == KEYCODE_SEMICOLON ? ';' : key == KEYCODE_LEFT_BRACKET ? '[' : 0;
-    }
 }

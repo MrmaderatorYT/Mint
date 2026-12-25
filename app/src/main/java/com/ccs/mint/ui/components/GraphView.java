@@ -78,6 +78,9 @@ public final class GraphView extends View {
         void onMenu(@NonNull Node node, long address, float x, float y);
     }
 
+    /** What part of the graph is on the screen: the point in the middle of the view, and how large it is drawn. */
+    public record Position(float zoom, float x, float y) {}
+
     /** The straight part of an edge that goes past the nodes between its ends. */
     private record Lane(Node target, float x, float top, float bottom) {}
 
@@ -97,8 +100,8 @@ public final class GraphView extends View {
      */
     private static final int LAYER_ASPECT = 3;
 
-    /** In a larger graph nobody follows a single edge, and to look for a free way for each one takes too long. */
-    private static final int MOST_ROUTED = 800;
+    /** With more edges nobody follows a single one, and to look for a free way for each of them takes too long. */
+    private static final int MOST_ROUTED = 1_600;
 
     /** Wider than any row, because a row that wraps would shift the ones after it. */
     private static final int NO_WRAP = 1 << 16;
@@ -137,6 +140,9 @@ public final class GraphView extends View {
     private float lastY;
     private boolean dragging;
     private boolean fitPending;
+    /** What the next drawing shows instead of the whole graph, or null. */
+    @Nullable
+    private Position kept;
     /** The current node, or null, and the current instruction in it. */
     @Nullable
     private Node focused;
@@ -228,6 +234,7 @@ public final class GraphView extends View {
         lanes.clear();
         focused = null;
         asked = false;
+        kept = null;
         if (input != null) nodes.addAll(input);
         for (Node node : nodes) byId.put(node.id, node);
         layout();
@@ -242,6 +249,22 @@ public final class GraphView extends View {
         focused = byId.get(id);
         focusedAddress = address;
         asked = true;
+        kept = null;
+        fitPending = true;
+        invalidate();
+    }
+
+    /** Null for an empty graph, and for one that has not been drawn yet. */
+    @Nullable
+    public Position position() {
+        if (fitPending) return kept;
+        if (nodes.isEmpty()) return null;
+        return new Position(zoom, (getWidth() / 2f - panX) / zoom, (getHeight() / 2f - panY) / zoom);
+    }
+
+    /** Shows the same part of the graph as before, also when the view has another size now. */
+    public void restore(@NonNull Position position) {
+        kept = position;
         fitPending = true;
         invalidate();
     }
@@ -518,7 +541,9 @@ public final class GraphView extends View {
      * would take the graph for a straight line.
      */
     private void routeEdges() {
-        final boolean careful = nodes.size() <= MOST_ROUTED;
+        int edges = 0;
+        for (Node node : nodes) edges += node.successors.size();
+        final boolean careful = edges <= MOST_ROUTED;
         final float bend = 20 * density;
         for (Node node : nodes) {
             for (Integer targetId : node.successors) {
@@ -529,8 +554,8 @@ public final class GraphView extends View {
                     // An edge that closes a loop goes up on the right side.
                     final float low = node.y + node.height - 10 * density, high = target.y + 10 * density;
                     final float turn = Math.min(bend, Math.abs(low - high) / 2);
-                    final List<Node> between = careful ? between(node, target, high, low) : Collections.emptyList();
-                    final float x = freeLane(Math.max(node.x + node.width, target.x + target.width) + bend, 1, high, low, target, between);
+                    float x = Math.max(node.x + node.width, target.x + target.width) + bend;
+                    if (careful) x = freeLane(x, 1, high, low, target, between(node, target, high, low));
                     lanes.put(key, new Lane(target, x, Math.min(high, low) + turn, Math.max(high, low) - turn));
                 } else if (careful && target.layer > node.layer + 1) {
                     final float fromX = node.x + node.width / 2, toX = target.x + target.width / 2;
@@ -561,11 +586,15 @@ public final class GraphView extends View {
 
     /** True when the direct curve between two points touches none of the nodes. */
     private static boolean isFree(float x1, float y1, float x2, float y2, List<Node> between) {
-        for (int step = 1; step < 32; step++) {
+        // The curve never leaves the space between its ends.
+        final float left = Math.min(x1, x2), right = Math.max(x1, x2);
+        final List<Node> near = new ArrayList<>();
+        for (Node other : between) if (other.x < right && other.x + other.width > left) near.add(other);
+        for (int step = 1; step < 32 && !near.isEmpty(); step++) {
             final float t = step / 32f, u = 1 - t, middle = (y1 + y2) / 2;
             final float x = u * u * (1 + 2 * t) * x1 + t * t * (3 - 2 * t) * x2;
             final float y = u * u * u * y1 + 3 * u * t * middle + t * t * t * y2;
-            for (Node other : between) {
+            for (Node other : near) {
                 if (x > other.x && x < other.x + other.width && y > other.y && y < other.y + other.height) return false;
             }
         }
@@ -575,21 +604,11 @@ public final class GraphView extends View {
     /** The nearest x on one side where a vertical line meets neither a node nor the line to another target. */
     private float freeLane(float x, int side, float top, float bottom, Node target, List<Node> between) {
         final float clear = 10 * density, apart = 6 * density;
-        boolean moved = true;
-        while (moved) {
-            moved = false;
-            for (Node other : between) {
-                if (x <= other.x - clear || x >= other.x + other.width + clear) continue;
-                x = side < 0 ? other.x - clear : other.x + other.width + clear;
-                moved = true;
-            }
-            for (Lane lane : lanes.values()) {
-                if (lane.target == target || lane.top >= bottom || lane.bottom <= top || Math.abs(lane.x - x) >= apart) continue;
-                x = lane.x + side * apart;
-                moved = true;
-            }
-        }
-        return x;
+        final FreeLane free = new FreeLane(x, side);
+        for (Node other : between) free.take(other.x - clear, other.x + other.width + clear);
+        for (Lane lane : lanes.values())
+            if (lane.target != target && lane.top < bottom && lane.bottom > top) free.take(lane.x - apart, lane.x + apart);
+        return free.find();
     }
 
     // -------------------------------------------------------------------- paint
@@ -641,8 +660,13 @@ public final class GraphView extends View {
         if (nodes.isEmpty()) return;
         if (fitPending && getWidth() > 0 && getHeight() > 0) {
             fitToView();
+            if (kept != null) {
+                zoom = kept.zoom;
+                panX = getWidth() / 2f - kept.x * zoom;
+                panY = getHeight() / 2f - kept.y * zoom;
+                kept = null;
             // A graph that is too large to read as a whole starts at the current node.
-            if (focused != null && (asked || zoom < READABLE_ZOOM)) {
+            } else if (focused != null && (asked || zoom < READABLE_ZOOM)) {
                 final float readable = details == null ? 1f : Math.max(LABEL_ZOOM, Math.min(1f, getWidth() / (focused.width + padding)));
                 zoom = Math.max(zoom, readable);
                 centre(focused);

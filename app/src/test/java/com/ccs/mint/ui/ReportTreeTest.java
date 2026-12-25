@@ -20,6 +20,8 @@ public final class ReportTreeTest {
         return address >= 0x1000 && address < 0x1020 ? MAIN : address >= 0x2000 && address < 0x2020 ? HELPER : null;
     }
 
+    private static List<TreeNode> callees(String report, String parent) { return ReportTree.callees(report, parent, ReportTreeTest::functionAt); }
+
     @Test
     public void stringsKeepTheirAddressAndTheirSpaces() {
         List<TreeNode> strings = ReportTree.strings("/* 2 of 7 strings, 300 of 400 bytes shown */\n  00004000  Hello,  world\n  0000401000000000  /* a comment? */\n");
@@ -80,7 +82,7 @@ public final class ReportTreeTest {
 
                 /* 3 indirect branch(es) with no known target */
                 """;
-        List<TreeNode> callees = ReportTree.callees(report, "out/3000");
+        List<TreeNode> callees = callees(report, "out/3000");
         assertEquals(2, callees.size());
         assertEquals("helper", callees.get(0).title);
         assertSame(TreeNode.Kind.CALL_OUT, callees.get(0).kind);
@@ -94,13 +96,30 @@ public final class ReportTreeTest {
 
     @Test
     public void aRecursiveCallIsNotOpenedAgain() {
-        List<TreeNode> callees = ReportTree.callees("/* calls 2 */\n  00001000  main\n  00002000  helper\n", "out/00001000");
+        List<TreeNode> callees = callees("/* calls 2 */\n  00001000  main\n  00002000  helper\n", "out/00001000");
         assertEquals("main", callees.get(0).title);
         assertFalse(callees.get(0).loads);
         assertTrue(callees.get(1).loads);
         // One level deeper the same function is above as well.
-        List<TreeNode> deeper = ReportTree.callees("/* calls 1 */\n  00001000  main\n", callees.get(1).id);
+        List<TreeNode> deeper = callees("/* calls 1 */\n  00001000  main\n", callees.get(1).id);
         assertFalse(deeper.get(0).loads);
+    }
+
+    @Test
+    public void aRowThatTheEngineHasCutDoesNotSwallowTheNextOnes() {
+        String name = "_ZN" + "9component".repeat(30);
+        ProgramFunction longName = new ProgramFunction(0x3000, 4, 1, name);
+        // A row has room for 191 characters, and a cut one loses the end of its line as well.
+        String cut = ("  00003000  " + name).substring(0, 191), other = ("  00004000  " + name).substring(0, 191);
+        List<TreeNode> callees = ReportTree.callees("/* calls 4 */\n" + cut + other + "  00002000  helper\n  00005000  printf  (import)\n",
+                "out/9000", address -> address == 0x3000 ? longName : functionAt(address));
+        assertEquals(4, callees.size());
+        assertEquals(name, callees.get(0).title);
+        assertEquals(0x4000, callees.get(1).address);
+        // The index does not know this one, so the start of its name has to do.
+        assertEquals(other.substring(12), callees.get(1).title);
+        assertEquals("helper", callees.get(2).title);
+        assertEquals("printf", callees.get(3).title);
     }
 
     @Test

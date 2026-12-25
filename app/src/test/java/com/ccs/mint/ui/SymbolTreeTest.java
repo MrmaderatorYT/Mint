@@ -88,7 +88,7 @@ public class SymbolTreeTest {
 
     @Test
     public void findsFunctionsAroundAnAddress() {
-        ProgramIndex index = new ProgramIndex(FUNCTIONS, OUTLINE, Map.of());
+        ProgramIndex index = new ProgramIndex(FUNCTIONS, OUTLINE, Map.of(), false);
         assertEquals("main", index.functionAt(0x101f).label());
         assertEquals(null, index.functionAt(0x1020));
         assertEquals(0x1040, index.next(0x1000).entry());
@@ -99,12 +99,12 @@ public class SymbolTreeTest {
         assertEquals(Map.of("main", 0x1000L), index.linkable());
         assertEquals(0, ProgramIndex.EMPTY.start());
         List<ProgramFunction> methods = List.of(new ProgramFunction(0x10, 0, 0, "outside"), new ProgramFunction(0x20, 6, 3, "own"));
-        assertEquals("a method without code", 0x20, new ProgramIndex(methods, new ProgramOutline(), Map.of()).start());
+        assertEquals("a method without code", 0x20, new ProgramIndex(methods, new ProgramOutline(), Map.of(), false).start());
     }
 
     @Test
     public void findsTheLongFunctionAroundAShortOne() {
-        ProgramIndex index = new ProgramIndex(List.of(new ProgramFunction(0x10, 0x100, 9, "outer"), new ProgramFunction(0x20, 4, 1, "inner")), new ProgramOutline(), Map.of());
+        ProgramIndex index = new ProgramIndex(List.of(new ProgramFunction(0x10, 0x100, 9, "outer"), new ProgramFunction(0x20, 4, 1, "inner")), new ProgramOutline(), Map.of(), false);
         assertEquals("inner", index.functionAt(0x22).label());
         assertEquals("outer", index.functionAt(0x30).label());
     }

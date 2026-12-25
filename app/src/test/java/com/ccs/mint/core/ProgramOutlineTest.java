@@ -1,5 +1,6 @@
 package com.ccs.mint.core;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -44,6 +45,14 @@ public class ProgramOutlineTest {
         assertTrue(outline.sections.isEmpty());
         assertEquals(ProgramOutline.NO_ADDRESS, outline.entry);
         assertTrue(ProgramOutline.parse(null).exports.isEmpty());
+    }
+
+    @Test
+    public void collectsThePiecesOfAFunction() {
+        ProgramOutline outline = ProgramOutline.parse("piece\t1000\t1000\t1010\npiece\t1000\t2000\t2008\npiece\t3000\t3000\t3004\npiece\t4000\t4000\n");
+        assertEquals(2, outline.pieces.size());
+        assertArrayEquals(new long[]{0x1000, 0x1010, 0x2000, 0x2008}, outline.pieces.get(0x1000L));
+        assertArrayEquals(new long[]{0x3000, 0x3004}, outline.pieces.get(0x3000L));
     }
 
     @Test

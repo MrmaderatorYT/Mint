@@ -4,20 +4,19 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.InputFilter;
 import android.view.KeyEvent;
 import android.view.KeyboardShortcutGroup;
 import android.view.KeyboardShortcutInfo;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -63,7 +62,9 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         this.activity = activity;
         progress = activity.findViewById(R.id.progress);
         showProgress = () -> progress.setVisibility(View.VISIBLE);
-        activity.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // The filters are at the lower edges of the windows. The screen moves up for the one in use, because windows that
+        // share what the keyboard leaves would have no room for a filter. GhidraWindows does the rest.
+        activity.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         activity.findViewById(R.id.program_info).setOnClickListener(view -> activity.showSupportDetails());
         // A large screen has the menu bar and the toolbar instead.
         final View sheet = activity.findViewById(R.id.project_actions), goTo = activity.findViewById(R.id.go_to);
@@ -109,13 +110,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
     }
 
     @Override public void goTo(long address) { browser.goTo(address); }
-
-    @Override
-    public void goTo(long address, int pane) {
-        if (browser.isProgram(pane)) browser.setProgram(pane, false);
-        browser.goTo(address, pane);
-    }
-
+    @Override public void goTo(long address, int pane) { browser.goTo(address, pane); }
     @Override public void show(int pane) { browser.show(pane); }
 
     @Override
@@ -167,7 +162,16 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
     /** The keys of the menus and of the window in use. A field that the user types into keeps its own. */
     @Override
     public boolean onKey(@NonNull KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN || activity.getCurrentFocus() instanceof EditText) return false;
+        final View focused = activity.getCurrentFocus();
+        final boolean down = event.getAction() == KeyEvent.ACTION_DOWN, menuKey = event.getKeyCode() == KeyEvent.KEYCODE_MENU;
+        if (!down && !menuKey || focused instanceof EditText) return false;
+        // What had the keys can be gone, and nothing takes its place after a touch.
+        if (focused == null) browser.windows.focus();
+        if (menuKey || event.getKeyCode() == KeyEvent.KEYCODE_F10 && event.hasModifiers(KeyEvent.META_SHIFT_ON)) {
+            // An open menu closes when the user lets the menu key go, so it opens no sooner than that.
+            if (down != menuKey && event.getRepeatCount() == 0) browser.openMenu();
+            return true;
+        }
         final boolean inCode = browser.windows.active() == Pane.C && !browser.isProgram(Pane.C);
         final GhidraAction action = GhidraAction.forKey(event.getKeyCode(), event.getMetaState(), inCode);
         if (action == null || !isAvailable(action)) return browser.onKey(event);
@@ -175,17 +179,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         return true;
     }
 
-    /** A touch outside of a field ends the typing in it, so that the keys of the menus work again. */
-    @Override
-    public void onTouchDown(@NonNull MotionEvent event) {
-        final View field = activity.getCurrentFocus();
-        if (!(field instanceof EditText)) return;
-        final Rect place = new Rect();
-        field.getGlobalVisibleRect(place);
-        if (place.contains((int) event.getX(), (int) event.getY())) return;
-        browser.windows.focus();
-        activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(), 0);
-    }
+    @Override public void onTouchDown(@NonNull MotionEvent event) { browser.windows.onTouchDown(event); }
+    @Override public void onTouchUp() { browser.windows.onTouchUp(); }
 
     @Override
     public void listShortcuts(@NonNull List<KeyboardShortcutGroup> groups) {
@@ -195,6 +190,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
             if (menu == GhidraAction.Menu.NAVIGATION) {
                 keys.add(new KeyboardShortcutInfo(activity.getString(R.string.keys_select), KeyEvent.KEYCODE_DPAD_DOWN, 0));
                 keys.add(new KeyboardShortcutInfo(activity.getString(R.string.keys_follow), KeyEvent.KEYCODE_ENTER, 0));
+                keys.add(new KeyboardShortcutInfo(activity.getString(R.string.keys_menu), KeyEvent.KEYCODE_F10, KeyEvent.META_SHIFT_ON));
+                keys.add(new KeyboardShortcutInfo(activity.getString(R.string.keys_window), KeyEvent.KEYCODE_TAB, 0));
             }
             if (!keys.isEmpty()) groups.add(new KeyboardShortcutGroup(activity.getString(menu.label), keys));
         }
@@ -222,6 +219,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
             if (menu == GhidraAction.Menu.NAVIGATION) {
                 addShortcut(rows, activity.getString(R.string.keys_select), "↑ ↓ ← →");
                 addShortcut(rows, activity.getString(R.string.keys_follow), "Enter");
+                addShortcut(rows, activity.getString(R.string.keys_menu), "Shift+F10");
+                addShortcut(rows, activity.getString(R.string.keys_window), "Tab");
             }
         }
         final ScrollView scroll = new ScrollView(activity);
@@ -248,17 +247,19 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
 
     @Override
     public boolean isAvailable(@NonNull GhidraAction action) {
+        // An action on an address has to wait until the program has been read and there is one.
+        final boolean ready = session != null && !opening && browser.isPlaced();
         return switch (action) {
             case HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS, FEEDBACK, ABOUT -> true;
             case SUPPORT -> activity.supportDetails != null;
             case IMPORT_FILE, RESTORE_PROJECT -> !opening;
             case CLOSE_PROGRAM, LOOK -> !working;
-            case PREVIOUS_LOCATION -> session != null && !opening && browser.canGoBack();
-            case NEXT_LOCATION -> session != null && !opening && browser.canGoForward();
-            case RESET_LAYOUT -> session != null && !opening && browser.windows.isDocked();
+            case PREVIOUS_LOCATION -> ready && browser.canGoBack();
+            case NEXT_LOCATION -> ready && browser.canGoForward();
+            case RESET_LAYOUT -> ready && browser.windows.isDocked();
             // They work on the word that is chosen in the code of one function.
-            case RENAME_VARIABLE, RETYPE_VARIABLE -> session != null && !opening && browser.windows.active() == Pane.C && !browser.isProgram(Pane.C);
-            default -> session != null && !opening;
+            case RENAME_VARIABLE, RETYPE_VARIABLE -> ready && browser.windows.active() == Pane.C && !browser.isProgram(Pane.C);
+            default -> ready;
         };
     }
 
@@ -370,14 +371,16 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
 
     @Override
     public void showDiagnostics(@NonNull MintSession.DecompileView result, long entry) {
-        activity.showPseudoDiagnostics(result, () -> browser.isDecompiled(result, entry), item -> browser.showInstructions(entry, item.address, item.instructionEnd));
+        final long shift = browser.index().shift(entry);
+        activity.showPseudoDiagnostics(result, shift, () -> browser.isDecompiled(result, entry),
+                item -> browser.showInstructions(entry, item.address + shift, item.instructionEnd + shift));
     }
 
     @Override
     public void addressMenu(long address, long target, float x, float y) {
         final List<List<GhidraMenus.Item>> groups = new ArrayList<>();
         if (target != ListingRow.NO_TARGET) groups.add(List.of(item(activity.getString(R.string.code_go_to, nameOf(target)), () -> browser.follow(target))));
-        groups.add(showItems(address, Pane.DISASM));
+        groups.add(showItems(address, browser.windows.active()));
         groups.addAll(menus.items(GhidraAction.ADDRESS, action -> run(action, address)));
         menus.open(x, y, groups);
     }
@@ -391,7 +394,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         if (from != Pane.DISASM) items.add(item(R.string.show_in_listing, () -> browser.showIn(address, Pane.DISASM)));
         if (from != Pane.C) items.add(item(R.string.show_in_decompile, () -> browser.showIn(address, Pane.C)));
         if (from != Pane.IR) items.add(item(R.string.address_show_ir, () -> browser.showIn(address, Pane.IR)));
-        items.add(item(R.string.show_in_graph, () -> browser.showIn(address, Pane.GRAPH)));
+        // The window of the graph leads from the call graph to that of the function as well.
+        if (from != Pane.GRAPH || browser.isProgram(from)) items.add(item(R.string.show_in_graph, () -> browser.showIn(address, Pane.GRAPH)));
         items.add(item(R.string.menu_source_line, () -> activity.showSource(address)));
         return items;
     }
@@ -450,6 +454,8 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
 
     /** Asks for one line. Enter confirms it, as in Ghidra. */
     private void prompt(@NonNull CharSequence title, @Nullable CharSequence message, @NonNull EditText input, @StringRes int button, @NonNull Runnable confirm) {
+        // Without a filter of its own, a field of one line cuts a longer text on newer versions of Android.
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Integer.MAX_VALUE)});
         input.setSingleLine();
         // In line with the title.
         final FrameLayout frame = new FrameLayout(activity);

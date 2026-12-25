@@ -56,6 +56,8 @@
     <string name="menu_help_support">Підтримка цього файла</string>
     <string name="keys_select">Пересунути вибір у поточному вікні</string>
     <string name="keys_follow">Перейти за вибраним</string>
+    <string name="keys_menu">Відкрити меню вибраного місця</string>
+    <string name="keys_window">Перейти до наступної кнопки чи вікна</string>
     <!-- The names of the windows are those of Ghidra in every language. -->
     <string name="window_symbol_tree">Symbol Tree</string>
     <string name="window_program_trees">Program Trees</string>
@@ -84,6 +86,7 @@
     <string name="state_off">Вимкнено</string>
     <string name="listing_no_memory">За адресою 0x%1$x немає пам’яті</string>
     <string name="listing_failed">Не вдалося прочитати Listing: %1$s</string>
+    <string name="tree_filter">Фільтр</string>
     <string name="tree_omitted">ще %1$,d</string>
     <string name="bookmarks_empty">Закладок ще немає. Щоб додати, довго натисніть рядок у Listing або натисніть Ctrl+D.</string>
     <string name="strings_empty">Рядків не знайдено.</string>

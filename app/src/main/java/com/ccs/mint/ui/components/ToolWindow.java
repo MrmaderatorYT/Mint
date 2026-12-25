@@ -3,7 +3,9 @@ package com.ccs.mint.ui.components;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.util.AttributeSet;
+import android.view.FocusFinder;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -28,7 +30,7 @@ public final class ToolWindow extends LinearLayout {
     private final LinearLayout actions;
     private final ImageButton close;
     private final int quietColour, activeColour, quietText, activeText;
-    @Nullable private Runnable touched;
+    @Nullable private Runnable touched, focused;
     private boolean open = true;
     private CharSequence name = "";
 
@@ -77,6 +79,8 @@ public final class ToolWindow extends LinearLayout {
 
     /** Runs before a touch reaches the content. */
     public void setOnTouched(@Nullable Runnable action) { touched = action; }
+    /** Runs when the window or something in it takes the keys. */
+    public void setOnFocused(@Nullable Runnable action) { focused = action; }
 
     /** Without an action the window has no close button. */
     public void setOnClose(@Nullable Runnable action) {
@@ -117,5 +121,25 @@ public final class ToolWindow extends LinearLayout {
     public boolean onInterceptTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN && touched != null) touched.run();
         return super.onInterceptTouchEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gained, int direction, @Nullable Rect from) {
+        super.onFocusChanged(gained, direction, from);
+        if (gained && focused != null) focused.run();
+    }
+
+    @Override
+    public void requestChildFocus(View child, View holder) {
+        super.requestChildFocus(child, holder);
+        if (focused != null) focused.run();
+    }
+
+    /** The arrow keys go from the buttons and the filter to the content, and never to another window. Tab does that. */
+    @Override
+    public View focusSearch(View from, int direction) {
+        if (direction == FOCUS_FORWARD || direction == FOCUS_BACKWARD) return super.focusSearch(from, direction);
+        final View next = FocusFinder.getInstance().findNextFocus(this, from, direction);
+        return next != null ? next : direction == FOCUS_UP || direction == FOCUS_DOWN ? this : null;
     }
 }

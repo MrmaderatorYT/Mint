@@ -13,6 +13,10 @@ namespace {
 
 /// A symbol table can name every line of a large program. The report says how many rows it left out.
 constexpr size_t kMaxRows = 20000;
+/// Two for each function of a large program whose compiler moved the unlikely code away.
+constexpr size_t kMaxPieces = 5 * kMaxRows;
+/// The constants between the instructions of a function are not further apart than its loads can reach.
+constexpr Address kMaxConstants = 4096;
 /// A heading has room for a few references. The count stays exact.
 constexpr size_t kMaxSites = 6;
 
@@ -30,22 +34,22 @@ std::string field(std::string text) {
 
 class Rows {
 public:
-    explicit Rows(std::string kind) : kind_(std::move(kind)) {}
+    explicit Rows(std::string kind, size_t most = kMaxRows) : kind_(std::move(kind)), most_(most) {}
 
     void add(std::initializer_list<std::string> fields) {
-        if (++count_ > kMaxRows) return;
+        if (++count_ > most_) return;
         text_ += kind_;
         for (const auto& value : fields) { text_ += '\t'; text_ += field(value); }
         text_ += '\n';
     }
 
     std::string text() const {
-        return count_ > kMaxRows ? text_ + "omitted\t" + kind_ + '\t' + std::to_string(count_ - kMaxRows) + '\n' : text_;
+        return count_ > most_ ? text_ + "omitted\t" + kind_ + '\t' + std::to_string(count_ - most_) + '\n' : text_;
     }
 
 private:
     std::string kind_, text_;
-    size_t count_ = 0;
+    size_t most_, count_ = 0;
 };
 
 std::string permissions(u32 flags) {
@@ -119,6 +123,26 @@ std::string Session::outlineText() const {
     }
     for (const auto& forward : image_.exportForwarders()) forwards.add({image_.sourceName(forward.first), forward.second});
     out += exports.text() + forwards.text() + labels.text();
+
+    // The function list has an entry and a size. They do not say where the code is when a part of it lies in front of
+    // the entry or behind the code of another function.
+    Rows pieces("piece", kMaxPieces);
+    const auto& code = analyzer_.code();
+    std::vector<std::pair<Address, Address>> runs;
+    for (const auto& function : analyzer_.functions()) {
+        runs.clear();
+        for (const Address at : function.instructions) {
+            const auto* record = code.find(at);
+            const Address end = record ? record->next() : at + 1, last = runs.empty() ? 0 : runs.back().second;
+            // Constants and padding between two instructions belong to the function. The code of another one does not.
+            const auto otherBefore = [&] { const size_t next = code.lowerBound(last); return next < code.size() && code.instructions()[next].address < at; };
+            if (!runs.empty() && (at <= last || (at - last <= kMaxConstants && !otherBefore()))) runs.back().second = std::max(last, end);
+            else runs.emplace_back(at, end);
+        }
+        if (runs.size() == 1 && runs.front().first == function.entry) continue;
+        for (const auto& run : runs) pieces.add({hex(function.entry), hex(run.first), hex(run.second)});
+    }
+    out += pieces.text();
 
     Rows names("name"), bookmarks("bookmark"), types("type");
     for (const auto& note : program_.annotations()) {

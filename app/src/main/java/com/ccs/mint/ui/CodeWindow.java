@@ -42,8 +42,11 @@ final class CodeWindow {
         void onMenu(int offset, float x, float y);
     }
 
-    /** What part of a long text was on the screen, and the line and the column of the caret. A line of -1 has none. */
-    record Position(int x, int y, int line, int column) {}
+    /**
+     * How far the text is scrolled, in characters and lines, which mean the same with another font. Then the line and the
+     * column of the caret, or a line of -1 without one.
+     */
+    record Position(float x, float y, int line, int column) {}
 
     /** The lines of the current address. */
     private static final class Mark extends BackgroundColorSpan {
@@ -70,6 +73,8 @@ final class CodeWindow {
     private int column;
     /** The first line of the current address, where the arrow keys start without a caret. */
     private int marked = NONE;
+    /** The address that the marks and the caret belong to. */
+    private long address = NONE;
     @Nullable private Listener listener;
 
     CodeWindow(@NonNull ToolWindow window, @IdRes int textId) {
@@ -96,6 +101,8 @@ final class CodeWindow {
     void setListener(@Nullable Listener next) {
         listener = next;
         text.setTextIsSelectable(next == null);
+        // A text that cannot be selected any more comes back as one that nothing can be marked in.
+        if (!(text.getText() instanceof Spannable)) text.setText(text.getText(), TextView.BufferType.SPANNABLE);
         if (next == null) {
             caret = NONE;
             paintCaret();
@@ -237,6 +244,8 @@ final class CodeWindow {
                 case KeyEvent.KEYCODE_DPAD_DOWN -> down.scrollBy(0, row);
                 case KeyEvent.KEYCODE_PAGE_UP -> down.scrollBy(0, -page);
                 case KeyEvent.KEYCODE_PAGE_DOWN -> down.scrollBy(0, page);
+                case KeyEvent.KEYCODE_DPAD_LEFT -> across.scrollBy(-row, 0);
+                case KeyEvent.KEYCODE_DPAD_RIGHT -> across.scrollBy(row, 0);
                 default -> { return false; }
             }
             return true;
@@ -253,6 +262,19 @@ final class CodeWindow {
             default -> { return false; }
         }
         return true;
+    }
+
+    /** Opens the menu of the word with the caret, as a long touch on it does. */
+    void openMenu() {
+        final Layout layout = text.getLayout();
+        if (listener == null || layout == null || !text.isShown()) return;
+        if (caret == NONE) moveLines(0);
+        else revealCaret();
+        if (caret == NONE) return;
+        final int[] corner = new int[2];
+        text.getLocationOnScreen(corner);
+        listener.onMenu(caret, corner[0] + text.getTotalPaddingLeft() + layout.getPrimaryHorizontal(wordStart(caret)),
+                corner[1] + text.getTotalPaddingTop() + layout.getLineBottom(layout.getLineForOffset(caret)));
     }
 
     /** The line where the keys start: that of the caret, of the current address, or the first one on the screen. */
@@ -301,17 +323,18 @@ final class CodeWindow {
     // ------------------------------------------------------------------- marks
 
     /**
-     * Marks the lines, and brings the first one on the screen when {@code show} asks for it. A caret in another line
-     * belongs to the address before, so it goes away.
+     * Marks the lines of an address, and brings the first one on the screen when {@code show} asks for it. When the
+     * address is another one than before, a caret that is not in its lines belongs to the former and goes away.
      */
-    void mark(@NonNull BitSet lines, boolean show) {
+    void mark(@NonNull BitSet lines, long next, boolean show) {
         Spannable content = (Spannable) text.getText();
         for (Mark old : content.getSpans(0, content.length(), Mark.class)) content.removeSpan(old);
         for (int line = lines.nextSetBit(0); line >= 0 && line < starts.length; line = lines.nextSetBit(line + 1))
             if (starts[line] < end(line)) content.setSpan(new Mark(markColour), starts[line], end(line), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int first = lines.nextSetBit(0);
         marked = first < starts.length ? first : NONE;
-        if (caret != NONE && !lines.get(lineAt(caret))) caret = NONE;
+        if (next != address && caret != NONE && !lines.get(lineAt(caret))) caret = NONE;
+        address = next;
         // Again after the marks, because the last colour of a character is the one that is drawn.
         paintCaret();
         if (show && marked != NONE) whenLaidOut(() -> {
@@ -322,21 +345,28 @@ final class CodeWindow {
         });
     }
 
+    /** The address of the marks. */
+    long address() { return address; }
+
     @NonNull
     Position position() {
         final int line = caret == NONE ? NONE : lineAt(caret);
-        return new Position(across.getScrollX(), down.getScrollY(), line, line == NONE ? 0 : caret - starts[line]);
+        return new Position(across.getScrollX() / columnWidth(), down.getScrollY() / (float) text.getLineHeight(), line, line == NONE ? 0 : caret - starts[line]);
     }
 
-    void restore(@NonNull Position position) {
+    private float columnWidth() { return text.getPaint().measureText("0"); }
+
+    /** Shows an address as {@link #position} found it. */
+    void restore(@NonNull Position position, long shown) {
+        address = shown;
         if (listener != null && position.line != NONE && position.line < starts.length) {
             caret = Math.min(starts[position.line] + position.column, end(position.line));
             column = position.column;
             paintCaret();
         }
         whenLaidOut(() -> {
-            across.scrollTo(position.x, 0);
-            down.scrollTo(0, position.y);
+            across.scrollTo(Math.round(position.x * columnWidth()), 0);
+            down.scrollTo(0, Math.round(position.y * text.getLineHeight()));
         });
     }
 

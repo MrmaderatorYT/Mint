@@ -23,6 +23,7 @@ import com.ccs.mint.R;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -58,6 +59,7 @@ public final class CodeNavigationDeviceTest {
     private static final long UPDATE = 0x4300, WALK = 0x4358;
     private static final String STORE = "*(uint64_t*)(object + 0x10) = ";
     private static final Uri CONTROL = Uri.parse("content://com.ccs.mint.test.faultcontrol");
+    @Rule public final LookRule look = new LookRule(WorkspaceLook.TABS);
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
     private final String id = "navigation";

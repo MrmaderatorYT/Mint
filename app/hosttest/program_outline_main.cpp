@@ -1,10 +1,12 @@
 // The report behind the Symbol Tree and the Program Trees, and paging a listing backwards.
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -92,6 +94,61 @@ void symbols(const std::string& demo, const Folder& folder) {
     require(calls != 0 && std::any_of(sites.begin(), sites.end(), [](const Row& row) { return row[2].find(" *") != std::string::npos; }), "calls and pointers in the data");
 }
 
+// The pieces of a function hold all of its instructions, and none that only another function has.
+void pieces(const std::string& demo, const Folder& folder) {
+    Session session;
+    okay(session.openPath(demo), "open");
+    okay(session.attachProject((folder.path / "pieces.mint").string()), "attach");
+    okay(session.analyze(), "analyze");
+    const auto check = [&](const std::string& when) {
+        std::map<Address, std::vector<std::pair<Address, Address>>> listed;
+        for (const auto& row : rows(session.outlineText())) {
+            if (row[0] != "piece") continue;
+            require(row.size() == 4, when + ": an entry, a start and an end");
+            listed[std::stoull(row[1], nullptr, 16)].emplace_back(std::stoull(row[2], nullptr, 16), std::stoull(row[3], nullptr, 16));
+        }
+        for (const auto& function : session.analyzer().functions()) {
+            auto runs = listed[function.entry];
+            if (runs.empty()) {
+                require(function.instructions.empty() || function.lowAddress == function.entry, when + ": only a function that starts at its entry has no pieces: " + text(function.entry));
+                runs.emplace_back(function.entry, function.highAddress);
+            }
+            const auto holds = [&](Address at) { return std::any_of(runs.begin(), runs.end(), [&](const auto& run) { return at >= run.first && at < run.second; }); };
+            for (const Address at : function.instructions) require(holds(at), when + ": " + text(at) + " is in " + text(function.entry));
+            for (const auto& other : session.analyzer().code().instructions())
+                require(!holds(other.address) || std::binary_search(function.instructions.begin(), function.instructions.end(), other.address), when + ": " + text(other.address) + " is not in " + text(function.entry));
+        }
+        return listed;
+    };
+    check("as built");
+    const auto returnOf = [&](Address entry) {
+        for (const Address at : session.analyzer().functionAt(entry)->instructions) if (session.programListing(at, 1).front().text.find("ret") != std::string::npos) return at;
+        require(false, "a function that returns");
+        return kNoAddress;
+    };
+    // A compiler that shares the end of a function lets another one jump into it, forwards or backwards.
+    Address first = kNoAddress, last = 0;
+    for (const auto& row : rows(session.outlineText())) if (row[0] == "export") {
+        first = std::min(first, static_cast<Address>(std::stoull(row[1], nullptr, 16)));
+        last = std::max(last, static_cast<Address>(std::stoull(row[1], nullptr, 16)));
+    }
+    require(first < last, "two functions");
+    const Address firstReturn = returnOf(first), lastReturn = returnOf(last);
+    const auto jump = [&](Address from, Address to) {
+        const u32 word = 0x14000000u | (static_cast<u32>((static_cast<i64>(to) - static_cast<i64>(from)) / 4) & 0x03ffffffu);
+        char bytes[16];
+        std::snprintf(bytes, sizeof(bytes), "%02x %02x %02x %02x", word & 0xff, word >> 8 & 0xff, word >> 16 & 0xff, word >> 24);
+        okay(session.editAnnotation(from, "patch", bytes), "patch a return into a jump");
+    };
+    jump(lastReturn, firstReturn);
+    auto listed = check("code in front of the entry");
+    require(listed[last].size() == 2 && listed[last][0] == std::make_pair(firstReturn, firstReturn + 4) && listed[last][1].first == last, "the shared return comes first");
+    okay(session.undoEdit(false), "undo");
+    jump(firstReturn, lastReturn);
+    listed = check("code behind another function");
+    require(listed[first].size() == 2 && listed[first][0].first == first && listed[first][1] == std::make_pair(lastReturn, lastReturn + 4), "the shared return comes last");
+}
+
 // Every row of the listing is found from every later row.
 void backwards(const std::string& demo, const Folder& folder) {
     Session session;
@@ -129,7 +186,7 @@ void names(const std::string& demo, const Folder& folder) {
     okay(session.openPath(path), "open changed names");
     okay(session.analyze(), "analyze changed names");
     for (const auto& row : rows(session.outlineText())) {
-        const size_t fields = row[0] == "section" ? 5 : row[0] == "import" ? 4 : 3;
+        const size_t fields = row[0] == "section" ? 5 : row[0] == "import" || row[0] == "piece" ? 4 : 3;
         require(row.size() == fields, "a control character does not split a row: " + row[0]);
     }
     require(changed != 0 && has(rows(session.outlineText()), {"export", "4820", "kind name"}), "the changed name is still listed");
@@ -140,6 +197,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "usage: program_outline <demo library>");
     const Folder folder;
     symbols(argv[1], folder);
+    pieces(argv[1], folder);
     backwards(argv[1], folder);
     names(argv[1], folder);
     std::cout << "PASS program outline: " << checks << " checks\n";
