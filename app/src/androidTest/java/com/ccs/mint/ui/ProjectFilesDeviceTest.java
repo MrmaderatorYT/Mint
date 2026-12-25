@@ -77,7 +77,13 @@ public final class ProjectFilesDeviceTest {
 
     @After public void removeStorage() throws Exception {
         ProjectFolderRule.await();
-        synchronized (settings) { for (String name : settings) target.deleteSharedPreferences(name); }
+        synchronized (settings) {
+            for (String name : settings) {
+                // A change that is still being written would bring the file back.
+                target.getSharedPreferences(name, Context.MODE_PRIVATE).edit().commit();
+                target.deleteSharedPreferences(name);
+            }
+        }
         try (Stream<Path> files = Files.walk(root)) {
             for (Path path : files.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(path);
         }

@@ -155,7 +155,7 @@ public final class CodeBrowserDeviceTest {
     @Test public void theMenuOfARowOpensTheOtherWindowsAtItsAddress() throws Exception {
         try (ActivityScenario<WorkspaceActivity> scenario = open(UPDATE, STORE)) {
             holdRow(scenario, "00004328");
-            choose(scenario, R.string.address_show_ir);
+            choose(scenario, R.string.show_in_ir);
             await(scenario, "the operations of the instruction", activity -> isFront(activity, R.id.window_ir) && lines(activity, R.id.ir_text).contains("store"));
             scenario.onActivity(activity -> assertFalse(lines(activity, R.id.ir_text), lines(activity, R.id.ir_text).contains("load")));
 
@@ -207,7 +207,7 @@ public final class CodeBrowserDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_DOWN, 0);
             awaitText(scenario, R.id.status_address, "00004304");
             key(KeyEvent.KEYCODE_F10, KeyEvent.META_SHIFT_ON);
-            choose(scenario, R.string.address_show_ir);
+            choose(scenario, R.string.show_in_ir);
             await(scenario, "the operations of the instruction", activity -> isFront(activity, R.id.window_ir) && lines(activity, R.id.ir_text).contains("load"));
             key(KeyEvent.KEYCODE_MENU, 0);
             choose(scenario, R.string.show_in_listing);
@@ -652,6 +652,8 @@ public final class CodeBrowserDeviceTest {
         key(KeyEvent.KEYCODE_G, 0);
         awaitView(withText(label(scenario, R.string.menu_go_to)));
         onView(isAssignableFrom(EditText.class)).inRoot(isDialog()).perform(replaceText(place), pressImeActionButton());
+        // The keyboard of the screen goes a moment after the dialog, and until then it takes a Back key for itself.
+        Thread.sleep(500);
     }
 
     /** Chooses a command: from the menu bar of a tablet, or from the sheet of a phone. */
