@@ -49,6 +49,10 @@ Towards 1.0, in progress — nothing here is released:
   of the import, in PE files, in Mach-O and in ELF files built with `-fno-plt`.
 - Callbacks, handlers and entries of function pointer tables are listed as candidates when nothing else names
   them. In ELF files without unwind tables the labels of a computed `goto` are no functions any more.
+- x86-64 programs without symbols show more functions. One that only its address leads to was missing when it clears a
+  register such as `r14d`. In stripped Lua without unwind data Mint finds 665 of 691 functions, before 650.
+- Windows x64 and ARM64: a small function that only a table names is a function of its own, also when another one ends
+  with a jump to it.
 - ARM libraries without symbols show more functions, because Mint reads their unwind table.
 - In files with both ARM and Thumb code, a function without a name is read in its own mode.
 - x86: reads through `fs:` and `gs:` include the base of the segment. Before, the stack guard looked like a read
@@ -59,6 +63,10 @@ Towards 1.0, in progress — nothing here is released:
   condition that never changes has one way, so the bytes that it skips are not read as code.
 - Interpreter loops with a computed `goto` are shown to the end. The labels of the table are the cases of a `switch`,
   marked as possible targets when nothing proves the list. The interpreter of Lua grew from some 100 lines to 9,000 and more.
+- A `switch` whose compiler knew that no other value can come, as in the `match` of Rust, shows its cases on all
+  architectures. They are marked as possible targets, too. Before, only ARM and Thumb code had them. In x64 code by
+  Microsoft's compiler they are still missing.
+- macOS programs: the table of a `switch` is no longer listed as a function.
 - The line `OLLVM findings` no longer stands above ordinary code. Mint describes what it sees instead: a choice that
   nearly every way leads back to, a condition that never changes, a loop without an end.
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of

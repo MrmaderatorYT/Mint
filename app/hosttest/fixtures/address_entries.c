@@ -50,6 +50,38 @@ HIDDEN int by_chain(int v) { slot = by_chain_store; return by_chain_call(v) + us
 // with a jump to another one.
 HIDDEN int by_tail(int v) { v = by_call(v); return use(slot, v); }
 
+// It clears registers that it has saved before. A processor can do that with a computation that names them, as `xor` does.
+HIDDEN int by_count(int v) {
+    int sum = 0;
+    for (int n = 0; n < (v & 3); ++n) sum += use(slot, n);
+    return sum + 19;
+}
+
+// The compiler does not set the register of `part` when the first condition does not hold. The second one is the same.
+HIDDEN int by_condition(int v) {
+    int part;
+    if (seen) part = use(slot, v);
+    v = use(slot, v + 1);
+    if (seen) seen = part;
+    return v + 20;
+}
+
+// Only words of the data name these. The call of the first one does not return, so what is behind it does not belong to it.
+HIDDEN __attribute__((noreturn)) void by_table_end(int v) { last = "at the end"; by_last_call(v + 1); }
+HIDDEN int by_table_count(int v) {
+    int sum = 1;
+    for (int n = 0; n < (v & 3); ++n) sum -= use(slot, sum ^ n);
+    return sum + 21;
+}
+HIDDEN int by_table_condition(int v) {
+    int part;
+    if (seen) part = seen * 39;
+    v += seen;
+    if (seen) seen = part;
+    return v + 22;
+}
+static const Handler others[] = {(Handler)by_table_end, by_table_count, by_table_condition};
+
 // The cases are places in this function. Their addresses are in a table, too.
 HIDDEN int by_switch(int v) {
     switch (v) {
@@ -147,5 +179,5 @@ EXPORT int start(int v) {
     slot = by_store;
     v += by_call(v) + use(by_argument, v) + table[v & 1](v) + use(v & 2 ? by_choice_a : by_choice_b, v) + perform(&task);
     if (slot == by_compare) v += 5;
-    return v + use(by_chain, v) + use(by_tail, v) + use(by_switch, v) + numbers[v & 7] + length(message) + (int)second(ratios);
+    return v + use(by_chain, v) + use(by_tail, v) + use(by_switch, v) + use(by_count, v) + use(by_condition, v) + others[v & 1](v) + numbers[v & 7] + length(message) + (int)second(ratios);
 }

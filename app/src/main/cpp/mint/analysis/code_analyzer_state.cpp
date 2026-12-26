@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/address_entries.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 
@@ -124,7 +125,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     code_ = CodeMap{}; decidedBranches_.clear();
     functions_.clear(); knownEntries_.clear(); analyzed_.clear();
     functionBoundaries_.clear(); sortedFunctionBoundaries_.clear();
-    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); unwindStarts_.clear(); unwindMarks_.clear();
+    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); unwindStarts_.clear(); unwindMarks_.clear(); written_.reset();
     functionByEntry_.clear(); functionByInstruction_.clear(); callers_.clear();
     warnings_.clear(); stats_ = Stats{}; hasState_ = false;
     discardedSwitchProposals_ = false;
@@ -211,6 +212,7 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     unwindExtents_ = std::move(state.unwindExtents_);
     symbolExtents_ = std::move(state.symbolExtents_);
     foundedEntries_ = std::move(state.foundedEntries_);
+    written_ = std::move(state.written_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
     noReturn_ = std::move(state.noReturn_);
@@ -795,6 +797,8 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (labels != labels_ || !std::equal(addressEvidence_.begin(), addressEvidence_.end(), prepared.addressEvidence_.begin(), prepared.addressEvidence_.end(),
                     [](const auto& a, const auto& b) { return a.first == b.first && a.second.pointer == b.second.pointer && a.second.origin == b.second.origin; }))
         return fallback("the addresses that name functions changed");
+    // A table without a limit ends where the code names something else.
+    if (written_ != nullptr && prepared.writtenBy(image) != *written_) return fallback("the addresses that end a table changed");
     // The inherited list is already canonical, but publishing is the contract, not
     // the copy: this keeps an incremental result ordered the same way.
     prepared.publishWarnings();

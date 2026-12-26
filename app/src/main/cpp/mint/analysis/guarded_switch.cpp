@@ -516,6 +516,19 @@ private:
         return false;
     }
 
+    /// Empty bytes in front of something that starts at a multiple of 2, 4, 8 or 16 are no cases. They look like the
+    /// distance to the first label, and another entry leads there, too.
+    void dropFill(Address end, Address start, Address size, std::vector<SwitchCaseTarget>* cases) const {
+        const Address space = std::min<Address>(16, end & (~end + 1));
+        for (Address slot = end - size; end - slot < space && !cases->empty(); slot -= size) {
+            const SwitchCaseTarget last = cases->back();
+            u64 distance = 0;
+            if (start + last.value * size != slot || !image_.memory().readUnsigned(slot, static_cast<u8>(size), &distance) || distance != 0 ||
+                std::none_of(cases->begin(), std::prev(cases->end()), [&](const SwitchCaseTarget& item) { return item.target == last.target; })) return;
+            cases->pop_back();
+        }
+    }
+
     /// The entries for index 0, 1, 2 ... of the value that is the index: with it the reads start at the table and go
     /// on without a gap.
     bool distances(const SsaBlock& block, const SsaInsn& branch, const OpenDistances& table, GuardedSwitch* result) {
@@ -529,10 +542,11 @@ private:
             index_ = 0;
             reads_.clear();
             if (!target(branch, &first) || reads_.size() != 1) continue;
-            const Address size = reads_[0].end - reads_[0].start, start = size == 4 ? (table.start + 3) & ~Address{3} : table.start;
+            const Address size = reads_[0].end - reads_[0].start;
+            const Address start = table.inData ? reads_[0].start : size == 4 ? (table.start + 3) & ~Address{3} : table.start;
             GuardedSwitch found;
             ResolvedIndirectJump& jump = found.jump;
-            Address slot = start, code = table.end;
+            Address slot = start, code = table.endOf(start);
             bool stops = false;  // The entry leads elsewhere.
             for (; slot < code && index_ <= kMostEntries && !(index_ != 0 && table.isCode(slot)); ++index_) {
                 u64 address = 0;
@@ -550,8 +564,10 @@ private:
             std::sort(jump.targets.begin(), jump.targets.end());
             jump.targets.erase(std::unique(jump.targets.begin(), jump.targets.end()), jump.targets.end());
             // A byte fills up a table of bytes when their number is odd.
-            if (jump.targets.size() < 2 || index_ > kMostEntries || (stops && size < 4 && !(size == 1 && slot + 1 == code))) continue;
-            found.dependencies.push_back({start, slot + size});
+            if (jump.targets.size() < 2 || index_ > kMostEntries || (stops && size < 4 && (table.inData || size != 1 || slot + 1 != code))) continue;
+            dropFill(slot, start, size, &jump.switchCases);
+            // With the entry that ended the table. There is none where the segment ends, too.
+            found.dependencies.push_back({start, std::min(slot + size, image_.memory().segmentAt(start)->end())});
             reads_.clear();
             const auto relocations = image_.relocationsIn(start - std::min<Address>(start, 15), slot);
             if (!std::all_of(relocations.begin(), relocations.end(), [&](const ElfRelocation* item) { return slides(*item, found.dependencies[0]); })) return false;

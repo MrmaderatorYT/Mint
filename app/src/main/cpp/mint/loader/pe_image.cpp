@@ -135,6 +135,12 @@ Status ElfImage::loadPe64(ByteView file) {
         if (*rva >= imageSize || *size > imageSize - *rva) { addWarning("PE metadata directory has an out-of-image RVA range; ignored"); return false; }
         return true;
     };
+    for (u32 index = 0; index < directoryCount; ++index) {
+        constexpr u32 kCertificates = 4;  // Named by its offset in the file.
+        u32 rva = 0;
+        if (index != kCertificates && header.read(directoriesOffset + static_cast<u64>(index) * 8, &rva) && rva != 0 && rva < imageSize)
+            directories_.push_back(imageBase_ + rva);
+    }
     auto word = [pointerWidth](ByteView bytes, u64 offset, Address* value) {
         if (pointerWidth == 8) return bytes.read(offset, value);
         u32 small = 0; if (!bytes.read(offset, &small)) return false; *value = small; return true;

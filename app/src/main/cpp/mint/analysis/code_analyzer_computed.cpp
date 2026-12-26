@@ -311,6 +311,7 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
             if (alone == nullptr) {
                 alone = std::make_unique<CodeAnalyzer>();
                 alone->rounds_ = rounds_;
+                alone->whole_ = this;
                 alone->labels_ = labels_;
                 std::vector<Root> roots;
                 if (!(status = alone->prepareState(image, options, &roots)).ok()) return status;

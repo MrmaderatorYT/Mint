@@ -129,7 +129,7 @@ BLK-50 to BLK-52, which were found on the way.** The rules and their limits are 
   878 functions are incomplete on ARM and 147 of 879 on Thumb, before 236 and 235. 133 of the rest are stubs of imports,
   whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls show fewer arguments than their
   declaration and none shows more. Two thirds of them leave out a parameter that the callee never reads; 24 are BLK-47.
-  Tables in read-only data are still open, see BLK-44.
+  Tables in read-only data followed with BLK-44.
 - **BLK-15.** A word that the program cannot change is shown as its value. In stripped Lua 609 lines show a string on ARM
   and 601 on Thumb, before 6 on both; on AArch64 it is 707.
 - **BLK-29.** Not only wrappers of variadic functions were concerned. In each stripped ARM and Thumb build of Lua 102 to
@@ -334,6 +334,62 @@ that NDK r28c clang links from both, Mint showed two instructions of such functi
 Regressions: `unwind_starts` has such functions behind a function of the other mode, and `elf32` has words with and without
 the Thumb bit.
 
+**BLK-44 is fixed in the development tree.** When the default of a `switch` cannot happen, nothing in front of the jump
+compares the index, and nothing says how long the table is. Mint read such a table only right behind its jump, as ARM
+and Thumb code has it. Now it reads the ones in read-only data, too. The cases go on up to the next address that
+anything names, and the text marks them as a list that is not proven. The rules are in the ABI contract, in
+[jumps inside a function](abi-binding-contract.md#jumps-inside-a-function).
+
+- **Checked against the compiler.** Lua 5.5.1 was built with NDK r28c clang for x86-64, 32-bit x86 and RISC-V 64, in
+  ten builds from `-O1` to `-Os`. 46 functions show such a `switch`. Behind them are 59 tables with 1,320 cases, and
+  each has as many entries as the compiler wrote.
+- **In the libraries.** Of stripped Lua 7 functions have such a list for x86-64, before 1; for 32-bit x86 it is 7,
+  before 1, and for RISC-V 64 it is 5, before 1. The one from before is the loop of the interpreter.
+- **Limits.** A table has at most 256 entries, and one of bytes or half words has to end exactly at an address that
+  something names. Microsoft's compiler for x64 counts the table from the start of the image, so no instruction shows
+  where it is. The same holds for 32-bit x86 code that does not show the address of its global offset table. In these
+  two cases the jump stays unresolved. So it does in three functions of the RISC-V builds. They have vector
+  instructions, which Mint does not model.
+
+Regressions: `open_switches` builds seven functions for eleven targets at four levels, compares their cases with the
+source and runs the recovered functions. `elf32`, `analysis_memory` and `native_loaders` have the ends of tables,
+patches and saved analyses. `switch_matrix`, `arm64_guarded_switch` and `x86_pic_switch` have tables whose test of the
+index is missing or proves nothing.
+
+**BLK-72 is fixed in the development tree.** To Apple's linker the table of a `switch` between two functions looks like a
+function, so the list of function starts names it, and Mint showed it as a proven function. Six libraries that this linker
+made from the fixture of `open_switches`, for ARM64 and x86-64 and three optimization levels, have seven functions each. At
+`-O0` for ARM64 Mint listed eight tables among them. Now each of the six has seven. A table that no jump uses stays in the
+list, because nothing tells it from a function.
+
+Regressions: `analysis_memory` has a small Mach-O file whose list names a table, also after a patch and in a saved
+analysis.
+
+**BLK-45, BLK-49 and BLK-73 are fixed in the development tree.** All three are about functions that only an address
+leads to; the [rules](abi-binding-contract.md#functions-that-only-their-address-leads-to) are in the ABI contract.
+
+- **BLK-45.** A word of an ELF file that the loader corrects has to pass the same tests as an address in the code, up
+  to the first calls of its function. Constants, empty places and labels do not.
+- **BLK-49.** A function without a frame that a word of a PE file names is a function of its own, also when another one
+  ends with a jump to it.
+- **BLK-73.** `xor r14d, r14d` counted as a use of the old value of `r14`, and so did a register that is only set on
+  some of the ways to a place. Such code looked like a part of another function and was left out.
+
+They were measured on 14 libraries without their symbols and unwind data: Lua for six architectures, and googletest,
+`libc++`, the OpenMP runtime and compiler-rt for AArch64 and x86-64. These have 14,517 functions. Mint finds 14,074 of
+them, before 14,053; in Lua for x86-64 it is 665 of 691, before 650. Words of the data name 2,806 of the functions, and
+the tests keep each of them. A function that ends with a call that does not return was marked `data?`. Now it is a
+candidate like the others.
+
+Limit: 443 functions are still missing. Nothing in the files leads to 312 of them: no call, no jump and no address. 125
+are only reached by a jump from another function and are shown as a part of it. The other six are named by a function
+that is missing itself.
+
+Regressions: `address_entries` has functions that clear a register, that set one on one way only and that end with a
+call that does not return. `elf32` has words that name constants, empty places and code that uses a register of its
+caller, also in a saved analysis and after a patch. `leaving_jumps` has the function without a frame, for x64 and
+ARM64, and `analysis_memory` has a small Windows file with six pieces of code that are none.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -406,6 +462,8 @@ the Thumb bit.
 | BLK-69 | P2 · Parameters behind a computed argument, ABI-03 | A parameter that a function only uses to compute an argument on the stack was missing in the header and at the calls, and nothing said so. On x86-64 `computed_for_stack(a, b)`, which passes `b * 3` as the tenth argument, was shown with one parameter. Found while fixing BLK-55. | The header names them. The recovered callers give the results of their source. |
 | BLK-70 | P2 · First opening of a file, PERF-02 | The first opening of a large file took longer than in 0.9. On a tablet with Android 15 (SM-T720) the AArch64 `libc++_shared.so` of NDK r28c took 24.4 and 25.0 s, and 11.8 and 12.0 s in 0.9. Every pass over the program repeated the work of the one before. Found while measuring BLK-07. | A pass takes over what an earlier one found out while nothing that the answer depends on has changed. The analysis gives the same result as without it. |
 | BLK-71 | P2 · Files with ARM and Thumb code, CFG-01 / FMT-02 | A function without a name was read in the mode of the last named function in front of it. ARM code behind Thumb code was shown as Thumb instructions when only the header of the program, a list of initializers or a word of the data names it, although these pointers tell the mode. Found while fixing BLK-46. | Without symbols each function has the same code as with them, in libraries that are linked from ARM and Thumb code. |
+| BLK-72 | P3 · Tables in the list of function starts, FMT-04 / CFG-01 | Apple's linker writes the table of a `switch` that stands between two functions into `LC_FUNCTION_STARTS`. Mint showed it as a function, `macho_function_N`, with constants as its code. Found while fixing BLK-44: 8 of 15 functions of a small ARM64 library built with `-O0` were tables. | A table that a jump of the program uses is no function, in a new analysis, in a saved one and after a patch. |
+| BLK-73 | P2 · Functions reached only by address, CFG-01 | On x86-64 a function that only its address leads to was missing when it clears a register that belongs to its caller, as `xor r14d, r14d` does: Mint took this for a use of the old value. The same happened when a register is set on one of two ways and used behind the same condition. Found while fixing BLK-45. | Clearing a register is no use. A register counts only when every first way to the place brings the old value. No function that the present tests know as wrong appears. |
 
 ## Qualification gaps
 

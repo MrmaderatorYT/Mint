@@ -47,7 +47,7 @@ enum class Variant {
     kNormal, kByteTable, kInvertedGuard, kSignedWord, kCopiedIndex, kExtendedIndex, kLowerThan, kSpacedGuard, kRotatedLoop, kHoistedBase,
     // Accepted with labels of the guarded value, not of the table slot.
     kShiftedIndex,
-    // Rejected.
+    // Not proved. Where the table lies in read-only data, its entries are possible targets.
     kNoGuard, kBypass, kWrongEdge, kSignedGuard, kUnknownHigh, kOtherRegister,
     kWritable, kShortTable, kRelocated, kExternalTarget, kMisalignedTarget, kOtherFunction, kTooMany, kHalfRotated,
     // A guarded table whose function is not closed: edges are candidates only.
@@ -304,7 +304,16 @@ void rejected() {
         okay(analyzer.analyze(image, analysisOptions()), "analyze " + label);
         const auto& function = entryFunction(analyzer);
         check(function.incomplete, label + ": function stays incomplete");
-        check(!edgesAt(function, input.branch), label + ": no edge is published");
+        const auto* edges = edgesAt(function, input.branch);
+        if (variant != Variant::kWritable && variant != Variant::kRelocated && variant != Variant::kExternalTarget &&
+            variant != Variant::kMisalignedTarget && variant != Variant::kOtherFunction) {
+            // Nothing says that the empty half words behind the three entries are none. The last ones can fill the space in
+            // front of the end.
+            check(edges && edges->openEnded && !edges->targetsProven && edges->targets == std::vector<Address>({kCaseA, kCaseB}) &&
+                  edges->switchCases.size() == (variant == Variant::kShortTable ? 2 : 9), label + ": the cases are not claimed as proved");
+            continue;
+        }
+        check(!edges, label + ": no edge is published");
         IrFunction ir;
         ssaOf(image, function, &ir);
         JumpTableRecovery late;

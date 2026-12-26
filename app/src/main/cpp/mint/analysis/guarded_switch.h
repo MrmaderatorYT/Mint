@@ -58,15 +58,19 @@ std::vector<ResolvedIndirectJump> indexOpenTables(const ElfImage& image, const S
                                                   const std::vector<ResolvedIndirectJump>& jumps,
                                                   const std::function<bool(SsaId, u64*)>& assume);
 
-/// A table in the code behind its jump that holds distances and not whole addresses, as for `tbb [pc, r0]` or
-/// `add pc, r1, r0`. A compiler that knows every value of the index does not test it, so nothing in the code limits it.
+/// A table that holds distances and not whole addresses, in the code behind its jump as for `tbb [pc, r0]` or
+/// `add pc, r1, r0`, or in the data as for `movslq (%rcx, %rax, 4), %rax`. A compiler that knows every value of the
+/// index does not test it, so nothing in the code limits it.
 struct OpenDistances {
     /// What stands at an address: a label of this function, or nothing. Entries for values between the cases lead to
     /// an empty place at the end of the function or in front of its constants.
     enum class Place : u8 { kElsewhere, kNothing, kLabel };
     Address branch = 0;
     Address start = 0;                        ///< Right behind the jump. Entries of four bytes start at a multiple of four.
-    Address end = kNoAddress;                 ///< The next address that the function names.
+    bool inData = false;                      ///< The table starts where the jump reads for 0.
+    /// Where a table that starts there has to end: at the next address that the code names, or at once when no table
+    /// can start there. Nearly every distance of one or two bytes leads to a label, so those have to go on up to it.
+    std::function<Address(Address)> endOf;
     std::function<Place(Address)> placeAt;
     std::function<bool(Address)> isCode;      ///< An instruction that something leads to starts there.
     std::function<bool(SsaId, u64*)> assume;  ///< As above.

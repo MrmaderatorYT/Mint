@@ -178,6 +178,7 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         if (!symbol.isFunction() || symbol.undefined) continue;
         if (symbol.value == 0 && !image.memory().isExecutable(0)) continue;
         if (!image.memory().isExecutable(symbol.value)) continue;
+        if (labels_.count(symbol.value) != 0) continue;
 
         functionBoundaries_.insert(symbol.value);
         if (symbol.size != 0 && symbol.size <= std::numeric_limits<Address>::max() - symbol.value) {
@@ -283,11 +284,9 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         functionBoundaries_.insert(canonical);
         if (knownEntries_.count(canonical) == 0) {
             const auto entry = listed.find(canonical);
-            // Without the Thumb bit, which seedRoot() knows, a word names ARM code or a label in Thumb code. The unwind table
-            // has no labels, and the bytes tell the others apart.
-            const bool label = entry == listed.end() && image.architectureAt(target) == Arch::kThumb;
-            seedRoot(target, entry != listed.end() && entry->second ? FunctionOrigin::kUnwind : FunctionOrigin::kRelocation, image.describeAddress(target), roots,
-                     image.calledArchitecture(label ? ArmModes{}.pointerTo(image, canonical) : target));
+            const bool unwinds = entry != listed.end() && entry->second;
+            seedRoot(target, unwinds ? FunctionOrigin::kUnwind : FunctionOrigin::kRelocation, image.describeAddress(target), roots,
+                     unwinds ? image.calledArchitecture(target) : wordArchitecture(image, target));
             ++relocationRoots;
         }
     }
@@ -317,6 +316,16 @@ const CodeAnalyzer::AddressRange* CodeAnalyzer::extentAround(Address address) co
 bool CodeAnalyzer::insideExtent(Address address) const {
     const AddressRange* extent = extentAround(address);
     return extent != nullptr && extent->start != address;
+}
+
+Arch CodeAnalyzer::wordArchitecture(const ElfImage& image, Address pointer) const {
+    // Without the Thumb bit, which seedRoot() knows, a word names ARM code or a label in Thumb code. The unwind table has no
+    // labels, and the bytes tell the others apart.
+    const Address entry = image.canonicalAddress(pointer);
+    const auto mark = std::lower_bound(unwindMarks_.begin(), unwindMarks_.end(), entry,
+        [&](const ArmUnwindEntry& item, Address address) { return image.canonicalAddress(item.start) < address; });
+    const bool listed = mark != unwindMarks_.end() && image.canonicalAddress(mark->start) == entry;
+    return image.calledArchitecture(!listed && image.architectureAt(pointer) == Arch::kThumb ? ArmModes{}.pointerTo(image, entry) : pointer);
 }
 
 size_t CodeAnalyzer::decodeLimit(Address address, size_t requested) const {
@@ -1324,8 +1333,8 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
         } else {
             // Nothing proved this entry and nothing calls it. A body with no
             // control transfer at all is a linear run that reads like data far
-            // more than a function.
-            bool controlTransfer = false;
+            // more than a function. A call that does not return ends a function, too.
+            bool controlTransfer = function.noReturn;
             for (const BasicBlock& block : function.cfg.blocks()) {
                 if (block.terminator != FlowKind::kNormal &&
                     block.terminator != FlowKind::kCall &&
@@ -1727,22 +1736,23 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
                 !std::all_of(table.jump.targets.begin(), table.jump.targets.end(), [&](Address target) { return isLabel(labels, target); }))) continue;
             publish(std::move(table), "guarded immutable table; the function around it is not closed");
         }
-        const std::vector<Address> labelled = nameLabels(image, labels, ir, ssa, registers, report);
+        const std::map<Address, bool> labelled = nameLabels(image, labels, ir, ssa, registers, report);
         *weakened |= !labelled.empty();
         // Case bodies can defeat a proof that held before they were known, for
         // example through an instruction with unmodelled register effects. The
         // table is then still worth following, but it can no longer be complete.
-        // Labels that give the same targets need no guard.
+        // Labels that give the same targets need no guard, but it says how long a table of distances is.
         constexpr unsigned kMaxReducedGraphs = 8;
         unsigned reduced = 0;
         if (searched) for (const auto& jump : function.resolvedIndirectJumps) {
             const auto* record = code_.find(jump.branch);
+            const auto open = labelled.find(jump.branch);
             if (!record || record->hasKnownTarget() ||
                 std::any_of(report->sites.begin(), report->sites.end(), [&](const auto& site) {
                     return !site.call && site.address == jump.branch && (site.complete || site.candidate) &&
-                        (std::find(labelled.begin(), labelled.end(), jump.branch) == labelled.end() ||
-                         std::equal(site.targets.begin(), site.targets.end(), jump.targets.begin(), jump.targets.end(),
-                                    [](const auto& target, Address address) { return target.address == address; }));
+                        (open == labelled.end() ||
+                         (!open->second && std::equal(site.targets.begin(), site.targets.end(), jump.targets.begin(), jump.targets.end(),
+                                                      [](const auto& target, Address address) { return target.address == address; })));
                 })) continue;
             *weakened = true;
             if (++reduced > kMaxReducedGraphs) break;
@@ -1848,17 +1858,31 @@ bool CodeAnalyzer::runsOut(const ElfImage& image, const Labels& labels, Address 
     return false;
 }
 
+const std::vector<Address>& CodeAnalyzer::writtenBy(const ElfImage& image) const {
+    if (whole_ != nullptr) return whole_->writtenBy(image);
+    if (written_ == nullptr) written_ = std::make_shared<const std::vector<Address>>(writtenAddresses(image, code_));
+    return *written_;
+}
+
 bool CodeAnalyzer::readDistances(const ElfImage& image, const Labels& labels, const SsaFunction& ssa, const std::vector<SsaRegisterRead>& registers,
-                                 const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, GuardedSwitch* output) const {
+                                 const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, bool inData, GuardedSwitch* output) const {
     const InsnRecord* record = code_.find(jump.address);
     if (record == nullptr || isTableWord(ssa, jump.use[0], image.pointerSize())) return false;
-    // Elsewhere nothing shows where the table ends: the next one often belongs to the next function, whose code is as near.
     const Address behind = record->next(), aligned = (behind + 3) & ~Address{3};
-    const auto next = std::upper_bound(named.begin(), named.end(), aligned);
     OpenDistances table;
     table.branch = jump.address;
     table.start = behind;
-    if (next != named.end()) table.end = *next;
+    table.inData = inData;
+    table.endOf = [&](Address start) {
+        const auto next = [](const std::vector<Address>& from, Address address) {
+            const auto found = std::upper_bound(from.begin(), from.end(), address);
+            return found == from.end() ? kNoAddress : *found;
+        };
+        if (!inData) return next(named, aligned);
+        const std::vector<Address>& written = writtenBy(image);
+        const auto has = [&](const std::vector<Address>& from) { return std::binary_search(from.begin(), from.end(), start); };
+        return has(named) || has(written) ? std::min(next(named, start), next(written, start)) : start;
+    };
     std::vector<AddressRange> constants;  // What the function reads at addresses that it names.
     const auto readConstants = [&] {
         SsaConstants resolver(ssa, image);
@@ -1882,8 +1906,8 @@ bool CodeAnalyzer::readDistances(const ElfImage& image, const Labels& labels, co
     return readOpenDistances(image, ssa, registers, table, output);
 }
 
-std::vector<Address> CodeAnalyzer::nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
-                                              const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const {
+std::map<Address, bool> CodeAnalyzer::nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
+                                                 const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const {
     const auto siteAt = [&](Address address) {
         return std::find_if(report->sites.begin(), report->sites.end(),
                             [&](const IndirectFlowSite& site) { return !site.call && site.address == address; });
@@ -1891,14 +1915,14 @@ std::vector<Address> CodeAnalyzer::nameLabels(const ElfImage& image, const Label
     std::vector<Address> named;
     std::vector<ResolvedIndirectJump> found;
     TargetTables tables(image, ssa);
-    std::vector<Address> answered;
-    const auto answer = [&](IndirectFlowSite* site, const char* kind, std::vector<IndirectFlowTarget> targets, std::vector<IndirectFlowDependency> words) {
+    std::map<Address, bool> answered;
+    const auto answer = [&](IndirectFlowSite* site, bool distances, std::vector<IndirectFlowTarget> targets, std::vector<IndirectFlowDependency> words) {
         site->candidate = true;
-        answered.push_back(site->address);
+        answered.emplace(site->address, distances);
         site->confidence = IndirectFlowConfidence::kPartial;
         site->reason = "nothing limits the index of the table; its " + std::to_string(targets.size()) +
             " labels in this function are possible targets, not a proven list";
-        site->provenance = {kind};
+        site->provenance = {distances ? "table of distances" : "table of labels"};
         site->targets = std::move(targets);
         site->dependencies = std::move(words);
     };
@@ -1906,11 +1930,12 @@ std::vector<Address> CodeAnalyzer::nameLabels(const ElfImage& image, const Label
         if (insn.dead || insn.op != MintOp::kBranchInd) continue;
         const auto site = siteAt(insn.address);
         if (site == report->sites.end() || site->complete || site->candidate || site->importSlot != kNoAddress) continue;
-        if (named.empty()) named = namedAddresses(image, ssa);
-        if (GuardedSwitch table; readDistances(image, labels, ssa, registers, insn, &tables, named, &table)) {
+        if (named.empty()) named = namedAddresses(image, code_, ir, ssa);
+        if (GuardedSwitch table; readDistances(image, labels, ssa, registers, insn, &tables, named, false, &table) ||
+                                 readDistances(image, labels, ssa, registers, insn, &tables, named, true, &table)) {
             std::vector<IndirectFlowTarget> targets;
             for (Address target : table.jump.targets) targets.push_back({target, target, labels.arch});
-            answer(&*site, "table of distances", std::move(targets), std::move(table.dependencies));
+            answer(&*site, true, std::move(targets), std::move(table.dependencies));
             if (table.jump.selectorAddress != kNoAddress) site->switchTable = std::move(table.jump);
             continue;
         }
@@ -1918,7 +1943,7 @@ std::vector<Address> CodeAnalyzer::nameLabels(const ElfImage& image, const Label
         if (!labels.certain && leavesFrame(ir, insn.address)) continue;
         LabelTable table = readLabelTable(image, ssa, insn, &tables, named, [&](Address address) { return isLabel(labels, address); });
         if (table.targets.size() < 2) continue;
-        answer(&*site, "table of labels", std::move(table.targets), std::move(table.dependencies));
+        answer(&*site, false, std::move(table.targets), std::move(table.dependencies));
         if (table.cases.empty()) continue;
         ResolvedIndirectJump jump;
         jump.branch = insn.address;

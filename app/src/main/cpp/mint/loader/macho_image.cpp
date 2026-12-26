@@ -324,6 +324,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 symbol.name = "macho_function_" + std::to_string(address);
                 symbol.value = address;
                 symbol.type = elf::kSttFunc;
+                symbol.onlyListed = true;
                 symbols_.push_back(std::move(symbol));
             }
             if (!terminated) addWarning("Mach-O function-starts table is malformed or exceeds safety limit");

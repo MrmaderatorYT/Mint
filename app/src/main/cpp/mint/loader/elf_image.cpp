@@ -1534,6 +1534,11 @@ std::string ElfImage::dynamicSymbolName(u32 index) const {
     return symbols_[dynsymBegin_ + index].name;
 }
 
+Address ElfImage::offsetTable() const {
+    const ElfSection* section = pltGotAddr_ == 0 ? findSection(".got.plt") : nullptr;
+    return section != nullptr ? section->addr : pltGotAddr_;
+}
+
 const ElfSection* ElfImage::findSection(const std::string& name) const {
     for (const ElfSection& section : sections_) {
         if (section.name == name) return &section;

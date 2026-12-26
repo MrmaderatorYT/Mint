@@ -61,9 +61,8 @@ def unproved(target, level):
     """The functions that stay open, with the labels that are shown all the same and how: by index or by address."""
     # The compiler leaves out the frame, and PE does not say where such a function ends. Its jumps can be calls.
     unknown = target.startswith("windows") and level != "O0"
-    # In position-independent code a table has distances. Behind its end other numbers follow that lead somewhere, too.
-    # ARM and Thumb have the table behind the jump, and it ends where the first label starts.
-    listed = (target.endswith("-static") or target in ("windows32", "arm", "thumb")) and not unknown
+    # That is so for a table of addresses. The distances of windows64 lead to labels.
+    listed = not unknown or target == "windows64"
     every = (16, "indexed") if listed else (0, "by address")
     # Without optimization the entries that no value uses lead to a block of their own.
     some = ((14, "by address") if level == "O0" else (13, "indexed")) if listed else (0, "by address")

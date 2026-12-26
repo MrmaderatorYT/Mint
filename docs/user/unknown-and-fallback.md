@@ -79,6 +79,11 @@ nothing tests it. Mint reads the table until something shows that it is over, an
 /* partial: Indirect branch target unproven: nothing limits the index of the table; its 85 labels in this function are possible targets, not a proven list (0x469a0) */
 ```
 
+The same happens with a `switch` whose compiler knew that no other value can come, as in the `match` of Rust or behind
+`__builtin_unreachable()`. Then nothing tests the number either, and the table goes on up to the next thing that the
+program names. When no instruction shows where the table starts, as in x64 code by Microsoft's compiler, the text stops at
+`Unresolved indirect transfer`.
+
 All cases that Mint shows are in the table, but the program could have more, or never use some of them. A number without
 a case ends at `__builtin_trap()`, and the function stays `partial`. A `switch` with such a remark says
 `table indices, not a proven list`. One with `proven table indices` has all its cases.

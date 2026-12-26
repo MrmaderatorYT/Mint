@@ -211,6 +211,14 @@ void peTests() {
                image.findSection(".text")->data.data()[0] == original, "patch reset restores original mapping");
     }
     const auto fixture = pe(Arch::kX86_64);
+    {
+        auto more = fixture;
+        const auto directory = [&](size_t index, u32 address) { put<u32>(more, 0x98 + 112 + index * 8, address); };
+        directory(4, 0x1040);  // The certificates have a place in the file instead.
+        directory(5, 0x3000); directory(6, 0x2fff);  // The image ends between these two.
+        ElfImage image;
+        expect(image.load(view(more)).ok() && image.directories() == std::vector<Address>{0x140002000, 0x140002080, 0x140002fff}, "PE directories in the image");
+    }
     for (const auto& change : std::vector<std::pair<size_t, u32>>{
          {0x3c, 0xfffffff0}, {0x98 + 56, 0xffffffff}, {0x98 + 16, 0x4000},
          {0x188 + 12, 0x100}, {0x188 + 20, 0x7ff}, {0x188 + 52, 0x1000}}) {

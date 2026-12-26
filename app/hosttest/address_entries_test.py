@@ -26,8 +26,8 @@ EXPORTED = ("use", "perform", "expire", "dispatch", "interpret", "repeat", "note
 CALLED = ("by_call", "by_chain_call", "by_last_call")
 # What names the others: an instruction or a word of the data that the loader corrects. Only a label calls the last ones.
 BY_CODE = ("by_argument", "by_store", "by_return", "by_choice_a", "by_choice_b", "by_field", "by_compare", "by_chain",
-           "by_chain_argument", "by_chain_store", "by_tail", "by_switch")
-BY_DATA = ("by_table_a", "by_table_b", "by_jump_a", "by_jump_b", "by_jump_c")
+           "by_chain_argument", "by_chain_store", "by_tail", "by_switch", "by_count", "by_condition")
+BY_DATA = ("by_table_a", "by_table_b", "by_table_end", "by_table_count", "by_table_condition", "by_jump_a", "by_jump_b", "by_jump_c")
 BY_LABEL = ("by_label_call", "by_label_end", "by_label_switch", "by_label_behind")
 EVIDENCE = {**dict.fromkeys(BY_CODE, ("address", "Named by: 0x")), **dict.fromkeys(BY_DATA, ("relocation", "Named by: 0x"))}
 # The functions with a computed goto and the number of their labels.
@@ -35,7 +35,7 @@ GOTOS = {"interpret": 7, "repeat": 4}
 # Missed functions. Unoptimized 32-bit x86 keeps the base of the image in the frame, where a call could change it, and it
 # rounds the stack pointer. So neither the addresses nor the tables of the computed gotos are known.
 LIMITS = {("x86_32", "O0"): {"by_argument", "by_choice_a", "by_choice_b", "by_compare", "by_chain", "by_chain_call", "by_chain_argument",
-                             "by_chain_store", "by_tail", "by_switch"}}
+                             "by_chain_store", "by_tail", "by_switch", "by_count", "by_condition"}}
 # Without optimization every way to the one jump has its own index.
 UNPROVED = {(target, "O0") for target in NAMED}
 # Where the recovered code runs: the registers it is written for, and the one with the argument.

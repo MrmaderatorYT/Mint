@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-26`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44, BLK-45, BLK-47 and BLK-49.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-46, BLK-48 and BLK-50 to BLK-71
+Open findings on this revision: BLK-07, BLK-31, BLK-42 and BLK-47.
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43 to BLK-46 and BLK-48 to BLK-73
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -35,10 +35,7 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-44 | A `switch` without a test in front of its table ends at `Unresolved indirect transfer`. It is typical of the `match` of Rust. ARM and Thumb code is not concerned. | The table is in the read-only data; open its address and add its entries to it. |
-| BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
 | BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
-| BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -103,6 +100,11 @@ open. Compiled code does not read this half.
 | BLK-58 | A call of an unknown function could miss an argument that the caller only passes on, and nothing said so. | The text says that the call can have more arguments. Look at the argument registers in the listing, or declare the called function. |
 | BLK-46 | ARM libraries without symbols: functions that only their address leads to could be missing or be candidates. | The unwind table of the library names most of them. |
 | BLK-71 | 32-bit ARM files with both ARM and Thumb code: a function without a name could be read in the other mode and show a few senseless instructions. | It is read in its own mode. |
+| BLK-44 | A `switch` without a test in front of its table ended at `Unresolved indirect transfer`, except in ARM and Thumb code. It is typical of the `match` of Rust. | The cases are there and marked as possible targets; see [a jump through a table of labels](unknown-and-fallback.md#a-jump-through-a-table-of-labels). |
+| BLK-45 | Files without unwind data: a function that was none could start right behind the last instruction of a section, or in constants. | It is not listed. Constants that read like a complete function still are, as a candidate. |
+| BLK-49 | Windows x64 and ARM64: a small function that only a table names could be shown as the end of another function. | It is a function of its own. |
+| BLK-72 | macOS programs: the table of a `switch` could be listed as a function, `macho_function_…`. | It is not listed when a `switch` uses it. |
+| BLK-73 | x86-64 programs without symbols: a function that only its address leads to could be missing when it clears a register, for example with `xor r14d, r14d`. | It is listed as a candidate. |
 
 ## Gaps, not defects
 

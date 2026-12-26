@@ -306,8 +306,9 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
 
 ## Jumps inside a function
 
-Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` and `decided_branch.cpp`. Suites:
-`switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`, `open_tables`, `conditional_code`.
+Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp`, `address_entries.cpp` and
+`decided_branch.cpp`. Suites: `switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`, `open_tables`,
+`open_switches`, `conditional_code`.
 
 - **Proven targets.** The list of targets is a proof when every way to the jump gives an address out of a finite set, or
   when something limits the index of its table: a comparison in front of it, a mask, the remainder in `byte % 7`, or a
@@ -327,13 +328,22 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   `__builtin_trap()`, and the function stays incomplete. A label lies between the ends that a symbol or unwind data gives
   the function. Without them it has to lie in front of the next function, and the code has to have made a frame, because
   a function without one can also jump through a table of other functions.
-- **Tables of distances without a limit.** ARM and Thumb code keeps the table of a `switch` right behind its jump, as
-  distances: `tbb [pc, r0]`, `tbh`, `add pc, r1, r0`. When the compiler knows every value of the index, nothing limits it.
-  Mint reads the table up to the first label that it names, the next address that the function names, code that something
-  else leads to, or an entry that leads out of the function. It takes at least two labels and at most 256 entries, and a
-  table of bytes or half words has to end exactly where code starts, because small numbers find a label too easily. An
-  entry for a value that has no case leads to the end of the function or to its constants, and is left out. This is no
-  proof either, so the cases are marked in the same way.
+- **Tables of distances without a limit.** When the compiler knows every value of the index, nothing in front of the jump
+  tests it, as in the `match` of Rust or with `__builtin_unreachable()` as the default in C. Then the cases go on up to
+  the end of the table. This is no proof either, so they are marked in the same way. A table needs at least two labels and
+  has at most 256 entries. An entry that leads out of the function ends it. One that leads to the end of the function or
+  to its constants stands for a value without a case and is left out.
+  - ARM and Thumb code keeps the table right behind its jump: `tbb [pc, r0]`, `tbh`, `add pc, r1, r0`. It ends at the first
+    label that it names, at the next address that the function names, or at code that something else leads to. A table of
+    bytes or half words has to end exactly where code starts, because small numbers find a label too easily.
+  - Everywhere else the table lies in read-only data or behind the function:
+    `lea rcx, [rip + table]; movsxd rax, [rcx + rdi*4]; add rax, rcx; jmp rax`. It ends at the next address that anything
+    names: an instruction of the program, a word that the loader corrects, a symbol, the end of a section or a segment, or
+    a directory of a PE file. A table of bytes or half words has to go on up to that address. Empty bytes that only fill
+    the space in front of it are left out.
+- **Numbers that are addresses.** In a file that the loader can move, a number in the code is an address only when it is
+  counted from the program counter, or on 32-bit x86 from the global offset table, or when it comes from a word that the
+  loader corrects. A number such as `0x808` ends no table there. In a file with a fixed place every number can be one.
 - **Conditions that never change.** Obfuscated code jumps over bytes that are no code, as in `xor ecx, ecx; je 1f`. A
   jump gets one way when the up to eleven instructions right in front of it set everything that its condition needs. A
   jump that was not taken in front of it counts too, so `jz 1f; jnz 1f` always ends up at the label. The other way is not
@@ -342,8 +352,9 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   such as an even `x * (x + 1)` decide nothing, and neither does an earlier jump with two ways. The decision belongs to
   the instruction: if one function jumps in between, the jump has two ways in every function that contains it.
 
-Not solved: tables of distances in read-only data without a limit, because nothing shows where they end (BLK-44). A
-condition that never changes is not looked for inside a Thumb `it` block.
+Not solved: a table without a limit whose address no instruction shows. Microsoft's compiler for x64 counts such a table
+from the start of the image, and a 32-bit x86 file can lack the address of its global offset table. The jump stays
+unresolved then. A condition that never changes is not looked for inside a Thumb `it` block.
 
 ## Instructions under a condition
 
@@ -437,7 +448,8 @@ Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `call
 
 ## Functions that only their address leads to
 
-Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suite: `address_entries`.
+Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suites: `address_entries`, `leaving_jumps`,
+`elf32`, `analysis_memory`.
 
 A callback, a handler or an entry of a table has no caller in the image. When no symbol, unwind entry or debug record
 names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in three
@@ -448,15 +460,31 @@ below). An address becomes a function when all of this holds:
 1. In an image that the loader can move, the value follows the image: it comes from the program counter or from a
    corrected word. A plain number counts only in an image with a fixed address. The address behind a call, which many
    machines keep in a register, does not count.
-2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range.
+2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range. The first
+   four bytes are not all empty.
 3. The code there decodes to its end, does not run into the start or the middle of another function or into the next
    section, and ends with a return, a tail jump, a call that does not return or an endless loop.
 4. Nothing in the code contradicts an entry by a call: it uses no register that no caller fills, reads no condition
-   that nobody set and returns only from the frame it made.
+   that nobody set and returns only from the frame it made. A register that got a value on some of the ways to a place
+   does not count there, because a condition that is tested twice can choose the way. Neither does `xor r14d, r14d`, which
+   only names the register to clear it.
 
 What such a function calls is followed in the same way, so the search repeats until nothing is added. A function found
 like this stays a candidate: `functions` marks it, and its details name the instruction or the word that led to it. A
 patch that removes the address removes the function.
+
+Three kinds of files need more than that:
+
+- **ELF.** A corrected word makes a function at once, and that keeps the code of its neighbours apart. When nothing calls
+  the function, the rules above decide whether it stays. They look at its code up to the first calls only: what stands
+  behind a call that does not return can belong to something else. The code may run on into the code that another word
+  names, because that one can be a label. So a word that names constants, a label or the empty place behind the last
+  function rarely makes a function.
+- **PE.** A function without a frame has no unwind entry. When a word of the data names it and another function ends with
+  a jump to it, the other one has its code, too. It is still a function of its own, unless code runs into it, or unless
+  the function that has its code jumps through a table that Mint could not read. Then the word can name a label.
+- **Mach-O.** To Apple's linker the table of a `switch` between two functions looks like a function, so the list of
+  function starts has it. Mint shows no function there when a jump uses the table.
 
 Not found:
 

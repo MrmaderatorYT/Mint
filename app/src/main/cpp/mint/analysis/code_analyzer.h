@@ -242,6 +242,8 @@ private:
     const AddressRange* extentAround(Address address) const;
     /// True inside such a function but not at its start: a label of it, unless a call or a symbol says otherwise.
     bool insideExtent(Address address) const;
+    /// The mode of the code that a word of the data names.
+    Arch wordArchitecture(const ElfImage& image, Address pointer) const;
     size_t decodeLimit(Address address, size_t requested) const;
     /// A jump cannot change the mode without leaving the function, so its body is decoded in the mode of
     /// its entry, whatever the symbols around say. Without `functionArch` the mode of an earlier look counts.
@@ -280,13 +282,17 @@ private:
     bool isLabel(const Labels& labels, Address address) const;
     /// True when the code at `address` only runs into `constants` of the function or out of its end, or is none.
     bool runsOut(const ElfImage& image, const Labels& labels, Address address, const std::vector<AddressRange>& constants) const;
-    /// The cases of a jump whose table holds distances and lies right behind it, as ARM and Thumb code has them.
+    /// See writtenAddresses(). Made when a table without a limit is found first.
+    const std::vector<Address>& writtenBy(const ElfImage& image) const;
+    /// The cases of a jump whose table holds distances. It lies right behind the jump, as ARM and Thumb code has them, or
+    /// `inData`. There it ends where the code of the program names something else: the next table often belongs to the
+    /// next function, whose code is as near.
     bool readDistances(const ElfImage& image, const Labels& labels, const SsaFunction& ssa, const std::vector<SsaRegisterRead>& registers,
-                       const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, GuardedSwitch* output) const;
+                       const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, bool inData, GuardedSwitch* output) const;
     /// Gives the open jumps of the function the labels that their tables name. No proof stands behind that
-    /// list, so the function stays open. The addresses of the jumps that got one.
-    std::vector<Address> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
-                                    const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
+    /// list, so the function stays open. The addresses of the jumps that got one, and whether their table has distances.
+    std::map<Address, bool> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
+                                       const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
     /// Keeps the entries that do not rest on an address or on the sweep, for labelsOf().
     void rememberEntries(const std::vector<Function>& functions);
 
@@ -421,11 +427,15 @@ private:
     std::unordered_map<Address, Arch> instructionArchitectures_;
     std::map<Address, IndirectFlowReport> indirectFlowReports_;
     std::map<Address, AddressEvidence> addressEvidence_;
-    /// Targets of relocations that a computed goto of a function takes. They are no entries.
+    /// Targets of relocations that a computed goto of a function takes, and tables that a file lists as functions. They are no
+    /// entries.
     std::set<Address> labels_;
     /// Validated extents of functions from unwind tables and from symbols, in order. See insideExtent().
     std::vector<AddressRange> unwindExtents_, symbolExtents_;
     std::vector<Address> foundedEntries_;  ///< See rememberEntries(). In order.
+    /// The addresses that the instructions of `code_` name, or null as long as no table needs them. See writtenBy().
+    mutable std::shared_ptr<const std::vector<Address>> written_;
+    const CodeAnalyzer* whole_ = nullptr;  ///< The analysis of the whole program, when this one settles a single function for it.
     /// What the unwind table of an ARM program names, for finding its functions. An entry that unwinds starts one. The
     /// others can also stand where the code of a file ends. See ArmUnwindEntry.
     std::vector<Address> unwindStarts_;

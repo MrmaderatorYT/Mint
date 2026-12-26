@@ -55,6 +55,9 @@ struct ElfSymbol {
     /// Position of the needed version in the version table, 0 when the symbol has none.
     u16 version = 0;
 
+    /// Only the list of function starts of a Mach-O file has it. That list names tables between functions, too.
+    bool onlyListed = false;
+
     bool isFunction() const {
         return type == elf::kSttFunc || type == elf::kSttGnuIFunc;
     }
@@ -266,9 +269,14 @@ public:
     /// headers has usually been processed by a protector.
     const std::vector<std::string>& warnings() const { return warnings_; }
     ByteView originalFile() const { return originalFile_; }
+    /// Where the tables of a PE file start that its header names: exports, imports, relocations and others.
+    const std::vector<Address>& directories() const { return directories_; }
 
     const ElfSection* findSection(const std::string& name) const;
     const ElfSymbol* findSymbol(const std::string& name) const;
+    /// The global offset table that 32-bit x86 code counts the addresses of its data from, or 0. A file without calls
+    /// into other libraries only has the section.
+    Address offsetTable() const;
     /// The first relocation recorded for a slot, or null if none exists.
     const ElfRelocation* relocationAt(Address address) const;
     /// The relocations whose place is in [start, end), in the order of their places.
@@ -401,6 +409,7 @@ private:
 
     MemoryMap memory_;
     std::vector<ElfSection> sections_;
+    std::vector<Address> directories_;
     std::vector<ElfSymbol> symbols_;
     std::vector<ElfRelocation> relocations_;
     std::vector<RuntimeFunction> runtimeFunctions_;
