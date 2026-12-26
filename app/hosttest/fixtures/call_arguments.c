@@ -137,3 +137,15 @@ EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
 EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
 EXPORT u32 waits(u32 a, u32 b) { return pushed(a, b, 28) + room(b) * 3 + popped(a ^ b) * 5 + called(b, a) + spilled(b) * 7; }
 EXPORT u32 unknown_target(u32 (*fn)(u32 *, u32), u32 *p, u32 v) { return fn(p, v) + *p; }
+/* Nobody knows what these call either. Here an argument stays where it was, or something else needs it as well. */
+typedef u32 (*fn1)(u32);
+typedef u32 (*fn2)(u32, u32);
+typedef u32 (*fn3)(u32, u32, u32);
+typedef struct object { u32 (**table)(struct object *, u32); } object;
+extern u32 outside(u32, u32, u32);
+EXPORT u32 goes_on(u32 a, u32 b, u32 c, fn3 *f) { return (*f)(a + 1, b + 1, c) + 1; }
+EXPORT u32 goes_outside(u32 a, u32 b, u32 c) { return outside(a + 1, b + 1, c) + c; }
+EXPORT u32 read_again(u32 a, u32 *p, fn2 *f) { u32 v = p[1]; return (*f)(a + 1, v) + v; }
+EXPORT u32 of_object(object *o, u32 n) { return o->table[2](o, n) + 1; }
+EXPORT u32 result_goes_on(u32 a, fn1 *f, fn1 *g) { return (*g)((*f)(a ^ 5)) + 1; }
+EXPORT double real_goes_on(u32 a, double x, double (**f)(u32, double)) { return (*f)(a + 1, x) + 1.0; }

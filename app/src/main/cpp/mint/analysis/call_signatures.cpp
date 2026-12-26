@@ -161,6 +161,13 @@ CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& r
     return signature;
 }
 
+/// The first register of one kind behind the shown ones.
+u32 behindShown(const std::vector<Entry>& entries, u32 begin, u32 end) {
+    u32 next = begin;
+    for (const Entry& entry : entries) if (entry.unit >= begin && entry.unit < end) next = entry.unit + (entry.pair ? 2 : 1);
+    return next;
+}
+
 /// Nobody counts the unnamed arguments. A value that has another reader too can be one, and behind
 /// the last register they go on in the stack.
 void unnamedCanFollow(const std::vector<Entry>& entries, const CallRegisters& site, const ArgumentLayout& layout, CallSignature* signature) {
@@ -168,8 +175,7 @@ void unnamedCanFollow(const std::vector<Entry>& entries, const CallRegisters& si
     bool written = false, passing = false;
     for (const auto& [begin, end] : {std::pair<u32, u32>{0, layout.integers}, {layout.integers, total}}) {
         if (begin != 0 && (begin == end || layout.packed)) continue;  // Unnamed floating-point values travel as words.
-        u32 next = begin;
-        for (const Entry& entry : entries) if (entry.unit >= begin && entry.unit < end) next = entry.unit + (entry.pair ? 2 : 1);
+        const u32 next = behindShown(entries, begin, end);
         written |= next == end;
         const u32 behind = layout.pairs && next % 2 == 1 ? next + 2 : next + 1;
         for (u32 n = next; n < std::min(behind, end); ++n) {
@@ -179,6 +185,33 @@ void unnamedCanFollow(const std::vector<Entry>& entries, const CallRegisters& si
     }
     signature->more = written || passing;
     signature->passing = passing && !written;
+}
+
+/// The register that a computed call takes the address of its callee from. Invalid where that is no register.
+Varnode targetRegister(const IrFunction& function, u32 call) {
+    const IrInsn& insn = function.insns[call];
+    if (const auto known = function.computedTargets.find(insn.address); known != function.computedTargets.end()) return known->second.value;
+    Varnode target = insn.a;
+    // ARM and RISC-V clear the lowest bit of it, which is no part of the address.
+    for (u32 at = call; !target.isRegister() && at-- > 0 && function.insns[at].address == insn.address;) {
+        const IrInsn& near = function.insns[at];
+        if (near.dest != target) continue;
+        if (near.op != MintOp::kCopy && !((near.op == MintOp::kAnd || near.op == MintOp::kAdd) && near.b.isConstant())) break;
+        target = near.a;
+    }
+    return target.isRegister() ? target : Varnode{};
+}
+
+/// Nobody knows how many arguments the callee has. Whether one behind the shown ones has a register that `holds` a
+/// value for it, or a place on the stack.
+void othersCanFollow(const std::vector<Entry>& entries, const ArgumentLayout& layout, const std::function<bool(u32)>& holds, CallSignature* signature) {
+    const u32 total = static_cast<u32>(layout.units.size());
+    for (const auto& [begin, end] : {std::pair<u32, u32>{0, layout.integers}, {layout.integers, total}}) {
+        const u32 next = layout.shared ? begin + static_cast<u32>(entries.size()) : behindShown(entries, begin, end);
+        const u32 behind = layout.pairs && next % 2 == 1 ? next + 2 : next + 1;
+        for (u32 n = next; n < std::min(behind, end); ++n) signature->more |= holds(n);
+        if (begin == 0) signature->goesOn = next >= end;
+    }
 }
 
 ResultKind declaredResult(const AbiModel& model) {
@@ -205,6 +238,7 @@ ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& con
     for (const auto& slot : slots) {
         out.word = slot.width;
         if (slot.kind == AbiStorageKind::kRegister) out.units.push_back(Varnode::reg(slot.offset, slot.width));
+        else { out.stack = static_cast<u32>(slot.offset); break; }
     }
     out.integers = static_cast<u32>(out.units.size());
     if (abiFloatingSlots(arch, out.convention, &slots).ok())
@@ -423,7 +457,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     std::vector<u64> keptBits;
     for (const Varnode& unit : evidence.units) keptBits.push_back(keptRegisterBit(function->arch, function->windowsAbi, unit));
 
-    struct Call { CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, taken = false, hidden = false; };
+    struct Call { u32 block = 0; CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, taken = false, hidden = false; };
     std::vector<Call> calls;
     {
         const auto sites = callRegisters(*function, evidence.units);
@@ -437,6 +471,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             const auto site = found.find(index);
             if (site != found.end()) call.site = *site->second;
             call.site.instruction = index;
+            call.block = block.id;
             call.direct = insn.op == MintOp::kCall && insn.a.isConstant();
             if (call.direct) {
                 auto [target, added] = targets.try_emplace(insn.a.offset);
@@ -475,6 +510,54 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             calls.push_back(std::move(call));
         }
     }
+
+    bool floating = false, x87 = false;
+    for (const IrInsn& insn : function->insns) {
+        if ((insn.op != MintOp::kCall && insn.op != MintOp::kTailCall) || !insn.a.isConstant()) continue;
+        const auto [target, added] = result.returned.try_emplace(insn.a.offset, ResultKind::kUnknown);
+        if (added) {
+            const UserPrototype declared = options.prototypes ? options.prototypes(insn.a.offset) : UserPrototype{};
+            if (declared.valid()) target->second = declaredSignature(declared, evidence, function->arch, options.typeLayouts).returned;
+            else if (options.results) target->second = options.results(insn.a.offset);
+        }
+        floating |= insn.op == MintOp::kCall && floatingBytes(target->second) != 0;
+        x87 |= insn.op == MintOp::kCall && x87Bytes(target->second) != 0;
+    }
+    // Registers in which this function gets a parameter of its own.
+    std::optional<u32> parameters;
+    const auto parameter = [&](u32 n, const ArgumentLayout& layout) {
+        if (!parameters) {
+            const UserPrototype declared = options.prototypes ? options.prototypes(function->entry) : UserPrototype{};
+            const CalleeSignature own = declared.valid() ? declaredSignature(declared, evidence, function->arch, options.typeLayouts).own :
+                                        options.callees ? options.callees(function->entry) : CalleeSignature{};
+            // Words on the stack follow a full set of registers.
+            const u32 integers = own.stackWords != 0 ? evidence.integers : length(own.read & low(evidence.integers));
+            parameters = low(integers) | low(length(own.read >> evidence.integers)) << evidence.integers;
+        }
+        return (moved(*parameters, evidence, layout) >> n & 1) != 0;
+    };
+    // What the last call in front of an instruction returns. Not known where several ways lead there.
+    const auto returnedBefore = [&](u32 blockId, u32 index) {
+        for (size_t steps = 0; steps < 64; ++steps) {
+            const IrBlock& block = function->blocks[blockId];
+            while (index-- > block.firstInsn) {
+                const IrInsn& insn = function->insns[index];
+                if (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd) continue;
+                const auto known = insn.op == MintOp::kCall && insn.a.isConstant() ? result.returned.find(insn.a.offset) : result.returned.end();
+                return known == result.returned.end() ? ResultKind::kUnknown : known->second;
+            }
+            if (block.predecessors.size() != 1) break;
+            blockId = block.predecessors.front();
+            index = function->blocks[blockId].firstInsn + function->blocks[blockId].insnCount;
+        }
+        return ResultKind::kUnknown;
+    };
+    const auto holdsResult = [&](const Varnode& unit, ResultKind kind) {
+        const auto registers = abiResultRegisters(function->arch);
+        if (!registers.empty() && unit == registers.front()) return integerResult(kind) || kind == ResultKind::kUnknown;
+        if (unit == secondResultRegister(function->arch, function->windowsAbi)) return kind == ResultKind::kWide;
+        return unit == floatingResultRegister(result.layout) && floatingBytes(kind) != 0;
+    };
 
     // One machine call can stand in several copies of its block. It is shown the same in all of them.
     std::map<Address, u32> proven;
@@ -527,6 +610,17 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             }
             if (callee.variadic && registers) unnamedCanFollow(entries, call.site, layout, &signature);
             else signature.more = callee.variadic || callee.more || !words;
+            if (facts == nullptr && !declared && signature.source == CallSignature::Source::kSite) {
+                // Nothing says how many there are. A value that is not there for this call alone can be one, too.
+                const u32 reached = callee.source == CalleeSignature::Source::kNone ? ~u32{0} : callee.open;
+                const Varnode target = targetRegister(*function, call.site.instruction);
+                othersCanFollow(entries, layout, [&](u32 n) {
+                    if (!(reached >> n & 1) || (call.site.destroyed >> n & 1)) return false;
+                    if (layout.units[n].overlaps(target)) return false;
+                    return (!(call.site.untouched >> n & 1) || parameter(n, layout)) &&
+                           (!(call.site.returned >> n & 1) || holdsResult(layout.units[n], returnedBefore(call.block, call.site.instruction)));
+                }, &signature);
+            }
             signature.list = callee.list && words;
             if (cut) {
                 signature.more = true;
@@ -559,18 +653,6 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) facts->own.open = ~u32{0};
 
-    bool floating = false, x87 = false;
-    for (const IrInsn& insn : function->insns) {
-        if ((insn.op != MintOp::kCall && insn.op != MintOp::kTailCall) || !insn.a.isConstant()) continue;
-        const auto [target, added] = result.returned.try_emplace(insn.a.offset, ResultKind::kUnknown);
-        if (added) {
-            const UserPrototype declared = options.prototypes ? options.prototypes(insn.a.offset) : UserPrototype{};
-            if (declared.valid()) target->second = declaredSignature(declared, evidence, function->arch, options.typeLayouts).returned;
-            else if (options.results) target->second = options.results(insn.a.offset);
-        }
-        floating |= insn.op == MintOp::kCall && floatingBytes(target->second) != 0;
-        x87 |= insn.op == MintOp::kCall && x87Bytes(target->second) != 0;
-    }
     if (!options.prototypes || !options.prototypes(function->entry).valid()) {
         const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
         const Varnode second = kind == ResultKind::kWide ? secondResultRegister(function->arch, function->windowsAbi) : Varnode{};

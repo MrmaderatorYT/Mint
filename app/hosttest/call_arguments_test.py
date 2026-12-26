@@ -83,6 +83,13 @@ CALLERS = {
     "relay_real": (REAL, None, ["real2 . ."]),
     "handed_over": ("uint64_t(uint32_t a, uint32_t b)", None, []),
 }
+# Callers of functions that nobody knows: their parameters, and what each of their calls passes.
+UNKNOWN = {
+    "goes_on": ("wwww", ["www"]), "goes_outside": ("www", ["www"]), "read_again": ("www", ["ww"]), "of_object": ("ww", ["ww"]),
+    "result_goes_on": ("www", ["w", "w"]), "real_goes_on": ("wdw", ["wd"]),
+}
+# Nothing reads one of the parameters here. Where it stays in its register, only the header can say that it may be there.
+UNREAD = ("of_object", "real_goes_on")
 KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
 # The parameters of every function in the source.
 SOURCE = {**{name: "".join(KINDS[part.split()[0]] for part in prototype.split("(")[1].split(",")) for name, (prototype, *_) in CALLERS.items()
@@ -96,7 +103,7 @@ def reasons_for(target, name):
     """What the engine has to say about the calls it reconstructed, and what it may say besides."""
     required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") else set()
     if name == "unknown_target":
-        return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target"}
+        return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target", MORE}
     if target in ARM:
         # Half of a vector register is written behind the call. The other half stays in it, and nobody uses it.
         possible.add(OVERWRITTEN)
@@ -231,6 +238,29 @@ def compare_header(target, level, name, report):
     return [f"{name}: the header does not say that parameters are missing"] if hidden and LONGER not in report else []
 
 
+def compare_unknown(target, name, report):
+    """Problems of a function that calls something nobody knows. What its text leaves out, it has to announce."""
+    units, (parameters, calls), problems = TARGETS[target][1], UNKNOWN[name], []
+
+    def compare(what, types, kinds, remark):
+        found, expected = shape(types, units), expected_shape(target, kinds)
+        if found[0] > expected[0] or found[1] > expected[1]:
+            problems.append(f"{name}: {what} takes {kinds}: {types}")
+        elif (found != expected or any(not units[kind] for kind in kinds)) and remark not in report:
+            problems.append(f"{name}: {what} takes {kinds}, and nothing says that some are missing: {types}")
+
+    header = HEADER.search(report)
+    if not header or header[2] != name:
+        return [f"{name}: no header"]
+    compare("the function", [part.split()[0] for part in header[3].split(",") if part.strip() != "void"], parameters, LONGER)
+    shown = [([part.strip() for part in match[2].split(",") if part.strip() not in ("", "void")], match[3]) for match in CALL.finditer(report)]
+    if len(shown) != len(calls):
+        return [*problems, f"{name}: {len(calls)} calls expected: {shown}"]
+    for (types, callee), kinds in zip(shown, calls):
+        compare(callee, types[1:] if callee == "call" else types, kinds, LONGER if name in UNREAD and target != "x86_32" else MORE)
+    return problems
+
+
 def build(clang, fixture, target, level, directory, *options, suffix=""):
     image = directory / f"{target}-{level}{suffix}.so"
     base = [f"-Wl,--image-base={IMAGE_BASE:#x}"] if target in EXECUTED else []
@@ -337,12 +367,17 @@ def main():
             image = build(args.clang, args.fixture, target, level, directory)
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
-            wanted = (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS))
+            wanted = (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS), *UNKNOWN)
             undeclared = reports_of(args.tool, image, (), wanted)
             # Most files have no symbols either. Then only the code shows where a function that ends with a jump is over.
             stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
             for label, reports in ((level, undeclared), (f"{level} stripped", reports_of(args.tool, stripped, (), wanted, named))):
                 for name, report in reports.items():
+                    if name in UNKNOWN:
+                        # Without the driver for Linux a RISC-V program calls no function of another file.
+                        if name != "goes_outside" or not target.startswith("riscv") or reports is not undeclared:
+                            problems += [f"{target} {label} {row}" for row in compare_unknown(target, name, report)]
+                        continue
                     problems += [f"{target} {label} {row}" for row in compare_header(target, level, name, report)]
                     if name not in CALLERS:
                         continue
@@ -356,10 +391,11 @@ def main():
             if target in EXECUTED:
                 declared = reports_of(args.tool, image, CALLERS, CALLERS)
                 # A call that says it is incomplete is not run.
-                executed, wrong = execute(args.compiler, args.fixture, image, {name: report for name, report in declared.items() if MORE not in report}, directory)
+                complete = {name: report for name, report in declared.items() if MORE not in report or name == "unknown_target"}
+                executed, wrong = execute(args.compiler, args.fixture, image, complete, directory)
                 problems += wrong
                 # The variadic one needs the registers of its caller, and one calls a function that is given to it.
-                usable = {name: report for name, report in undeclared.items() if MORE not in report and name not in ("collect", "unknown_target")}
+                usable = {name: report for name, report in undeclared.items() if MORE not in report and name not in ("collect", "unknown_target", *UNKNOWN)}
                 again, wrong = execute(args.compiler, args.fixture, image, usable, directory, together=True)
                 executed += again
                 problems += wrong

@@ -124,6 +124,11 @@ register. Integer and floating-point arguments may be in another order in the so
 than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
 replace all of this with your own prototype.
 
+This is common when Mint does not know the called function. Then it shows only what the code writes for this one call.
+A value that is needed twice, or a parameter that stays in its register, is not shown. An example is
+`std::thread::detach()` in the C++ library of the NDK for AArch64. It compares the thread with zero and passes the same
+register on, so the call looks like `pthread_detach()` without an argument, and the text says that there can be more.
+
 A string such as `"%s: %d\n"` in a call of `printf` or a similar function says which arguments follow. The call shows
 each of them, and a string among them as a string. Formats with numbered arguments, such as `%1$d`, and with a
 `long double` are not read; then the text says that the call can have more arguments.

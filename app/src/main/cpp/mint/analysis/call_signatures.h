@@ -29,6 +29,7 @@ struct ArgumentLayout {
     bool pairs = false;   ///< AAPCS32: a 64-bit argument starts at an even register.
     bool local = false;   ///< x86-32: the compiler's own choice for a function local to its file.
     bool unnamedOnStack = false;  ///< See UserPrototype.
+    u32 stack = 0;        ///< Where the first word on the stack lies, from the stack pointer that the callee gets.
     bool packed = false;  ///< AAPCS32 with floating-point registers: one entry behind the integers can hold
                           ///< several arguments. They are not told apart, only announced.
 };
@@ -111,6 +112,7 @@ struct CallSignature {
     bool more = false;      ///< There can be arguments behind the shown ones.
     bool passing = false;   ///< The only sign of `more` is a register this function never wrote.
     bool list = false;      ///< See CalleeSignature. Then a format can say what the others are.
+    bool goesOn = false;    ///< Nobody knows the callee, and only the stack can hold another argument.
 };
 /// The signatures of the calls without a full declaration, by the address of the call.
 struct CallSignatures {

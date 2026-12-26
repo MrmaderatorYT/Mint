@@ -123,6 +123,17 @@ arguments is not known. The report says where each signature comes from:
 | `Indirect call signature is unknown` | The same for a call through a pointer. |
 | `A call can have more arguments than are shown` | Something else can be an argument too, but it is not proven or has no place in the list. |
 
+When nobody knows the callee, the last reason also stands at a call that leaves out a value which can be meant for it.
+The next argument register then holds one of these:
+
+- a parameter of the caller that never left its register;
+- the result of the call in front. What the callee in front returns decides this, where that is known;
+- a value that something else reads as well.
+
+A register that an earlier call overwrote, one that came with the function and holds none of its parameters, and the
+one with the address of the callee do not count. Where every argument register is shown, a word on the stack that was
+written for the call counts. On 32-bit x86 that is each of them.
+
 A call of a variadic function shows the named arguments and what was written for it. When the last named argument is a
 literal format, its conversions say which others there are, how wide each of them is and which are texts. The call then
 shows exactly these, whatever else a register holds. They have the places that the platform gives to unnamed arguments:
@@ -149,7 +160,8 @@ Only announced, never shown:
 
 - floating-point arguments on hard-float ARM, where one register holds several;
 - a floating-point parameter that comes back in its own register, because its width is unknown;
-- without a literal format, unnamed arguments whose value has another reader or that lie on the stack.
+- without a literal format, unnamed arguments whose value has another reader or that lie on the stack;
+- at a call of a function nobody knows, every value that was not written for this call alone.
 
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
@@ -157,7 +169,8 @@ passes it straight on.
 `call_arguments` compiles 34 callees and 36 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
-argument changes a result, and so does a header that differs from its calls. On 2026-12-23 the signatures were also
+argument changes a result, and so does a header that differs from its calls. Six more callers call functions that nobody
+knows. Their texts have to announce every argument that they leave out. On 2026-12-23 the signatures were also
 compared with the debug data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed
 argument list, 82 299 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are
 parameters that the callee never uses, or belong to callees whose body is not known. The eight ARM and Thumb builds

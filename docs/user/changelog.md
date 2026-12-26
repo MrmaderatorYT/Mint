@@ -81,6 +81,8 @@ Towards 1.0, in progress — nothing here is released:
 - 32-bit x86: a call shows its arguments as values. Before, it showed the places on the stack where they lie.
 - Calls of `printf` and similar functions show every argument that the format names, with the strings among them. A
   function that hands on its own parameter behind a format has it in its header.
+- A call of a function that Mint does not know says when it can have more arguments than are shown, for example when a
+  parameter of the calling function goes on in its register.
 - Mach-O and older ELF libraries: strings and tables in the segment with the code are data, no longer functions.
 - Strings with a colour for the terminal are shown as strings.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was

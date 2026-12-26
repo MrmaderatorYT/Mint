@@ -296,6 +296,20 @@ of the NDK. Each of them decoded every instruction, decided every conditional ju
 Regression: `analysis_memory` asks each of these memories next to an analysis without one. `external_debug` opens a second
 project of a file with debug data.
 
+**BLK-58 is fixed in the development tree.** A call of a function that nobody knows shows what is written for this call
+alone. What it leaves out was not mentioned. Now the call says that there can be more arguments when the next register
+still holds a parameter of the caller, the result of the call in front or a value that something else reads as well, and
+when every register is shown and a word was written on the stack. The rule is in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration).
+
+Of 14,446 functions of 14 libraries 2,364 have a call that says that there can be more arguments, before 756. Nothing else
+in their pseudo-C changed. In the eight libraries for AArch64 and x86-64 960 of 3,053 such calls are virtual calls of C++:
+the object is needed to find the function, so it is a value with another reader. An argument that is only announced is
+still not shown.
+
+Regressions: `call_signatures`, and in `call_arguments` six functions that call something unknown for nine targets at four
+levels, with and without symbols.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |

@@ -2339,8 +2339,10 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         // Conversions in a literal format say how many unnamed arguments there are.
                         const size_t first=std::min(shown.found->named,calleePrototype.parameters.size());
                         const int words=argumentWords({calleePrototype.parameters.begin()+static_cast<std::ptrdiff_t>(first),calleePrototype.parameters.end()},calleeAbi.pointerWidth);
+                        const auto storage=argumentStorageOf(function,options);
+                        const bool behind=shown.found->goesOn && !writtenWords(index,i64(storage.stack)-returnAddressBytes(function.arch),storage.word).empty();
                         if (shown.exact) {}
-                        else if (wanted>0 ? wanted>words : shown.found->more && !(wanted==0 && shown.found->passing))
+                        else if (wanted>0 ? wanted>words : behind || (shown.found->more && !(wanted==0 && shown.found->passing)))
                             note(DecompileStatus::kPartial, "A call can have more arguments than are shown", insn.address, "abi", DecompileAction::kReviewPrototype);
                     }
                     // The call's result is the definition it makes of the result

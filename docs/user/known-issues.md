@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-26`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-47, BLK-49 and BLK-58.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-48, BLK-50 to BLK-57 and BLK-59 to BLK-70
+Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-47 and BLK-49.
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-48 and BLK-50 to BLK-70
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -40,7 +40,6 @@ open. Compiled code does not read this half.
 | BLK-46 | ARM libraries without symbols: some functions that only their address leads to are missing or are candidates. | Open the address and create the function. |
 | BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
 | BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
-| BLK-58 | A call of an unknown function can miss an argument that the caller only passes on. | Look at the argument registers in the listing. The header names the parameters that can go on. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -102,6 +101,7 @@ open. Compiled code does not read this half.
 | BLK-66 | Mach-O and some ELF libraries: strings were shown as addresses and missing in the list of strings, and constants were listed as functions. | The strings are there, and constants are data. |
 | BLK-68 | A string with a colour for the terminal, such as `"\033[31mError"`, was shown as an address. | It is shown. |
 | BLK-69 | The header could leave out a parameter that a function only uses to compute an argument on the stack. | It names the parameter. |
+| BLK-58 | A call of an unknown function could miss an argument that the caller only passes on, and nothing said so. | The text says that the call can have more arguments. Look at the argument registers in the listing, or declare the called function. |
 
 ## Gaps, not defects
 

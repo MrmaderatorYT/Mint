@@ -60,10 +60,13 @@ public:
     void to(Address target) { op(MintOp::kCall, {}, constant(target)); }
     /// The same with the registers it is known to take.
     void to(Address target, std::vector<Varnode> inputs) { to(target); code_[current_].back().callInputs = std::move(inputs); }
+    /// A call of an import whose address `held` has, as bindImports() leaves it.
+    void through(Varnode held, Address slot) { to(slot); held_.push_back({current_, static_cast<u32>(code_[current_].size() - 1), held}); }
     /// The call written last can throw into `pad`, where the unwinder leaves the exception and the selector.
     void protect(u32 pad) { pads_.push_back({current_, pad}); }
     void thrown(size_t count) { for (size_t n = 0; n < count; ++n) op(MintOp::kUndefined, abiResultRegisters(abi_.arch).at(n)); }
     /// The operations written last are one machine instruction.
+    size_t size() const { return code_[current_].size(); }
     void one(size_t count) { together_.push_back({current_, static_cast<u32>(code_[current_].size() - count), static_cast<u32>(count)}); }
     void done() { op(MintOp::kReturn, {}, constant(0x7000)); }
     /// Goes on in another function when the condition holds, and in `next` otherwise.
@@ -132,6 +135,7 @@ public:
             const u32 index = ir.blocks[block].firstInsn + at;
             for (u32 n = 1; n < count; ++n) ir.insns[index + n].address = ir.insns[index].address;
         }
+        for (const auto& [block, at, value] : held_) ir.computedTargets[ir.insns[ir.blocks[block].firstInsn + at].address] = {value, true};
         const auto errors = ir.verify();
         check(errors.empty(), "the fixture is well formed" + (errors.empty() ? "" : ": " + errors[0]));
         normalizeRegisterAccesses(&ir);
@@ -139,6 +143,8 @@ public:
     }
 
 private:
+    struct Held { u32 block, at; Varnode value; };
+    std::vector<Held> held_;
     struct Together { u32 block, first, count; };
     std::vector<Together> together_;  // Operations of one machine instruction.
 };
@@ -745,6 +751,205 @@ void unnamedArguments() {
     same<std::string>(text(declared.last), "(char*, | uint64_t, uint64_t)", "its parameters keep their types");
     same<std::string>(inputs(declared), "a1 a2", "only the unnamed ones are new uses");
     check(infer(call("riscv64", {0, 1}, true), {}, {}, "int32_t(char* format)").last == nullptr, "a full declaration needs no inference");
+}
+
+/// A callee nobody knows. What is written for the call alone is shown; for everything else that can be an argument the
+/// call says that there can be more.
+void unknownCallees() {
+    using Kind = ResultKind;
+    struct Asked { CalleeSignature own = {}, callee = {}; Kind earlier = Kind::kUnknown; std::string declared = {}; };
+    const auto all = [](const Code& code, const Asked& asked) {
+        IrFunction ir = code.code();
+        CallSignatureOptions options;
+        options.callees = [&](Address target) { return target == kEntry ? asked.own : target == kTarget ? asked.callee : CalleeSignature{}; };
+        options.results = [&](Address target) { return target == kEarlier ? asked.earlier : Kind::kUnknown; };
+        options.prototypes = [&](Address target) {
+            UserPrototype prototype;
+            if (target == kEntry && !asked.declared.empty()) check(parseUserPrototype(asked.declared, &prototype).ok(), "the declaration is read");
+            return prototype;
+        };
+        return inferCallSignatures(&ir, options).calls;
+    };
+    const auto last = [&](const Code& code, const Asked& asked) {
+        const auto calls = all(code, asked);
+        return calls.empty() ? std::string("none") : text(&calls.rbegin()->second) + (calls.rbegin()->second.goesOn ? " and the stack" : "");
+    };
+    const auto writes = [](const std::string& name, std::initializer_list<unsigned> written, bool earlier = false) {
+        Code code(name);
+        if (earlier) code.to(kEarlier);
+        code.put(written);
+        code.to(kTarget); code.done();
+        return code;
+    };
+    // Registers that this function leaves alone.
+    const std::string one = "(uint64_t)", two = "(uint64_t, uint64_t)", more = " more";
+    same<std::string>(last(writes("aarch64", {0}), {reads(0b11)}), one + more, "a parameter that stays in its register can go on");
+    same<std::string>(last(writes("aarch64", {0}), {reads(0b1)}), one, "a register that holds no parameter says nothing");
+    same<std::string>(last(writes("aarch64", {0}), {}), one, "nobody knows whether it holds one");
+    same<std::string>(last(writes("aarch64", {0}), {reads(0b100)}), one + more, "a parameter lies in front of another one");
+    same<std::string>(last(writes("aarch64", {0}), {reads(0b1, 1)}), one + more, "and in front of those on the stack");
+    same<std::string>(last(writes("aarch64", {0}), {{}, {}, Kind::kUnknown, "uint64_t(uint64_t a, uint64_t b)"}), one + more, "a declaration names it");
+    same<std::string>(last(writes("aarch64", {0}), {{}, {}, Kind::kUnknown, "uint64_t(uint64_t a)"}), one, "or it does not");
+    same<std::string>(last(writes("aarch64", {0}), {reads(1u << 8)}), one + more, "a number in a floating-point register");
+    same<std::string>(last(writes("aarch64", {0}, true), {reads(0b11)}), one, "a call in front has overwritten it");
+    // On ARM a wide argument can leave the next register out.
+    same<std::string>(last(writes("arm32", {0}), {reads(0b111)}), "(uint32_t) more", "the next register");
+    {
+        same<std::string>(last(writes("arm32", {0, 1}), {reads(0b111)}), "(uint32_t, uint32_t) more", "an even register");
+        same<std::string>(last(writes("arm32", {0, 1}), {reads(0b11)}), "(uint32_t, uint32_t)", "that is no parameter");
+        Code far("arm32");
+        far.to(kEarlier);
+        far.put({0, 2});
+        far.reads(far.argument(2));
+        far.to(kTarget); far.done();
+        same<std::string>(last(far, {}), "(uint32_t) more", "a wide argument leaves the register in front of it out");
+        Code even("arm32");
+        even.to(kEarlier);
+        even.put({0, 1, 3});
+        even.reads(even.argument(3));
+        even.to(kTarget); even.done();
+        same<std::string>(last(even, {}), "(uint32_t, uint32_t)", "behind an even one there is none");
+    }
+    // Values that this function computes and that somebody else reads, too.
+    {
+        const auto shared = [&](bool second) {
+            Code code("aarch64");
+            code.to(kEarlier);
+            code.put({0, second ? 1u : 2u});
+            code.reads(code.argument(second ? 1 : 2));
+            code.to(kTarget); code.done();
+            return last(code, {});
+        };
+        same<std::string>(shared(true), one + more, "a value with another reader can be an argument, too");
+        same<std::string>(shared(false), one, "behind a gap there is none");
+    }
+    // The register of a result.
+    {
+        const auto behind = [&](const std::string& name, Kind kind) { Code code(name); code.to(kEarlier); code.to(kTarget); code.done(); return last(code, {{}, {}, kind}); };
+        same<std::string>(behind("aarch64", Kind::kNarrow), "() more", "the result of the call in front can go on");
+        same<std::string>(behind("aarch64", Kind::kUnknown), "() more", "also when nobody knows whether there is one");
+        same<std::string>(behind("aarch64", Kind::kNone), "()", "a call without a result leaves nothing");
+        same<std::string>(behind("aarch64", Kind::kDouble), "() more", "a number goes on in the first floating-point register");
+        const auto taken = [&](Kind kind) {
+            Code code("aarch64");
+            code.to(kEarlier);
+            code.put({0});
+            code.to(kTarget); code.done();
+            return last(code, {{}, {}, kind});
+        };
+        same<std::string>(taken(Kind::kNarrow), one, "the second register of a result stays empty");
+        same<std::string>(taken(Kind::kWide), one + more, "unless the result fills both");
+        same<std::string>(taken(Kind::kUnknown), one, "nobody expects that without a reason");
+        same<std::string>(behind("x86_64", Kind::kNarrow), "()", "on x86-64 no argument lies where a result does");
+        same<std::string>(behind("x86_64", Kind::kDouble), "() more", "but a number does");
+        Code computed("aarch64");
+        computed.to(kEarlier);
+        computed.op(MintOp::kCallInd, {}, computed.elsewhere());
+        computed.to(kTarget); computed.done();
+        same<std::string>(last(computed, {{}, {}, Kind::kNone}), "() more", "a computed call has a result, too");
+    }
+    // The call in front of this one is in another block.
+    {
+        const auto apart = [&](bool both, Kind kind) {
+            Code code("aarch64");
+            const u32 left = code.reserve(), right = code.reserve(), end = code.reserve();
+            const Varnode condition = code.temp(1);
+            code.op(MintOp::kEqual, condition, code.elsewhere(), code.constant(5));
+            code.to(kEarlier);
+            code.branch(condition, left, right);
+            code.enter(left); if (both) code.to(kSecond); code.jump(end);
+            code.enter(right); code.done();
+            code.enter(end); code.to(kTarget); code.done();
+            return last(code, {{}, {}, kind});
+        };
+        same<std::string>(apart(false, Kind::kNarrow), "() more", "a result that came through a jump");
+        same<std::string>(apart(false, Kind::kNone), "()", "or none");
+        same<std::string>(apart(true, Kind::kNone), "() more", "the nearer call counts");
+        Code joined("aarch64");
+        const u32 left = joined.reserve(), end = joined.reserve();
+        const Varnode condition = joined.temp(1);
+        joined.op(MintOp::kEqual, condition, joined.elsewhere(), joined.constant(5));
+        joined.to(kEarlier);
+        joined.branch(condition, left, end);
+        joined.enter(left); joined.to(kSecond); joined.jump(end);
+        joined.enter(end); joined.to(kTarget); joined.done();
+        same<std::string>(last(joined, {{}, {}, Kind::kNone}), "() more", "where two ways meet nobody asks which call it was");
+        Code circle("aarch64");
+        const u32 loop = circle.reserve();
+        circle.to(kEarlier);
+        circle.jump(loop);
+        circle.enter(loop); circle.to(kTarget); circle.jump(loop);
+        same<std::string>(last(circle, {{}, {}, Kind::kNone}), "() more", "a loop leads back to the call itself");
+    }
+    // The register with the address of the callee.
+    {
+        const auto through = [&](const std::function<Varnode(Code&, Varnode)>& address, bool together = true) {
+            Code code("aarch64");
+            code.to(kEarlier);
+            code.put({0, 1});
+            const size_t before = code.size();
+            const Varnode target = address(code, code.argument(1));
+            code.op(MintOp::kCallInd, {}, target);
+            if (together) code.one(code.size() - before);
+            code.done();
+            return last(code, {});
+        };
+        const auto cleared = [](Code& code, Varnode held) { const Varnode even = code.temp(); code.op(MintOp::kAnd, even, held, code.constant(~u64{1})); return even; };
+        same<std::string>(through([](Code&, Varnode held) { return held; }), one, "the address of the callee is no argument");
+        same<std::string>(through(cleared), one, "nor is it when its lowest bit is cleared");
+        same<std::string>(through([&](Code& code, Varnode held) { return cleared(code, code.plus(held, 8)); }), one, "or something is added");
+        same<std::string>(through([&](Code& code, Varnode held) {
+            const Varnode even = cleared(code, held);
+            code.op(MintOp::kCopy, code.temp(), code.reg(arm64::kXn(9)));
+            return even;
+        }), one, "the instruction does something else, too");
+        same<std::string>(through([](Code& code, Varnode held) { return code.load(code.plus(held, 16)); }), one + more, "an object that holds the address can be one");
+        const auto import = [&](unsigned held) {  // The number of the register.
+            Code code("aarch64");
+            code.to(kEarlier);
+            code.put({0, 1});
+            code.through(code.reg(arm64::kXn(held)), kTarget);
+            code.done();
+            return last(code, {});
+        };
+        same<std::string>(import(1), one, "nor is the address of an import");
+        same<std::string>(import(9), two, "the register behind it is an argument without that");
+        same<std::string>(through(cleared, false), one + more, "another instruction can compute it from an argument");
+        same<std::string>(through([](Code& code, Varnode held) { const Varnode sum = code.temp(); code.op(MintOp::kAdd, sum, held, code.elsewhere()); return sum; }), one + more, "and so can a sum of two values");
+    }
+    // Windows gives an integer and a number the same place.
+    {
+        const auto windows = [&](u32 own, std::initializer_list<unsigned> written) { return last(writes("windows64", written), {reads(own)}); };
+        same<std::string>(windows(0b11, {0}), one + more, "the second place");
+        same<std::string>(windows(1u << 5, {0}), one + more, "with a number in it");
+        same<std::string>(windows(0b1, {0}), one, "or with nothing");
+        const auto mixed = [&](u32 own) {
+            Code code("windows64");
+            code.put({0});
+            code.put(Varnode::reg(x86::kXmmN(1), 8));
+            code.to(kTarget); code.done();
+            return last(code, {reads(own)});
+        };
+        same<std::string>(mixed(0b10), "(uint64_t, double)", "a number has taken the second place");
+        same<std::string>(mixed(0b100), "(uint64_t, double) more", "the third one is free");
+        same<std::string>(windows(0b1, {0, 1, 2, 3}), "(uint64_t, uint64_t, uint64_t, uint64_t) and the stack", "behind the fourth place the stack follows");
+    }
+    // The stack.
+    same<std::string>(last(writes("aarch64", {0, 1, 2, 3, 4, 5, 6}), {}), "(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)", "one register is left");
+    same<std::string>(last(writes("aarch64", {0, 1, 2, 3, 4, 5, 6, 7}), {}), "(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) and the stack", "none is left");
+    same<std::string>(last(writes("x86_32", {}), {}), "() and the stack", "32-bit x86 has none");
+    // What is known about the callee comes first.
+    {
+        CalleeSignature open = reads(0);
+        open.open = 0b10;
+        same<std::string>(last(writes("aarch64", {0}), {reads(0b11), open}), one + more, "a function that only hands its registers on");
+        open.open = 0b100;
+        same<std::string>(last(writes("aarch64", {0}), {reads(0b11), open}), one, "but not this one");
+        open = reads(0b1);
+        open.open = 0b10;
+        same<std::string>(last(writes("aarch64", {0}), {reads(0b11), open}), one, "a callee that reads arguments has shown them");
+        same<std::string>(last(writes("aarch64", {0}), {reads(0b11), reads(0b1)}), one, "and a callee that is known completely");
+    }
 }
 
 /// What a function says about its own arguments when it only passes them on.
@@ -2294,6 +2499,7 @@ int main() {
     writtenForCalls();
     shownSignatures();
     unnamedArguments();
+    unknownCallees();
     passedOn();
     knownPrototypes();
     ownArguments();
