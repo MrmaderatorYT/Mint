@@ -2064,6 +2064,7 @@ void formatTexts() {
     for (const char* text : {"%", "%5", "%l", "%y", "%1$s", "%2$*1$d", "%Lf", "%d %", "%k%d"}) same<std::string>(asked(text), "unknown", std::string("nobody knows what follows ") + text);
     same<std::string>(asked("%d %s %lf %c %[a-z] %[^]]%[]x]%n", 8, false, true), "88888888", "what is read goes to addresses");
     same<std::string>(asked("%*d %hhd %*[0-9]%x", 4, false, true), "44", "and what is skipped goes nowhere");
+    same<std::string>(asked("%[^]%d]%[]%s]", 8, false, true), "88", "what stands in a set is no conversion");
     same<std::string>(asked("%Lf", 8, false, true), "8", "a long double has an address like everything else");
     for (const char* text : {"%[a-z", "%[]", "%m", "%ms"}) same<std::string>(asked(text, 8, false, true), "unknown", std::string("nobody knows what is read by ") + text);
     for (const char* text : {"", "\"", "%d", "\"%d", "\"%d\" /* and 5 more characters */", "u\"%d\""})

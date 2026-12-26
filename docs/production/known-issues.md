@@ -280,6 +280,22 @@ Regressions: `format_calls` compares such calls with their source for eleven tar
 recovered functions. `call_arguments`, `call_signatures`, `memory_effect_rules`, `expression_reduction`, `loader_depth`,
 `native_loaders`, `string_addresses`, `analysis_depth`, `riscv_calling_conventions`.
 
+**BLK-70 is fixed in the development tree.** It was found while the time for BLK-07 was measured. Mint goes over a program
+again and again until a pass finds nothing new, and since BLK-30 there are more of these passes: five for the C++ library
+of the NDK. Each of them decoded every instruction, decided every conditional jump and proved every computed call again.
+
+- **Now.** A pass takes over what an earlier one found out, as long as everything that the answer was made of is the same:
+  the bytes and the mode for an instruction; the instructions on the way for a decided jump; the instructions, the edges,
+  the decided jumps and the entries behind the function for a proof. Nothing is kept beyond one analysis or in the project.
+- **Measured.** User time of `mint_headless … summary` on a Mac with the options of a release, the best of five runs:
+  1.9 s for the AArch64 library, before 2.9 s and 1.6 s in 0.9, and 2.4 s for the x86-64 one, before 3.4 s and 4.1 s in
+  0.9. The pseudo-C of 14 libraries with 14,446 functions is the same byte for byte.
+- **Projects.** The debug data of a file were read twice when its project was opened. They are read once. On the same Mac
+  the two libraries open again in 0.61 and 0.76 s, before 0.71 and 0.88 s.
+
+Regression: `analysis_memory` asks each of these memories next to an analysis without one. `external_debug` opens a second
+project of a file with debug data.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -350,6 +366,7 @@ recovered functions. `call_arguments`, `call_signatures`, `memory_effect_rules`,
 | BLK-67 | P2 · Library functions behind the linker's code, ABI-03 | Thumb code calls a library function through a small piece of code that the linker adds, such as `__ThumbV7PILongThunk_printf`. The contract of the function was not applied to such a call, so arguments could be missing without a remark. Found while fixing BLK-48. | The call has the contract, in ARM and in Thumb code. |
 | BLK-68 | P3 · Texts with a colour, DECOMP-01 | A text with a command to a terminal, as in `"\033[0;3%sm"`, was shown as an address, and a `printf` with it did not name its arguments. Seen in the OpenMP library of the NDK while fixing BLK-48. | The text is shown, in the pseudo-C and in the list. |
 | BLK-69 | P2 · Parameters behind a computed argument, ABI-03 | A parameter that a function only uses to compute an argument on the stack was missing in the header and at the calls, and nothing said so. On x86-64 `computed_for_stack(a, b)`, which passes `b * 3` as the tenth argument, was shown with one parameter. Found while fixing BLK-55. | The header names them. The recovered callers give the results of their source. |
+| BLK-70 | P2 · First opening of a file, PERF-02 | The first opening of a large file took longer than in 0.9. On a tablet with Android 15 (SM-T720) the AArch64 `libc++_shared.so` of NDK r28c took 24.4 and 25.0 s, and 11.8 and 12.0 s in 0.9. Every pass over the program repeated the work of the one before. Found while measuring BLK-07. | A pass takes over what an earlier one found out while nothing that the answer depends on has changed. The analysis gives the same result as without it. |
 
 ## Qualification gaps
 

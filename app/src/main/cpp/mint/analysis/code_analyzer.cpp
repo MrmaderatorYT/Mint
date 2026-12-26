@@ -332,7 +332,7 @@ bool CodeAnalyzer::decodeRecord(const ElfImage& image, Address address, InsnReco
     const ByteView bytes = image.memory().viewAt(
         address, decodeLimit(address, disassembler_.maxInstructionSize()));
     if (bytes.empty()) return false;
-    const bool decoded = disassembler_.decode(address, bytes, record);
+    const bool decoded = rounds_ != nullptr ? rounds_->decoded.decode(&disassembler_, address, bytes, record) : disassembler_.decode(address, bytes, record);
     instructionArchitectures_[address] = desired;
     if (!decoded) {
         record->flow = FlowKind::kInvalid;
@@ -1614,16 +1614,26 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
         const auto mode = instructionArchitectures_.find(address);
         if (mode != instructionArchitectures_.end() && mode->second != function.decodeArch) return "the function mixes two instruction sets";
     }
-    Lifter lifter; IrFunction ir; SsaFunction ssa;
+    // The rounds of an analysis find most functions as they were in the one before.
+    std::vector<u64> inputs;
+    const bool remembers = rounds_ != nullptr && function.indirectJumps == 0 && function.resolvedIndirectJumps.empty();
+    if (remembers) {
+        inputs = proofInputs(image, function);
+        if (const auto proof = rounds_->proofs.find(function.entry); proof != rounds_->proofs.end() && proof->second.inputs == inputs) {
+            *report = proof->second.report;
+            return nullptr;
+        }
+    }
+    IrFunction ir; SsaFunction ssa;
     // Old tail annotations are never inputs to their own native-state proof.
     Function checked=function;checked.tailCalls.clear();
     // Not every function is known yet, so only its own code tells what a callee does with the stack.
     const auto lift = [&](const Function& body, IrFunction* output) {
-        if (!lifter.liftFunction(body, image.memory(), output).ok()) return false;
+        if (!lifter_.liftFunction(body, image.memory(), output).ok()) return false;
         addCalleeCleanup(output, [&](Address target) { return calleeStack(image, target, [](Address) { return nullptr; }); }, image.format() == ImageFormat::kPe64);
         return output->verify().empty();
     };
-    if (!lifter.open(function.decodeArch).ok() || !lift(checked, &ir)) return "the function has no valid IR";
+    if (!openLifter(function.decodeArch) || !lift(checked, &ir)) return "the function has no valid IR";
     normalizeRegisterAccesses(&ir);
     std::vector<SsaRegisterRead> registers;
     if (!buildSsa(ir, &ssa, nullptr, &registers).ok() || !ssa.verify().empty()) return "the function has no valid SSA form";
@@ -1645,13 +1655,12 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
         // independent maximum. No partial proof of a site is ever published.
         if(!candidates.empty() && candidates.size()<=64) {
             MemoryAnalysis memory;
-            Disassembler decoder;
-            if(analyzeMemory(ssa,&memory).ok() && decoder.open(Arch::kX86_64).ok())for(auto index:candidates) {
+            if(analyzeMemory(ssa,&memory).ok() && (disassembler_.arch()==Arch::kX86_64 || disassembler_.open(Arch::kX86_64).ok()))for(auto index:candidates) {
                 const auto& insn=ssa.insns[index];const auto target=ssa.values[insn.use[0]].storage.offset;
                 const auto mode=instructionArchitectures_.find(target);
                 if(!image.memory().isExecutable(target) || (mode!=instructionArchitectures_.end()&&mode->second!=Arch::kX86_64))continue;
                 InsnRecord decoded;const auto bytes=image.memory().viewAt(target,15);
-                if(!decoder.decode(target,bytes,&decoded) || decoded.flow==FlowKind::kInvalid || !decoded.size ||
+                if(!disassembler_.decode(target,bytes,&decoded) || decoded.flow==FlowKind::kInvalid || !decoded.size ||
                     decoded.next()<target || bytes.size()<decoded.size)continue;
                 const auto* known=code_.find(target);
                 if(known && (known->id!=decoded.id || known->size!=decoded.size || known->flow!=decoded.flow ||
@@ -1734,7 +1743,40 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
                          [&](const auto& jump) { return jump.branch == site.address; })) continue;
         site.candidate = *weakened = true;
     }
+    if (remembers) rounds_->proofs[function.entry] = {std::move(inputs), *report};
     return nullptr;
+}
+
+std::vector<u64> CodeAnalyzer::proofInputs(const ElfImage& image, const Function& function) const {
+    const ControlFlowGraph& graph = function.cfg;
+    std::vector<u64> inputs;
+    const auto add = [&](std::initializer_list<u64> values) { inputs.insert(inputs.end(), values); };
+    add({static_cast<u64>(function.decodeArch), static_cast<u64>(function.exceptionSupport), function.instructions.size(), graph.blocks().size(), graph.decidedJumps().size()});
+    inputs.insert(inputs.end(), function.instructions.begin(), function.instructions.end());
+    for (const BasicBlock& block : graph.blocks()) {
+        add({block.start, block.end, static_cast<u64>(block.terminator), block.successors.size(), block.exceptionSuccessors.size()});
+        for (const CfgEdge& edge : block.successors) add({edge.target, static_cast<u64>(edge.kind)});
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) {
+            const ExceptionActions& to = edge.actions;
+            add({edge.target, u64{to.cleanup} | u64{to.catchType} << 1 | u64{to.catchAll} << 2 | u64{to.exceptionSpecification} << 3, edge.calls.size()});
+            for (const auto& call : edge.calls) add({call.address, call.pushed});
+        }
+    }
+    for (const DecidedJump& jump : graph.decidedJumps()) add({jump.address, u64{jump.taken}});
+    // The proof of a tail call also looks at the instructions around its target.
+    if (image.format() == ImageFormat::kElf64 && function.decodeArch == Arch::kX86_64) for (Address address : function.instructions) {
+        const InsnRecord* jump = code_.find(address);
+        if (jump == nullptr || jump->flow != FlowKind::kJump || functionBoundaries_.count(jump->target) == 0) continue;
+        const Address target = jump->target;
+        add({target});
+        for (size_t n = code_.lowerBound(target - std::min<Address>(target, 14)); n < code_.size(); ++n) {
+            const InsnRecord& near = code_.instructions()[n];
+            if (near.address > target && near.address - target > 14) break;
+            add({near.address, near.target, u64{near.id} | u64{near.size} << 16 | static_cast<u64>(near.flow) << 24});
+        }
+        add({kNoAddress});
+    }
+    return inputs;
 }
 
 void CodeAnalyzer::rememberEntries(const std::vector<Function>& functions) {
@@ -2002,6 +2044,12 @@ bool CodeAnalyzer::closedOverIndirectJumps(const Function& function, const Indir
 }
 
 Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
+    struct Remembering {
+        explicit Remembering(CodeAnalyzer* analyzer) : analyzer_(analyzer) { forget(); analyzer_->rounds_ = std::make_shared<Rounds>(); }
+        ~Remembering() { forget(); }
+        void forget() const { analyzer_->rounds_.reset(); analyzer_->branchJudge_.forget(); }
+        CodeAnalyzer* analyzer_;
+    } const remembering(this);
     ComputedFlow flow;
     answersFromRuns_ = decidesBranches_ = true;
     openBranches_.clear();

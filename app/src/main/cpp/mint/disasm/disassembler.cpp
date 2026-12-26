@@ -299,6 +299,49 @@ bool Disassembler::decode(Address addr, ByteView code, InsnRecord* out) {
     return true;
 }
 
+bool DecodeMemo::decode(Disassembler* disassembler, Address addr, ByteView code, InsnRecord* out) {
+    if (disassembler->insideItBlock()) return disassembler->decode(addr, code, out);
+    if (!records_.empty()) {
+        // Fewer bytes than the instruction has can be left in front of the next function.
+        const size_t slot = slotOf(addr);
+        if (records_[slot].size != 0 && modes_[slot] == disassembler->arch() && records_[slot].size <= code.size()) {
+            *out = records_[slot];
+            return true;
+        }
+    }
+    if (!disassembler->decode(addr, code, out)) return false;
+    if (!disassembler->insideItBlock()) add(*out, disassembler->arch());
+    return true;
+}
+
+/// The place of the instruction at `addr`, or the free one where it belongs.
+size_t DecodeMemo::slotOf(Address addr) const {
+    const size_t mask = records_.size() - 1;
+    size_t slot = static_cast<size_t>((addr * 0x9e3779b97f4a7c15u) >> 32) & mask;
+    while (records_[slot].size != 0 && records_[slot].address != addr) slot = (slot + 1) & mask;
+    return slot;
+}
+
+void DecodeMemo::add(const InsnRecord& record, Arch arch) {
+    if (count_ >= kMost) return;
+    if (8 * (count_ + 1) > 5 * records_.size()) {
+        std::vector<InsnRecord> records(std::max<size_t>(1024, 2 * records_.size()));
+        std::vector<Arch> modes(records.size(), Arch::kUnknown);
+        records.swap(records_);
+        modes.swap(modes_);
+        for (size_t n = 0; n < records.size(); ++n) {
+            if (records[n].size == 0) continue;
+            const size_t slot = slotOf(records[n].address);
+            records_[slot] = records[n];
+            modes_[slot] = modes[n];
+        }
+    }
+    const size_t slot = slotOf(record.address);
+    count_ += records_[slot].size == 0;
+    records_[slot] = record;
+    modes_[slot] = arch;
+}
+
 bool Disassembler::decodeVerbose(Address addr, ByteView code, DecodedInsn* out) {
     if (!out) return false;
     if (description_.thumbAddressTag) addr &= ~Address{1};

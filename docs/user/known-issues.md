@@ -9,7 +9,7 @@ Status of this page: `restated from the register on 2026-12-26`. Nothing
 here was newly reproduced except where it says so.
 
 Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-47, BLK-49 and BLK-58.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-48, BLK-50 to BLK-57 and BLK-59 to BLK-69
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-48, BLK-50 to BLK-57 and BLK-59 to BLK-70
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 

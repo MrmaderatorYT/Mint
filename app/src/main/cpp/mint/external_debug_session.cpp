@@ -65,10 +65,8 @@ Status readExternal(const ElfImage& image, ByteView bytes, DwarfReport* report, 
 Status Session::restoreExternalDebug(const std::string& projectPath) {
     MappedFile metadata; Status status = mapRegular(projectPath + ".debug", 256, &metadata, true);
     if (status.code() == ErrorCode::kNotFound) {
-        externalDebugDigest_.clear();
-        DwarfReport embedded; const auto read = readDwarf(image_, &embedded);
-        if (!read.ok()) { embedded.partial = true; embedded.warnings.push_back(read.toString()); }
-        debugInfo_ = std::move(embedded); return Status::success();
+        if (!externalDebugDigest_.empty()) readOwnDebugInfo();  // Otherwise it is there since the file was loaded.
+        return Status::success();
     }
     if (!status.ok()) return status;
     std::string source, digest; bool unverified = false;

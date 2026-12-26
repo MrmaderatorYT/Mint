@@ -642,6 +642,8 @@ void handedWords(const Abi& abi) {
     expected("another width on each way", "", [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [&] { f.store(f.local(0), f.constant(6, 2)); }); f.bare(kLibrary); });
     expected("a word that is written again", word(0, "6"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.store(f.local(0), f.constant(6)); f.bare(kLibrary); });
     expected("a part that is written again", "0:1=6", [&](Case& f) { f.store(f.local(0), f.constant(5)); f.store(f.local(0), f.constant(6, 1)); f.bare(kLibrary); });
+    expected("a word behind another pointer", word(0, "5"), [&](Case& f) {
+        f.store(f.local(0), f.constant(5)); f.store(f.plus(f.parameter(0), w), f.constant(6)); f.bare(kLibrary); });
     expected("a word below the stack pointer", word(0, "6"), [&](Case& f) { f.store(f.local(-w), f.constant(5)); f.store(f.local(0), f.constant(6)); f.bare(kLibrary); });
     // The place counts from the stack pointer at the call, not from where it was at the store.
     expected("a stack pointer that moves in front of the call", word(4 * w, "5"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kLibrary, 4 * w); });

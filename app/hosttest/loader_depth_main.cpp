@@ -417,6 +417,14 @@ void linkerThunks() {
     require(behind(kEnd - 12, near) == 0x1840 + (kEnd - 12 - kThunk), "a thunk of twelve bytes at the end of the code is");
     require(behind(kEnd - 12, words(joined(arm(kImport), std::vector<u32>{0xe08cc00f}))) == 0, "a thunk without its jump is none");
 
+    std::vector<u8> raw;
+    for (const u16 half : joined(far, Halves{0, 0, 0})) { raw.push_back(static_cast<u8>(half)); raw.push_back(static_cast<u8>(half >> 8)); }
+    for (const Arch arch : {Arch::kThumb, Arch::kArm32, Arch::kAArch64, Arch::kRiscV32, Arch::kRiscV64, Arch::kX86_32, Arch::kX86_64}) {
+        ElfImage code;
+        require(code.loadRaw(ByteView(raw.data(), raw.size()), arch, kThunk, kThunk).ok(), "code without a file format loads");
+        require(code.linkerThunkTarget(kThunk) == (arch == Arch::kThumb || arch == Arch::kArm32 ? kImport : 0), "the same bytes are no thunk on another processor");
+    }
+
     Placed linked = placed(kThunk, near);
     ElfImage& image = linked.image;
     ImportBinding found;

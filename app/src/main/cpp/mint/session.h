@@ -517,6 +517,7 @@ private:
     Status restoreSourceRoots(const std::string& projectPath);
     Status restoreExternalDebug(const std::string& projectPath);
     void loadDebugInfo();
+    void readOwnDebugInfo();  ///< What the file itself has, instead of an external debug file.
     DataTypeManager importedDebugTypes() const;
     void buildReferences();
     Program::ReferenceGroup functionReferences(const Function& function);

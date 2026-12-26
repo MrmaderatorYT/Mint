@@ -88,8 +88,7 @@ bool CodeAnalyzer::proveFromRun(const ElfImage& image, Arch arch, const std::vec
             const auto mode = instructionArchitectures_.find(record.address);
             if (mode != instructionArchitectures_.end() && mode->second != arch) return false;
         }
-    Lifter lifter;
-    if (!lifter.open(arch).ok()) return false;
+    if (!openLifter(arch)) return false;
     size_t first = run.size() > kLongestRun ? run.size() - kLongestRun : 0;
     for (bool cut = first != 0;; cut = true) {
         // An IT block reaches over four instructions, and its start can be in front of the cut.
@@ -106,7 +105,7 @@ bool CodeAnalyzer::proveFromRun(const ElfImage& image, Arch arch, const std::vec
         code.finalize();
         body.cfg = ControlFlowGraph::build(code, body.instructions, body.entry);
         IrFunction ir;
-        if (!lifter.liftFunction(body, image.memory(), &ir).ok() || !ir.verify().empty()) return false;
+        if (!lifter_.liftFunction(body, image.memory(), &ir).ok() || !ir.verify().empty()) return false;
         // Behind an instruction without a model every register can hold something else.
         size_t behind = first;
         for (const IrInsn& insn : ir.insns)
@@ -311,6 +310,7 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
                 flow->aloneWork >= kMostWorkAlone) continue;
             if (alone == nullptr) {
                 alone = std::make_unique<CodeAnalyzer>();
+                alone->rounds_ = rounds_;
                 alone->labels_ = labels_;
                 std::vector<Root> roots;
                 if (!(status = alone->prepareState(image, options, &roots)).ok()) return status;

@@ -88,6 +88,16 @@ void real(const char* input, const char* debug, const char* compressed, const ch
     const std::string digest = session.externalDebugDigest(); require(digest.size() == 64 && session.typesText().find("MintNode") != std::string::npos, "external Program baseline/digest");
     Session reopened; okay(reopened.openPath(input), "reopen input"); okay(reopened.attachProject(project), "external debug restored before Program validation"); okay(reopened.analyze(), "reopen analysis");
     require(reopened.externalDebugDigest() == digest && reopened.annotation(address, "comment") == "external debug survives" && reopened.annotation(globalAddress, "data") == "MintNode", "external-dependent edits survive");
+    // Another project of the same file has no external debug file. Then only what the file itself says counts.
+    const std::string plain = project + ".plain";
+    Session alone; okay(alone.openPath(input), "plain input"); okay(alone.attachProject(plain), "a project without an external file");
+    const std::string own = alone.debugInfoText();
+    require(alone.externalDebugDigest().empty() && own != reopened.debugInfoText(), "a new project starts without the external file");
+    okay(session.attachProject(plain), "another project of the session");
+    require(session.externalDebugDigest().empty() && session.debugInfoText() == own, "the external file belongs to the first project only");
+    okay(session.attachProject(project), "back to the first project");
+    require(session.externalDebugDigest() == digest && session.debugInfoText() == reopened.debugInfoText(), "the first project still has its external file");
+    unlink((plain + ".analysis").c_str()); unlink(plain.c_str());
     const std::string content = project + ".debug." + digest + ".bin";
     int corrupt = open(content.c_str(), O_WRONLY | O_CLOEXEC); require(corrupt >= 0, "owned sidecar tamper handle"); u8 byte = 0;
     require(pwrite(corrupt, &byte, 1, 0) == 1, "sidecar tamper"); close(corrupt);

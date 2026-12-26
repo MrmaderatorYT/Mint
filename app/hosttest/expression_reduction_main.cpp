@@ -660,6 +660,7 @@ void possible() {
     expect(shown(c, fixed), std::to_string(word(kFixed + 16)), "a word that never changes");
     expect(shown(c, other), "", "a word that can change");
     expect(shown(c, c.op(MintOp::kLoad, 8, entry)), "", "a word at an unknown address");
+    expect(shown(c, c.op(MintOp::kLoad, 8, c.phi({c.number(kFixed + 16), c.number(0x5000)}))), "", "one of two words, and one of them can change");
     const StoredValues stored = [&](u32 index) { return index == c.f.values[other].defIndex ? std::vector<SsaId>{five, seven} : std::vector<SsaId>{}; };
     expect(shown(c, other, stored), "5 7", "every value that was stored there");
     expect(shown(c, fixed, stored), std::to_string(word(kFixed + 16)), "nothing was stored there");

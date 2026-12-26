@@ -2,6 +2,7 @@
 
 #include <string>
 #include <atomic>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "mint/base/status.h"
 #include "mint/base/types.h"
 #include "mint/disasm/disassembler.h"
+#include "mint/ir/lifter.h"
 #include "mint/loader/elf_image.h"
 
 namespace mint {
@@ -267,6 +269,10 @@ private:
     /// The proof over all paths of the function. Null, or what makes it impossible. `weakened` is set
     /// when a jump that the graph has targets for is no longer proved.
     const char* proveOverPaths(const ElfImage& image, const Function& function, IndirectFlowReport* report, bool* weakened) const;
+    /// Makes `lifter_` ready for the proofs in code of this kind. To open a lifter takes longer than most of them.
+    bool openLifter(Arch arch) const { return (lifter_.ready() && lifter_.arch() == arch) || lifter_.open(arch).ok(); }
+    /// Everything that proveOverPaths() reads for a function without computed jumps, apart from the bytes of the image.
+    std::vector<u64> proofInputs(const ElfImage& image, const Function& function) const;
     /// The code that can hold a label of a function. `certain` when a symbol or unwind data says where it
     /// ends. Otherwise it ends at the next function.
     struct Labels { AddressRange code; bool certain = false; Arch arch = Arch::kUnknown; unsigned alignment = 1; };
@@ -377,7 +383,8 @@ private:
     bool sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const;
     void adoptState(CodeAnalyzer&& state);
 
-    Disassembler disassembler_;
+    mutable Disassembler disassembler_;
+    mutable Lifter lifter_;  ///< See openLifter().
     CodeMap code_;
     std::vector<Function> functions_;
 
@@ -431,6 +438,14 @@ private:
     bool hasState_ = false;
     bool discardedSwitchProposals_ = false;
     bool answersFromRuns_ = true;  ///< See answerFromRun().
+    /// What the rounds of analyze() have found out. They come to the same code again and again, and the bytes of the
+    /// image stay the same meanwhile.
+    struct Rounds {
+        struct Proof { std::vector<u64> inputs; IndirectFlowReport report; };
+        DecodeMemo decoded;
+        std::unordered_map<Address, Proof> proofs;  ///< By the entry of the function.
+    };
+    std::shared_ptr<Rounds> rounds_;
     BranchJudge* branchJudge() { return decidesBranches_ ? &branchJudge_ : nullptr; }
     BranchJudge branchJudge_;
     bool decidesBranches_ = true;

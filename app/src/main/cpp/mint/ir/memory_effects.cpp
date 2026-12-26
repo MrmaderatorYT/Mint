@@ -45,7 +45,7 @@ constexpr i64 kOpenTop=i64{1}<<40;
 // is known about the bytes lost there, so the lower part gets offsets of its own.
 constexpr i64 kRealigned=8*1024*1024; // Offsets are limited to 16 MiB either way.
 
-constexpr size_t kMaxHandedWords=64;constexpr i64 kHandedBytes=256;
+constexpr i64 kHandedBytes=256;
 constexpr size_t kMaxBodies=64,kMaxDepth=16,kMaxRanges=64,kMaxDefinitions=32,kMaxSlots=4096;
 constexpr unsigned kStackSteps=256,kMaxChanges=8;
 constexpr size_t kBodyWork=6000000,kRootWork=24000000;
@@ -1306,7 +1306,7 @@ void Body::transfer(u32 block,State* state,bool record,size_t* work) {
 }
 std::vector<MemoryHandedWord> Body::handedWords(const State& state,const MemoryAddress& sp) const {
     std::vector<MemoryHandedWord> words;if(!sp.exact())return words;
-    for(auto it=state.slots.lower_bound({sp,0});it!=state.slots.end()&&words.size()<kMaxHandedWords;++it) {
+    for(auto it=state.slots.lower_bound({sp,0});it!=state.slots.end();++it) {
         MemoryAddress base=it->first.address;const i64 offset=base.offset-sp.offset;base.offset=sp.offset;
         if(!same(base,sp)||offset>=kHandedBytes)break;
         const auto values=definedValues(it->second.definitions);

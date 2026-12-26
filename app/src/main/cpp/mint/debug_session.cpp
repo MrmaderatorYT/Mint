@@ -31,13 +31,17 @@ DataTypeManager Session::importedDebugTypes() const {
             types.note(type.name, TypeProvenanceRank::kDebugFact, kCaveatUnsupportedEncoding);
     return types;
 }
-void Session::loadDebugInfo() {
+void Session::readOwnDebugInfo() {
     debugInfo_={};
-    externalDebugDigest_.clear();sourceRoots_.clear();
+    externalDebugDigest_.clear();
     if(image_.format()==ImageFormat::kElf64 || image_.format()==ImageFormat::kElf32 || image_.format()==ImageFormat::kMachO64) {
         const auto status=readDwarf(image_,&debugInfo_);
         if(!status.ok()){debugInfo_.partial=true;debugInfo_.warnings.push_back(status.toString());}
     }
+}
+void Session::loadDebugInfo() {
+    readOwnDebugInfo();
+    sourceRoots_.clear();
     program_=Program(image_.pointerSize());
     // `partial` means this build already failed or truncated part of the
     // metadata: keep the facts, but caveat them so they lose to analysis
