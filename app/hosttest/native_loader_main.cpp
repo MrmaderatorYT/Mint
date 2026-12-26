@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "mint/base/utf8.h"
+#include "mint/detectors/detector.h"
 #include "mint/loader/elf_image.h"
 #include "mint/loader/image_text.h"
 #include "mint/session.h"
@@ -268,6 +269,8 @@ void machoTests() {
         expect(image.memory().segments().size() == 2 && image.sections().size() == 2, "Mach-O segment/section mapping");
         expect(image.findSection("__TEXT,__text")->executable() &&
                !image.findSection("__TEXT,__cstring")->executable(), "Mach-O code/data section attributes");
+        expect(image.memory().isExecutable(0x100000280) && image.holdsData(0x100000280) && image.holdsData(0x1000002bf) && !image.holdsData(0x1000002c0) &&
+               image.holdsCode(0x100000200) && image.dataSegments().size() == 2, "Mach-O texts in the segment with the code");
         expect(image.findSymbol("_entry") && image.findSymbol("_entry")->value == image.entryPoint(), "Mach-O nlist symbol");
         expect(image.findSymbol("_puts") && image.findSymbol("_puts")->undefined, "Mach-O undefined import");
         expect(image.symbols().size() == 4 && image.neededLibraries().size() == 1, "Mach-O function starts and dylibs");
@@ -1070,8 +1073,10 @@ void imageTextTests() {
     };
     const auto asWide = [&](const std::u16string& text) { return wideTextAt(mapped(wide(text)), 0x1000).literal; };
 
-    expect(asBytes("plain") == "\"plain\"" && asBytes("abc").empty() && asBytes("abc", 3) == "\"abc\"" && asBytes("", 0).empty(), "a text has at least the wanted length");
+    expect(asBytes("plain") == "\"plain\"" && asBytes("abc").empty() && asBytes("abc", 3) == "\"abc\"" && asBytes("", 1).empty() && asBytes("", 0) == "\"\"", "a text has at least the wanted length");
     expect(asBytes("a\tb\nc\r\\\"") == "\"a\\tb\\nc\\r\\\\\\\"\"", "characters with a meaning in C are escaped");
+    expect(asBytes("\033[1mbold\033[0m") == "\"\\033[1mbold\\033[0m\"" && asBytes("\033bold").empty() && asBytes("bold\033").empty() && asBytes("bold\033(").empty() &&
+           asWide(u"\u00a0\033[1mbold").empty(), "a text can color itself on a terminal, and nothing else starts with an escape");
     expect(asBytes("bell\a").empty() && asBytes("end\x7f").empty() && asBytes("\x80Text").empty() && asBytes("Text\xc0\xaf").empty() && asBytes("Text\xed\xa0\x80").empty() &&
            asBytes("Text\xf5\x80\x80\x80").empty() && asBytes("Text\xc2\x85").empty() && asBytes("Text\xd0").empty() && asBytes("Text\xe0\x80\xaf").empty(),
            "a byte that belongs to no character says that there is no text");
@@ -1086,7 +1091,7 @@ void imageTextTests() {
     expect(asBytes(thousand) == "\"" + thousand + "\"" && asBytes(more) == "\"" + thousand + "\" /* and 2 more characters */", "a long text is cut and says so");
     expect(asWide(std::u16string(1001, u'x')) == "u\"" + thousand + "\" /* and 1 more characters */", "a long text of 16-bit characters is cut and says so");
     expect(!asBytes(std::string(65536, 'x')).empty() && asBytes(std::string(65537, 'x')).empty() && asWide(std::u16string(65537, u'x')).empty(), "one address is worth a bounded amount of work");
-    expect(charactersOf("\"plain\"") == 5 && charactersOf("u\"\\n\\\\\\\"\\u202eГ\\U0001f408\"") == 6 && charactersOf(asBytes(more)) == 0 && charactersOf("") == 0, "the characters of a literal are counted");
+    expect(charactersOf("\"plain\"") == 5 && charactersOf("u\"\\n\\\\\\\"\\u202eГ\\U0001f408\"") == 6 && charactersOf("\"\\033[1m\"") == 4 && charactersOf(asBytes(more)) == 0 && charactersOf("") == 0, "the characters of a literal are counted");
 
     expect(asWide(u"Wide text\n") == "u\"Wide text\\n\"" && asWide(u"abc").empty() && asWide(u"").empty(), "16-bit characters make a text");
     expect(asWide(u"Гра: %d €") == "u\"Гра: %d €\"" && asWide(u"Größe: %d") == "u\"Größe: %d\"" && asWide(u"αβγδ ε") == "u\"αβγδ ε\"", "one more alphabet belongs to it");
@@ -1168,6 +1173,118 @@ void javaTextTests() {
            quotedText("\xed\xa0\xbd") == "\"\\ud83d\"" && quotedText("\xff") == "\"\\ufffd\"", "a known text can hold any character");
 }
 
+// Constants can lie in a segment with code, and only the section table tells the two apart (BLK-66).
+void dataInCodeTests() {
+    struct Part { u64 flags; Address start; u64 size; u32 type = elf::kShtProgBits; };
+    constexpr u64 kData = elf::kShfAlloc, kCode = elf::kShfAlloc | elf::kShfExecInstr;
+    // The addresses of the data between 0x1000 and 0x1200, as "1010-1020". The entry point is 0x1080.
+    const auto found = [](const std::vector<Part>& parts, Address entry = 0x1080, Address called = 0, i64 tag = elf::kDtInit) {
+        auto bytes = elf64Base();
+        elf::Ehdr header{};
+        std::memcpy(&header, bytes.data(), sizeof(header));
+        header.shnum = static_cast<u16>(parts.size() + 1);
+        header.entry = entry;
+        if (called != 0) {
+            // The dynamic table takes the place of the data.
+            header.phnum = 3;
+            elf::Phdr record{};
+            record.type = elf::kPtDynamic; record.flags = elf::kPfR; record.offset = 0x300; record.vaddr = 0x2000; record.filesz = record.memsz = 32; record.align = 8;
+            std::memcpy(bytes.data() + header.phoff + 2 * sizeof(record), &record, sizeof(record));
+            put<u64>(bytes, 0x300, tag); put<u64>(bytes, 0x308, called);
+        }
+        std::memcpy(bytes.data(), &header, sizeof(header));
+        for (size_t n = 0; n < parts.size(); ++n) {
+            elf::Shdr record{};
+            record.name = 7; record.type = parts[n].type; record.flags = parts[n].flags; record.addr = parts[n].start;
+            record.offset = parts[n].start - 0x1000 + 0x200; record.size = parts[n].size;
+            std::memcpy(bytes.data() + header.shoff + (n + 1) * sizeof(record), &record, sizeof(record));
+        }
+        ElfImage image;
+        expect(image.load(view(bytes)).ok(), "sections in a segment with code load");
+        expect(called == 0 || (tag == elf::kDtInit ? image.initializers() : image.finalizers()) == std::vector<Address>{called}, "what the loader calls is read");
+        std::string shown, listed;
+        for (Address at = 0x1000; at < 0x1200;) {
+            if (!image.holdsData(at)) { ++at; continue; }
+            const Address start = at;
+            while (at < 0x1200 && image.holdsData(at)) { expect(!image.holdsCode(at), "data is no code"); ++at; }
+            char text[40];
+            std::snprintf(text, sizeof(text), "%s%x-%x", shown.empty() ? "" : " ", unsigned(start), unsigned(at));
+            shown += text;
+        }
+        for (const MemorySegment& segment : image.dataSegments()) {
+            if (segment.start >= 0x1200) { expect(segment.start == 0x2000 && segment.size == 0x80, "a segment without code is data as a whole"); continue; }
+            char text[40];
+            std::snprintf(text, sizeof(text), "%s%x-%x", listed.empty() ? "" : " ", unsigned(segment.start), unsigned(segment.end()));
+            listed += text;
+            expect(segment.data.size() == segment.size && segment.data.data() == bytes.data() + (segment.start - 0x1000 + 0x200), "its bytes are those of the file");
+        }
+        expect(shown == listed, "the parts and the addresses agree");
+        expect(image.holdsData(0x2000) && !image.holdsData(0x9000) && !image.holdsCode(0x2000) && !image.holdsCode(0x9000) && image.holdsCode(0x1000) == !image.holdsData(0x1000), "other addresses");
+        return shown;
+    };
+    const auto same = [](const std::string& actual, const char* wanted, const char* what) { expect(actual == wanted, (std::string(what) + ": " + actual + ", expected " + wanted).c_str()); };
+    same(found({}), "", "no section");
+    same(found({{kCode, 0x1000, 0x100}}), "", "only code");
+    same(found({{kData, 0x1000, 0x40}, {kCode, 0x1040, 0xc0}}), "1000-1040", "constants in front of the code");
+    same(found({{kCode, 0x1000, 0x90}, {kData, 0x1090, 0x70}}), "1090-1100", "constants behind it");
+    same(found({{kData, 0x10c0, 0x20}, {kCode, 0x1020, 0xa0}, {kData, 0x1000, 0x20}}), "1000-1020 10c0-10e0", "in any order of the table");
+    same(found({{kData, 0x1000, 0x20}, {kData, 0x1020, 0x20}, {kData, 0x1010, 0x8}, {kCode, 0x1040, 0x80}}), "1000-1040", "neighbours are one part");
+    same(found({{kData, 0x1000, 0x20}}), "1000-1020", "what no section names stays code");
+    same(found({{kCode, 0x1000, 0x100}, {kData, 0x1010, 0x20}}), "", "data inside a section with code");
+    same(found({{kData, 0x1000, 0x50}, {kCode, 0x1040, 0x80}}), "", "data that reaches into code");
+    same(found({{kCode, 0x1000, 0x50}, {kData, 0x1040, 0x20}}), "", "data that starts in code");
+    same(found({{kCode, 0x1000, 0xf0}, {kCode, 0x1010, 0x10}, {kData, 0x1040, 0x20}}), "", "a small section inside a large one hides nothing");
+    same(found({{0, 0x1000, 0x40}, {elf::kShfExecInstr, 0x1040, 0x40}}), "", "sections that are not loaded");
+    same(found({{kData, 0x10f0, 0x40}}), "10f0-1100", "no more than the file has of the segment");
+    same(found({{kData, 0x1100, 0x40}}), "", "no more than zeros");
+    same(found({{kData, 0x1000, 0x40, elf::kShtNoBits}}), "", "a section without bytes");
+    // A table of numbers is looked for in data only.
+    for (const bool data : {false, true}) {
+        auto bytes = elf64Base();
+        const u8 box[] = {0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5};
+        std::memcpy(bytes.data() + 0x210, box, sizeof(box));
+        elf::Shdr record{};
+        std::memcpy(&record, bytes.data() + 0x500 + sizeof(record), sizeof(record));
+        record.flags = data ? kData : kCode; record.size = 0x40;
+        std::memcpy(bytes.data() + 0x500 + sizeof(record), &record, sizeof(record));
+        ElfImage image;
+        expect(image.load(view(bytes)).ok(), "an image with a table loads");
+        size_t tables = 0;
+        for (const DetectorFinding& finding : runDetectors(image)) tables += finding.name == "AES S-box" && finding.address == 0x1010;
+        expect(tables == (data ? 1u : 0u), "the table of AES is found next to the code and not inside of it");
+    }
+    // The loader calls these addresses whatever the table says.
+    same(found({{kData, 0x1000, 0x100}}), "", "the entry point is in there");
+    same(found({{kData, 0x1000, 0x100}}, 0), "1000-1100", "zero is no entry point");
+    same(found({{kData, 0x1000, 0x20}, {kData, 0x1030, 0x50}}, 0x1080, 0x1030), "1000-1020", "an initializer is in one of them");
+    same(found({{kData, 0x1000, 0x20}, {kData, 0x1030, 0x50}}, 0x1080, 0x1080), "1000-1020 1030-1080", "and here right behind it");
+    same(found({{kData, 0x1000, 0x20}, {kData, 0x1030, 0x50}}, 0x1080, 0x101f, elf::kDtFini), "1030-1080", "a finalizer is in the other one");
+    // Two segments with code side by side, and one at address zero of a file without an entry point.
+    for (const Address base : {Address{0x1000}, Address{0}}) {
+        auto bytes = elf64Base();
+        elf::Ehdr header{};
+        std::memcpy(&header, bytes.data(), sizeof(header));
+        header.entry = 0;
+        std::memcpy(bytes.data(), &header, sizeof(header));
+        for (u64 n = 0; n < 2; ++n) {
+            elf::Phdr segment{};
+            segment.type = elf::kPtLoad; segment.flags = elf::kPfR | elf::kPfX; segment.offset = 0x200 + n * 0x100; segment.vaddr = base + n * 0x100;
+            segment.filesz = segment.memsz = n == 0 ? 0x100 : 0x80; segment.align = 0x100;
+            std::memcpy(bytes.data() + sizeof(header) + n * sizeof(segment), &segment, sizeof(segment));
+            elf::Shdr section{};
+            section.name = 7; section.type = elf::kShtProgBits; section.flags = kData; section.offset = n == 0 ? 0x200 : 0x300;
+            section.addr = base + section.offset - 0x200; section.size = n == 0 ? 0x100 : 0x20;
+            std::memcpy(bytes.data() + header.shoff + (n + 1) * sizeof(section), &section, sizeof(section));
+        }
+        ElfImage image;
+        expect(image.load(view(bytes)).ok() && image.memory().segments().size() == 2, "two segments with code load");
+        const auto parts = image.dataSegments();
+        expect(parts.size() == 2 && parts[0].start == base && parts[0].size == 0x100 && parts[1].start == base + 0x100 && parts[1].size == 0x20 &&
+               parts[0].data.size() == 0x100 && parts[1].data.size() == 0x20 && parts[1].data.data() == bytes.data() + 0x300, "each segment has its own part");
+        expect(image.holdsData(base) && image.holdsData(base + 0xff) && image.holdsData(base + 0x100) && image.holdsData(base + 0x11f) && image.holdsCode(base + 0x120), "and all of them is data");
+    }
+}
+
 int main(int argc, char** argv) {
     javaTextTests();
     peTests();
@@ -1176,6 +1293,7 @@ int main(int argc, char** argv) {
     memoryMapTests();
     imageTextTests();
     elfFormatTests();
+    dataInCodeTests();
     elfPatchTests();
     patchBoundaryTests();
     nestedRegionTests();

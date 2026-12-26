@@ -115,7 +115,7 @@ def run(*command, **options):
 
 
 def mapped_image(binary):
-    """C that maps the segments of an ELF64 file, or the sections of a PE32+ one, as plain data at their linked address."""
+    """C that maps the segments of an ELF file, or the sections of a PE32+ one, as plain data at their linked address."""
     data = binary.read_bytes()
     parts = []  # Address and size in memory, offset and size in the file.
     if data[:2] == b"MZ":
@@ -125,6 +125,12 @@ def mapped_image(binary):
         for index in range(count):
             memory, address, length, start = struct.unpack_from("<IIII", data, header + 32 + optional + index * 40)
             parts.append((base + address, memory, start, min(length, memory)))
+    elif data[4] == 1:
+        offset, size, count = struct.unpack_from("<I", data, 28)[0], *struct.unpack_from("<HH", data, 42)
+        for index in range(count):
+            kind, start, address, _, length, memory = struct.unpack_from("<IIIIII", data, offset + index * size)
+            if kind == 1:
+                parts.append((address, memory, start, length))
     else:
         offset, size, count = struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)
         for index in range(count):

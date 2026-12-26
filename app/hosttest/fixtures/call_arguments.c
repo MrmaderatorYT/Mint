@@ -105,6 +105,9 @@ EXPORT u32 behind_check(u32 a, u32 b) { return checked(b, a) + checked(a, 11); }
 EXPORT u32 to_local(u32 a, u32 b) { return local3(a, b, 13) + local3(b, 14, a) + local4(b, a, 15, b ^ a) + local4(16, a, b, 17); }
 EXPORT u64 passed_wide(u64 a, u64 b) { return wide2(b, a) + wide_mixed((u32)a, b, 4) + wide_last((u32)b, 8, (u32)a, b); }
 EXPORT u64 on_the_stack(u64 a, u64 b) { return many(a, b, 21, 22, 23, 24, 25, 26, a ^ b, b + 3); }
+/* Nothing reads these parameters but what computes an argument on the stack. */
+EXPORT u64 computed_for_stack(u64 a, u64 b) { return many(31, 32, 33, 34, 35, 36, 37, 38, a + 1, b * 3) + 1; }
+EXPORT u64 chosen_for_stack(u64 a, u64 b) { return many(31, 32, 33, 34, 35, 36, 37, 38, 39, a > b ? a : b) + 1; }
 /* These say something to the processor and leave every register alone. */
 #if defined(__aarch64__)
 #define HINTS() __asm__ volatile("yield; hint #7; csdb")

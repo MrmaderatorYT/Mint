@@ -124,6 +124,10 @@ register. Integer and floating-point arguments may be in another order in the so
 than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
 replace all of this with your own prototype.
 
+A string such as `"%s: %d\n"` in a call of `printf` or a similar function says which arguments follow. The call shows
+each of them, and a string among them as a string. Formats with numbered arguments, such as `%1$d`, and with a
+`long double` are not read; then the text says that the call can have more arguments.
+
 ### A function that takes its arguments off the stack
 
 Functions of Windows remove their own arguments from the stack in 32-bit x86 programs. The caller then goes on with

@@ -90,6 +90,17 @@ void abiTests() {
     require(buildAbiModel(Arch::kX86_32,parsed("void(uint32_t count, double real)"),&model,smallResolver).ok()&&model.parameters[0].pieces[0].stackOffset==4&&model.parameters[1].pieces[0].stackOffset==8,"cdecl32 stack integer/floating arguments");
     require(buildAbiModel(Arch::kX86_32,parsed("double(void)"),&model,smallResolver).ok()&&model.result.pieces.size()==1&&model.result.pieces[0].storage==x86::x87Top()&&model.result.pieces[0].width==8,"cdecl32 returns a double on the x87 stack");
     require(!buildAbiModel(Arch::kAArch64,parsed("@windows64 uint64_t(void)"),&model,resolver).ok(),"incompatible ABI rejected");
+    for(const bool onStack:{false,true}) { // Apple passes no unnamed argument in a register.
+        auto prototype=parsed("void(uint32_t first, double second, ...)");prototype.unnamedOnStack=onStack;
+        for(const char* type:{"double","uint32_t","uint64_t"})prototype.parameters.push_back({type,{},false,true});
+        require(buildAbiModel(Arch::kAArch64,prototype,&model,resolver).ok()&&model.parameters.size()==5&&model.parameters[0].pieces[0].storage.offset==arm64::kXn(0)&&model.parameters[1].pieces[0].storage.offset==arm64::kVn(0),"named arguments keep their registers");
+        for(unsigned n=2;n<5;++n) {
+            const auto& pieces=model.parameters[n].pieces;const u64 registers[]={arm64::kVn(1),arm64::kXn(1),arm64::kXn(2)};
+            require(pieces.size()==1&&(onStack ? !pieces[0].storage.valid()&&pieces[0].stackOffset==static_cast<i64>(n-2)*8 : pieces[0].storage.offset==registers[n-2]),"unnamed arguments follow the platform");
+        }
+        prototype.parameters.back().type="Four";
+        require(buildAbiModel(Arch::kAArch64,prototype,&model,resolver).ok()==!onStack,"an unnamed structure on the stack is not described");
+    }
     UserPrototype invalid;require(!parseUserPrototype("uint64_t(...)",&invalid).ok(),"variadic prototype needs named arguments");
     Fixture caller;caller.emit(MintOp::kCall,{},Varnode::constant(0x2000,8));caller.emit(MintOp::kCopy,Varnode::reg(x86::kRbx,8),Varnode::reg(x86::kRax,8));caller.emit(MintOp::kCopy,Varnode::reg(x86::kXmmN(1),16),Varnode::reg(x86::kXmmN(0),16));caller.emit(MintOp::kAdd,Varnode::reg(x86::kRax,8),Varnode::reg(x86::kRbx,8),Varnode::constant(1,8));caller.emit(MintOp::kReturn,{},Varnode::constant(0x8000,8));
     const auto callerSsa=caller.finish();DecompileResult emitted;

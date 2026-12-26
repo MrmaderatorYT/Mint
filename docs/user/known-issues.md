@@ -5,11 +5,11 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-25`. Nothing
+Status of this page: `restated from the register on 2026-12-26`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-49, BLK-55 and BLK-58.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-50 to BLK-54, BLK-56, BLK-57 and BLK-59 to BLK-64
+Open findings on this revision: BLK-07, BLK-31, BLK-42, BLK-44 to BLK-47, BLK-49 and BLK-58.
+BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43, BLK-48, BLK-50 to BLK-57 and BLK-59 to BLK-69
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -39,9 +39,7 @@ open. Compiled code does not read this half.
 | BLK-45 | A function that is only a candidate starts right behind the last instruction of a section, or in constants. | Ignore it. Nothing calls it. |
 | BLK-46 | ARM libraries without symbols: some functions that only their address leads to are missing or are candidates. | Open the address and create the function. |
 | BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
-| BLK-48 | 32-bit ARM: a `printf` can leave out a value that was already in its register. The text says that the call can have more arguments. | Compare with the conversions of the format. |
 | BLK-49 | Windows x64 and ARM64: a small function that only a table names can be shown as the end of another function. | Create a function at its address. |
-| BLK-55 | 32-bit x86: an argument on the stack is shown as a read of the stack, `*(uint32_t*)(… + 4)`, not as the value itself. | The value is in the line above that writes to the same place. |
 | BLK-58 | A call of an unknown function can miss an argument that the caller only passes on. | Look at the argument registers in the listing. The header names the parameters that can go on. |
 
 ## Fixed since 0.6, keep in mind on older builds
@@ -98,6 +96,12 @@ open. Compiled code does not read this half.
 | BLK-60 | A string with other letters than English ones, for example a message in Ukrainian, appeared as an address. The list of strings left out those with a line end. | They are shown, in Pseudo-C and in the list. |
 | BLK-61 | Pseudo-C with a table of strings did not compile when one of them had `*/` in it. | It does. |
 | BLK-63 | A file with a broken name in it, for example of a function, could stop a debug build of the app. | The name is shown with `�` in place of the broken bytes. |
+| BLK-48, BLK-67 | A call of `printf` or a similar function could leave out an argument, mostly on 32-bit ARM. | The format names the arguments, and the call shows each of them; see [a call without a declaration](unknown-and-fallback.md#a-call-without-a-declaration). |
+| BLK-55 | 32-bit x86: an argument on the stack was shown as a read of the stack, `*(uint32_t*)(… + 4)`. | The call shows the value itself. |
+| BLK-65 | RISC-V and Mach-O for ARM64: the arguments behind a format were missing or wrong. A `double` parameter could be shown as `float`. | They are right. |
+| BLK-66 | Mach-O and some ELF libraries: strings were shown as addresses and missing in the list of strings, and constants were listed as functions. | The strings are there, and constants are data. |
+| BLK-68 | A string with a colour for the terminal, such as `"\033[31mError"`, was shown as an address. | It is shown. |
+| BLK-69 | The header could leave out a parameter that a function only uses to compute an argument on the stack. | It names the parameter. |
 
 ## Gaps, not defects
 

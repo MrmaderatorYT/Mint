@@ -78,6 +78,11 @@ Towards 1.0, in progress — nothing here is released:
 - A choice between two equal values, or one whose condition was already tested, is not shown any more.
 - 32-bit x86: floating-point code for the x87 is shown as calculations with 80 bits. Before, it had no model.
   Position-independent code keeps its jump tables also when their address waits on the stack.
+- 32-bit x86: a call shows its arguments as values. Before, it showed the places on the stack where they lie.
+- Calls of `printf` and similar functions show every argument that the format names, with the strings among them. A
+  function that hands on its own parameter behind a format has it in its header.
+- Mach-O and older ELF libraries: strings and tables in the segment with the code are data, no longer functions.
+- Strings with a colour for the terminal are shown as strings.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was
   `op_undefined()`.
 - A function that ends in a call that never returns on one path still shows the result of its other paths.

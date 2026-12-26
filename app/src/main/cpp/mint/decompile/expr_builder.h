@@ -79,6 +79,8 @@ public:
     std::string value(SsaId id);
     /// The same for the right side of an assignment, where C converts the type itself.
     std::string assigned(SsaId id);
+    /// The low `bytes` of `id` as an unsigned number of that width, for an argument that C does not convert.
+    std::string low(SsaId id, u8 bytes);
     /// The value as a test, or its negation, without outer parentheses.
     std::string condition(SsaId id, bool negated);
     /// The number twice as wide whose halves these are, for the right side of an assignment to its unsigned type.

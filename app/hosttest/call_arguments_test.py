@@ -59,6 +59,8 @@ CALLERS = {
     "to_local": (U2, "word", ["local3 . . 13", "local3 . 14 .", "local4 . . 15 .", "local4 16 . . 17"]),
     "passed_wide": (U64, "wide", ["wide2 . .", "wide_mixed . . 4", "wide_last . 8 . ."]),
     "on_the_stack": (U64, "wide", ["many . . 21 22 23 24 25 26 . ."]),
+    "computed_for_stack": (U64, "wide", ["many 31 32 33 34 35 36 37 38 . ."]),
+    "chosen_for_stack": (U64, "wide", ["many 31 32 33 34 35 36 37 38 39 ."]),
     "not_counted": (U64, "wide", []),
     "also_read": (U64, "wide", []),
     "unnamed_behind": (U2, "word", ["handed_over . .", "handed_over 27 ."]),

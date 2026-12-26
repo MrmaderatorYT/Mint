@@ -16,8 +16,8 @@ struct ImageText {
     Address end = 0;
 };
 
-/// A text of bytes that ends with a zero: ASCII, or any letters in UTF-8. It has at least `least` characters, and no more
-/// than 65,536.
+/// A text of bytes that ends with a zero: ASCII, or any letters in UTF-8, also with commands to a terminal such as
+/// `\033[0m`. It has at least `least` characters, and no more than 65,536.
 ///
 /// Deliberately strict. Any run of bytes can be read as text, so a loose test turns pointers and small integers into
 /// nonsense, which is worse than leaving them as numbers: a wrong literal reads as recovered information.

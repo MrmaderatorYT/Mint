@@ -102,6 +102,7 @@ argument only when one of these proves it:
 | The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
 | A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
 | The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. |
+| A literal format names it | The last named argument of the call is a text with conversions, see below. |
 | It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. |
 
 Registers are filled in order, so a register below a proven one is an argument as well. Paths may put the value
@@ -122,8 +123,23 @@ arguments is not known. The report says where each signature comes from:
 | `Indirect call signature is unknown` | The same for a call through a pointer. |
 | `A call can have more arguments than are shown` | Something else can be an argument too, but it is not proven or has no place in the list. |
 
-A call of a variadic function shows the named arguments and what was written for it. The conversions of a literal
-format say how many unnamed arguments there are; the last reason appears only when some are missing.
+A call of a variadic function shows the named arguments and what was written for it. When the last named argument is a
+literal format, its conversions say which others there are, how wide each of them is and which are texts. The call then
+shows exactly these, whatever else a register holds. They have the places that the platform gives to unnamed arguments:
+RISC-V passes them in integer registers, also a `double`, and Apple's AArch64 passes all of them on the stack.
+
+- The ways to the call can have different formats when all of them ask for the same arguments.
+- A text without a conversion is a format only for a library function, such as `printf`, `snprintf` or
+  `__android_log_print`. `sscanf` and its relatives get addresses.
+- Numbered arguments such as `%1$d`, a `long double`, and conversions that not every library reads the same way are not
+  taken apart. Neither is a text of more than 1,000 characters. Then, and when the value of one argument is not known,
+  the call shows what was written for it, and the last reason says that some are missing.
+- A parameter of the caller that goes on behind a format is a parameter in its header, also when it never left its
+  register.
+
+An argument on the stack is the value that the last store in front of the call wrote into its word. Where the ways to
+the call store different values, or where something else can have written there, the call reads the stack:
+`*(uint32_t*)((uintptr_t)v2_3 + 0)`.
 
 On 32-bit x86 the compiler chooses the registers of a function that only its own file calls. Mint knows two such
 conventions, `clang-local32` and `gcc-local32`, and applies them only to functions of the image. A prototype can
@@ -133,12 +149,12 @@ Only announced, never shown:
 
 - floating-point arguments on hard-float ARM, where one register holds several;
 - a floating-point parameter that comes back in its own register, because its width is unknown;
-- unnamed arguments whose value has another reader, or that lie on the stack.
+- without a literal format, unnamed arguments whose value has another reader or that lie on the stack.
 
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
 
-`call_arguments` compiles 34 callees and 34 callers for 9 targets at four levels, and looks at each file also without
+`call_arguments` compiles 34 callees and 36 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
 argument changes a result, and so does a header that differs from its calls. On 2026-12-23 the signatures were also

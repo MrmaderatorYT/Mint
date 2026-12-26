@@ -263,7 +263,7 @@ Status Recovery::run(IndirectFlowReport* output){
         for(u64 raw:tagged.values){
             const Address address=image_.canonicalAddress(raw);const Arch mode=arm?((raw&1)||thumb?Arch::kThumb:Arch::kArm32):image_.architectureAt(address);
             ArchitectureDescription description;
-            if(!image_.memory().isExecutable(address) || !architectureDescription(mode,&description) || address%description.instructionAlignment!=0){site.complete=false;continue;}
+            if(!image_.holdsCode(address) || !architectureDescription(mode,&description) || address%description.instructionAlignment!=0){site.complete=false;continue;}
             site.targets.push_back({address,raw,mode});
         }
         std::sort(site.targets.begin(),site.targets.end(),[](const auto& a,const auto& b){return a.address<b.address || (a.address==b.address && static_cast<u8>(a.decodeArch)<static_cast<u8>(b.decodeArch));});

@@ -1,9 +1,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "mint/analysis/user_prototype.h"
 #include "mint/ir/memory_contract.h"
 #include "mint/loader/elf_image.h"
 
@@ -36,5 +38,17 @@ struct LibraryContractRow {
 std::vector<LibraryContractRow> libraryContractRows();
 /// Platform libraries reviewed not to export a C++ runtime or log function.
 std::vector<std::string> librariesWithoutRuntimeExports();
+
+/// The unnamed arguments that a format asks for.
+struct FormatArguments {
+    std::vector<UserParameter> parameters;  ///< As the types they travel in.
+    std::vector<size_t> texts;              ///< The positions of those that are texts.
+    bool operator==(const FormatArguments& other) const;
+};
+/// No value: `literal` is no text in quotes, not all of one, or has a conversion that not every library reads the
+/// same way. With `scans` the arguments are all addresses.
+std::optional<FormatArguments> formatArguments(const std::string& literal, u8 word, bool windows, bool scans);
+/// sscanf and its relatives get addresses where printf gets values.
+bool scansText(const std::string& function);
 
 }  // namespace mint

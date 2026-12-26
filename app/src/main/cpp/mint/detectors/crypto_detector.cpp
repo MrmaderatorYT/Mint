@@ -44,10 +44,10 @@ std::vector<DetectorFinding> detectCrypto(const ElfImage& image) {
         {"ChaCha/Salsa20 sigma", {'e', 'x', 'p', 'a', 'n', 'd', ' ', '3'}},
     };
 
-    for (const MemorySegment& segment : image.memory().segments()) {
-        // Constant tables live in data. A match inside code is a coincidence of
-        // instruction encodings far more often than it is a table.
-        if (segment.executable() || segment.data.size() < 8) continue;
+    // Constant tables live in data. A match inside code is a coincidence of
+    // instruction encodings far more often than it is a table.
+    for (const MemorySegment& segment : image.dataSegments()) {
+        if (segment.data.size() < 8) continue;
         const u8* data = segment.data.data();
         const size_t size = segment.data.size();
         for (const Signature& signature : kSignatures) {

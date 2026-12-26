@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <memory>
 
+#include "mint/analysis/address_entries.h"
 #include "mint/analysis/library_contracts.h"
 #include "mint/decompile/c_emitter.h"
 #include "mint/ir/ir_simplify.h"
+#include "mint/loader/image_text.h"
 #include "mint/ssa/ssa_builder.h"
 
 namespace mint {
@@ -73,6 +75,7 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     options.convention = image_.defaultCallingConvention();
     options.prototypes = [this](Address address) { return prototypeAt(address); };
     options.typeLayouts = [this](const std::string& type, DataTypeLayout* layout) { return program_.types().resolve(type, layout); };
+    options.unnamedOnStack = unnamedOnStack();
     const ArgumentLayout evidence = evidenceLayout(image_.arch(), image_.format() == ImageFormat::kPe64, options.convention);
     if (const UserPrototype declared = prototypeAt(target); declared.valid())
         result.returned = declaredSignature(declared, evidence, image_.arch(), options.typeLayouts).returned;
@@ -89,7 +92,8 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     result.own.foreign = false;
     if (!liftBody(*function, lifter, &ir)) return result;
     if (function->undecodableSites != 0 && !stopAtUndecodable(&ir)) return result;
-    const ArgumentLayout layout = argumentLayout(ir.arch, ir.windowsAbi, options.convention);
+    ArgumentLayout layout = argumentLayout(ir.arch, ir.windowsAbi, options.convention);
+    layout.unnamedOnStack = options.unnamedOnStack;
     if (const UserPrototype declared = prototypeAt(entry); declared.valid())
         return result = declaredSignature(declared, evidenceLayout(ir.arch, ir.windowsAbi, options.convention), ir.arch, options.typeLayouts);
     const auto contracts = importContracts();
@@ -103,7 +107,16 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     inferCallSignatures(&ir, options, &facts);
     SsaFunction body;
     if (!simplifyIr(&ir).ok() || !buildSsa(ir, &body).ok() || !body.verify().empty()) return result;
-    readOwnSignature(body, options.convention, &facts);
+    FormatCalls formats;
+    formats.arguments = [&](Address address, const Address* format) -> std::optional<AbiModel> {
+        const auto contract = contracts(address, false);
+        if (!contract) return std::nullopt;
+        const std::string literal = format != nullptr ? formatText(*format) : std::string();
+        return formatCall(*contract, format != nullptr ? &literal : nullptr, layout, body.arch, body.byteOrder);
+    };
+    formats.fixedWord = [this](Address address, u8 bytes, u64* value) { return fixedWord(image_, address, bytes, value); };
+    formats.unnamedOnStack = unnamedOnStack();
+    readOwnSignature(body, options.convention, &facts, formats);
     if (function->removalKnown) facts.own.takes(function->removedArguments);
     if (function->incomplete || function->undecodableSites != 0) {
         facts.own.open = ~facts.own.read;
@@ -111,6 +124,12 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     }
     return result = std::move(facts);
 }
+
+/// Apple's convention for AArch64.
+bool Session::unnamedOnStack() const { return image_.format() == ImageFormat::kMachO64 && image_.arch() == Arch::kAArch64; }
+
+/// A text of any length, for an argument that has to be one.
+std::string Session::formatText(Address address) const { return canHoldText(address) ? byteTextAt(image_.memory(), address, 0).literal : std::string(); }
 
 CallSignatureOptions Session::callSignatures() {
     // Scoped to one decompilation: a function is asked about once, and the bound counts
@@ -129,6 +148,8 @@ CallSignatureOptions Session::callSignatures() {
     CallSignatureOptions options;
     options.convention = image_.defaultCallingConvention();
     options.takesAll = image_.format() == ImageFormat::kPe64;
+    options.unnamedOnStack = unnamedOnStack();
+    options.texts = [this](Address address) { return formatText(address); };
     work->contracts = importContracts();
     work->layout = argumentLayout(image_.arch(), image_.format() == ImageFormat::kPe64, options.convention);
     work->ask = [this, work = work.get()](Address address) -> SignatureFacts {

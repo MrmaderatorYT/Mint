@@ -253,6 +253,33 @@ of code with the release itself: 8,820 of single instructions and 1,460 whole fu
 Regressions: `release09_forms` reads 3,460 of these pieces. Each place in the lifters that keeps the old form is needed
 by one of them.
 
+**BLK-48 and BLK-55 are fixed in the development tree, and so are BLK-65 to BLK-69, which were found on the way.** The
+rules and their limits are in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration).
+
+- **BLK-55.** A call shows the value that the last store in front of it wrote into the word of an argument. In stripped
+  Lua for 32-bit x86 the calls had 8,401 reads of the stack, now 125.
+- **BLK-48.** A literal format names the arguments behind it: how many there are, how wide they are and which of them are
+  texts. The call shows exactly these, on every target and wherever they travel. A parameter that goes on behind a
+  format is also in the header. Of 14,446 functions of 14 libraries 756 have a call that says that there can be more
+  arguments, before 944; in stripped Lua for 32-bit x86 it is 23, before 121. No status changed.
+- **BLK-65.** An unnamed argument has its place by the rules of the platform: RISC-V passes `double` in an integer
+  register, Apple's AArch64 passes everything on the stack.
+- **BLK-66.** In a segment that holds code and constants the section table says which is which. Texts are found there, and
+  constants are neither functions nor targets of a jump. The loader does not read that table, so a part that holds the
+  entry point, an initializer or a finalizer is code whatever the table says.
+- **BLK-67.** The contract of a library function also holds when the call goes through a piece of code of the linker.
+- **BLK-69.** Every parameter whose bits go into an argument on the stack is in the header.
+- **Limits.** These calls still say that there can be more arguments: those whose format is not known, has numbered
+  arguments such as `%1$d` or asks for a `long double`, and those that the compiler joined from calls with formats that
+  ask for different arguments. On 32-bit x86 also a format that waits in the frame while a loop calls `printf`, and code
+  without optimization that keeps the address of a parameter. In a file without a section table constants beside code
+  are still taken for code.
+
+Regressions: `format_calls` compares such calls with their source for eleven targets at four levels and runs the
+recovered functions. `call_arguments`, `call_signatures`, `memory_effect_rules`, `expression_reduction`, `loader_depth`,
+`native_loaders`, `string_addresses`, `analysis_depth`, `riscv_calling_conventions`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -318,6 +345,11 @@ by one of them.
 | BLK-62 | P2 · Dalvik instructions, ISA-01 | The listing had a row for every 16 bits of the code, and the IR took the second unit of many instructions for one of its own. `if-ltz`, `if-gez`, `if-gtz` and `if-lez` ended no block, `const/16 v17` wrote `v1`, shifts of `int` and the arithmetic of `long` became `xor`, and every method was shown without a result. A method that ends inside of a branch made the lifter read up to four bytes behind the code; AddressSanitizer shows it for `if-eqz` as the last unit. Found while fixing BLK-09. | Every opcode has its length and its operands. The operations give the results of Java. Code that is cut is refused or ends there, checked with 20,000 random methods. |
 | BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
 | BLK-64 | P2 · Names of local variables saved by 0.9, STATE-04 | A function that holds `pause`, `cmpxchg` without `lock`, `bit` or one of a dozen other instructions was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found by comparing the form of each instruction with the release. | Every instruction in the fixture has the fingerprint that 0.9 gave it. |
+| BLK-65 | P2 · Places of unnamed arguments, ABI-03 | On RISC-V an unnamed `double`, as in `printf("%f", x)`, travels in an integer register, and on Apple's AArch64 every unnamed argument is on the stack. The ABI model looked for both in the registers of named arguments. A `double` that a function hands on through an integer register was shown as a `float` parameter. Found while fixing BLK-48. | Calls with a literal format show their arguments on both platforms, and the recovered functions print the same as their source. |
+| BLK-66 | P2 · Constants beside code, FMT-01 / CFG-01 | Mach-O and older ELF linkers put constants into the segment with the code, and so does `lld` with `--no-rosegment`. Mint took all of that segment for code. Its texts were shown as addresses and missing in the list of texts, and constants with a symbol, or with an address that the loader fills in somewhere, became functions: a test file with four functions had up to seven more. Found while fixing BLK-55. | The same source gives the same functions and the same texts whether its constants have a segment of their own or not. |
+| BLK-67 | P2 · Library functions behind the linker's code, ABI-03 | Thumb code calls a library function through a small piece of code that the linker adds, such as `__ThumbV7PILongThunk_printf`. The contract of the function was not applied to such a call, so arguments could be missing without a remark. Found while fixing BLK-48. | The call has the contract, in ARM and in Thumb code. |
+| BLK-68 | P3 · Texts with a colour, DECOMP-01 | A text with a command to a terminal, as in `"\033[0;3%sm"`, was shown as an address, and a `printf` with it did not name its arguments. Seen in the OpenMP library of the NDK while fixing BLK-48. | The text is shown, in the pseudo-C and in the list. |
+| BLK-69 | P2 · Parameters behind a computed argument, ABI-03 | A parameter that a function only uses to compute an argument on the stack was missing in the header and at the calls, and nothing said so. On x86-64 `computed_for_stack(a, b)`, which passes `b * 3` as the tenth argument, was shown with one parameter. Found while fixing BLK-55. | The header names them. The recovered callers give the results of their source. |
 
 ## Qualification gaps
 

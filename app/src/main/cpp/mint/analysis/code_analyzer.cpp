@@ -270,7 +270,7 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         else if (!pointerRelocation || !image.resolvePointer(relocation.offset, &target)) continue;
         const Address canonical = image.canonicalAddress(target);
         ArchitectureDescription description;
-        if (!image.memory().isExecutable(canonical) || excluded(canonical) ||
+        if (!(definedFunction ? image.memory().isExecutable(canonical) : image.holdsCode(canonical)) || excluded(canonical) ||
             !architectureDescription(image.architectureAt(target), &description) || canonical % description.instructionAlignment != 0) continue;
         if (!definedFunction && functionBoundaries_.count(canonical) == 0 && (insideExtent(canonical) || labels_.count(canonical) != 0)) continue;
         functionBoundaries_.insert(canonical);

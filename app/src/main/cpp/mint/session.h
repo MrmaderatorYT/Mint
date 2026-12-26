@@ -425,6 +425,8 @@ private:
     bool liftBody(const Function& function, Lifter* lifter, IrFunction* output) const;
     /// How the arguments of undeclared callees are found. What a function reads follows from the
     /// code and the declarations, so it is dropped together with the memory bodies.
+    bool unnamedOnStack() const;
+    std::string formatText(Address address) const;
     CallSignatureOptions callSignatures();
     SignatureFacts signatureFacts(Address target, Lifter* lifter);
     std::map<Address, SignatureFacts> signatureFacts_;

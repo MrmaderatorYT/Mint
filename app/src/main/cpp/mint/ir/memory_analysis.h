@@ -77,6 +77,13 @@ struct MemoryCallResult {
     u8 argument=0;i64 offset=0;  // kArgument: that argument plus a displacement.
     bool sized=false;u64 size=0; // kFresh: constant byte size of the object.
 };
+// Bytes that the caller left on the stack for a callee, written by one store on every way. `offset` counts from the
+// stack pointer at the call.
+struct MemoryHandedWord {
+    i64 offset=0;u8 width=0;
+    std::vector<SsaId> values; // What the ways store there, each value once.
+    SsaId value() const {return values.size()==1?values[0]:kNoValue;}
+};
 struct MemoryCallEffect {
     u32 instruction=0;
     Address target=kNoAddress;
@@ -93,6 +100,7 @@ struct MemoryCallEffect {
     bool assumed=false;                             // Rests on an assumption, not on a body alone.
     u32 captured=0;                                 // Argument positions whose pointer outlives the call.
     MemoryCallResult result;
+    std::vector<MemoryHandedWord> handed;           // In the order of their offsets. Every path wrote them.
     // The write set is a fact. A reachable effect says only what stays untouched.
     bool complete() const {return state==MemorySummaryState::kClean||state==MemorySummaryState::kWrites;}
 };

@@ -329,6 +329,7 @@ Status ElfImage::loadElf32(ByteView file) {
     armModes_ = std::move(modes);
     keepStubModes();
     indexSymbols();
+    collectDataInCode();
     loaded_ = true;
     return Status::success();
 }

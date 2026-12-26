@@ -7,6 +7,7 @@
 #include "mint/analysis/abi_model.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/interprocedural_prototypes.h"
+#include "mint/analysis/library_contracts.h"
 #include "mint/ir/call_arguments.h"
 #include "mint/ir/registers.h"
 
@@ -299,6 +300,7 @@ static u8 floatingWidth(Address function, u32 unit, const std::function<Signatur
 }
 
 void CalleeSignature::takes(u32 bytes) {
+    if (bytes != 0) list = false;  // Only the caller knows how many unnamed arguments there are.
     if (bytes % 4 == 0 && bytes / 4 <= kMaxStackWords) stackWords = std::max(stackWords, bytes / 4);
 }
 
@@ -412,6 +414,8 @@ void bindKeptRegisters(IrFunction* function, const CallSignatureOptions& options
 CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOptions& options, SignatureFacts* facts) {
     CallSignatures result;
     result.layout = argumentLayout(function->arch, function->windowsAbi, options.convention);
+    result.layout.unnamedOnStack = options.unnamedOnStack;
+    result.texts = options.texts;
     if (result.layout.word == 0) return result;
     const ArgumentLayout evidence = evidenceLayout(function->arch, function->windowsAbi, options.convention);
     const ArgumentLayout clang = evidence.local ? argumentLayout(function->arch, function->windowsAbi, "clang-local32") : ArgumentLayout{};
@@ -485,7 +489,9 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         u32 bound = 0, between = 0, aligned = 0;
         if (!declared || (call.declared.variadic && call.callee.source != CalleeSignature::Source::kNone)) {
             const CalleeSignature& callee = call.callee;
-            const u32 written = proven[insn.address];
+            // Where unnamed arguments are on the stack, a register behind the named ones is none.
+            const bool registers = !callee.variadic || !options.unnamedOnStack;
+            const u32 written = proven[insn.address] & (registers ? ~u32{0} : callee.read);
             const bool cut = call.hidden || (layout.packed && !callee.variadic && (written | callee.read) >> layout.integers);
             auto entries = shownRegisters(declared ? written & ~callee.read : written, callee, layout);
             // What an earlier call left there is not a value of this function.
@@ -519,8 +525,9 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
                                   function->arch == Arch::kRiscV32 || function->arch == Arch::kRiscV64 ? riscv::kSp : x86::kRsp;
                 insn.callInputs.push_back(Varnode::reg(stack, layout.word));
             }
-            if (callee.variadic) unnamedCanFollow(entries, call.site, layout, &signature);
-            else signature.more = callee.more || !words;
+            if (callee.variadic && registers) unnamedCanFollow(entries, call.site, layout, &signature);
+            else signature.more = callee.variadic || callee.more || !words;
+            signature.list = callee.list && words;
             if (cut) {
                 signature.more = true;
                 signature.passing = false;
@@ -543,6 +550,8 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         }
         if (facts == nullptr || declared) continue;
         const u32 rest = call.untouched & ~moved(bound, layout, evidence);
+        if (rest != 0 && call.callee.source == CalleeSignature::Source::kContract && call.callee.variadic && !options.unnamedOnStack)
+            facts->unnamed.push_back({insn.address, rest});
         if (rest == 0 || call.callee.source == CalleeSignature::Source::kContract) continue;
         if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers), rest & moved(between, layout, evidence), moved(aligned, layout, evidence)});
         else if (!evidence.local) facts->own.open |= rest;  // A function whose address is taken has the standard convention.
@@ -581,7 +590,26 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     return result;
 }
 
-void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts) {
+std::optional<AbiModel> formatCall(const MemoryContract& contract, const std::string* literal, const ArgumentLayout& layout, Arch arch, ByteOrder order) {
+    if (!contract.variadic || contract.arguments == 0 || layout.word == 0) return std::nullopt;
+    UserPrototype prototype;
+    prototype.returnType = wordType(layout);
+    prototype.callingConvention = layout.convention;
+    prototype.byteOrder = order;
+    prototype.variadic = true;
+    prototype.unnamedOnStack = layout.unnamedOnStack;
+    prototype.parameters.assign(contract.arguments, {wordType(layout), {}});
+    if (literal != nullptr) {
+        const auto asked = formatArguments(*literal, layout.word, layout.shared, scansText(contract.symbol));
+        if (!asked) return std::nullopt;
+        prototype.parameters.insert(prototype.parameters.end(), asked->parameters.begin(), asked->parameters.end());
+    }
+    AbiModel model;
+    if (!buildAbiModel(arch, prototype, &model).ok()) return std::nullopt;
+    return model;
+}
+
+void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts, const FormatCalls& formats) {
     facts->result = resultEvidence(body, floatingResultRegister(argumentLayout(body.arch, body.windowsAbi, convention)));
     facts->result->second = facts->second;
     const ArgumentLayout layout = evidenceLayout(body.arch, body.windowsAbi, convention);
@@ -594,6 +622,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         return bytes == 16 ? ResultKind::kVector : bytes == 4 ? ResultKind::kFloat : ResultKind::kUnknown;
     };
     options.handed = true;
+    options.formats = formats;
     if (layout.word == 0 || !inferInterproceduralPrototypes({&body}, {}, {}, &report, options).ok() || report.functions.empty()) return;
     const auto found = std::find_if(report.functions.begin(), report.functions.end(), [&](const auto& item) { return item.entry == body.entry; });
     if (found == report.functions.end()) return;
@@ -602,6 +631,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
     own.variadic = found->variadic;
     own.stackWords = std::min(found->stackWords, kMaxStackWords);
     own.more = found->stackKept || found->stackWords > kMaxStackWords;
+    own.list = found->stackList && !own.variadic && (body.arch == Arch::kX86_32 || formats.unnamedOnStack) && found->stackWords <= kMaxStackWords;
     u32 integer = 0, floating = layout.integers, kept = 0;
     for (const auto& position : found->parameters) {
         if (position.stack) continue;
@@ -615,6 +645,8 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         else if (position.floating && position.width == 4) own.single |= u32{1} << n;
     }
     own.keeps = own.read != 0 && own.read == kept;
+    // C has a named parameter in front of the others, whether the function looks at it or not.
+    if (own.variadic && layout.integers != 0 && (own.read & low(layout.integers)) == 0) own.read |= 1;
     if (layout.packed) {
         own.read |= found->packed << layout.integers;
         own.passedBack |= found->passedBack >> found->parameters.size() << layout.integers;
@@ -625,6 +657,8 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         if (item.target == kNoAddress) own.open |= u32{1} << item.position;
         else facts->pushed.push_back({item.target, u32{1} << item.position, item.word});
     }
+    for (const auto& item : facts->unnamed)
+        if (!std::binary_search(found->formatted.begin(), found->formatted.end(), item.call)) own.open |= item.registers;
     own.open &= ~own.read;
     const auto unit = [&](u64 storage) {
         for (u32 n = layout.integers; n < layout.units.size(); ++n) if (layout.units[n].offset == storage) return n;

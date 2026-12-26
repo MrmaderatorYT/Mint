@@ -181,6 +181,22 @@ std::string ExprBuilder::value(SsaId id) {
 
 std::string ExprBuilder::assigned(SsaId id) { return bare(render(id).code); }
 
+std::string ExprBuilder::low(SsaId id, u8 bytes) {
+    SsaId at = source(id);
+    // An extension leaves the low bytes as they were.
+    while (at < function_.values.size() && function_.values[at].def == SsaDef::kInsn && function_.values[at].uses != 0 && !needsStatement(at) && !isKnown(at)) {
+        const SsaInsn& insn = function_.insns[function_.values[at].defIndex];
+        const SsaId inner = source(insn.use[0]);
+        if (insn.dest != at || (insn.op != MintOp::kSignExt && insn.op != MintOp::kZeroExt) || inner >= function_.values.size() || valueWidth(inner) < bytes) break;
+        at = inner;
+    }
+    const Text text = render(at);
+    // The literal has the type int or unsigned int.
+    const bool literal = text.type == CType::kSmall && at < function_.values.size() && function_.values[at].def == SsaDef::kConstant &&
+                         function_.values[at].storage.offset <= 0xffffffff;
+    return bytes == 4 && literal ? text.code : bare(unsignedText(text, bytes));
+}
+
 u8 ExprBuilder::variableWidth(SsaId id) const {
     const auto narrow = narrow_.find(id);
     return narrow == narrow_.end() ? valueWidth(id) : narrow->second;

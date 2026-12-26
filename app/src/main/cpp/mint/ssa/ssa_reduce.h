@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 #include <vector>
 
 #include "mint/ssa/ssa_function.h"
@@ -14,6 +15,8 @@ SsaId copySource(const SsaFunction& function, SsaId id, const std::vector<bool>&
 using FixedWord = std::function<bool(u64 address, u8 size, u64* value)>;
 /// The value that the load with this index certainly reads, or kNoValue.
 using StoredValue = std::function<SsaId(u32 instruction)>;
+/// Every value that the load with this index can read. Empty when nobody knows them all.
+using StoredValues = std::function<std::vector<SsaId>(u32 instruction)>;
 
 /// Rewrites pure instructions into shorter ones that compute the same bits, for display only.
 ///
@@ -44,5 +47,9 @@ struct UseRoots {
 
 /// Counts only the uses that a live statement needs. A copy passes its uses to its source.
 void countUses(SsaFunction* function, const std::vector<bool>& pinned, const UseRoots& roots);
+
+/// The numbers that a value can be: more than one where the function chooses. Empty when it can be something else, too,
+/// or when there are more than `most`. `fixed` and `stored` say what a load reads.
+std::set<u64> possibleNumbers(const SsaFunction& function, SsaId id, const FixedWord& fixed, const StoredValues& stored, size_t most);
 
 }  // namespace mint

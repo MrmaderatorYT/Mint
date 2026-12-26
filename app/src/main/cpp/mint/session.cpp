@@ -1608,12 +1608,9 @@ std::string Session::stringsText(Address functionAddress) {
 
     out = "/* strings in this image */\n";
     std::string lastSection;
-    for (const MemorySegment& segment : image_.memory().segments()) {
-        // Code segments are skipped rather than filtered afterwards: printable runs
-        // inside instruction bytes are coincidences, and listing them would bury the
-        // real strings in noise.
-        if (segment.executable() || segment.data.empty()) continue;
-
+    // Code is skipped rather than filtered afterwards: printable runs inside instruction
+    // bytes are coincidences, and listing them would bury the real strings in noise.
+    for (const MemorySegment& segment : image_.dataSegments()) {
         forEachText(image_.memory(), segment, [&](Address at, const std::string& literal) {
             ++total;
             if (shown >= kLimit) return;
@@ -1650,7 +1647,7 @@ std::string Session::offsetTableText(Address base) const {
     // only looks like a table.
     constexpr unsigned kMaxEntries = 64;
     const MemoryMap& memory = image_.memory();
-    if (base == 0 || !memory.isMapped(base) || memory.isExecutable(base)) return {};
+    if (base == 0 || !image_.holdsData(base)) return {};
 
     std::string out;
     char line[64];
@@ -1671,9 +1668,8 @@ std::string Session::offsetTableText(Address base) const {
 }
 
 bool Session::canHoldText(Address address) const {
-    const MemoryMap& memory = image_.memory();
-    // Text in an executable segment is almost always a coincidence in code bytes.
-    if (address == 0 || !memory.isMapped(address) || memory.isExecutable(address)) return false;
+    // Text in code is almost always a coincidence.
+    if (address == 0 || !image_.holdsData(address)) return false;
     // Only the loader reads the tables of the file. A number that is also an address in one stays a number.
     const std::vector<ContainerRegion>& tables = image_.metadataRegions();
     return std::none_of(tables.begin(), tables.end(), [&](const ContainerRegion& region) { return address >= region.start && address < region.end; });

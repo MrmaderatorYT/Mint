@@ -190,6 +190,10 @@
    "kind": "recovered-c",
    "proof": "compares the arguments shown for undeclared callees with the source on nine targets and runs the recovered callers on two"
   },
+  "format_calls": {
+   "kind": "recovered-c",
+   "proof": "calls with a literal format on eleven targets: the text shows each argument that the format names, and the recovered functions print the same as their source"
+  },
   "call_signatures": {
    "kind": "model",
    "proof": "checks each rule for a proven argument on constructed calls and callees"
@@ -434,6 +438,7 @@
   ],
   "app/src/main/cpp/mint/analysis/call_signatures.cpp": [
    "call_arguments",
+   "format_calls",
    "call_signatures",
    "function_results"
   ],
@@ -492,6 +497,7 @@
    "semantic_differential_fp",
    "interprocedural_prototypes",
    "call_arguments",
+   "format_calls",
    "function_results"
   ],
   "app/src/main/cpp/mint/analysis/jump_table_recovery.cpp": [
@@ -528,6 +534,7 @@
    "semantic_differential_fp",
    "stage_boundary_generated_c",
    "call_arguments",
+   "format_calls",
    "function_results",
    "import_slots"
   ],

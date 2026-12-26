@@ -204,6 +204,12 @@ public:
     bool isStripped() const { return stripped_; }
 
     const MemoryMap& memory() const { return memory_; }
+    /// Whether the file has data at this address. A segment with code can hold data, too: Mach-O and older linkers
+    /// put the constants of a program there, and only the section table tells them from the code.
+    bool holdsData(Address address) const;
+    bool holdsCode(Address address) const { return memory_.isExecutable(address) && !holdsData(address); }
+    /// The segments without code, and the data inside of the others, in ascending order.
+    std::vector<MemorySegment> dataSegments() const;
     const std::vector<ElfSection>& sections() const { return sections_; }
     const std::vector<ElfSymbol>& symbols() const { return symbols_; }
     const std::vector<ElfRelocation>& relocations() const { return relocations_; }
@@ -235,9 +241,13 @@ public:
     /// The import a call through `slot` reaches: importAt() without the variables, which the
     /// program can point somewhere else.
     bool importBehind(Address slot, ImportBinding* out) const;
-    /// The import a direct call to `target` reaches, read from the instructions of the stub there.
-    /// A name recovered only from the order of the stubs does not qualify.
+    /// The import a direct call to `target` reaches, read from the instructions of the stub there or of the
+    /// linker's thunk in front of it. A name recovered only from the order of the stubs does not qualify.
     bool importedCallee(Address target, ImportBinding* out) const;
+    /// Where a linker's thunk at `at` goes on 32-bit ARM. The linker puts one between a jump and a target that is
+    /// too far away or in the other instruction set, as every stub is for Thumb code. It changes only `ip`.
+    /// Zero: there is none.
+    Address linkerThunkTarget(Address at) const;
     /// The source-level name of the import behind a stub, a thunk or a slot. Empty for anything else.
     std::string importName(Address address) const;
 
@@ -305,6 +315,9 @@ private:
     /// array contents only exist as relocation addends.
     void resolvePointerArrays();
 
+    /// Fills dataInCode_. Needs the segments, the sections and what the loader calls first.
+    void collectDataInCode();
+
     void reconstructPlt();
     /// Records that the import stubs of a 32-bit ARM file are ARM code, which a stripped file with
     /// Thumb code says nowhere else.
@@ -361,6 +374,8 @@ private:
     MemoryMap originalMemory_;
     std::vector<ElfSection> originalSections_;
     std::unordered_map<Address, std::shared_ptr<std::vector<u8>>> patchStorage_;
+    /// The data in segments with code, sorted and disjoint: first address and the one behind.
+    std::vector<std::pair<Address, Address>> dataInCode_;
     /// Container-metadata boundary of the overlay, see patchedMetadata().
     mutable std::vector<ContainerRegion> metadataRegions_;
     mutable bool metadataRegionsCollected_ = false;

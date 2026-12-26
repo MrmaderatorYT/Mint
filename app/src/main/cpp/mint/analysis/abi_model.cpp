@@ -85,11 +85,11 @@ struct Builder {
         if(type.isFloating && type.size!=4 && type.size!=8)return false;
         fields->push_back({offset,static_cast<u8>(type.size),type.isFloating});return fields->size()<=2;
     }
-    Status assignRiscV(const DataTypeLayout& type,AbiValue* value,bool result) {
+    Status assignRiscV(const DataTypeLayout& type,AbiValue* value,bool result,bool unnamed) {
         // Hard-float eligibility is independent of aggregate padding/alignment.
         // Both banks must have space before either is consumed; a failed mixed
-        // classification falls back as a whole to the integer convention.
-        if(flen && (type.isFloating || type.kind==DataTypeKind::kStruct)) {
+        // classification falls back as a whole to the integer convention. An unnamed argument always has that one.
+        if(flen && !unnamed && (type.isFloating || type.kind==DataTypeKind::kStruct)) {
             std::vector<FlatField> fields;
             bool incomplete=false;
             const bool flattened=flattenRiscV(type,0,&fields,&incomplete);
@@ -232,11 +232,15 @@ struct Builder {
         if(riscv() || model.convention=="aapcs32-vfp" || next>=fp.size())return Status::error(ErrorCode::kUnsupported,"no vector register is left for an argument");
         value->type=name;value->size=16;value->pieces.push_back(reg(fp[next++],16,0,true));return Status::success();
     }
-    Status assign(const std::string& name,AbiValue* value,bool result=false) {
+    Status assign(const std::string& name,AbiValue* value,bool result=false,bool unnamed=false) {
         DataTypeLayout type;auto status=layout(name,&type);if(!status.ok())return status;
         value->type=name;value->size=type.size;if(!type.size)return Status::success();
         const bool composite=aggregate(type);const auto& cc=model.convention;
-        if(riscv())return assignRiscV(type,value,result);
+        if(riscv())return assignRiscV(type,value,result,unnamed);
+        if(unnamed && prototype.unnamedOnStack) {
+            if(composite)return Status::error(ErrorCode::kUnsupported,"an unnamed aggregate has no storage here");
+            onStack(value,type);return Status::success();
+        }
         if(cc=="plugin-register") {
             if(composite || type.isFloating || type.size>word)return Status::error(ErrorCode::kUnsupported,"plugin ABI declares integer/pointer register values only");
             MintArchitectureSemanticsV2 custom{};if(!architecturePluginAbi(arch,&custom))return Status::error(ErrorCode::kUnsupported,"plugin ABI unavailable");
@@ -325,7 +329,7 @@ Status buildAbiModel(Arch architecture,const UserPrototype& prototype,AbiModel* 
     DataTypeManager builtins(pointer);Builder builder(architecture,prototype,types ? types : AbiTypeResolver([&](const auto& t,auto* out){return builtins.resolve(t,out);}));
     auto status=builder.configure();if(!status.ok())return status;builder.model.pointerWidth=builder.word;builder.model.variadic=prototype.variadic;
     status=builder.assign(prototype.returnType,&builder.model.result,true);if(!status.ok())return status;
-    for(const auto& argument:prototype.parameters) {AbiValue value;if(argument.unnamed)builder.alignUnnamed(argument.type);status=argument.vector ? builder.vectorRegister(argument.type,&value) : builder.assign(argument.type,&value);if(!status.ok())return status;builder.model.parameters.push_back(std::move(value));}
+    for(const auto& argument:prototype.parameters) {AbiValue value;if(argument.unnamed)builder.alignUnnamed(argument.type);status=argument.vector ? builder.vectorRegister(argument.type,&value) : builder.assign(argument.type,&value,false,argument.unnamed);if(!status.ok())return status;builder.model.parameters.push_back(std::move(value));}
     builder.model.stackBytes=builder.stack;
     if(prototype.variadic)builder.model.diagnostics.push_back("Only named parameters have declared storage; unnamed arguments require call-site type evidence.");
     *output=std::move(builder.model);return Status::success();

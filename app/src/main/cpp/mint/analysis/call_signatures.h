@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "mint/analysis/function_result.h"
+#include "mint/analysis/interprocedural_prototypes.h"
 #include "mint/analysis/kept_registers.h"
 #include "mint/analysis/user_prototype.h"
 #include "mint/base/status.h"
@@ -27,6 +28,7 @@ struct ArgumentLayout {
     bool shared = false;  ///< Windows x64: integer and floating-point entry n are the same argument.
     bool pairs = false;   ///< AAPCS32: a 64-bit argument starts at an even register.
     bool local = false;   ///< x86-32: the compiler's own choice for a function local to its file.
+    bool unnamedOnStack = false;  ///< See UserPrototype.
     bool packed = false;  ///< AAPCS32 with floating-point registers: one entry behind the integers can hold
                           ///< several arguments. They are not told apart, only announced.
 };
@@ -55,6 +57,7 @@ struct CalleeSignature {
     bool variadic = false;
     bool keeps = false;   ///< It puts every register it uses into its frame first, as unoptimized code does.
     bool more = false;    ///< It can load stack words behind the counted ones.
+    bool list = false;    ///< It takes the address of the one right behind them, as `va_start` does where unnamed arguments are on the stack.
     bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called.
     /// The callee takes this many bytes of arguments off the stack. So it has them, whether it reads them or not.
     void takes(u32 bytes);
@@ -69,10 +72,12 @@ struct SignatureFacts {
     struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; u32 aligned = 0; };
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
     struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; };
+    struct Unnamed { Address call = 0; u32 registers = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
     std::vector<Handed> handed;  ///< Floating-point registers whose value a callee gets, behind its first `over` bytes.
+    std::vector<Unnamed> unnamed;  ///< Registers that can hold unnamed arguments of a library function.
     ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
     std::optional<ResultEvidence> result;        ///< What the code says.
     SecondResult second;                         ///< The part of it that inferCallSignatures() finds.
@@ -105,6 +110,7 @@ struct CallSignature {
     bool complete = false;  ///< No other register is an argument.
     bool more = false;      ///< There can be arguments behind the shown ones.
     bool passing = false;   ///< The only sign of `more` is a register this function never wrote.
+    bool list = false;      ///< See CalleeSignature. Then a format can say what the others are.
 };
 /// The signatures of the calls without a full declaration, by the address of the call.
 struct CallSignatures {
@@ -114,15 +120,19 @@ struct CallSignatures {
     std::optional<CallSignature> own;
     /// The results of the functions that are called or jumped to directly, by their address. Declared ones too.
     std::map<Address, ResultKind> returned;
+    std::function<std::string(Address)> texts;  ///< See CallSignatureOptions.
     SecondResult second;  ///< What the function itself leaves in the second register of a result.
 };
 
 struct CallSignatureOptions {
     std::string convention;  ///< The one the container declares; empty selects the default.
+    bool unnamedOnStack = false;  ///< See UserPrototype.
     std::function<UserPrototype(Address)> prototypes;
     std::function<Status(const std::string&, DataTypeLayout*)> typeLayouts;
     CalleeSignatureResolver callees;
     std::function<ResultKind(Address)> results;
+    /// A text of any length as a literal, for an argument that has to be one. Empty: there is no text at the address.
+    std::function<std::string(Address)> texts;
     std::function<CallEffect(Address, u64 always, u64 ifCheck)> effects;
     bool takesAll = false;   ///< A callee that takes arguments off the stack takes all of them, as on 32-bit Windows.
 };
@@ -143,6 +153,9 @@ void expectResult(IrFunction* function, const std::vector<Varnode>& others = {})
 
 /// Adds what the body reads of its own arguments and how it leaves a result. The calls of `body`
 /// name their inputs.
-void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts);
+void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts, const FormatCalls& formats = {});
+/// What one call of a library function with a format takes when the format is `literal`. Without a literal: the
+/// arguments that every call has, and the format is the last of them. No value when nobody can tell.
+std::optional<AbiModel> formatCall(const MemoryContract& contract, const std::string* literal, const ArgumentLayout& layout, Arch arch, ByteOrder order);
 
 }  // namespace mint

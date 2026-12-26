@@ -134,7 +134,7 @@ std::vector<HandedOnAddress> handedOnAddresses(const ElfImage& image, const Code
                                                const IrFunction& ir, const SsaFunction& ssa) {
     const u8 width = static_cast<u8>(image.pointerSize());
     const bool plain = !movable(image);
-    const auto codeAt = [&](u64 value) { return image.memory().isExecutable(image.canonicalAddress(value)); };
+    const auto codeAt = [&](u64 value) { return image.holdsCode(image.canonicalAddress(value)); };
 
     // Constants that follow the image. SSA keeps one value per number and width.
     std::set<std::pair<u64, u8>> anchored;
@@ -298,7 +298,7 @@ std::vector<SsaId> TargetTables::sources(const SsaValue& value) {
 
 bool TargetTables::leadsToCode(u64 address) const {
     Address pointer = 0;
-    return image_.resolvePointer(address, &pointer) && image_.memory().isExecutable(image_.canonicalAddress(pointer));
+    return image_.resolvePointer(address, &pointer) && image_.holdsCode(image_.canonicalAddress(pointer));
 }
 
 SsaConstants::Values TargetTables::known(SsaId id, unsigned depth) {

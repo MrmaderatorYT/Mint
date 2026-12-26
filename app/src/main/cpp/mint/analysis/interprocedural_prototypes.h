@@ -1,8 +1,10 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
+#include "mint/analysis/abi_model.h"
 #include "mint/analysis/function_result.h"
 #include "mint/analysis/indirect_flow.h"
 #include "mint/analysis/user_prototype.h"
@@ -56,7 +58,9 @@ struct FunctionPrototypeEvidence {
     /// Something else is in its first `over` bytes.
     struct Handed { u64 from = 0; Address target = 0; u64 to = 0; u8 over = 0; };
     std::vector<Handed> handed;   ///< Only with InterproceduralPrototypeOptions::handed.
+    std::vector<Address> formatted;  ///< The calls whose unnamed arguments a format names, sorted. They count as uses.
     bool stackKept = false;       ///< It keeps the address of a stack argument, so there can be more of them.
+    bool stackList = false;       ///< That is the word right behind those it loads, as `va_start` gives it.
     u32 stackWords = 0;           ///< Words up to the last stack argument it loads, listed below or not.
     u32 packed = 0;               ///< `aapcs32-vfp`: bit n for the use of something the caller left in register q<n>.
     u32 passedBack = 0;           ///< Bit per position: its register can hold the entry value and a result at a return.
@@ -91,6 +95,15 @@ struct InterproceduralPrototypeReport {
     size_t iterations = 0;
     bool converged = false;
 };
+/// How to find out what the calls of functions with a format take.
+struct FormatCalls {
+    /// The arguments of a call of `target` whose last named argument is the address `format`. Without an address: only
+    /// the named arguments. No value: this is no function with a format, or nobody knows what this one asks for.
+    std::function<std::optional<AbiModel>(Address target, const Address* format)> arguments;
+    /// A word of the image that nothing changes, such as a constant next to the code.
+    std::function<bool(Address address, u8 bytes, u64* value)> fixedWord;
+    bool unnamedOnStack = false;  ///< See UserPrototype.
+};
 struct InterproceduralPrototypeOptions {
     /// Convention the container declares; empty selects the default of each architecture.
     std::string convention;
@@ -99,6 +112,7 @@ struct InterproceduralPrototypeOptions {
     std::function<ResultKind(Address)> returned;
     /// A call says nothing about the width of a floating-point value it gets. Without this it counts as a `double`.
     bool handed = false;
+    FormatCalls formats;
     size_t maxFunctions = 20000;
     size_t maxValues = 1000000;
     size_t maxInstructions = 1000000;

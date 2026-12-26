@@ -602,11 +602,84 @@ void sharedResult() {
 }
 }  // namespace
 
+/// What a value can be when the function only chooses between numbers.
+void possible() {
+    // Values are written as they are needed; the last one is asked for.
+    struct Code {
+        SsaFunction f;
+        Code() { f.arch = Arch::kAArch64; f.blocks.resize(1); }
+        SsaId add(SsaDef def, u32 index, u64 offset, u8 size) {
+            SsaValue value; value.def = def; value.defIndex = index; value.storage = Varnode::constant(offset, size);
+            f.values.push_back(value);
+            return static_cast<SsaId>(f.values.size() - 1);
+        }
+        SsaId number(u64 value, u8 size = 8) { return add(SsaDef::kConstant, kNoValue, value, size); }
+        SsaId unknown() { return add(SsaDef::kEntry, kNoValue, 0, 8); }
+        SsaId op(MintOp op, u8 size, SsaId a, SsaId b = kNoValue, SsaId c = kNoValue) {
+            const SsaId id = add(SsaDef::kInsn, static_cast<u32>(f.insns.size()), 0, size);
+            SsaInsn insn; insn.op = op; insn.dest = id; insn.use[0] = a; insn.use[1] = b; insn.use[2] = c;
+            f.insns.push_back(insn);
+            return id;
+        }
+        SsaId phi(std::vector<SsaId> from) {
+            const SsaId id = add(SsaDef::kPhi, static_cast<u32>(f.phis.size()), 0, 8);
+            SsaPhi join; join.dest = id; join.args = std::move(from);
+            f.phis.push_back(join);
+            return id;
+        }
+    };
+    const auto shown = [](const Code& code, SsaId id, const StoredValues& stored = {}, size_t most = 4) {
+        std::string text;
+        for (const u64 value : possibleNumbers(code.f, id, fixedWord, stored, most)) text += (text.empty() ? "" : " ") + std::to_string(value);
+        return text;
+    };
+    const auto expect = [](const std::string& found, const std::string& wanted, const char* what) { require(found == wanted, what, found + ", expected " + wanted); };
+    Code c;
+    const SsaId five = c.number(5), seven = c.number(7), entry = c.unknown();
+    expect(shown(c, five), "5", "a number is itself");
+    expect(shown(c, entry) + shown(c, kNoValue), "", "nobody knows what the caller passes");
+    expect(shown(c, c.op(MintOp::kCopy, 8, five)), "5", "a copy");
+    expect(shown(c, c.op(MintOp::kTrunc, 1, c.number(0x1234))), std::to_string(0x34), "a narrow part");
+    expect(shown(c, c.op(MintOp::kZeroExt, 8, c.number(0x1ff, 1))), "255", "a wider value");
+    expect(shown(c, c.op(MintOp::kSignExt, 8, five)), "", "another operation");
+    const SsaId either = c.op(MintOp::kSelect, 8, entry, five, seven);
+    expect(shown(c, either), "5 7", "one of two");
+    expect(shown(c, c.op(MintOp::kSelect, 8, entry, five, entry)), "", "one of two that is not known");
+    expect(shown(c, c.op(MintOp::kAdd, 8, either, either)), "10 12 14", "every sum");
+    expect(shown(c, c.op(MintOp::kSub, 4, five, seven)), "4294967294", "a difference in its width");
+    expect(shown(c, c.op(MintOp::kAdd, 8, five, entry)), "", "a sum with something unknown");
+    expect(shown(c, c.phi({five, seven, five})), "5 7", "values of several ways");
+    expect(shown(c, c.phi({five, entry})), "", "an unknown value on one way");
+    expect(shown(c, c.phi({c.number(1), c.number(2), c.number(3), c.number(4)})), "1 2 3 4", "as many as are wanted");
+    expect(shown(c, c.phi({c.number(1), c.number(2), c.number(3), c.number(4), c.number(9)})), "", "more than are wanted");
+    const SsaId loop = c.phi({five});
+    c.f.phis.back().args.push_back(c.op(MintOp::kAdd, 8, loop, five));
+    expect(shown(c, loop), "", "a number that a loop changes");
+    // Loads: from memory that nobody writes, from what the function stored, and from both.
+    const SsaId fixed = c.op(MintOp::kLoad, 8, c.number(kFixed + 16)), other = c.op(MintOp::kLoad, 4, c.number(0x5000));
+    expect(shown(c, fixed), std::to_string(word(kFixed + 16)), "a word that never changes");
+    expect(shown(c, other), "", "a word that can change");
+    expect(shown(c, c.op(MintOp::kLoad, 8, entry)), "", "a word at an unknown address");
+    const StoredValues stored = [&](u32 index) { return index == c.f.values[other].defIndex ? std::vector<SsaId>{five, seven} : std::vector<SsaId>{}; };
+    expect(shown(c, other, stored), "5 7", "every value that was stored there");
+    expect(shown(c, fixed, stored), std::to_string(word(kFixed + 16)), "nothing was stored there");
+    require(possibleNumbers(c.f, fixed, {}, {}, 4).empty(), "without a memory nothing is read");
+    // A net of choices has more ways through it than anybody wants to walk.
+    SsaId net = c.phi({five, seven});
+    for (unsigned n = 0; n < 11; ++n) net = c.phi(std::vector<SsaId>(40, net));
+    expect(shown(c, net), "", "the work has a bound");
+    SsaId chain = five;
+    for (unsigned n = 0; n < 12; ++n) chain = c.op(MintOp::kCopy, 8, chain);
+    expect(shown(c, chain), "5", "twelve steps");
+    expect(shown(c, c.op(MintOp::kCopy, 8, chain)), "", "and no more");
+}
+
 int main(int count, char** arguments) {
     spelling();
     knownBits();
     fixedPointer();
     sharedResult();
+    possible();
     for (u64 seed = 1; seed <= 12000; ++seed) {
         const bool written = count == 2 && seed <= 400;
         one(Generator(seed, written).finish(6 + static_cast<unsigned>(seed % 20)), seed, written);

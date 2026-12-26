@@ -45,6 +45,7 @@ constexpr i64 kOpenTop=i64{1}<<40;
 // is known about the bytes lost there, so the lower part gets offsets of its own.
 constexpr i64 kRealigned=8*1024*1024; // Offsets are limited to 16 MiB either way.
 
+constexpr size_t kMaxHandedWords=64;constexpr i64 kHandedBytes=256;
 constexpr size_t kMaxBodies=64,kMaxDepth=16,kMaxRanges=64,kMaxDefinitions=32,kMaxSlots=4096;
 constexpr unsigned kStackSteps=256,kMaxChanges=8;
 constexpr size_t kBodyWork=6000000,kRootWork=24000000;
@@ -249,6 +250,7 @@ struct CallSite {
     std::vector<u32> registers;
     SsaId result=kNoValue;
     std::vector<Traced> stack;  // x86-32 positions.
+    std::vector<MemoryHandedWord> handed;
     int site=-1;
     Mask visible=0,inner=0,outgoing=0; // Pointers handed over, those found behind them, those on the stack.
     std::shared_ptr<const MemoryContract> contract;
@@ -472,6 +474,7 @@ private:
     u8 argumentRoot(u32 base) const;
     void summarizeResult(Summary* summary) const;
     std::vector<u32> definedValues(const Definitions& definitions) const;
+    std::vector<MemoryHandedWord> handedWords(const State& state,const MemoryAddress& sp) const;
     template<typename Visit> void operands(u32 id,Visit visit) const;
 };
 
@@ -1286,6 +1289,7 @@ void Body::transfer(u32 block,State* state,bool record,size_t* work) {
         else if(insn.op==MintOp::kIntrinsic){state->slots.clear();state->exposed=kAnything;}
         else if(callByInstruction[i]!=kNoValue) {
             const auto index=callByInstruction[i];auto& site=calls[index];
+            if(record)site.handed=handedWords(*state,address[site.registers[spIndex_]]);
             if(record&&c.stackArguments) {
                 const auto& sp=address[site.registers[spIndex_]];traced_[index].assign(c.stackArguments,{});
                 if(sp.kind==MemoryBaseKind::kEntryStack)for(unsigned n=0;n<c.stackArguments;++n) {
@@ -1299,6 +1303,16 @@ void Body::transfer(u32 block,State* state,bool record,size_t* work) {
         }
         if(state->slots.size()>kMaxSlots)state->slots.clear();
     }
+}
+std::vector<MemoryHandedWord> Body::handedWords(const State& state,const MemoryAddress& sp) const {
+    std::vector<MemoryHandedWord> words;if(!sp.exact())return words;
+    for(auto it=state.slots.lower_bound({sp,0});it!=state.slots.end()&&words.size()<kMaxHandedWords;++it) {
+        MemoryAddress base=it->first.address;const i64 offset=base.offset-sp.offset;base.offset=sp.offset;
+        if(!same(base,sp)||offset>=kHandedBytes)break;
+        const auto values=definedValues(it->second.definitions);
+        if(!values.empty()&&std::all_of(values.begin(),values.end(),[&](u32 value){return value<values_;}))words.push_back({offset,it->first.width,values});
+    }
+    return words;
 }
 std::vector<u32> Body::definedValues(const Definitions& definitions) const {
     std::vector<u32> result;const u32 first=static_cast<u32>(f.insns.size());
@@ -1875,7 +1889,7 @@ void Engine::publish(const Body& body,MemoryAnalysis* out) const {
         if(out->calls.size()>=4096)break;
         const auto& summary=*site.effect;MemoryCallEffect effect;
         effect.instruction=site.instruction;effect.target=site.target;effect.state=summary.state;effect.reason=summary.reason;
-        effect.contract=summary.contract;effect.assumed=summary.assumed;effect.captured=summary.captured;effect.result.value=site.result;
+        effect.contract=summary.contract;effect.assumed=summary.assumed;effect.captured=summary.captured;effect.result.value=site.result;effect.handed=site.handed;
         if(site.irregular||!body.reachableBlock(site.block)){effect.state=MemorySummaryState::kUnknown;effect.reason=MemorySummaryReason::kUnmodeledEffect;effect.captured=kEveryPosition;}
         else if(effect.complete()) {
             const auto applied=body.apply(site);effect.assumed|=applied.framed||summary.whole;

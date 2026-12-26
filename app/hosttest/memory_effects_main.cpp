@@ -9,6 +9,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <set>
 using namespace mint;
 using namespace mint::fixture;
 namespace {
@@ -597,6 +598,71 @@ void words(const Abi& abi) {
             const Varnode at = box(f); f.store(f.constant(kGlobal), f.slot(1)); f.store(f.constant(kGlobal + 8), at); f.store(f.local(0), f.constant(kGlobal + 0x100)); fence(f); f.watch(at); f.bare(kNested); f.ask(at); }, {{kNested, writer}}},
     };
     for (const Story& story : untraced) tell(abi, story);
+}
+
+// ---- What a caller leaves on the stack for a callee ----
+
+// "0:4=5 4:2=6|7": four bytes with the constant 5, and behind them two with 6 on one way to the call and 7 on another.
+std::string handedText(const Result& r, size_t call) {
+    std::string text;
+    for (const MemoryHandedWord& word : r.call(call).handed) {
+        text += (text.empty() ? "" : " ") + std::to_string(word.offset) + ":" + std::to_string(unsigned{word.width}) + "=";
+        std::set<std::string> values;
+        for (const SsaId id : word.values) {
+            const auto& value = r.function->values.at(id);
+            values.insert(value.def == SsaDef::kConstant ? std::to_string(value.storage.offset) : value.def == SsaDef::kEntry ? "entry" : "computed");
+        }
+        for (const std::string& value : values) text += (value == *values.begin() ? "" : "|") + value;
+        require((word.value() != kNoValue) == (word.values.size() == 1), "a word has a value when every way stores the same");
+    }
+    return text;
+}
+
+void handedWords(const Abi& abi) {
+    const i64 w = abi.width;
+    const std::string width = std::to_string(w);
+    const auto word = [&](i64 offset, const std::string& value) { return std::to_string(offset) + ":" + width + "=" + value; };
+    const auto expected = [&](const char* label, const std::string& wanted, const std::function<void(Case&)>& code, const Bodies& known = kNoBodies, size_t call = 0) {
+        context = std::string(abi.name) + (alignment ? ", rounded stack pointer, " : ", ") + label;
+        Case f(abi);
+        code(f);
+        const Result r = run(f.finish(), options(abi, known));
+        const std::string found = handedText(r, call);
+        require(found == wanted, "the words of the call: " + found + ", expected " + wanted);
+    };
+    expected("nothing", "", [](Case& f) { f.bare(kLibrary); });
+    expected("two words", word(0, "5") + " " + word(w, "6"), [&](Case& f) { f.store(f.local(w), f.constant(6)); f.store(f.local(0), f.constant(5)); f.bare(kLibrary); });
+    expected("narrow words", "0:1=5 " + std::to_string(w) + ":2=6 " + std::to_string(2 * w) + ":4=7", [&](Case& f) {
+        f.store(f.local(0), f.constant(5, 1)); f.store(f.local(w), f.constant(6, 2)); f.store(f.local(2 * w), f.constant(7, 4)); f.bare(kLibrary); });
+    expected("a value that the function computes", word(0, "computed"), [&](Case& f) { const Varnode sum = f.temp(); f.op(MintOp::kAdd, sum, f.load(f.constant(kGlobal)), f.constant(1)); f.store(f.local(0), sum); f.bare(kLibrary); });
+    expected("another value on each way", word(0, "5|6"), [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [&] { f.store(f.local(0), f.constant(6)); }); f.bare(kLibrary); });
+    expected("the same value on each way", word(0, "5"), [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [&] { f.store(f.local(0), f.constant(5)); }); f.bare(kLibrary); });
+    expected("a value on one way only", "", [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [] {}); f.bare(kLibrary); });
+    expected("one word on each way", "", [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [&] { f.store(f.local(w), f.constant(6)); }); f.bare(kLibrary); });
+    expected("another width on each way", "", [&](Case& f) { f.either([&] { f.store(f.local(0), f.constant(5)); }, [&] { f.store(f.local(0), f.constant(6, 2)); }); f.bare(kLibrary); });
+    expected("a word that is written again", word(0, "6"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.store(f.local(0), f.constant(6)); f.bare(kLibrary); });
+    expected("a part that is written again", "0:1=6", [&](Case& f) { f.store(f.local(0), f.constant(5)); f.store(f.local(0), f.constant(6, 1)); f.bare(kLibrary); });
+    expected("a word below the stack pointer", word(0, "6"), [&](Case& f) { f.store(f.local(-w), f.constant(5)); f.store(f.local(0), f.constant(6)); f.bare(kLibrary); });
+    // The place counts from the stack pointer at the call, not from where it was at the store.
+    expected("a stack pointer that moves in front of the call", word(4 * w, "5"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kLibrary, 4 * w); });
+    expected("a stack pointer that comes back", word(0, "5"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kLibrary, 4 * w); f.bare(kLibrary); }, kNoBodies, 1);
+    expected("a word too far away", "", [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kLibrary, 256); });
+    expected("the last word that is near enough", word(256 - w, "5"), [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kLibrary, 256 - w); });
+    // A callee owns the words that it takes. A body says whether it leaves them alone.
+    const auto writes = [&](Case& f) { f.store(f.incoming(abi.returnSlot()), f.constant(9)); };
+    const auto reads = [&](Case& f) { f.load(f.constant(kGlobal)); };
+    const auto twice = [&](Case& f) { f.store(f.local(0), f.constant(5)); f.bare(kNested); f.bare(kLibrary); };
+    expected("a callee that changes its word", "", twice, {{kNested, body(abi, writes)}}, 1);
+    expected("a callee that leaves it alone", word(0, "5"), twice, {{kNested, body(abi, reads)}}, 1);
+    expected("a word that a callee gets the address of", "", [&](Case& f) { f.store(f.local(0), f.constant(5)); f.call(kOpaque, {f.local(0)}); f.bare(kLibrary); }, kNoBodies, 1);
+    context = std::string(abi.name) + ", many words";
+    Case f(abi);
+    for (i64 n = 19; n >= 0; --n) f.store(f.local(4 * n), f.constant(static_cast<u64>(n) + 1, 4));
+    f.bare(kLibrary);
+    const Result r = run(f.finish(), options(abi, kNoBodies));
+    std::string wanted;
+    for (i64 n = 0; n < 20; ++n) wanted += (n ? " " : "") + std::to_string(4 * n) + ":4=" + std::to_string(n + 1);
+    require(handedText(r, 0) == wanted, "every word is there, in order");
 }
 
 // ---- Sizes and the published text ----
@@ -1427,6 +1493,7 @@ int main() {
         contents(abi);
         results(abi);
         words(abi);
+        handedWords(abi);
         contracts(abi);
         contradictions(abi);
         cleanups(abi);

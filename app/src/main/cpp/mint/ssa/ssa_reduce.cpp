@@ -781,4 +781,49 @@ void countUses(SsaFunction* function, const std::vector<bool>& pinned, const Use
     }
 }
 
+std::set<u64> possibleNumbers(const SsaFunction& function, SsaId root, const FixedWord& fixed, const StoredValues& stored, size_t most) {
+    constexpr unsigned kDepth = 12, kSteps = 2000;
+    using Numbers = std::set<u64>;
+    unsigned steps = 0;
+    const std::function<Numbers(SsaId, unsigned)> of = [&](SsaId id, unsigned depth) -> Numbers {
+        if (id >= function.values.size() || depth > kDepth || ++steps > kSteps) return {};
+        const SsaValue& value = function.values[id];
+        const u64 mask = value.storage.size >= 8 ? ~u64{0} : (u64{1} << (value.storage.size * 8)) - 1;
+        if (value.def == SsaDef::kConstant) return {value.storage.offset & mask};
+        std::vector<SsaId> choices;
+        Numbers found;
+        if (value.def == SsaDef::kPhi && value.defIndex < function.phis.size()) {
+            choices = function.phis[value.defIndex].args;
+        } else if (value.def == SsaDef::kInsn && value.defIndex < function.insns.size() && function.insns[value.defIndex].dest == id) {
+            const SsaInsn& insn = function.insns[value.defIndex];
+            switch (insn.op) {
+                case MintOp::kCopy: case MintOp::kTrunc: case MintOp::kZeroExt: choices = {insn.use[0]}; break;
+                case MintOp::kSelect: choices = {insn.use[1], insn.use[2]}; break;
+                case MintOp::kAdd: case MintOp::kSub:
+                    for (const u64 a : of(insn.use[0], depth + 1))
+                        for (const u64 b : of(insn.use[1], depth + 1)) found.insert((insn.op == MintOp::kAdd ? a + b : a - b) & mask);
+                    break;
+                case MintOp::kLoad: {
+                    if (stored) choices = stored(value.defIndex);
+                    if (!choices.empty()) break;
+                    for (const u64 at : fixed ? of(insn.use[0], depth + 1) : Numbers{}) {
+                        u64 word = 0;
+                        if (!fixed(at, value.storage.size, &word)) return {};
+                        found.insert(word & mask);
+                    }
+                    break;
+                }
+                default: break;
+            }
+        }
+        for (const SsaId choice : choices) {
+            const Numbers next = of(choice, depth + 1);
+            if (next.empty()) return {};
+            for (const u64 number : next) found.insert(number & mask);
+        }
+        return found.size() > most ? Numbers{} : found;
+    };
+    return of(root, 0);
+}
+
 }  // namespace mint
