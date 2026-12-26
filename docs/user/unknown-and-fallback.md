@@ -174,9 +174,10 @@ uses is missing in its header, although a call can show it. The name that you gi
 entry of the function appears in the header.
 
 A callback, a handler or an entry of a table has no caller in the file. Mint lists it as a candidate when some code
-stores or passes its address, or when the loader corrects a word that holds it. The details of such a function begin
-with `Origin: address` or `Origin: relocation` and name that place. Nothing proves that it is a function, so look at
-its first instructions before you rely on it.
+stores or passes its address, when the loader corrects a word that holds it, or when an entry of the ARM unwind table
+starts there without saying how to unwind. The details of such a function begin with `Origin: address` or `Origin:
+relocation` and name that place. Nothing proves that it is a function, so look at its first instructions before you
+rely on it.
 
 ## Budget exhaustion and cancellation
 

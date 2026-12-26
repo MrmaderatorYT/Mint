@@ -124,7 +124,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     code_ = CodeMap{}; decidedBranches_.clear();
     functions_.clear(); knownEntries_.clear(); analyzed_.clear();
     functionBoundaries_.clear(); sortedFunctionBoundaries_.clear();
-    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear();
+    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); unwindStarts_.clear(); unwindMarks_.clear();
     functionByEntry_.clear(); functionByInstruction_.clear(); callers_.clear();
     warnings_.clear(); stats_ = Stats{}; hasState_ = false;
     discardedSwitchProposals_ = false;
@@ -304,6 +304,9 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     prepared.rememberEntries(state.functions);
     std::unordered_map<Address, Root> automatic;
     for (const Root& root : roots) automatic.emplace(root.address, root);
+    // The code around these decided about their mode, so it is taken as it was saved.
+    std::unordered_set<Address> unwound;
+    for (Address pointer : prepared.unwindStarts_) unwound.insert(image.canonicalAddress(pointer));
     size_t memberships = 0, relations = 0, resolvedRecords = 0;
     std::vector<u8> owners(state.instructions.size(), 0);
     previous = 0;
@@ -331,7 +334,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (function.origin != root->second.origin || function.name != expected || function.decodeArch != root->second.decodeArch)
                 return invalidState("function provenance/name/mode differs from roots");
         } else if (function.origin != FunctionOrigin::kCallTarget && function.origin != FunctionOrigin::kLinearSweep &&
-                   !prepared.knownByAddressOnly(function)) {
+                   !prepared.knownByAddressOnly(function) && !(function.origin == FunctionOrigin::kUnwind && unwound.count(function.entry) != 0)) {
             return invalidState("function has unsupported provenance");
         }
         const auto modeHint = prepared.branchModeHints_.find(function.entry);
@@ -554,7 +557,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         if (!prepared.knownByAddressOnly(function)) continue;
         const auto evidence = prepared.addressEvidence_.find(function.entry);
         if (evidence == prepared.addressEvidence_.end() || evidence->second.origin != function.origin ||
-            image.architectureAt(evidence->second.pointer) != function.decodeArch)
+            image.calledArchitecture(evidence->second.pointer) != function.decodeArch)
             return invalidState("nothing names the address of a function that is known by it");
     }
     status = disassembler_.open(image.arch());
@@ -676,6 +679,9 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     for (const Function& old : functions_) {
         if (!affected.count(old.entry)) continue;
         if (old.incomplete || old.instructions.empty()) return fallback("affected function has unresolved/incomplete flow");
+        // The bytes can have told the mode of a function that only the unwind table names.
+        if (old.origin == FunctionOrigin::kUnwind && image.calledArchitecture(ArmModes{}.pointerTo(image, old.entry)) != old.decodeArch)
+            return fallback("the patched bytes tell another mode");
         std::vector<Root> pending;
         prepared.descend(image, options, Root{old.entry, old.origin, old.name, old.decodeArch}, &pending);
         if (cancelled(options)) return Status::error(ErrorCode::kCancelled, "incremental analysis cancelled");

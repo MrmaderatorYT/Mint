@@ -20,7 +20,7 @@ enum class FunctionOrigin : u8 {
     kPltStub,
     kJniExport,     ///< Named Java_* or JNI_OnLoad.
     kUser,          ///< Explicit persistent user-defined function entry.
-    kUnwind,        ///< Validated ELF EH-frame binary-search entry.
+    kUnwind,        ///< Validated entry of an unwind table.
     kRelocation,    ///< A pointer in the file, named by a relocation, that holds this address.
     kLinearSweep,   ///< Prologue heuristic; lower confidence than metadata.
     kDwarf,         ///< Validated debug-information function entry.

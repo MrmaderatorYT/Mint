@@ -157,6 +157,11 @@ public:
     Address canonicalAddress(Address address) const;
     /// The mode of code that nothing else leads to. A function keeps the mode of its entry.
     Arch architectureAt(Address address) const;
+    /// The mode in which a call through this pointer runs the code. ARM code starts at a multiple of 4, and pointers to
+    /// Thumb code have the lowest bit.
+    Arch calledArchitecture(Address pointer) const {
+        return arch_ != Arch::kArm32 && arch_ != Arch::kThumb ? arch_ : pointer % 4 != 0 ? Arch::kThumb : Arch::kArm32;
+    }
     /// In-memory overlays only: never writes the input file. A patch must fit
     /// entirely in one unambiguous file-backed segment and is capped at 4 KiB.
     Status applyPatch(Address address, ByteView bytes);
@@ -292,6 +297,10 @@ public:
     /// PT_GNU_EH_FRAME, which survives when the section table does not.
     Address ehFrameHeaderAddress() const { return ehFrameHeader_; }
     u64 ehFrameHeaderSize() const { return ehFrameHeaderSize_; }
+
+    /// PT_ARM_EXIDX: the unwind table of a 32-bit ARM program.
+    Address armUnwindTableAddress() const { return armUnwindTable_; }
+    u64 armUnwindTableSize() const { return armUnwindTableSize_; }
 
     /// Best available name for `addr`: an exact symbol match, else a
     /// `symbol+offset` form when the address is inside a sized symbol, else
@@ -434,6 +443,8 @@ private:
     Address dynStrTabAddr_ = 0;
     Address ehFrameHeader_ = 0;
     u64 ehFrameHeaderSize_ = 0;
+    Address armUnwindTable_ = 0;
+    u64 armUnwindTableSize_ = 0;
     u64 dynStrTabSize_ = 0;
     Address dynSymTabAddr_ = 0;
     Address pltGotAddr_ = 0;

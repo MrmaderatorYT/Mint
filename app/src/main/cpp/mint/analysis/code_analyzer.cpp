@@ -128,9 +128,8 @@ void CodeAnalyzer::publishWarnings() {
 }
 
 void CodeAnalyzer::seedRoot(Address addr, FunctionOrigin origin, std::string name,
-                            std::vector<Root>* roots) {
+                            std::vector<Root>* roots, Arch mode) {
     if (addr == kNoAddress) return;
-    Arch mode = Arch::kUnknown;
     if (imageArch_ == Arch::kArm32 || imageArch_ == Arch::kThumb) {
         if (addr & 1) mode = Arch::kThumb;
         addr &= ~Address{1};
@@ -165,13 +164,13 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         const Address addr = image.canonicalAddress(pointer);
         functionBoundaries_.insert(addr);
         std::string name = image.describeAddress(addr);
-        seedRoot(pointer, FunctionOrigin::kInitializer, std::move(name), roots);
+        seedRoot(pointer, FunctionOrigin::kInitializer, std::move(name), roots, image.calledArchitecture(pointer));
     }
     for (Address pointer : image.finalizers()) {
         const Address addr = image.canonicalAddress(pointer);
         functionBoundaries_.insert(addr);
         std::string name = image.describeAddress(addr);
-        seedRoot(pointer, FunctionOrigin::kInitializer, std::move(name), roots);
+        seedRoot(pointer, FunctionOrigin::kInitializer, std::move(name), roots, image.calledArchitecture(pointer));
     }
 
     std::map<Address, Address> symbolEnds;
@@ -227,6 +226,14 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         seedRoot(unwind.entry, FunctionOrigin::kUnwind,
                  image.describeAddress(unwind.entry), roots);
     }
+    // An ARM program has another table. findCode() takes these functions after all others, whose modes tell theirs.
+    std::unordered_map<Address, bool> listed;  // Whether the entry unwinds.
+    for (const ArmUnwindEntry& entry : collectArmUnwindEntries(image, options.maxFunctions, &unwindWarnings)) {
+        listed.emplace(image.canonicalAddress(entry.start), entry.unwinds);
+        if (!entry.unwinds) { unwindMarks_.push_back(entry); continue; }
+        functionBoundaries_.insert(image.canonicalAddress(entry.start));
+        unwindStarts_.push_back(entry.start);
+    }
     for (std::string& warning : unwindWarnings) addWarning(std::move(warning));
     size_t runtimeRoots=0;
     for(const auto& runtime:image.runtimeFunctions()) {
@@ -275,7 +282,12 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
         if (!definedFunction && functionBoundaries_.count(canonical) == 0 && (insideExtent(canonical) || labels_.count(canonical) != 0)) continue;
         functionBoundaries_.insert(canonical);
         if (knownEntries_.count(canonical) == 0) {
-            seedRoot(target, FunctionOrigin::kRelocation, image.describeAddress(target), roots);
+            const auto entry = listed.find(canonical);
+            // Without the Thumb bit, which seedRoot() knows, a word names ARM code or a label in Thumb code. The unwind table
+            // has no labels, and the bytes tell the others apart.
+            const bool label = entry == listed.end() && image.architectureAt(target) == Arch::kThumb;
+            seedRoot(target, entry != listed.end() && entry->second ? FunctionOrigin::kUnwind : FunctionOrigin::kRelocation, image.describeAddress(target), roots,
+                     image.calledArchitecture(label ? ArmModes{}.pointerTo(image, canonical) : target));
             ++relocationRoots;
         }
     }
@@ -1387,10 +1399,18 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
     // Entries that only an address speaks for come after everything the first walk
     // finds, one at a time, so that a call or a boundary always names a function first.
     size_t cursor = 0;
+    ArmModes modes;
+    std::unordered_set<Address> unwound;
+    for (Address pointer : unwindStarts_) unwound.insert(image.canonicalAddress(pointer));
+    auto start = unwindStarts_.begin();
     auto address = named.begin();
-    while (cursor < pending.size() || address != named.end()) {
-        if (cursor == pending.size()) {
-            pending.push_back(Root{address->first, address->second.origin, {}, image.architectureAt(address->second.pointer)});
+    while (cursor < pending.size() || start != unwindStarts_.end() || address != named.end()) {
+        const bool byPlace = cursor == pending.size();
+        if (byPlace && start != unwindStarts_.end()) {
+            const Address pointer = modes.pointerTo(image, *start++);
+            pending.push_back(Root{image.canonicalAddress(pointer), FunctionOrigin::kUnwind, {}, image.calledArchitecture(pointer)});
+        } else if (byPlace) {
+            pending.push_back(Root{address->first, address->second.origin, {}, image.calledArchitecture(address->second.pointer)});
             ++address;
         }
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
@@ -1401,14 +1421,17 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
                        " reached; analysis is partial");
             break;
         }
-        const Root root = pending[cursor++];
+        Root root = pending[cursor++];
         if (root.address == kNoAddress) continue;
         // Roots appended by descent never went through seedRoot, so dedupe here.
         // A set, not a scan over functions_: a large library discovers tens of
         // thousands of call targets and a linear check would make this quadratic.
         if (!analyzed_.insert(root.address).second) continue;
         knownEntries_.insert(root.address);
+        if (root.origin == FunctionOrigin::kCallTarget && unwound.count(root.address) != 0) root.origin = FunctionOrigin::kUnwind;
         descend(image, options, root, &pending);
+        if (!byPlace && !unwound.empty() && root.origin != FunctionOrigin::kPltStub && !functions_.empty() && functions_.back().entry == root.address)
+            modes.add(root.address, functions_.back().decodeArch);
     }
 
     if (options.linearSweepFallback && functions_.size() < options.maxFunctions) {

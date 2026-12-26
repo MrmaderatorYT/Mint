@@ -511,7 +511,10 @@ if(MINT_HOST_CORPUS)
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots removed_arguments stack_room linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    # Functions that only the unwind table of an ARM library names, against the symbols, with ARM and Thumb code side by side.
+    add_test(NAME unwind_starts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unwind_starts_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unwind_starts.cpp")
+    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots removed_arguments stack_room linker_thunks address_entries unwind_starts PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

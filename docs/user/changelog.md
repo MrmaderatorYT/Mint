@@ -49,6 +49,8 @@ Towards 1.0, in progress — nothing here is released:
   of the import, in PE files, in Mach-O and in ELF files built with `-fno-plt`.
 - Callbacks, handlers and entries of function pointer tables are listed as candidates when nothing else names
   them. In ELF files without unwind tables the labels of a computed `goto` are no functions any more.
+- ARM libraries without symbols show more functions, because Mint reads their unwind table.
+- In files with both ARM and Thumb code, a function without a name is read in its own mode.
 - x86: reads through `fs:` and `gs:` include the base of the segment. Before, the stack guard looked like a read
   from address `0x28`. One unusual operand no longer stops the Pseudo-C of a whole function.
 - Functions that jump into the middle of an instruction keep all their paths.

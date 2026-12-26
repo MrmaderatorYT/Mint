@@ -189,7 +189,7 @@ private:
     void collectRoots(const ElfImage& image, const Options& options,
                       std::vector<Root>* roots);
     void seedRoot(Address addr, FunctionOrigin origin, std::string name,
-                  std::vector<Root>* roots);
+                  std::vector<Root>* roots, Arch mode = Arch::kUnknown);
 
     /// Depth-first walk of one function's body. Appends newly found call targets
     /// to `pending`.
@@ -426,6 +426,10 @@ private:
     /// Validated extents of functions from unwind tables and from symbols, in order. See insideExtent().
     std::vector<AddressRange> unwindExtents_, symbolExtents_;
     std::vector<Address> foundedEntries_;  ///< See rememberEntries(). In order.
+    /// What the unwind table of an ARM program names, for finding its functions. An entry that unwinds starts one. The
+    /// others can also stand where the code of a file ends. See ArmUnwindEntry.
+    std::vector<Address> unwindStarts_;
+    std::vector<ArmUnwindEntry> unwindMarks_;
     /// Per-entry LSDA evidence, keyed by function entry. Captured with the unwind
     /// frames in `collectRoots`, so no path re-parses `.eh_frame` for it.
     std::map<Address, ExceptionEvidence> exceptionEvidence_;

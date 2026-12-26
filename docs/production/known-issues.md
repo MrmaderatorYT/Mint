@@ -310,6 +310,30 @@ still not shown.
 Regressions: `call_signatures`, and in `call_arguments` six functions that call something unknown for nine targets at four
 levels, with and without symbols.
 
+**BLK-46 is fixed in the development tree.** Mint reads the unwind table of 32-bit ARM programs. An entry that says how to
+unwind is a function, and an entry that does not is a candidate when its code is complete. The rules, also the one that
+tells ARM from Thumb, are in [the unwind table of 32-bit ARM](abi-binding-contract.md#the-unwind-table-of-32-bit-arm).
+
+Checked against the symbols of three libraries of the NDK r28c for ARM, which Mint read without symbols: 2,366 of 2,415
+functions of `libc++_shared.so` are found, before 2,281; 2,406 of 2,419 of the runtime of AddressSanitizer, before 2,349;
+and 875 of 882 of the runtime of UndefinedBehaviorSanitizer, before 829. In each of them one more function is found that
+has no symbol, and none is invented.
+
+Limit: of the 3,840 entries of these tables 8 have no function. One is the end of the code. The other seven do not unwind,
+and only another function leads to their code, so it is shown as a part of that function.
+
+Regressions: `unwind_starts` links a library from three files, in ARM, in Thumb and in both, and compares it with its
+symbols. `elf32` has damaged tables, the choice of the mode and patches.
+
+**BLK-71 is fixed in the development tree.** In a file with ARM and Thumb code Mint read a function without a name in the
+mode of the last named function in front of it, although the pointer to the function tells its mode. ARM code behind Thumb
+code was read wrongly at the start of the program, in initializers and where a word of the data names it. In a library
+that NDK r28c clang links from both, Mint showed two instructions of such functions instead of four to nine. Now
+[the pointer decides](abi-binding-contract.md#the-unwind-table-of-32-bit-arm).
+
+Regressions: `unwind_starts` has such functions behind a function of the other mode, and `elf32` has words with and without
+the Thumb bit.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -381,6 +405,7 @@ levels, with and without symbols.
 | BLK-68 | P3 · Texts with a colour, DECOMP-01 | A text with a command to a terminal, as in `"\033[0;3%sm"`, was shown as an address, and a `printf` with it did not name its arguments. Seen in the OpenMP library of the NDK while fixing BLK-48. | The text is shown, in the pseudo-C and in the list. |
 | BLK-69 | P2 · Parameters behind a computed argument, ABI-03 | A parameter that a function only uses to compute an argument on the stack was missing in the header and at the calls, and nothing said so. On x86-64 `computed_for_stack(a, b)`, which passes `b * 3` as the tenth argument, was shown with one parameter. Found while fixing BLK-55. | The header names them. The recovered callers give the results of their source. |
 | BLK-70 | P2 · First opening of a file, PERF-02 | The first opening of a large file took longer than in 0.9. On a tablet with Android 15 (SM-T720) the AArch64 `libc++_shared.so` of NDK r28c took 24.4 and 25.0 s, and 11.8 and 12.0 s in 0.9. Every pass over the program repeated the work of the one before. Found while measuring BLK-07. | A pass takes over what an earlier one found out while nothing that the answer depends on has changed. The analysis gives the same result as without it. |
+| BLK-71 | P2 · Files with ARM and Thumb code, CFG-01 / FMT-02 | A function without a name was read in the mode of the last named function in front of it. ARM code behind Thumb code was shown as Thumb instructions when only the header of the program, a list of initializers or a word of the data names it, although these pointers tell the mode. Found while fixing BLK-46. | Without symbols each function has the same code as with them, in libraries that are linked from ARM and Thumb code. |
 
 ## Qualification gaps
 

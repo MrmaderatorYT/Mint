@@ -58,6 +58,8 @@ Status ElfImage::loadElf32(ByteView file) {
     // Thumb build is Thumb throughout, so seed the mode for the whole image
     // instead of decoding everything below the entry as ARM.
     if (arch_ == Arch::kArm32 && (header.entry & 1)) armModes_.emplace_back(0, true);
+    // A function with a name in front of the entry can have the other mode.
+    if (arch_ == Arch::kArm32) armModes_.emplace_back(entry_, (header.entry & 1) != 0);
 
     std::vector<Segment32> segments;
     if (header.phnum) {
@@ -70,6 +72,7 @@ Status ElfImage::loadElf32(ByteView file) {
                 if (!file.readPod(u64{header.phoff} + i * header.phentsize, &segment)) break;
                 segments.push_back(segment);
                 if (segment.type == elf::kPtGnuEhFrame) { ehFrameHeader_ = segment.vaddr; ehFrameHeaderSize_ = segment.filesz; }
+                if (segment.type == elf::kPtArmExidx && arch_ == Arch::kArm32) { armUnwindTable_ = segment.vaddr; armUnwindTableSize_ = segment.filesz; }
                 if (segment.type == elf::kPtGnuRelro) loaderData_.push_back({segment.vaddr, u64{segment.vaddr} + segment.memsz});
                 if (segment.type != elf::kPtLoad || segment.memsz == 0) continue;
                 if (segment.filesz > segment.memsz || u64{segment.vaddr} + segment.memsz > kAddressEnd32 ||

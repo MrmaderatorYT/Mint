@@ -440,16 +440,17 @@ Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `call
 Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suite: `address_entries`.
 
 A callback, a handler or an entry of a table has no caller in the image. When no symbol, unwind entry or debug record
-names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in two
-places: values that known code computes and stores, passes, returns or compares (origin `address`), and words that the
-loader corrects (origin `relocation`). An address becomes a function when all of this holds:
+names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in three
+places: values that known code computes and stores, passes, returns or compares (origin `address`), words that the
+loader corrects (origin `relocation`), and entries of the ARM unwind table that do not unwind (origin `address`, see
+below). An address becomes a function when all of this holds:
 
 1. In an image that the loader can move, the value follows the image: it comes from the program counter or from a
    corrected word. A plain number counts only in an image with a fixed address. The address behind a call, which many
    machines keep in a register, does not count.
 2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range.
-3. The code there decodes to its end, does not run into the start or the middle of another function and ends with a
-   return, a tail jump, a call that does not return or an endless loop.
+3. The code there decodes to its end, does not run into the start or the middle of another function or into the next
+   section, and ends with a return, a tail jump, a call that does not return or an endless loop.
 4. Nothing in the code contradicts an entry by a call: it uses no register that no caller fills, reads no condition
    that nobody set and returns only from the frame it made.
 
@@ -464,6 +465,25 @@ Not found:
   with a jump to such bytes, unless they are a piece that the linker put there and that jumps on;
 - on 32-bit x86 without optimization, addresses that are counted from an image base kept on the stack, when a call
   stands between the two.
+
+### The unwind table of 32-bit ARM
+
+Source: `analysis/unwind_roots.cpp`. Suites: `unwind_starts`, `elf32`.
+
+`.ARM.exidx` lists where functions start, in order, also in a file without symbols. Linkers join neighbours that unwind
+alike, so a function can have no entry, and no entry tells where its function ends.
+
+- An entry that says how to unwind starts a function (origin `unwind`), and the function is proven.
+- An entry that does not unwind stands at a function, at data or where the code of a file ends. So it only names an
+  address, and the rules above decide. The last entry is left out then, because every linker ends the table that way.
+- No function goes on behind the next entry, so an address there is no label of its computed `goto`.
+- The table does not tell ARM from Thumb. A symbol, a call or a pointer to the function does. For the other functions the
+  nearest ones on both sides do, because neighbours come from the same file. Where these differ, the first words of the
+  code decide: nearly every ARM instruction has the condition `always` in its four highest bits.
+- A pointer to Thumb code has its lowest bit set. This alone decides for the start of the program, for initializers and
+  for addresses that code names. A word of the data without that bit names ARM code or a label in Thumb code. When the
+  last named function in front of it is Thumb code and the table does not have the address, the first words decide.
+- A table that is not sorted, leads out of the file or has an unknown form is not used at all, and a warning says so.
 
 ## Storage of declared types
 

@@ -50,6 +50,7 @@ constexpr u32 kPtTls = 7;
 constexpr u32 kPtGnuEhFrame = 0x6474e550;
 constexpr u32 kPtGnuStack = 0x6474e551;
 constexpr u32 kPtGnuRelro = 0x6474e552;
+constexpr u32 kPtArmExidx = 0x70000001;
 
 constexpr u32 kPfX = 1;
 constexpr u32 kPfW = 2;
