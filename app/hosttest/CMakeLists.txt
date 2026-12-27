@@ -472,6 +472,12 @@ if(MINT_HOST_CORPUS)
     # The arguments shown for undeclared callees against the source of every call.
     add_test(NAME call_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/call_arguments_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/call_arguments.c")
+    # The same for callers that know which registers a function of their file leaves alone, as GCC compiles them.
+    add_test(NAME call_arguments_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/call_arguments_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/call_arguments.c" --kept)
+    add_test(NAME function_results_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/function_results_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/function_results.c" --kept)
+    add_test(NAME number_registers_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/number_registers_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" --kept)
     # The arguments that a literal format names, in eleven kinds of files: recovered functions print what the source prints.
     add_test(NAME format_calls COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/format_calls_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/format_calls.c")
@@ -519,11 +525,12 @@ if(MINT_HOST_CORPUS)
     # Functions that only the unwind table of an ARM library names, against the symbols, with ARM and Thumb code side by side.
     add_test(NAME unwind_starts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unwind_starts_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unwind_starts.cpp")
-    add_test(NAME number_registers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/number_registers_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    add_test(NAME number_registers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/number_registers_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" --set 0 13 15)
     add_test(NAME argument_lists COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/argument_lists_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
     add_test(NAME unknown_results COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unknown_results_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unknown_results.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results
+        call_arguments_kept function_results_kept number_registers_kept PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

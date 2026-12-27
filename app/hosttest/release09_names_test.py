@@ -45,7 +45,8 @@ CASES = {
     "riscv64": (102, 102, 0x16FC, "1506", "1906", {}),
     "labels-aarch64": (124, 109, 0x13E8, "1f0c0071", "1f080071", {}),
     "labels-x86_64": (122, 96, 0x13E0, "83ff03", "83ff02", {}),
-    "moved-aarch64": (22, 22, 0x2018, "203d4092", "20394092", {}),
+    # One of these names was given to what a call leaves in x1. The called function leaves x1 alone (BLK-89).
+    "moved-aarch64": (22, 21, 0x2018, "203d4092", "20394092", {}),
 }
 
 

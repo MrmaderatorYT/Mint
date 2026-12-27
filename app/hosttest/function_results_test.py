@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from semantic_differential_test import IMAGE_BASE, PRELUDE, mapped_image, recovered_unit, run
+from semantic_differential_test import IMAGE_BASE, KEPT, PRELUDE, mapped_image, recovered_unit, run
 
 LEVELS = ("O0", "O1", "O2", "Os")
 SHARED = ["-shared", "-fPIC", "-fuse-ld=lld", "-Wl,-Bsymbolic", "-Wl,--unresolved-symbols=ignore-all"]
@@ -69,6 +69,9 @@ SOFT, STACK87, RISCV = ("arm", "thumb"), ("x86_32", "pe32"), ("riscv64", "riscv3
 NO_VECTORS = (*SOFT, *STACK87, *RISCV)
 # RISC-V files are linked without a loader here, and the fixture has no such function for Windows.
 NO_IMPORTS = (*RISCV, "pe64", "pe32", "pe64_arm")
+# Not with --kept: `reserved` leaves one of its words where a result would be, and on ARM only the function that
+# `real_checked` calls shows that a parameter comes in `d0`, where a path to the return leaves it.
+NOT_KEPT = {"x86_64": ("reserved",), "pe64": ("reserved",), "armhf": ("real_checked",)}
 HEADER = re.compile(r"(?m)^(\w+) (\w+)\((.*)\) \{$")
 
 
@@ -283,7 +286,12 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--keep", type=Path)
     parser.add_argument("--only")
+    parser.add_argument("--kept", action="store_true", help="the callers know which registers a function leaves alone")
     args = parser.parse_args()
+    targets, checked = [name for name in TARGETS if not args.kept or name not in STACK87], [name for name in CHECKED_TARGETS if not args.kept or name not in STACK87]
+    if args.kept:
+        for name in targets:
+            TARGETS[name].extend(KEPT)
     with tempfile.TemporaryDirectory(prefix="mint-results-") as temporary:
         directory = args.keep or Path(temporary)
         directory.mkdir(parents=True, exist_ok=True)
@@ -299,7 +307,7 @@ def main():
             else:
                 image = build(args.clang, fixture, target, level, directory)
                 present = [name for name in FUNCTIONS if name not in GUARDED and ("vector" not in name or target not in NO_VECTORS) and
-                           (name != "finished" or target not in NO_IMPORTS)]
+                           (name != "finished" or target not in NO_IMPORTS) and not (args.kept and name in NOT_KEPT.get(target, ()))]
             reports = reports_of(args.tool, image, present)
             for name, (report, body) in reports.items():
                 truth, shown, listed = FUNCTIONS[name][0], shown_result(report), listed_result(body)
@@ -321,7 +329,7 @@ def main():
                 problems += wrong
             return executed, problems
 
-        jobs = [(target, level, guarded) for guarded in (False, True) for target in (CHECKED_TARGETS if guarded else TARGETS) for level in LEVELS
+        jobs = [(target, level, guarded) for guarded in (False, True) for target in (checked if guarded else targets) for level in LEVELS[args.kept:]
                 if not args.only or args.only == f"{target}-{'guarded_' if guarded else ''}{level}"]
         with ThreadPoolExecutor(4) as pool:
             outcomes = list(pool.map(one, jobs))

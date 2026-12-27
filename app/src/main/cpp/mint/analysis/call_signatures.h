@@ -72,8 +72,9 @@ using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
 /// entry value at a call is an argument if the callee of that call reads it.
 struct SignatureFacts {
     /// `used`: those that hold a result behind the call. `between`: those in front of one that is written for it.
-    /// `aligned`: those of them that an unnamed 64-bit argument can leave out.
-    struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; u32 aligned = 0; };
+    /// `aligned`: those of them that an unnamed 64-bit argument can leave out. `waited`: other calls came first, which
+    /// leave these registers alone. A callee that reads them gets an argument, and any other says nothing.
+    struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; u32 aligned = 0; bool waited = false; };
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
     struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; bool whole = false; u8 most = 16; };
     struct Unnamed { Address call = 0; u32 registers = 0; };

@@ -42,11 +42,11 @@ public:
             const u32 last = block.firstInsn + block.insnCount - 1;
             if (runsOn(f_.insns[last].op)) out_.tails.push_back({last, block.end});
         }
-        std::vector<Range> way;
-        const std::vector<u32> integers = lastWrites(integer_, &way);
+        const std::vector<u32> integers = lastWrites(integer_);
         out_.separate = floating_.valid() && !local_;
         out_.local = local_;
         if (floating_.valid()) {
+            std::vector<Range> way;
             const std::vector<u32> writers = lastWrites(floating_, &way);
             findCounted(writers, integers);
             std::vector<SsaId> behind;
@@ -168,31 +168,62 @@ private:
     }
     bool writes(const SsaInsn& insn, const Varnode& unit) const {
         // A check stands between the result and the return. It has no result itself.
-        if (insn.op == MintOp::kCall && insn.checks && (!unit.valid() || (insn.kept & (unit == integer_ ? integerBit_ : floatingBit_)) != 0)) return false;
+        if (insn.op == MintOp::kCall && insn.checks && (!unit.valid() || leavesAlone(insn, unit))) return false;
         // Every convention lets a call destroy its result registers, and nobody knows what an intrinsic writes.
         if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) return true;
         return insn.dest < f_.values.size() && f_.values[insn.dest].storage == unit;
     }
-    /// The last instructions that wrote `unit` in front of each return, and kFromCaller if there is none on a
-    /// path. `way` gets what runs between them and the returns.
-    std::vector<u32> lastWrites(const Varnode& unit, std::vector<Range>* way) const {
-        std::vector<u32> found;
-        way->clear();
-        std::vector<u8> seen(f_.blocks.size());
-        std::vector<std::pair<u32, u32>> pending;  // Block, and the instruction to look in front of.
+    bool leavesAlone(const SsaInsn& insn, const Varnode& unit) const { return (insn.kept & (unit == integer_ ? integerBit_ : floatingBit_)) != 0; }
+    using Point = std::pair<u32, u32>;  // A block, and an instruction in it or its end.
+    std::vector<Point> returns() const {
+        std::vector<Point> found;
         for (u32 at = 0; at < f_.blocks.size(); ++at) {
             if (!live(at)) continue;
             const SsaBlock& block = f_.blocks[at];
             for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount && n < f_.insns.size(); ++n)
-                if (f_.insns[n].op == MintOp::kReturn && !f_.insns[n].dead) pending.push_back({at, n});
+                if (f_.insns[n].op == MintOp::kReturn && !f_.insns[n].dead) found.push_back({at, n});
         }
+        return found;
+    }
+    /// The last instructions that wrote `unit` in front of each return, and kFromCaller if there is none on a
+    /// path. `way` gets what runs between them and the returns.
+    std::vector<u32> lastWrites(const Varnode& unit, std::vector<Range>* way = nullptr) const {
+        std::vector<u32> found = writesBefore(returns(), unit, false, way);
+        // A result can wait in its register while a function runs that leaves that alone. The call wrote nothing then.
+        std::vector<Point> calls;
+        for (u32 index : found) if (index != kFromCaller && passesBy(f_.insns[index], unit)) calls.push_back({f_.insns[index].block, index});
+        if (calls.empty()) return found;
+        const std::vector<u32> waiting = writesBefore(calls, unit, true);
+        if (!std::all_of(waiting.begin(), waiting.end(), [&](u32 index) { return index != kFromCaller && forCaller(f_.insns[index], index, unit); })) return found;
+        for (const Point& call : calls) found.erase(std::find(found.begin(), found.end(), call.second));
+        found.insert(found.end(), waiting.begin(), waiting.end());
+        std::sort(found.begin(), found.end());
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        return found;
+    }
+    bool passesBy(const SsaInsn& insn, const Varnode& unit) const { return insn.op == MintOp::kCall && unit.valid() && leavesAlone(insn, unit); }
+    /// What the instruction leaves in the register of a result was not put there for a function that is called behind it.
+    bool forCaller(const SsaInsn& insn, u32 index, const Varnode& unit) const {
+        if (isCall(insn.op) || insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) return false;
+        const SsaValue& value = f_.values[source(insn.dest)];
+        const bool wide = f_.arch == Arch::kX86_64;
+        // `al` counts the vector registers with arguments, also for a function that takes none. Nothing else is passed in `rax`.
+        if (value.def == SsaDef::kConstant) return !insn.read && !(wide && value.storage.offset <= 8);
+        if (wide && unit == integer_) return true;
+        const bool here = value.def == SsaDef::kInsn && f_.insns[value.defIndex].address == insn.address;
+        return here ? !readElsewhere(index) : !insn.read;
+    }
+    /// The same for the way to other places. `through`: over the calls that leave the register alone.
+    std::vector<u32> writesBefore(std::vector<Point> pending, const Varnode& unit, bool through, std::vector<Range>* way = nullptr) const {
+        std::vector<u32> found;
+        std::vector<u8> seen(f_.blocks.size());
         while (!pending.empty()) {
             const auto [at, end] = pending.back();
             pending.pop_back();
             const SsaBlock& block = f_.blocks[at];
             u32 n = end;
-            while (n > block.firstInsn && !writes(f_.insns[n - 1], unit)) --n;
-            way->push_back({n, end});
+            while (n > block.firstInsn && (!writes(f_.insns[n - 1], unit) || (through && passesBy(f_.insns[n - 1], unit)))) --n;
+            if (way != nullptr) way->push_back({n, end});
             if (n > block.firstInsn) {
                 found.push_back(n - 1);
                 continue;
@@ -446,8 +477,7 @@ private:
             if (live(f_.insns[returned.instruction].block)) pending.push_back(returned.value);
         }
         // Where nothing names the register, the last call can have left a number in it.
-        std::vector<Range> way;
-        if (!named) for (u32 index : lastWrites({}, &way)) {
+        if (!named) for (u32 index : lastWrites({})) {
             if (index != kFromCaller) out_.x87Calls.push_back(exit(index));
             else out_.x87Absent = true;
         }

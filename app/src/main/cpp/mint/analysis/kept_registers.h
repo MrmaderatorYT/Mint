@@ -45,17 +45,22 @@ struct CallEffect {
     /// register of `ifCheck`. Its caller continues as if there was no call, so a result can already be in
     /// its register.
     bool checks = false;
+    u64 unread = 0;  ///< Registers of `ifCheck` that no function in it writes or reads, whatever else they do.
 };
 /// Follows a bounded number of functions. `effects` answers for one of them. The registers in `ifCheck`
 /// are only of interest when the call turns out to be such a check, and when that does not read them.
 CallEffect resolveCallEffect(Address function, u64 always, u64 ifCheck, const std::function<RegisterEffects(Address)>& effects);
 
+/// What code knows about the functions that it calls.
+struct CalleeRegisters {
+    std::function<std::vector<Varnode>(Address)> arguments;  ///< The registers that one reads.
+    std::function<std::vector<Varnode>(Address)> results;    ///< Those a result of it comes back in.
+    std::function<CallEffect(Address, u64 always, u64 ifCheck)> effect;
+};
 /// Asks for the effect of every call that has something to lose, and notes the answer in the call. The
-/// function is normalized, and its return reads `returned`. In the registers `passedBack` a result comes
-/// back where an argument was: a callee that leaves one alone returns its argument, so its caller reads a
-/// result there. Only a check returns nothing.
-void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returned, const std::vector<Varnode>& passedBack,
-                       const std::function<CallEffect(Address, u64 always, u64 ifCheck)>& effect);
+/// function is normalized, and its return reads `returned`. A callee that leaves a register of its result
+/// alone returns its argument, so its caller reads a result there.
+void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returned, const CalleeRegisters& callees);
 
 /// The bit of `unit` in such a mask, or zero.
 u64 keptRegisterBit(Arch arch, bool windowsAbi, const Varnode& unit);

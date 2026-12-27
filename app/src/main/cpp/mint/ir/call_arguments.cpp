@@ -20,8 +20,8 @@ u64 stackPointer(Arch arch) {
 
 class Search {
 public:
-    Search(const IrFunction& function, const std::vector<Varnode>& registers)
-        : f_(function), all_((u64{1} << registers.size()) - 1) {
+    Search(const IrFunction& function, const std::vector<Varnode>& registers, std::function<u64(Address)> leaves = {})
+        : f_(function), all_((u64{1} << registers.size()) - 1), leaves_(std::move(leaves)) {
         for (size_t n = 0; n < registers.size(); ++n) {
             const Varnode& unit = registers[n];
             if (table_.size() < unit.offset + unit.size) table_.resize(unit.offset + unit.size);
@@ -48,7 +48,7 @@ public:
             State state = states[block.id];
             for (u32 index = block.firstInsn; index < block.firstInsn + block.insnCount; ++index) {
                 if (isCall(f_.insns[index].op)) {
-                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index]});
+                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.waited), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index]});
                     writtenFor(block, index, &calls.back());
                 }
                 state = after(state, index);
@@ -187,22 +187,35 @@ private:
         }
     }
 
-    /// The registers that hold their entry value, and those that hold what a call left, on some path.
+    /// The registers that hold their entry value, those that still do behind other calls, and those that hold what a
+    /// call left, on some path.
     struct State {
-        u64 untouched = 0, destroyed = 0, returned = 0;
+        u64 untouched = 0, waited = 0, destroyed = 0, returned = 0;
         bool add(const State& other) {
             const State old = *this;
-            untouched |= other.untouched; destroyed |= other.destroyed; returned |= other.returned;
-            return untouched != old.untouched || destroyed != old.destroyed || returned != old.returned;
+            untouched |= other.untouched; waited |= other.waited; destroyed |= other.destroyed; returned |= other.returned;
+            return untouched != old.untouched || waited != old.waited || destroyed != old.destroyed || returned != old.returned;
         }
     };
-    State after(State state, u32 index) const {
+    State after(State state, u32 index) {
+        const IrInsn& insn = f_.insns[index];
         // Nobody knows what an instruction without a model writes.
-        if (ends_[index] && !isCall(f_.insns[index].op)) return {};
-        if (ends_[index]) return {0, all_ & ~results_, all_ & results_};
-        return {state.untouched & ~writes_[index], state.destroyed & ~writes_[index], state.returned & ~writes_[index]};
+        if (ends_[index] && !isCall(insn.op)) return {};
+        if (ends_[index]) {
+            const u64 kept = listed(insn.kept), lost = all_ & ~kept;
+            u64 waited = state.untouched | state.waited;
+            if (waited != 0) waited &= kept | (insn.op == MintOp::kCall && insn.a.isConstant() ? leftAlone(insn.a.offset) : 0);
+            return {0, waited, (state.destroyed & kept) | (lost & ~results_), (state.returned & kept) | (lost & results_)};
+        }
+        return {state.untouched & ~writes_[index], state.waited & ~writes_[index], state.destroyed & ~writes_[index], state.returned & ~writes_[index]};
     }
-    std::vector<State> statesBefore() const {
+    u64 leftAlone(Address callee) {
+        if (!leaves_) return 0;
+        const auto [known, added] = left_.try_emplace(callee);
+        if (added) known->second = listed(leaves_(callee));
+        return known->second;
+    }
+    std::vector<State> statesBefore() {
         std::vector<State> in(blocks_.size());
         if (in.empty()) return in;
         in[0].untouched = all_;
@@ -406,6 +419,12 @@ private:
         }
         return found;
     }
+    /// The listed registers of a mask like IrInsn::kept.
+    u64 listed(u64 kept) const {
+        u64 mask = 0;
+        for (size_t n = 0; kept != 0 && n < std::min<size_t>(destroyed_.size(), 64); ++n) if (kept >> n & 1) mask |= units(destroyed_[n]) & all_;
+        return mask;
+    }
     /// The bit of a listed register in IrInsn::kept.
     u64 keptBit(u64 unit) const {
         for (size_t n = 0; n < std::min<size_t>(destroyed_.size(), 64); ++n) if (units(destroyed_[n]) & unit) return u64{1} << n;
@@ -497,6 +516,8 @@ private:
     static constexpr u64 kPlain = (u64{1} << kFirstResult) - 1;  // Without the second bits.
     const IrFunction& f_;
     const u64 all_;
+    const std::function<u64(Address)> leaves_;
+    std::map<Address, u64> left_;
     u64 results_ = 0, flags_ = ~u64{0};
     Varnode exception_ = Varnode::invalid();  // The register the unwinder hands the exception over in.
     std::vector<Varnode> destroyed_;
@@ -516,9 +537,9 @@ private:
 
 }  // namespace
 
-std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers) {
+std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers, std::function<u64(Address)> leaves) {
     if (registers.empty() || registers.size() > 32) return {};
-    return Search(function, registers).run();
+    return Search(function, registers, std::move(leaves)).run();
 }
 
 SecondResult secondResult(const IrFunction& function) {

@@ -190,10 +190,10 @@ parameters that the callee never uses, or belong to callees whose body is not kn
 were compared again on 2026-12-27: 43 of 32,490 calls show fewer arguments and none shows more. The 43 leave out
 parameters that the callee never uses.
 
-`number_registers` compiles 2,560 random functions that hand numbers to each other, for eight targets at four levels.
-Each argument, each result and each value at a call has to have the register, the width and the value that the source
-and the convention say. A call has to have the result type of the header of its callee, and no text may read a register
-that the program does not read.
+`number_registers` compiles three sets of 2,560 random functions that hand numbers to each other, for eight targets at
+four levels. Each argument, each result and each value at a call has to have the register, the width and the value that
+the source and the convention say. A call has to have the result type of the header of its callee, and no text may read a
+register that the program does not read.
 
 ## Header of a function without a declaration
 
@@ -254,7 +254,7 @@ moving the whole register for a number in its lower half. A function that is kno
 call whose result no instruction reads has the result type of the header of its callee, also when the next call could get
 what lies in the register. `unknown_results` checks this with 1,204 functions for eight targets at four levels.
 
-A function is asked for its result before the arguments of the calls in it are known, and its own text knows them. In 29
+A function is asked for its result before the arguments of the calls in it are known, and its own text knows them. In 25
 of 41,266 calls in the 14 sample libraries the call therefore still shows another result type than the header.
 
 A library contract knows whether the C declaration returns nothing, a word, eight bytes, a `float` or a `double`.
@@ -274,20 +274,31 @@ one. Two things prove it:
 The call is then one value whose halves go into the two registers, and `return` joins them again.
 
 **Registers that a call leaves alone.** A convention lets a call destroy its scratch registers, but code can rely on
-more when it knows the callee: the Windows compilers call the stack check behind the instruction that sets the result,
-and a compiler keeps values in registers that a function of the same file does not touch. For a direct call of a
-function of the image Mint reads which scratch registers its code and the code of everything it calls write. A value
-that is read behind the call survives there when nothing writes its register. A register that can hold both an argument
-and a part of the result, on 32-bit ARM `r0` and `r1`, survives only a pure check: a callee that stores nothing and
-either comes back or ends the program. When the check hands that register on to the code that ends the program, and that
-code needs it, the value was an argument of the check and is no result. A body that runs on behind its last block goes
-on in the function that begins there. One that ends with a call or with an instruction without a model does not, because
-nothing comes back from those. Mint assumes nothing for a call through the linkage table, an import, an indirect call, a
-call with a landing pad, an incomplete callee or one that leads to more than 64 functions.
+more when it knows the callee. The Windows compilers call the stack check behind the instruction that sets the result.
+GCC leaves values in registers that a function of the same file does not write, at `-O2` on its own (`-fipa-ra`); clang
+does it when it is asked to (`-mllvm -enable-ipra`). For a direct call of a function of the image Mint reads which
+scratch registers its code and the code of everything it calls write. A value that is read behind the call survives there
+when nothing writes its register.
+
+- **Where the callee returns something.** Whoever reads that register behind the call reads the result.
+- **A result that waits.** A callee without a result that neither writes nor reads the register lets a value in it wait
+  for the return of the caller. Behind a pure check every value does. That is a callee which stores nothing and either
+  comes back or ends the program. When the check hands the register on to the code that ends the program, and that code
+  needs it, the value was an argument of the check and is no result. Behind any other callee every value in `rax` waits
+  on x86-64, except for a constant up to 8, which counts the vector registers for a list of arguments. Elsewhere the
+  register can hold an argument of the callee as well, so a value that something else reads too is no result.
+- **An argument that waits.** A parameter can stay in its register while other functions run. It is one when the code of
+  a function that is called behind them reads it.
+- **Exceptions.** The unwinder restores none of these registers. A call keeps nothing that its landing pad reads.
+
+A body that runs on behind its last block goes on in the function that begins there. One that ends with a call or with an
+instruction without a model does not, because nothing comes back from those. Mint assumes nothing for a call through the
+linkage table, an import, an indirect call, an incomplete callee or one that leads to more than 64 functions.
 
 `function_results` compiles 53 functions for 12 targets at four levels, and 13 functions with a stack check for the
 three Windows targets. It compares the header and the `prototypes` line with the source. On AArch64, x86-64 and
-Windows x64 the recovered functions also run beside the original ones.
+Windows x64 the recovered functions also run beside the original ones. `function_results_kept`, `call_arguments_kept` and
+`number_registers_kept` compile the same sources in such a way that callers rely on the registers of their callees.
 
 Limits:
 
@@ -304,6 +315,11 @@ Limits:
   reads it. What a division helper such as `__aeabi_ldivmod` leaves in `r2` and `r3` is `op_undefined()`.
 - A result that is only copied from one whole register into another, and that nothing else reads, shows `double`.
 - A body with unknown parts, for example a jump through a pointer at its end, shows a word instead of `void`.
+- An argument that waited while another function ran is missing in a call of an unknown function, whose signature is
+  unverified in any case. In a call with a list of arguments it is missing with the remark that there can be more.
+- On 32-bit ARM a call leaves the whole of a register from `q0` to `q3` alone or nothing of it. A number that waits
+  there beside one that the callee writes is `op_undefined()`.
+- Files that GCC compiled were not tried. The rules are tested with clang and its option.
 
 ## Effect on output
 

@@ -107,6 +107,11 @@ IMAGE_BASE = 0x10000000000
 SMALL_FIRST = {"mutual_even", "mutual_odd"}
 
 
+# A caller leaves values in the registers that a function of its file does not write. GCC does so at -O2 on its own, clang
+# has to be asked to, and cannot do it for 32-bit x86.
+KEPT = ("-mllvm", "-enable-ipra")
+
+
 def run(*command, **options):
     result = subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=60, check=False, **options)
     if result.returncode:

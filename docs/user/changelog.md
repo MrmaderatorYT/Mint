@@ -75,6 +75,8 @@ Towards 1.0, in progress — nothing here is released:
   Before, a function ended there when the file had a symbol table.
 - A call no longer shows what the call in front of it left in a register as an argument, and a call of a `void` function
   no longer seems to return something.
+- Values that stay in a register while another function of the same file runs are shown, as GCC compiles them at `-O2`.
+  Before, they could be `op_undefined()`.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
 - 32-bit ARM: strings are shown as strings. In Lua 609 lines show one, before 6. A `switch` with a table of distances,
   as `tbb` uses it, and the `switch` of GCC have their cases. Neighbours with the same condition are one `if`.

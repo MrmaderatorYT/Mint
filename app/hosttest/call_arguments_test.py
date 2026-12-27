@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from semantic_differential_test import HELPERS, IMAGE_BASE, PRELUDE, driver, mapped_image, recovered_unit, run
+from semantic_differential_test import HELPERS, IMAGE_BASE, KEPT, PRELUDE, driver, mapped_image, recovered_unit, run
 
 LEVELS = ("O0", "O1", "O2", "Os")
 SHARED = ["-shared", "-fPIC", "-Wl,-Bsymbolic", "-Wl,--unresolved-symbols=ignore-all"]
@@ -103,9 +103,10 @@ MORE = "A call can have more arguments than are shown"
 OVERWRITTEN = "A register the call may overwrite is read afterwards"
 
 
-def reasons_for(target, name):
+def reasons_for(target, name, kept):
     """What the engine has to say about the calls it reconstructed, and what it may say besides."""
-    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") else set()
+    # `kept`: two of the unnamed arguments wait in their registers while the same function runs before.
+    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") or (kept and name == "not_counted") else set()
     if name == "unknown_target":
         return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target", MORE}
     if target in ARM:
@@ -193,12 +194,14 @@ def compare_calls(target, level, name, report, units):
         if callee == "kept_real" and MORE in report and not types:
             seen.add(callee)  # Nothing in the callee says whether it is a float or a double.
             continue
-        if shape(types, units) != expected_shape(target, kinds) or len(shown) != len(types):
+        words, numbers = expected_shape(target, kinds)
+        left = level != "O0" and target in UNTOUCHED.get(callee, ())
+        if shape(types, units) != (words - left, numbers) or len(shown) != len(types):
             problems.append(f"{name}: {callee} takes {kinds}: {line}")
             continue
         seen.add(callee)
         # The integers among them, in their order. What is passed in memory shows no constant.
-        if target == "x86_32" or any(units[kind] == "ww" for kind in kinds):
+        if left or target == "x86_32" or any(units[kind] == "ww" for kind in kinds):
             continue
         integers = [part for part, kind in zip(shown, types) if kind not in ("double", "float")]
         rows = [[value for value, kind in zip(row, kinds) if units[kind] == "w"] for row in expected[callee]]
@@ -212,10 +215,16 @@ def compare_calls(target, level, name, report, units):
 HEADER = re.compile(r"(?m)^(\w+) (\w+)\(([^()]*)\) \{$")
 LONGER = "This function can have more parameters than are shown."
 # Optimized code that leaves a register alone does not tell that a parameter is in it: `low_byte` is only a return,
-# and `real1` needs one word of its number.
+# and `real1` needs one word of its number. Whoever calls them goes on with what was there.
 UNTOUCHED = {"low_byte": ("aarch64", "aarch64_be"), "real1": ("arm", "thumb")}
 # An unnamed 64-bit argument leaves an odd register out here, and `b` stays in one.
 LEFT_OUT = {"riscv32": ("handed_over", "unnamed_behind")}
+
+
+# Not with --kept: the assembly behind `waits` writes a register and does not tell the compiler. For RISC-V clang forgets
+# what a function writes that another one ends with a jump to. On ARM a number can wait beside the result in q0, and that
+# is a known limit.
+NOT_KEPT = {"arm": ("waits",), "thumb": ("waits",), "armhf": ("waits", "real_kept"), "riscv64": ("unnamed_behind",), "riscv32": ("unnamed_behind",)}
 
 
 def compare_header(target, level, name, report):
@@ -365,7 +374,12 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--keep", type=Path)
     parser.add_argument("--only")
+    parser.add_argument("--kept", action="store_true", help="the callers know which registers a function leaves alone")
     args = parser.parse_args()
+    if args.kept:
+        del TARGETS["x86_32"]
+        for flags, _ in TARGETS.values():
+            flags.extend(KEPT)
     with tempfile.TemporaryDirectory(prefix="mint-arguments-") as temporary:
         directory = args.keep or Path(temporary)
         directory.mkdir(parents=True, exist_ok=True)
@@ -375,7 +389,7 @@ def main():
             image = build(args.clang, args.fixture, target, level, directory)
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
-            wanted = (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS), *UNKNOWN)
+            wanted = [name for name in dict.fromkeys((*CALLERS, *CALLEES, "collect", *UNKNOWN)) if not args.kept or name not in NOT_KEPT.get(target, ())]
             undeclared = reports_of(args.tool, image, (), wanted)
             # Most files have no symbols either. Then only the code shows where a function that ends with a jump is over.
             stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
@@ -392,7 +406,7 @@ def main():
                     problems += [f"{target} {label} {row}" for row in compare_calls(target, level, name, report, TARGETS[target][1])]
                     if name != "unknown_target" and "Inferred call signatures: " not in report:
                         problems.append(f"{target} {label} {name}: the report does not say that calls are inferred")
-                    required, possible = reasons_for(target, name)
+                    required, possible = reasons_for(target, name, args.kept)
                     found = reasons_of(report)
                     if found - required - possible or required - found:
                         problems.append(f"{target} {label} {name}: reasons {sorted(found)}")
@@ -409,7 +423,7 @@ def main():
                 problems += wrong
             return executed, problems
 
-        jobs = [(target, level) for target in TARGETS for level in LEVELS if not args.only or args.only == f"{target}-{level}"]
+        jobs = [(target, level) for target in TARGETS for level in LEVELS[args.kept:] if not args.only or args.only == f"{target}-{level}"]
         with ThreadPoolExecutor(4) as pool:
             outcomes = list(pool.map(one, jobs))
     problems = [problem for _, found in outcomes for problem in found]

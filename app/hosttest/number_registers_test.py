@@ -18,7 +18,7 @@ import struct
 import sys
 import tempfile
 
-from semantic_differential_test import run
+from semantic_differential_test import KEPT, run
 
 LINKED = ("-fPIC", "-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,-Bsymbolic", "-Wl,--unresolved-symbols=ignore-all")
 ARM = tuple(f"r{n}" for n in range(4))
@@ -239,11 +239,11 @@ def left_over(text, riscv):
     return found + [f"{value} is a register, not a number" for value in numbers if "0xffffffff00000000" in value] + ["a number is taken out of a register that holds one"] * (riscv and "0x7fc00000" in code)
 
 
-def check(tool, clang, name, level, directory, other=""):
+def check(tool, clang, name, level, number, directory):
     target = TARGETS[name]
     # The functions of one target are the same at every level.
-    code, functions, callers = source(target, random.Random(f"number registers {name}{other}"))
-    problems, stem = [], directory / f"{name}-{level}"
+    code, functions, callers = source(target, random.Random(f"number registers {name}{f' {number}' if number else ''}"))
+    problems, stem = [], directory / (f"{name}-{level}" + (f"-{number}" if number else ""))
     stem.mkdir()
     (stem / "source.c").write_text(code, encoding="utf-8")
     run(clang, *target.options, *LINKED, f"-{level}", "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-fvisibility=hidden", "-w", stem / "source.c", "-o", stem / "full.so")
@@ -346,12 +346,19 @@ def main():
     parser.add_argument("--only", default="", help="a target, or a target and a level as in arm-O2")
     parser.add_argument("--keep", type=Path)
     parser.add_argument("--show", type=int, default=60, help="how many problems to print")
-    parser.add_argument("--set", default="", help="a text that stands for another set of random functions")
+    parser.add_argument("--set", type=int, nargs="+", default=[0], help="numbers that stand for sets of random functions")
+    parser.add_argument("--kept", action="store_true", help="the callers know which registers a function leaves alone")
     options = parser.parse_args()
-    jobs = [(name, level) for name in TARGETS for level in LEVELS if f"{name}-{level}".startswith(options.only)]
+    names = list(TARGETS)
+    if options.kept:
+        # A number that waits beside a result in one of q0 to q3 of ARM is a known limit.
+        names = [name for name in names if name != "x86" and not TARGETS[name].parts]
+        for name in names:
+            TARGETS[name].options += KEPT
+    jobs = [(name, level, number) for number in options.set for name in names for level in LEVELS[options.kept:] if f"{name}-{level}".startswith(options.only)]
     with tempfile.TemporaryDirectory() as temporary, ThreadPoolExecutor(4) as pool:
         directory = options.keep or Path(temporary)
-        results = list(pool.map(lambda job: check(options.tool, options.clang, *job, directory, options.set), jobs))
+        results = list(pool.map(lambda job: check(options.tool, options.clang, *job, directory), jobs))
     problems = [problem for found, _ in results for problem in found]
     for problem in problems[:options.show]:
         print(problem, file=sys.stderr)

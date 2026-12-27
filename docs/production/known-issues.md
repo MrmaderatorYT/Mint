@@ -420,9 +420,9 @@ two sections behind it.
   when it leaves a value in the register that it used itself. In the eight libraries for AArch64, x86-64 and ARM 200
   template functions whose C++ name says `void` do, before 270.
 
-Regressions: `number_registers` has 2,560 random functions that hand numbers to each other, for eight targets at four
-levels, and compares the place, the width and the value of each. `argument_lists` has functions with and without a list
-of arguments, `unknown_results` functions that use what an unknown function returns. `call_signatures`,
+Regressions: `number_registers` has three sets of 2,560 random functions that hand numbers to each other, for eight
+targets at four levels, and compares the place, the width and the value of each. `argument_lists` has functions with and
+without a list of arguments, `unknown_results` functions that use what an unknown function returns. `call_signatures`,
 `expression_reduction`, `function_results`, `call_arguments`, `floating_atomic_semantics`.
 
 **BLK-86 is fixed in the development tree.** Some processors have a fault that the linker works around: it moves an
@@ -454,6 +454,29 @@ rules are in the ABI contract, in [calls](abi-binding-contract.md#calls-to-a-fun
 
 Regressions: `call_signatures` has the cases one by one, `unknown_results` compares the calls of a function with its
 header.
+
+**BLK-89 is fixed in the development tree.** Code can rely on the registers that a function of the same file leaves
+alone. The rules are in the [ABI contract](abi-binding-contract.md#result-of-a-function-without-a-declaration), under
+"Registers that a call leaves alone".
+
+- **How it was found.** GCC works like that at `-O2` on its own
+  ([`-fipa-ra`](https://gcc.gnu.org/onlinedocs/gcc-15.1.0/gcc/Optimize-Options.html)). No GCC was at hand, so three tests
+  now compile their sources with the same option of clang, `-mllvm -enable-ipra`.
+- **Measured.** Before, `call_arguments` found 406 problems in 24 such images, `function_results` 55 in 36 and
+  `number_registers` 42 in 9. Now there is none, and the recovered functions return what the original ones return.
+- **In the libraries.** The NDK does not use the option. Of the 14 sample libraries four change, 7 functions in all, and
+  no header among them. In Lua for ARM and Thumb a division by zero now returns `0x0`, no longer the result of a function
+  that does nothing. 25 of 41,266 calls show another result type than the header of their function, 29 before.
+- **Names from 0.9.** 0.9 had a variable for what a call left in such a register. Now this is the value from before the
+  call, and a name for the old variable is kept in the project but not shown. Of 1,105,159 variables in eight builds this
+  concerns 3.
+- **Limits.** They are in the contract: calls of unknown functions, and numbers in `q0` to `q3` of 32-bit ARM. For 32-bit
+  x86 clang cannot use the option, and no file that GCC compiled was tried. The option of clang is an experiment. In one
+  random program for RISC-V the compiled code counts on a register that a function behind a tail call overwrites. The
+  text shows `op_undefined()` there, which is what the machine code does.
+
+Regressions: `call_arguments_kept`, `function_results_kept`, `number_registers_kept`, and the single cases in
+`call_signatures`.
 
 ## Reproduced findings
 
@@ -544,6 +567,7 @@ header.
 | BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. For one of the Cortex-A8 (erratum 657417) it leads a Thumb jump that lies across the end of a page through a jump of its own. In a file with a symbol table such a piece has a name, `__CortexA53843419_…` or `__CortexA8657417_…`, and Mint took it for a function. The real one ended with a call of it or at `__builtin_trap()`. What is behind was missing, and a loop was shown as one pass. Without symbols the text was right. Found while testing BLK-81: two such pieces are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the piece, as it does without symbols. |
 | BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
 | BLK-88 | P3 · Parameters that are only handed on, ABI-03 | On x86-64 compilers clear a register with `xor edi, edi`. Mint counted that as reading the register, although the result is always zero. When a function hands its first parameter on to a function that leaves `edi` alone, and clears the register behind that call, the parameter was missing: the header said `f(void)`, and the call inside showed `in_rdi`. Found by random functions while testing BLK-87: 2 of 92,160. No function of the 14 sample libraries has this. | Clearing a register with itself reads nothing, whichever part of it the instruction names. |
+| BLK-89 | P2 · Registers that a call leaves alone, ABI-03 | GCC at `-O2` keeps values in registers that a function of the same file does not write, and clang does so when it is asked to. Mint counted on that only for registers that can hold no argument and no result together. In `x0` and `x1`, `r0` and `r1`, `a0` and `a1` or `rax` and `rdx` such a value was lost: the text read `op_undefined()`, or the call in front got a result that its function does not have. A parameter that stays in its register while another function runs was missing in the header, and so was a result that waits there for the return. Found while fixing BLK-87. | The value, the parameter and the result are shown. |
 
 ## Qualification gaps
 
