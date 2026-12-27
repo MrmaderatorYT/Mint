@@ -418,11 +418,20 @@ public:
 private:
     MemoryFunctionResolver decompilerMemoryFunctions();
     /// The body of a callee or caller as the memory model reads it. It follows from the bytes
-    /// and the analysis alone, so every edit and every analysis drops the kept ones.
+    /// and the analysis alone, so every edit of them and every analysis drops the kept ones.
     std::shared_ptr<const SsaFunction> memoryBody(Address target, Lifter* lifter);
-    std::shared_ptr<const SsaFunction> buildMemoryBody(Address target, Lifter* lifter) const;
+    std::shared_ptr<const SsaFunction> buildMemoryBody(Address target, Lifter* lifter);
     /// Another function as the decompiler sees it: the same control flow, normalized and not simplified.
     bool liftBody(const Function& function, Lifter* lifter, IrFunction* output) const;
+    /// The same, or null. One text asks for the registers, the signature and the memory of a callee.
+    std::shared_ptr<const IrFunction> liftedBody(const Function& function, Lifter* lifter);
+    struct LiftedBodies {
+        struct Body { std::shared_ptr<const IrFunction> code; u64 used = 0; };
+        std::map<Address, Body> functions;
+        size_t instructions = 0;
+        u64 clock = 0;
+    };
+    LiftedBodies liftedBodies_;
     /// How the arguments of undeclared callees are found. What a function reads follows from the
     /// code and the declarations, so it is dropped together with the memory bodies.
     bool unnamedOnStack() const;
@@ -430,6 +439,18 @@ private:
     CallSignatureOptions callSignatures();
     SignatureFacts signatureFacts(Address target, Lifter* lifter);
     std::map<Address, SignatureFacts> signatureFacts_;
+    /// What came out for a callee when its own callees were followed, and all functions it rests on. They
+    /// count against the bound of a text as if it had asked for them itself.
+    struct CalleeAnswers {
+        template <typename Answer> struct Kept { Answer answer{}; std::vector<Address> asked; };
+        std::map<Address, Kept<CalleeSignature>> signatures;
+        std::map<Address, Kept<ResultKind>> results;
+        size_t asked = 0;  // In all of them.
+    };
+    CalleeAnswers calleeAnswers_;
+    /// prototypeAt() for the texts of an analyzed program, which ask for the same functions again and again.
+    const UserPrototype& declarationAt(Address address) const;
+    mutable std::map<Address, UserPrototype> declarations_;
     CallEffect callEffect(Address target, u64 always, u64 ifCheck, Lifter* lifter);
     std::map<Address, RegisterEffects> registerEffects_;
     struct MemoryBodies {
@@ -440,11 +461,24 @@ private:
         std::map<Address, Body> functions;
         size_t instructions = 0;
         u64 run = 0;
-        void clear() { functions.clear(); instructions = 0; }
+        std::shared_ptr<CalleeCache> known;           // What was found out about them.
+        void clear() { functions.clear(); instructions = 0; known.reset(); }
     };
     MemoryBodies memoryBodies_;
-    /// Forgets what was derived from other functions. Every edit and every analysis does.
-    void dropDerivedBodies() { memoryBodies_.clear(); signatureFacts_.clear(); registerEffects_.clear(); importRemovals_.reset(); }
+    /// Forgets what was derived from other functions: invalidation::Artifact::kCalleeFacts. Every analysis does, too.
+    void dropDerivedBodies() {
+        memoryBodies_.clear(); liftedBodies_ = {}; signatureFacts_.clear(); calleeAnswers_ = {}; declarations_.clear(); registerEffects_.clear();
+        importRemovals_.reset(); contracts_ = {};
+    }
+    /// What was found out after somebody asked to stop can lack something.
+    void clearCancel() { if (cancel_.exchange(false)) dropDerivedBodies(); }
+    /// The declared types in C. Every text starts with them, and they rarely change.
+    struct TypeHeader {
+        std::shared_ptr<const void> types;
+        std::string text;
+        bool valid = false;
+    };
+    TypeHeader typeHeader_;
     /// The calling convention model with the contracts of this image's imports.
     MemoryAnalysisOptions decompilerMemoryModel(const MemoryFunctionResolver& functions);
     void notifyPluginEvent(u32 kind,Address address,const std::string& detail);
@@ -487,6 +521,7 @@ private:
     /// The library contracts of this image for calls lowered by lowerExits(): the address of a slot
     /// is a call target there.
     MemoryContractResolver importContracts() const;
+    mutable MemoryContractResolver contracts_;  // Dropped with the memory bodies.
     Status prepareLocalSsa(Address function,SsaFunction* output);
     /// Calls `visit` with the SSA form in which Mint 0.9 numbered the variables of the function at
     /// `entry`, once for each shape that function can have had, until it returns true.

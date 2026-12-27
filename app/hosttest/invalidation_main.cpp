@@ -11,6 +11,8 @@
 // fail. A row can therefore not be removed without a named failure.
 #include "mint/session.h"
 #include "mint/analysis/invalidation.h"
+#include "program_fresh_oracle.h"
+#include "project_io_test_hook.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -235,8 +237,18 @@ Baseline baseline(Session& session) {
     return base;
 }
 
+// What is kept about the callees of the texts that were shown. It is never stale: it is there, or it is gone.
+const std::string kNoCalleeFacts = "callees bodies=0 signatures=0 effects=0+0 types=0+0";
+std::string calleeFacts(const Session& session) {
+    const auto text = session.derivedStatusText();
+    const auto at = text.find("callees ");
+    require(at != std::string::npos, "the status names what is kept about callees");
+    return text.substr(at, text.find('\n', at) - at);
+}
+
 struct Observation {
     bool rebuilt = false;
+    std::string calleesBefore, callees;
     std::array<bool, invalidation::kArtifactCount> stale{};
     std::array<std::string, invalidation::kArtifactCount> cause{};
     bool ir = false, pseudo = false, cfg = false, discovery = false, summaries = false, types = false,
@@ -277,11 +289,14 @@ const std::vector<Case>& cases() {
 Observation observe(Session& session, EditClass edit) {
     const auto base = baseline(session);
     const auto revision = session.program().revision();
+    Observation observation;
+    observation.calleesBefore = calleeFacts(session);
+    require(observation.calleesBefore != kNoCalleeFacts, "the texts left facts about function B");
     okay(applyEdit(session, edit), std::string("apply the ") + invalidation::row(edit).name + " row");
+    observation.callees = calleeFacts(session);
     // Options are session state, not overlay state: every other row commits one.
     require(edit == EditClass::kOptionChange || session.program().revision() > revision,
             std::string(invalidation::row(edit).name) + " row committed a revision");
-    Observation observation;
     for (size_t i = 0; i < invalidation::kArtifactCount; ++i) {
         const auto artifact = static_cast<Artifact>(i);
         const auto state = session.artifactState(artifact);
@@ -326,6 +341,9 @@ std::string mismatch(Session& session, const Observation& observation, const Cas
             out << invalidation::artifactName(artifact) << " names cause '"
                 << observation.cause[i] << "' instead of '" << row.name << "';";
     }
+    const bool keeps = row.extent[static_cast<size_t>(Artifact::kCalleeFacts)] == invalidation::Extent::kNone;
+    if (observation.callees != (keeps ? observation.calleesBefore : kNoCalleeFacts))
+        out << "callee-facts must be " << (keeps ? "kept" : "forgotten") << " but are '" << observation.callees << "';";
     // Whether the row reached discovery decides whether the edit was a rebuild or
     // a metadata-only step. This is the second signal a dropped row breaks.
     const bool wants_rebuild = row.extent[static_cast<size_t>(Artifact::kDiscovery)] != invalidation::Extent::kNone;
@@ -403,6 +421,11 @@ void tableShape() {
             "a local binding is function-local");
     require(invalidation::extentOf("bookmark", Artifact::kPseudoC) == invalidation::Extent::kNone,
             "a bookmark does not reach pseudo-C");
+    // They follow from code, declarations and types, not from the words of a user.
+    for (const char* kind : {"bookmark", "comment", "name", "locals", "source"})
+        require(invalidation::extentOf(kind, Artifact::kCalleeFacts) == invalidation::Extent::kNone, std::string(kind) + " keeps the facts about callees");
+    for (const char* kind : {"patch", "data", "function", "type-library", "prototype", "signature-library", "option", "not-an-annotation"})
+        require(invalidation::extentOf(kind, Artifact::kCalleeFacts) == invalidation::Extent::kProgram, std::string(kind) + " forgets the facts about callees");
     std::cout << "table rows:\n" << invalidation::tableText();
 }
 
@@ -575,6 +598,43 @@ void noEffect() {
             "the analysis log names the bookmark row");
 }
 
+// A name or a comment makes a text new, but nothing has to be found out again for it.
+void calleeFactsOutliveWords() {
+    Workspace workspace(fixture());
+    Session session;
+    openAndDiscover(session, workspace);
+    session.decompiledCFor(kEntryA);
+    const auto known = [&] { const auto line = calleeFacts(session); return line.substr(0, line.find('+')); };  // Up to the effects that were solved.
+    const auto before = known();
+    require(before.find("bodies=1 ") != std::string::npos && before.find("effects=0") == std::string::npos, "the text of A rests on B: " + before);
+    for (const auto edit : {EditClass::kName, EditClass::kComment, EditClass::kLocalBinding, EditClass::kBookmark}) {
+        const std::string name = invalidation::row(edit).name;
+        const auto builds = session.artifactBuilds(Artifact::kPseudoC);
+        okay(applyEdit(session, edit), "apply the " + name + " row");
+        session.decompiledCFor(kEntryA);
+        require(session.artifactBuilds(Artifact::kPseudoC) == builds + (edit != EditClass::kBookmark), "the text after the " + name + " is a new one");
+        require(known() == before, "nothing is found out again after the " + name + ": " + known());
+        okay(testing::matchesFreshAnalysis(session, workspace.project(), [&](Session& fresh) { return fresh.openPath(workspace.source()); }), "the texts after the " + name + " are those of a new session");
+    }
+}
+
+// An import that fails can leave a session without an analysis. Nothing of the old one stays with it then.
+void calleeFactsAfterFailedImport() {
+    Workspace workspace(fixture());
+    Session session;
+    okay(session.openPath(workspace.source()), "open the owned fixture");
+    okay(session.analyze(), "analyze it without a project");
+    session.decompiledCFor(kEntryA);
+    require(calleeFacts(session) != kNoCalleeFacts, "the text left facts about function B");
+    testing::ProjectIoHooks hooks;
+    hooks.beforeImportCommit = [](const std::string&) { return false; };
+    testing::setProjectIoHooks(hooks);
+    const auto status = session.attachProject(workspace.project());
+    testing::setProjectIoHooks({});
+    require(!status.ok() && !session.analyzed(), "the import fails and there is no project to go back to");
+    require(calleeFacts(session) == kNoCalleeFacts, "nothing is left of the old analysis: " + calleeFacts(session));
+}
+
 // A topology-changing patch and a boundary edit both finish discovery before
 // the new lazily rendered artifacts can be requested.
 void boundaryVersusPatch() {
@@ -744,6 +804,8 @@ int main() {
     calleeStopsReturning();
     patchSpansCodeAndData();
     noEffect();
+    calleeFactsOutliveWords();
+    calleeFactsAfterFailedImport();
     boundaryVersusPatch();
     sharedTail();
     boundaryMovesOwnership();

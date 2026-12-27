@@ -612,7 +612,7 @@ invalidation: `Program::editMany`, `Program::replay`, `Program::restore`,
 `Session::editAnnotations` and `Session::updateAfterEdit` all ask the table.
 
 Artifacts are `discovery`, `ir`, `ssa`, `references`, `pseudo-c`, `cfg`,
-`case-tables`, `summaries` and `type-bindings`. Extent is per artifact:
+`case-tables`, `summaries`, `type-bindings` and `callee-facts`. Extent is per artifact:
 
 | Extent | Meaning |
 | --- | --- |
@@ -628,12 +628,12 @@ The rows, verbatim from the table (each carries its rationale):
 | comment | pseudo-c=program |
 | name | pseudo-c=program, summaries=program |
 | local-binding | pseudo-c=function |
-| prototype | pseudo-c=program, summaries=program, type-bindings=program |
-| code-patch | discovery=function, ir=function, ssa=function, references=program, pseudo-c=program, cfg=function, case-tables=function, summaries=program, type-bindings=program |
+| prototype | pseudo-c=program, summaries=program, type-bindings=program, callee-facts=program |
+| code-patch | discovery=function, ir=function, ssa=function, references=program, pseudo-c=program, cfg=function, case-tables=function, summaries=program, type-bindings=program, callee-facts=program |
 | table-patch (`data`) | every artifact, program |
 | boundary (`function`) | every artifact, program |
 | type-change (`type-library`) | every artifact, program |
-| library-import (`signature-library`) | pseudo-c=program, summaries=program, type-bindings=program |
+| library-import (`signature-library`) | pseudo-c=program, summaries=program, type-bindings=program, callee-facts=program |
 | option-change | every artifact, program |
 | source-change | pseudo-c=program |
 | unknown kind | every artifact, program |
@@ -651,6 +651,12 @@ Rules the table encodes:
 - **A bookmark costs nothing.** It is listing decoration and reaches no derived
   view, so it must not even clear the whole-program reports: a spurious rebuild
   is a real cost, not a free safety net.
+- **What is known about called functions outlives words.** `callee-facts` is what
+  the texts keep about the functions they call: bodies, signatures, memory effects
+  and types. It follows from code, declarations and types. A name, a comment, a
+  bookmark, a local name and the source path leave it alone, so the new text needs
+  no second look at the callees. Every other row forgets it at once. It is never
+  stale: it is there, or a text finds it again.
 - **Unknown goes wide.** An unrecognised kind is a whole-program rebuild.
 - **A rebuild entry point invalidates independently of any row.** `reanalyze()`,
   `attachProject` and its rollback clear the rendered artifacts: they replace the
@@ -663,7 +669,9 @@ cause and revision, reported by `Session::derivedStatusText()` /
 `mint_headless derived-status`; rendered artifacts carry a per-address epoch
 stamp and are rebuilt on their next read. `MINT_DISABLE_INVALIDATION=1` leaves
 every epoch alone, which is how a stale read is demonstrated: the same
-`decompile`/`ir` output is printed again.
+`decompile`/`ir` output is printed again. The line `callees` of the same report
+counts what is kept about called functions, and how often it was worked out and
+used again (`effects=<worked out>+<used again>`, the same for `types`).
 
 Function-scoped invalidation evicts all cached addresses associated with each
 affected owner. After the first read refreshes that owner's status, its other
@@ -1037,7 +1045,7 @@ overlap counts, so an evidence file can quote the composition it actually ran.
   is out of its reach.
 - `summaries` and `type-bindings` are re-derived by the next analysis rather than by
   the reader, so the checkpoint requires them equal to the fresh analysis but does not
-  require the artifact flag to clear. The other seven artifacts must be current after
+  require the artifact flag to clear. The other eight artifacts must be current after
   the reads. A stale flag there is invisible to the suite; stale *content* is not.
 - The export step compares bytes, not analysis classes: a seeded function extends
   discovery and the seed is overlay state the exported file does not carry, so the

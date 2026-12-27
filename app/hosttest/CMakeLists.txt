@@ -188,6 +188,7 @@ mint_tool(mint_type_memory_test type_memory_main.cpp)
 mint_tool(mint_memory_dependency_test memory_dependency_main.cpp)
 mint_tool(mint_memory_effects_test memory_effects_main.cpp)
 mint_tool(mint_memory_effects_oracle memory_effects_oracle_main.cpp)
+mint_tool(mint_callee_cache_test callee_cache_main.cpp)
 mint_tool(mint_library_contracts library_contracts_main.cpp)
 mint_tool(mint_memory_trace memory_trace_main.cpp)
 mint_tool(mint_compiled_layouts compiled_layouts_main.cpp)
@@ -390,6 +391,7 @@ add_test(NAME dalvik_methods COMMAND mint_dalvik_test)
 add_test(NAME release09_forms COMMAND mint_release09_forms_test "${CMAKE_CURRENT_LIST_DIR}/fixtures/release09_forms.txt")
 # Random programs that follow a calling convention: every published fact against an interpreter.
 add_test(NAME memory_effect_oracle COMMAND mint_memory_effects_oracle 300)
+add_test(NAME callee_cache COMMAND mint_callee_cache_test 60)
 add_test(NAME type_memory_generated_c COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_type_memory_test>
     -DCOMPILER=${CMAKE_C_COMPILER}

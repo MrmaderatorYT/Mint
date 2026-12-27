@@ -6,6 +6,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include "mint/analysis/abi_model.h"
 #include "mint/ir/dominance.h"
@@ -49,6 +50,7 @@ constexpr i64 kHandedBytes=256;
 constexpr size_t kMaxBodies=64,kMaxDepth=16,kMaxRanges=64,kMaxDefinitions=32,kMaxSlots=4096;
 constexpr unsigned kStackSteps=256,kMaxChanges=8;
 constexpr size_t kBodyWork=6000000,kRootWork=24000000;
+constexpr size_t kKeptSolutions=8,kKeptNumbers=32,kKeptValues=200000; // Of one callee, and of all together.
 
 // Bytes upward from a pointer with no known end.
 u64 openWidth(u8 pointer){return pointer==4?0x7fffffffu:u64{1}<<62;}
@@ -279,23 +281,26 @@ struct Applied {
     Mask exposes=0,visible=0,stored=0,copyFrom=0,copyTo=0;
     Mask obscured=0; // Origins of handed over integers that are not pointers as they are.
 };
+// What the last stores to one slot left there. States are copied and compared at every join, so
+// slots and sets of definitions have numbers here: see `slots_` and `sets_`.
 struct Entry {
-    Definitions definitions;
+    u32 slot=0,definitions=0;
     Mask mask=kAnything; // Objects the store can have hit.
     bool assumed=false;
-    bool operator==(const Entry& o) const {return assumed==o.assumed&&mask==o.mask&&definitions==o.definitions;}
+    bool operator==(const Entry& o) const {return slot==o.slot&&definitions==o.definitions&&mask==o.mask&&assumed==o.assumed;}
 };
 struct State {
-    std::map<Slot,Entry> slots;Mask exposed=0;
+    std::vector<Entry> slots;Mask exposed=0; // In the order of the slots.
     bool operator==(const State& o) const {return exposed==o.exposed&&slots==o.slots;}
 };
+constexpr u32 kSet=u32{1}<<31; // Numbers of sets start here, smaller ones are a definition by itself.
 struct Origin {std::vector<u32> sources;i64 offset=0;bool assumed=false;bool operator==(const Origin& o) const {return sources==o.sources&&offset==o.offset&&assumed==o.assumed;}};
 struct AccessFact {u32 killed=0;Definitions definitions;bool reached=false,assumed=false;};
 
 class Body {
 public:
     Body(const SsaFunction& function,const Convention& convention,const MemoryAnalysisOptions& options)
-        :f(function),c(convention),options_(options),values_(static_cast<u32>(function.values.size())){}
+        :f(function),c(convention),options_(options),values_(static_cast<u32>(function.values.size())),originOf_(values_,nullptr){}
     const SsaFunction& f;
     std::vector<CallSite> calls;
     std::vector<u32> callByInstruction;
@@ -356,7 +361,14 @@ private:
     std::vector<ReturnSite> returns_,tails_;
     std::map<std::pair<i64,u8>,u32> slotNodes_;   // Incoming stack slot to node.
     std::vector<std::pair<Slot,u32>> markers_;     // Initial definitions of this round.
-    std::map<u32,Origin> origins_;                 // Value to where its content came from.
+    std::map<u32,Origin> origins_;                 // Value to where its content came from,
+    std::vector<const Origin*> originOf_;          // and the same by value.
+    std::vector<u32> firstUser_,users_;            // Of every value and node: who names it as an operand,
+    std::vector<u32> firstHeir_,heirs_;            // and whose content comes from it. Each list in order.
+    std::vector<u32> effects_,loads_,changing_;    // Instructions that write, loads, and values that depend on more than operands.
+    enum class Step:u8{kStore,kLoad,kAtomic,kFence,kIntrinsic,kCall};
+    std::vector<std::pair<u32,Step>> steps_;       // By block: the instructions that matter to its state,
+    std::vector<u32> firstStep_,alive_;            // where they start, and how many instructions the block has.
     std::vector<Mask> points_,carries_;
     std::array<Mask,64> contents_{};
     Mask exposed_=0;                               // Ever exposed, on any path.
@@ -364,7 +376,7 @@ private:
     // The stores to the same bytes of the frame. A function that passes its arguments on the stack has some for each call.
     struct Place {i64 offset;u64 width;u32 first,end;bool read=false,summed=false;Mask carries=0;};
     mutable std::vector<Place> places_;
-    std::multimap<u32,u32> placesOf_;              // By the stored value.
+    std::vector<std::pair<u32,u32>> placesOf_;     // Stored value and place, in order.
     std::set<std::pair<i64,u64>> frameLoads_;      // Offset and width.
     std::set<std::pair<i64,u64>> handedSlots_;     // Stored for one callee and for nobody else.
     std::set<std::pair<i64,u64>> saves_;           // Where registers of the caller are put aside.
@@ -373,6 +385,12 @@ private:
     Mask frameLoose_=0;                            // Stored into the frame at an unknown offset.
     std::vector<State> outgoing_;
     State initial_;
+    std::vector<Slot> slots_;                      // All that a state can have, in order,
+    std::vector<u8> aside_;                        // and those of them where registers of the caller are put aside.
+    std::vector<u32> slotOf_;                      // By instruction: what a store writes.
+    std::vector<Definitions> sets_;                // Of more than one definition.
+    std::map<Definitions,u32> setNumbers_;
+    std::map<std::pair<u32,u32>,u32> unions_;
     std::vector<Applied> applied_;                 // By call, for the masks of this round.
     std::vector<std::vector<Traced>> traced_;      // By call: x86-32 arguments seen by the last pass.
     std::vector<u32> entry_;                       // Tracked register to its value at entry.
@@ -455,7 +473,6 @@ private:
     void collectSaves();
     bool callersOwn(u32 value) const;
     std::set<u64> tablesFromPosition() const;
-    bool aside(const Slot& slot) const {return slot.address.kind==MemoryBaseKind::kEntryStack&&saves_.count({slot.address.offset,slot.width});}
     Mask frameWord(i64 offset,u8 width) const;
     std::vector<Place>::iterator placeFrom(i64 offset) const {return std::lower_bound(places_.begin(),places_.end(),offset,[](const Place& place,i64 at){return place.offset<at;});}
     Mask pointersAt(Place& place) const;
@@ -467,8 +484,13 @@ private:
     bool solveMasks(size_t* work,size_t limit);
     bool spreadContents();
     bool solveStates(size_t* work,size_t limit);
-    State incoming(u32 block,const std::vector<u8>& processed) const;
-    void transfer(u32 block,State* state,bool record,size_t* work);
+    void incoming(u32 block,const std::vector<u8>& processed,State* state);
+    void transfer(u32 block,State* state,size_t* work);
+    u32 numberOf(const Slot& slot) const;
+    static std::vector<Entry>::const_iterator placeOf(const State& state,u32 slot);
+    const Entry* find(const State& state,const Slot& slot) const;
+    u32 joined(u32 a,u32 b);
+    Definitions definitionsOf(const Entry& entry) const {return entry.definitions<kSet?Definitions{entry.definitions}:sets_[entry.definitions-kSet];}
     void kill(State* state,const Write& write,u32* killed) const;
     void applyCall(State* state,const Applied& effect) const;
     bool refine();
@@ -483,6 +505,19 @@ private:
     std::vector<u32> definedValues(const Definitions& definitions) const;
     std::vector<MemoryHandedWord> handedWords(const State& state,const MemoryAddress& sp) const;
     template<typename Visit> void operands(u32 id,Visit visit) const;
+    const Origin* origin(u32 id) const {return id<values_?originOf_[id]:nullptr;}
+    void setOrigin(u32 id,Origin origin){auto& own=origins_[id];own=std::move(origin);originOf_[id]=&own;}
+    void indexUsers();
+    void indexHeirs();
+    void indexSteps();
+    // Everybody with `id` among the operands or as the source of the content, in order.
+    template<typename Visit> void usersOf(u32 id,Visit visit) const {
+        const u32 *a=nullptr,*aEnd=nullptr;if(id+1<firstUser_.size()){a=users_.data()+firstUser_[id];aEnd=users_.data()+firstUser_[id+1];}
+        const u32 *b=heirs_.data()+firstHeir_[id],*bEnd=heirs_.data()+firstHeir_[id+1];
+        while(a!=aEnd&&b!=bEnd)visit(*a<=*b?*a++:*b++);
+        while(a!=aEnd)visit(*a++);
+        while(b!=bEnd)visit(*b++);
+    }
 };
 
 // What the lowering of a callee with `ret n` puts behind the call: an instruction with the
@@ -502,14 +537,14 @@ i64 Body::cleanup(const SsaBlock& block,u32 call) const {
 bool Body::build(size_t* work) {
     const u32 count=static_cast<u32>(f.blocks.size());
     predecessors_.assign(count,{});callByInstruction.assign(f.insns.size(),kNoValue);
-    std::vector<std::vector<u32>> edges(count);
     for(const auto& block:f.blocks) {
-        for(auto next:block.successors){if(next>=count)return false;edges[block.id].push_back(next);}
-        for(const auto& edge:block.exceptionSuccessors){if(edge.target>=count)return false;edges[block.id].push_back(edge.target);}
+        for(auto next:block.successors)if(next>=count)return false;
+        for(const auto& edge:block.exceptionSuccessors)if(edge.target>=count)return false;
     }
-    dominance_=computeDominance(edges);
+    dominance_=computeDominance(f);
     for(const auto& block:f.blocks)if(dominance_.reachable(block.id)) {
-        for(auto next:edges[block.id])predecessors_[next].push_back(block.id);
+        for(auto next:block.successors)predecessors_[next].push_back(block.id);
+        for(const auto& edge:block.exceptionSuccessors)predecessors_[edge.target].push_back(block.id);
         // A pad is an ordinary successor when the block ends with the call that throws and
         // the pad starts by giving the exception a value of its own. The call's clobbers
         // then stand for whatever the registers hold, whichever way it was left.
@@ -628,12 +663,53 @@ bool Body::build(size_t* work) {
         const auto& storage=f.values[id].storage;
         if((storage.size==c.width||storage.size==1)&&!contains(c.results,storage)&&!contains(c.modes,storage))site.irregular=true;
     }
-    live_=live;return true;
+    live_=live;indexUsers();indexSteps();return true;
+}
+void Body::indexUsers() {
+    const u32 total=size();firstUser_.assign(total+1,0);
+    for(u32 id=0;id<total;++id)operands(id,[&](u32 n){++firstUser_[n+1];});
+    for(u32 id=0;id<total;++id)firstUser_[id+1]+=firstUser_[id];
+    users_.resize(firstUser_[total]);std::vector<u32> fill(firstUser_.begin(),firstUser_.end()-1);
+    for(u32 id=0;id<total;++id)operands(id,[&](u32 n){users_[fill[n]++]=id;});
+}
+void Body::indexHeirs() {
+    const u32 total=size();firstHeir_.assign(total+1,0);
+    for(const auto& item:origins_)for(auto n:item.second.sources)++firstHeir_[n+1];
+    for(u32 id=0;id<total;++id)firstHeir_[id+1]+=firstHeir_[id];
+    heirs_.resize(firstHeir_[total]);if(origins_.empty())return;
+    std::vector<u32> fill(firstHeir_.begin(),firstHeir_.end()-1);
+    for(const auto& item:origins_)for(auto n:item.second.sources)heirs_[fill[n]++]=item.first;
+}
+void Body::indexSteps() {
+    const u32 count=static_cast<u32>(f.insns.size());
+    for(u32 i=0;i<count;++i) {
+        const auto& insn=f.insns[i];if(insn.dead)continue;
+        if(writeMemory(insn.op)||insn.op==MintOp::kAtomicStore||isAtomicRmw(insn.op)||insn.op==MintOp::kIntrinsic)effects_.push_back(i);
+        if(readMemory(insn.op))loads_.push_back(i);
+    }
+    for(u32 id=0;id<values_;++id)if(const auto& value=f.values[id];value.def==SsaDef::kInsn&&value.defIndex<count) {
+        const MintOp op=f.insns[value.defIndex].op;
+        if(readMemory(op)||isAtomicMemory(op)||op==MintOp::kCall||op==MintOp::kCallInd)changing_.push_back(id);
+    }
+    alive_.assign(f.blocks.size(),0);
+    for(const auto& block:f.blocks) {
+        firstStep_.push_back(static_cast<u32>(steps_.size()));
+        for(u32 i=block.firstInsn;i<block.firstInsn+block.insnCount;++i) {
+            const auto& insn=f.insns[i];if(insn.dead)continue;++alive_[block.id];
+            if(writeMemory(insn.op)){if(insn.use[0]<values_&&insn.use[1]<values_)steps_.push_back({i,Step::kStore});}
+            else if(readMemory(insn.op)){if(insn.use[0]<values_&&insn.dest<values_)steps_.push_back({i,Step::kLoad});}
+            else if(isAtomicMemory(insn.op))steps_.push_back({i,Step::kAtomic});
+            else if(insn.op==MintOp::kMemoryFence)steps_.push_back({i,Step::kFence});
+            else if(insn.op==MintOp::kIntrinsic)steps_.push_back({i,Step::kIntrinsic});
+            else if(callByInstruction[i]!=kNoValue)steps_.push_back({i,Step::kCall});
+        }
+    }
+    firstStep_.push_back(static_cast<u32>(steps_.size()));
 }
 
+// What the text of the body names. A reload or a result can stand for something else as well: see `heirs_`.
 template<typename Visit> void Body::operands(u32 id,Visit visit) const {
     if(id>=values_){for(auto n:nodes_[id-values_].arguments)visit(n);return;}
-    const auto origin=origins_.find(id);if(origin!=origins_.end())for(auto n:origin->second.sources)visit(n);
     const auto& value=f.values[id];
     if(value.def==SsaDef::kInsn&&value.defIndex<f.insns.size()) {
         const auto& insn=f.insns[value.defIndex];if(insn.dest==id)for(auto use:insn.use)if(use<values_)visit(use);
@@ -668,31 +744,26 @@ bool Body::evaluateAddress(u32 id,const std::vector<u8>& resolved,MemoryAddress*
         auto at=address[from];
         if(at.kind==MemoryBaseKind::kEntryStack&&at.offset==realignedFrom_){at.offset-=kRealigned;return is(at);}
     }
-    const auto origin=origins_.find(id);
-    if(origin!=origins_.end()&&f.values[id].storage.size==c.width) {
-        if(!meet(origin->second.sources))return false;
-        return displace(fact,origin->second.offset)||is({MemoryBaseKind::kSymbolic,id,0,0,c.width});
+    if(const auto* own=origin(id);own&&f.values[id].storage.size==c.width) {
+        if(!meet(own->sources))return false;
+        return displace(fact,own->offset)||is({MemoryBaseKind::kSymbolic,id,0,0,c.width});
     }
     return memory::evaluate(f,id,address,resolved,fact);
 }
 bool Body::solveAddresses(size_t* work,size_t limit) {
-    const u32 total=size();address.assign(total,{});
-    std::vector<u32> head(total+1,0);
-    for(u32 id=0;id<total;++id)operands(id,[&](u32 n){++head[n+1];});
-    for(u32 id=0;id<total;++id)head[id+1]+=head[id];
-    std::vector<u32> users(head[total]),fill(head.begin(),head.end()-1);
-    for(u32 id=0;id<total;++id)operands(id,[&](u32 n){users[fill[n]++]=id;});
-    std::vector<u8> resolved(total,0),queued(total,1),changes(total,0);std::deque<u32> queue;
-    for(u32 id=0;id<total;++id)queue.push_back(id);
-    while(!queue.empty()) {
+    const u32 total=size();address.assign(total,{});indexHeirs();
+    // Nobody waits twice, so the queue goes round in as many places as there are values.
+    std::vector<u8> resolved(total,0),queued(total,1),changes(total,0);std::vector<u32> queue(total);
+    std::iota(queue.begin(),queue.end(),0);
+    for(u32 first=0,waiting=total;waiting;) {
         if(++*work>limit)return false;
-        const u32 id=queue.front();queue.pop_front();queued[id]=0;MemoryAddress next;
+        const u32 id=queue[first];first=first+1==total?0:first+1;--waiting;queued[id]=0;MemoryAddress next;
         if(changes[id]>kMaxChanges||!evaluateAddress(id,resolved,&next)||(resolved[id]&&same(next,address[id])))continue;
         // Most values change once. Behind a result that takes its own name later it can be more,
         // and a value that does not come to rest has no known address.
-        if(++changes[id]>kMaxChanges)next=origins_.count(id)&&f.values[id].storage.size==c.width?MemoryAddress{MemoryBaseKind::kSymbolic,id,0,0,c.width}:unknown();
+        if(++changes[id]>kMaxChanges)next=origin(id)&&f.values[id].storage.size==c.width?MemoryAddress{MemoryBaseKind::kSymbolic,id,0,0,c.width}:unknown();
         address[id]=next;resolved[id]=1;
-        for(u32 n=head[id];n<head[id+1];++n)if(!queued[users[n]]){queue.push_back(users[n]);queued[users[n]]=1;}
+        usersOf(id,[&](u32 user){if(!queued[user]){const u32 end=first+waiting;queue[end<total?end:end-total]=user;++waiting;queued[user]=1;}});
     }
     return true;
 }
@@ -731,18 +802,13 @@ bool Body::partsMeet() const {
 }
 void Body::markAssumed() {
     assumedAddress.assign(size(),0);
-    if(std::none_of(origins_.begin(),origins_.end(),[](const auto& item){return item.second.assumed;}))return;
-    for(bool changed=true;changed;) {
-        changed=false;
-        for(u32 id=0;id<size();++id) {
-            if(assumedAddress[id]||!address[id].exact())continue;
-            const bool root=address[id].kind==MemoryBaseKind::kSymbolic&&address[id].base==id;
-            const auto origin=origins_.find(id);
-            bool next=!root&&origin!=origins_.end()&&origin->second.assumed;
-            if(!root)operands(id,[&](u32 n){next|=assumedAddress[n]!=0;});
-            if(next){assumedAddress[id]=1;changed=true;}
-        }
-    }
+    std::vector<u32> queue;
+    const auto assume=[&](u32 id) {
+        if(assumedAddress[id]||!address[id].exact()||(address[id].kind==MemoryBaseKind::kSymbolic&&address[id].base==id))return;
+        assumedAddress[id]=1;queue.push_back(id);
+    };
+    for(const auto& item:origins_)if(item.second.assumed)assume(item.first);
+    while(!queue.empty()){const u32 id=queue.back();queue.pop_back();usersOf(id,assume);}
 }
 void Body::collectFrame() {
     frameStores_.clear();frameLoads_.clear();
@@ -768,8 +834,9 @@ void Body::collectFrame() {
     for(u32 n=0;n<frameStores_.size();++n) {
         const auto& [offset,store]=frameStores_[n];
         if(places_.empty()||places_.back().offset!=offset||places_.back().width!=store.first)places_.push_back({offset,store.first,n,n,frameLoads_.count({offset,store.first})!=0});
-        places_.back().end=n+1;placesOf_.insert({store.second,static_cast<u32>(places_.size()-1)});
+        places_.back().end=n+1;placesOf_.push_back({store.second,static_cast<u32>(places_.size()-1)});
     }
+    std::sort(placesOf_.begin(),placesOf_.end());
     collectHandedSlots();collectSaves();
 }
 // True for what the caller has in a register and finds there again: a preserved register, the
@@ -881,7 +948,8 @@ Mask Body::pointersAt(Place& place) const {
 void Body::carriesMore(u32 id) {
     // What a register held on entry decides which stores put it aside.
     if(id<values_&&f.values[id].def==SsaDef::kEntry)for(auto& place:places_)place.summed=false;
-    else for(auto [at,end]=placesOf_.equal_range(id);at!=end;++at)if(!putAside(id))places_[at->second].carries|=carries_[id];
+    else for(auto at=std::lower_bound(placesOf_.begin(),placesOf_.end(),std::make_pair(id,u32{0}));at!=placesOf_.end()&&at->first==id;++at)
+        if(!putAside(id))places_[at->second].carries|=carries_[id];
 }
 // Pointers that can lie in one word of the own frame, whichever store put them there.
 Mask Body::frameWord(i64 offset,u8 width) const {
@@ -1055,9 +1123,8 @@ void Body::flow(u32 id,Mask* points,Mask* carries) const {
         }
         return both(kAnything);
     }
-    const auto origin=origins_.find(id);
-    if(origin!=origins_.end()) {
-        *points=*carries=0;for(auto source:origin->second.sources){*points|=points_[source];*carries|=carries_[source];}
+    if(const auto* own=origin(id)) {
+        *points=*carries=0;for(auto source:own->sources){*points|=points_[source];*carries|=carries_[source];}
         return;
     }
     const auto& value=f.values[id];const auto& storage=value.storage;
@@ -1166,11 +1233,10 @@ bool Body::spreadContents() {
         if((objects&kFrame)&&!own)loose|=pointers;
         if((objects&kForeign)||(objects&exposed&kPrivate))exposed|=pointers;
     };
-    for(const auto& insn:f.insns) {
-        if(insn.dead)continue;
-        if(writeMemory(insn.op)||insn.op==MintOp::kAtomicStore)store(insn.use[0],insn.use[1]);
-        else if(isAtomicRmw(insn.op)){store(insn.use[0],insn.use[1]);store(insn.use[0],insn.use[2]);}
-        else if(insn.op==MintOp::kIntrinsic){exposed=loose=kAnything;contents.fill(kAnything);}
+    for(const u32 i:effects_) {
+        const auto& insn=f.insns[i];
+        if(insn.op==MintOp::kIntrinsic){exposed=loose=kAnything;contents.fill(kAnything);continue;}
+        store(insn.use[0],insn.use[1]);if(isAtomicRmw(insn.op))store(insn.use[0],insn.use[2]);
     }
     for(const auto& site:calls) {
         if(!dominance_.reachable(site.block))continue;
@@ -1202,8 +1268,12 @@ bool Body::spreadContents() {
     return changed;
 }
 bool Body::solveMasks(size_t* work,size_t limit) {
-    points_.assign(size(),0);carries_.assign(size(),0);contents_.fill(0);exposed_=0;frameLoose_=0;frameCallWrites_.clear();
+    const u32 total=size();
+    points_.assign(total,0);carries_.assign(total,0);contents_.fill(0);exposed_=0;frameLoose_=0;frameCallWrites_.clear();
     for(auto& place:places_)place.summed=false;
+    // Values that a pass has to look at: all of them once, then those with an operand that has grown.
+    std::vector<u64> stale(total/64+1,~u64{0});stale.back()=(u64{1}<<total%64)-1;
+    const auto look=[&](u32 id){stale[id/64]|=u64{1}<<id%64;};
     for(unsigned pass=0;;++pass) {
         if(pass>=64) {
             // No fixed point within the bound: every pointer can reach everything.
@@ -1214,30 +1284,58 @@ bool Body::solveMasks(size_t* work,size_t limit) {
         }
         *work+=size()/4+calls.size()*(1+places_.size()/8);if(*work>limit)return false;
         bool changed=false;handOver();
-        for(u32 id=0;id<size();++id) {
+        if(pass)for(const u32 id:changing_)look(id);
+        for(u32 word=0;word<stale.size();++word)for(u64 left=~u64{0};const u64 bits=stale[word]&left;) {
+            // One pass goes up: a user in front of the value waits for the next one.
+            const unsigned bit=static_cast<unsigned>(__builtin_ctzll(bits));const u32 id=word*64+bit;
+            left=~u64{1}<<bit;stale[word]&=~(u64{1}<<bit);
             Mask points=0,carries=0;flow(id,&points,&carries);
             points|=points_[id];carries|=carries_[id]|points;
             if(points==points_[id]&&carries==carries_[id])continue;
-            points_[id]=points;carries_[id]=carries;changed=true;carriesMore(id);
+            points_[id]=points;carries_[id]=carries;changed=true;carriesMore(id);usersOf(id,look);
         }
         if(!(spreadContents()||changed))break;
     }
     handOver();applied_.clear();for(const auto& site:calls)applied_.push_back(apply(site));
     return true;
 }
+u32 Body::numberOf(const Slot& slot) const {
+    const auto found=std::lower_bound(slots_.begin(),slots_.end(),slot);
+    return found==slots_.end()||slot<*found?kNoValue:static_cast<u32>(found-slots_.begin());
+}
+std::vector<Entry>::const_iterator Body::placeOf(const State& state,u32 slot) {
+    return std::lower_bound(state.slots.begin(),state.slots.end(),slot,[](const Entry& entry,u32 number){return entry.slot<number;});
+}
+const Entry* Body::find(const State& state,const Slot& slot) const {
+    const u32 number=numberOf(slot);if(number==kNoValue)return nullptr;
+    const auto found=placeOf(state,number);return found!=state.slots.end()&&found->slot==number?&*found:nullptr;
+}
+// Definitions on both ways to a join, or kNoValue when there are too many.
+u32 Body::joined(u32 a,u32 b) {
+    if(a>b)std::swap(a,b);
+    const auto [known,added]=unions_.try_emplace({a,b},kNoValue);if(!added)return known->second;
+    const Definitions one{a},other{b};const auto& first=a<kSet?one:sets_[a-kSet];const auto& second=b<kSet?other:sets_[b-kSet];
+    Definitions merged;merged.reserve(first.size()+second.size());
+    std::set_union(first.begin(),first.end(),second.begin(),second.end(),std::back_inserter(merged));
+    if(merged.size()>kMaxDefinitions)return kNoValue;
+    const auto [number,fresh]=setNumbers_.try_emplace(merged,kSet+static_cast<u32>(sets_.size()));
+    if(fresh)sets_.push_back(std::move(merged));
+    return known->second=number->second;
+}
 void Body::kill(State* state,const Write& write,u32* killed) const {
-    for(auto it=state->slots.begin();it!=state->slots.end();) {
-        const auto& slot=it->first;
-        bool erase=memoryMayAlias(slot.address,slot.width,write.address,write.width);
-        if(erase) {
-            const bool related=write.width&&slot.address.exact()&&slot.address.kind==write.address.kind&&slot.address.base==write.address.base;
+    auto kept=state->slots.begin();
+    for(auto& entry:state->slots) {
+        const auto& slot=slots_[entry.slot];
+        if(memoryMayAlias(slot.address,slot.width,write.address,write.width)) {
+            const bool related=write.width&&slot.address.kind==write.address.kind&&slot.address.base==write.address.base;
             // No object of the program lies where registers are put aside.
-            const bool spared=aside(slot)?!related||write.width>=openWidth(c.width):!related&&!conflict(slot,it->second.mask,write,state->exposed);
-            if(spared){erase=false;it->second.assumed=true;}
-        } else if(write.assumed)it->second.assumed=true;
-        if(!erase){++it;continue;}
-        it=state->slots.erase(it);if(killed)++*killed;
+            const bool spared=aside_[entry.slot]?!related||write.width>=openWidth(c.width):!related&&!conflict(slot,entry.mask,write,state->exposed);
+            if(!spared){if(killed)++*killed;continue;}
+            entry.assumed=true;
+        } else entry.assumed|=write.assumed;
+        *kept++=entry;
     }
+    state->slots.erase(kept,state->slots.end());
 }
 void Body::applyCall(State* state,const Applied& effect) const {
     if(effect.everything){state->slots.clear();state->exposed=kAnything;return;}
@@ -1246,102 +1344,114 @@ void Body::applyCall(State* state,const Applied& effect) const {
     if(effect.leaks)state->exposed|=innerClosure(effect.visible);
     if(effect.copies&&((effect.copyTo&kForeign)||(effect.copyTo&state->exposed&kPrivate)))state->exposed|=closure(inside(effect.copyFrom));
     for(const auto& write:effect.writes)kill(state,write,nullptr);
-    for(auto it=state->slots.begin();it!=state->slots.end();) {
-        const auto& slot=it->first.address;const Mask mask=it->second.mask;
-        bool erase=slot.kind==MemoryBaseKind::kEntryStack&&(!effect.floorKnown||slot.offset<effect.floor);
-        if(effect.errnoWrite&&!aside(it->first)&&mayBeErrno(slot,it->first.width,mask))erase=true;
+    auto kept=state->slots.begin();
+    for(auto& entry:state->slots) {
+        const auto& slot=slots_[entry.slot];const bool aside=aside_[entry.slot]!=0,stack=slot.address.kind==MemoryBaseKind::kEntryStack;
+        if(stack&&(!effect.floorKnown||slot.address.offset<effect.floor))continue;
+        if(effect.errnoWrite&&!aside&&mayBeErrno(slot.address,slot.width,entry.mask))continue;
         if(effect.foreign) {
-            const Mask objects=spread(mask,state->exposed);
-            if(!aside(it->first)&&((objects&kForeign)||(objects&(state->exposed|inner|kErrno)&kPrivate)))erase=true;else it->second.assumed=true;
+            const Mask objects=spread(entry.mask,state->exposed);
+            if(!aside&&((objects&kForeign)||(objects&(state->exposed|inner|kErrno)&kPrivate)))continue;
+            entry.assumed=true;
         }
-        if(effect.assumed||(effect.framed&&slot.kind!=MemoryBaseKind::kEntryStack))it->second.assumed=true;
-        if(erase)it=state->slots.erase(it);else ++it;
+        entry.assumed|=effect.assumed||(effect.framed&&!stack);
+        *kept++=entry;
     }
+    state->slots.erase(kept,state->slots.end());
 }
-State Body::incoming(u32 block,const std::vector<u8>& processed) const {
-    State state;bool first=true;
-    if(block==0){state=initial_;first=false;}
+void Body::incoming(u32 block,const std::vector<u8>& processed,State* state) {
+    bool first=true;state->slots.clear();state->exposed=0;
+    if(block==0){*state=initial_;first=false;}
     for(auto from:predecessors_[block]) {
         if(!processed[from])continue;
         const auto& other=outgoing_[from];
-        if(first){state=other;first=false;continue;}
-        state.exposed|=other.exposed;
-        for(auto it=state.slots.begin();it!=state.slots.end();) {
-            const auto found=other.slots.find(it->first);
-            if(found==other.slots.end()){it=state.slots.erase(it);continue;}
-            if(!(it->second==found->second)) {
-                Definitions merged;merged.reserve(it->second.definitions.size()+found->second.definitions.size());
-                std::set_union(it->second.definitions.begin(),it->second.definitions.end(),found->second.definitions.begin(),found->second.definitions.end(),std::back_inserter(merged));
-                if(merged.size()>kMaxDefinitions){it=state.slots.erase(it);continue;}
-                it->second.definitions=std::move(merged);it->second.mask|=found->second.mask;it->second.assumed|=found->second.assumed;
-            }
-            ++it;
+        if(first){*state=other;first=false;continue;}
+        state->exposed|=other.exposed;
+        auto kept=state->slots.begin();auto there=other.slots.begin();
+        for(auto& entry:state->slots) {
+            while(there!=other.slots.end()&&there->slot<entry.slot)++there;
+            if(there==other.slots.end())break;
+            if(there->slot!=entry.slot)continue;
+            if(entry.definitions!=there->definitions&&(entry.definitions=joined(entry.definitions,there->definitions))==kNoValue)continue;
+            entry.mask|=there->mask;entry.assumed|=there->assumed;*kept++=entry;
         }
+        state->slots.erase(kept,state->slots.end());
     }
-    return state;
 }
-void Body::transfer(u32 block,State* state,bool record,size_t* work) {
+// Leaves in `facts` and in the calls what the block sees. The last time it does so for good.
+void Body::transfer(u32 block,State* state,size_t* work) {
     const auto expose=[&](Mask objects,Mask pointers) {
         const Mask reach=spread(objects,state->exposed);
         if((reach&kForeign)||(reach&state->exposed&kPrivate))state->exposed|=closure(pointers);
     };
     // Another thread may have written whatever it can reach before the ordering point.
     const auto synchronize=[&] {
-        for(auto it=state->slots.begin();it!=state->slots.end();) {
-            const Mask objects=spread(it->second.mask,state->exposed);
-            if(!aside(it->first)&&((objects&kForeign)||(objects&state->exposed&kPrivate)))it=state->slots.erase(it);else{it->second.assumed=true;++it;}
+        auto kept=state->slots.begin();
+        for(auto& entry:state->slots) {
+            const Mask objects=spread(entry.mask,state->exposed);
+            if(!aside_[entry.slot]&&((objects&kForeign)||(objects&state->exposed&kPrivate)))continue;
+            entry.assumed=true;*kept++=entry;
         }
+        state->slots.erase(kept,state->slots.end());
     };
-    const auto& cfg=f.blocks[block];
-    for(u32 i=cfg.firstInsn;i<cfg.firstInsn+cfg.insnCount;++i) {
-        const auto& insn=f.insns[i];if(insn.dead)continue;++*work;
-        const u32 to=insn.use[0];
-        if(writeMemory(insn.op)) {
-            if(to>=values_||insn.use[1]>=values_)continue;
+    *work+=alive_[block];
+    for(u32 step=firstStep_[block];step<firstStep_[block+1];++step) {
+        const u32 i=steps_[step].first;const auto& insn=f.insns[i];const u32 to=insn.use[0];
+        switch(steps_[step].second) {
+        case Step::kStore: {
             *work+=state->slots.size()/4;
             const u8 width=f.values[insn.use[1]].storage.size;
             const Write write{address[to],width,target(to),assumedAddress[to]!=0};
             u32 killed=0;kill(state,write,&killed);
-            if(write.address.exact())state->slots[{write.address,width}]={{i},write.mask,write.assumed};
+            if(const u32 slot=slotOf_[i];slot!=kNoValue) {
+                const auto at=state->slots.begin()+(placeOf(*state,slot)-state->slots.cbegin());const Entry entry{slot,i,write.mask,write.assumed};
+                if(at!=state->slots.end()&&at->slot==slot)*at=entry;else state->slots.insert(at,entry);
+            }
             if(write.address.kind!=MemoryBaseKind::kEntryStack||!handedSlots_.count({write.address.offset,width}))expose(write.mask,carries_[insn.use[1]]);
-            if(record)facts[i].killed=killed;
-        } else if(readMemory(insn.op)) {
-            if(!record||to>=values_||insn.dest>=values_||!address[to].exact())continue;
-            const auto found=state->slots.find({address[to],f.values[insn.dest].storage.size});
-            if(found==state->slots.end())continue;
-            facts[i].reached=true;facts[i].definitions=found->second.definitions;facts[i].assumed=found->second.assumed||assumedAddress[to];
-        } else if(isAtomicMemory(insn.op)) {
+            facts[i].killed=killed;
+            if(state->slots.size()>kMaxSlots)state->slots.clear();
+            break;
+        }
+        case Step::kLoad: {
+            const Entry* found=address[to].exact()?find(*state,{address[to],f.values[insn.dest].storage.size}):nullptr;
+            auto& fact=facts[i];fact.reached=found!=nullptr;fact.definitions.clear();fact.assumed=found&&(found->assumed||assumedAddress[to]);
+            if(found)fact.definitions=definitionsOf(*found);
+            break;
+        }
+        case Step::kAtomic:
             synchronize();
-            if(to>=values_||insn.op==MintOp::kAtomicLoad)continue;
-            const u32 value=insn.use[1];
-            kill(state,{address[to],value<values_?f.values[value].storage.size:u64{0},target(to),assumedAddress[to]!=0},nullptr);
+            if(to>=values_||insn.op==MintOp::kAtomicLoad)break;
+            kill(state,{address[to],insn.use[1]<values_?f.values[insn.use[1]].storage.size:u64{0},target(to),assumedAddress[to]!=0},nullptr);
             for(unsigned n=1;n<3;++n)if(insn.use[n]<values_)expose(target(to),carries_[insn.use[n]]);
-        } else if(insn.op==MintOp::kMemoryFence)synchronize();
-        else if(insn.op==MintOp::kIntrinsic){state->slots.clear();state->exposed=kAnything;}
-        else if(callByInstruction[i]!=kNoValue) {
+            break;
+        case Step::kFence:synchronize();break;
+        case Step::kIntrinsic:state->slots.clear();state->exposed=kAnything;break;
+        case Step::kCall: {
             const auto index=callByInstruction[i];auto& site=calls[index];
-            if(record)site.handed=handedWords(*state,address[site.registers[spIndex_]]);
-            if(record&&c.stackArguments) {
-                const auto& sp=address[site.registers[spIndex_]];traced_[index].assign(c.stackArguments,{});
+            const auto& sp=address[site.registers[spIndex_]];site.handed=handedWords(*state,sp);
+            if(c.stackArguments) {
+                traced_[index].assign(c.stackArguments,{});
                 if(sp.kind==MemoryBaseKind::kEntryStack)for(unsigned n=0;n<c.stackArguments;++n) {
                     auto slot=sp;slot.offset+=4*static_cast<i64>(n);
-                    const auto found=state->slots.find({slot,4});if(found==state->slots.end())continue;
-                    auto& traced=traced_[index][n];traced.known=true;traced.assumed=found->second.assumed;traced.values=definedValues(found->second.definitions);
+                    const auto* found=find(*state,{slot,4});if(!found)continue;
+                    auto& traced=traced_[index][n];traced.known=true;traced.assumed=found->assumed;traced.values=definedValues(definitionsOf(*found));
                 }
             }
             *work+=state->slots.size()*(1+applied_[index].writes.size())/4;
             applyCall(state,applied_[index]);
+            break;
         }
-        if(state->slots.size()>kMaxSlots)state->slots.clear();
+        }
     }
 }
 std::vector<MemoryHandedWord> Body::handedWords(const State& state,const MemoryAddress& sp) const {
-    std::vector<MemoryHandedWord> words;if(!sp.exact())return words;
-    for(auto it=state.slots.lower_bound({sp,0});it!=state.slots.end();++it) {
-        MemoryAddress base=it->first.address;const i64 offset=base.offset-sp.offset;base.offset=sp.offset;
+    std::vector<MemoryHandedWord> words;if(!sp.exact()||state.slots.empty())return words;
+    const u32 first=static_cast<u32>(std::lower_bound(slots_.begin(),slots_.end(),Slot{sp,0})-slots_.begin());
+    for(auto it=placeOf(state,first);it!=state.slots.end();++it) {
+        const auto& slot=slots_[it->slot];MemoryAddress base=slot.address;const i64 offset=base.offset-sp.offset;base.offset=sp.offset;
         if(!same(base,sp)||offset>=kHandedBytes)break;
-        const auto values=definedValues(it->second.definitions);
-        if(!values.empty()&&std::all_of(values.begin(),values.end(),[&](u32 value){return value<values_;}))words.push_back({offset,it->first.width,values});
+        const auto values=definedValues(definitionsOf(*it));
+        if(!values.empty()&&std::all_of(values.begin(),values.end(),[&](u32 value){return value<values_;}))words.push_back({offset,slot.width,values});
     }
     return words;
 }
@@ -1354,29 +1464,42 @@ std::vector<u32> Body::definedValues(const Definitions& definitions) const {
 bool Body::solveStates(size_t* work,size_t limit) {
     const size_t count=f.blocks.size();
     outgoing_.assign(count,{});facts.assign(f.insns.size(),{});initial_={};markers_.clear();traced_.assign(calls.size(),{});
+    std::set<Slot> marked;
     const auto mark=[&](const MemoryAddress& at,u8 width) {
-        if(at.kind!=MemoryBaseKind::kEntryStack||at.offset<incomingStart()||markers_.size()>=256||initial_.slots.count({at,width}))return;
+        if(at.kind!=MemoryBaseKind::kEntryStack||at.offset<incomingStart()||markers_.size()>=256||!marked.insert({at,width}).second)return;
         const auto key=std::make_pair(at.offset,width);auto found=slotNodes_.find(key);
         if(found==slotNodes_.end()){const u32 id=node(Node::Kind::kSlot);slotOffset_[id]=at.offset;found=slotNodes_.emplace(key,id).first;}
-        initial_.slots[{at,width}]={{static_cast<u32>(f.insns.size()+markers_.size())},frameMask(),false};
         markers_.push_back({{at,width},found->second});
     };
-    for(const auto& insn:f.insns)if(!insn.dead&&readMemory(insn.op)&&insn.use[0]<values_&&insn.dest<values_)mark(address[insn.use[0]],f.values[insn.dest].storage.size);
+    for(const u32 i:loads_)if(const auto& insn=f.insns[i];insn.use[0]<values_&&insn.dest<values_)mark(address[insn.use[0]],f.values[insn.dest].storage.size);
     // A jump to another function leaves the arguments on the stack where they are.
     for(const auto& site:calls)if(auto at=address[site.registers[spIndex_]];c.stackArguments&&at.offset>=incomingStart())for(unsigned n=0;n<c.stackArguments;++n,at.offset+=4)mark(at,4);
-    std::vector<u8> processed(count,0);std::set<u32> queue{0};size_t entries=0;
+    slots_.assign(marked.begin(),marked.end());slotOf_.assign(f.insns.size(),kNoValue);
+    const auto written=[&](u32 i){const auto& insn=f.insns[i];return Slot{address[insn.use[0]],f.values[insn.use[1]].storage.size};};
+    const auto names=[&](const auto& step){return step.second==Step::kStore&&address[f.insns[step.first].use[0]].exact();};
+    for(const auto& step:steps_)if(names(step))slots_.push_back(written(step.first));
+    std::sort(slots_.begin(),slots_.end());
+    slots_.erase(std::unique(slots_.begin(),slots_.end(),[](const Slot& a,const Slot& b){return !(a<b)&&!(b<a);}),slots_.end());
+    for(const auto& step:steps_)if(names(step))slotOf_[step.first]=numberOf(written(step.first));
+    aside_.clear();for(const auto& slot:slots_)aside_.push_back(slot.address.kind==MemoryBaseKind::kEntryStack&&saves_.count({slot.address.offset,slot.width}));
+    sets_.clear();setNumbers_.clear();unions_.clear();
+    for(u32 n=0;n<markers_.size();++n)initial_.slots.push_back({numberOf(markers_[n].first),static_cast<u32>(f.insns.size())+n,frameMask(),false});
+    std::sort(initial_.slots.begin(),initial_.slots.end(),[](const Entry& a,const Entry& b){return a.slot<b.slot;});
+    std::vector<u8> processed(count,0);std::vector<size_t> last(count,0);size_t entries=0;State state;
+    std::set<u32> queue{0};
     while(!queue.empty()) {
         const u32 block=dominance_.rpo[*queue.begin()];queue.erase(queue.begin());
-        State state=incoming(block,processed);*work+=state.slots.size();
-        transfer(block,&state,false,work);
+        incoming(block,processed,&state);*work+=state.slots.size();
+        const size_t start=*work;transfer(block,&state,work);last[block]=*work-start;
         if(*work>limit)return false;
         if(processed[block]&&state==outgoing_[block])continue;
         entries+=state.slots.size();entries-=outgoing_[block].slots.size();if(entries>1000000)return false;
-        processed[block]=1;outgoing_[block]=std::move(state);
+        processed[block]=1;std::swap(outgoing_[block],state);
         for(auto next:f.blocks[block].successors)queue.insert(dominance_.rpoIndex[next]);
         for(const auto& edge:f.blocks[block].exceptionSuccessors)queue.insert(dominance_.rpoIndex[edge.target]);
     }
-    for(const u32 block:dominance_.rpo){State state=incoming(block,processed);transfer(block,&state,true,work);}
+    // The last time in a block was with everything that reaches it. It counts twice.
+    *work=std::accumulate(last.begin(),last.end(),*work);
     outgoing_.clear();
     return true;
 }
@@ -1384,11 +1507,11 @@ bool Body::solveStates(size_t* work,size_t limit) {
 // address of the value stored, an x86-32 argument the address of the value pushed.
 bool Body::refine() {
     bool changed=false;
-    for(u32 i=0;i<facts.size();++i) {
+    for(const u32 i:loads_) {
         if(!facts[i].reached)continue;
-        Origin origin;origin.sources=definedValues(facts[i].definitions);origin.assumed=facts[i].assumed;
-        auto& known=origins_[f.insns[i].dest];
-        if(!(known==origin)){known=std::move(origin);changed=true;}
+        Origin next;next.sources=definedValues(facts[i].definitions);next.assumed=facts[i].assumed;
+        const u32 id=f.insns[i].dest;const auto* known=origin(id);
+        if(!((known?*known:Origin{})==next)){setOrigin(id,std::move(next));changed=true;}else if(!known)setOrigin(id,std::move(next));
     }
     for(size_t n=0;n<calls.size();++n)for(size_t position=0;position<traced_[n].size();++position) {
         auto& stack=calls[n].stack;if(stack.empty())stack.resize(traced_[n].size());
@@ -1413,11 +1536,11 @@ void Body::bindResults() {
         if(s.resultArgument>=c.stackArguments)origin.sources={site.registers[s.resultArgument-c.stackArguments]};
         else if(s.resultArgument<site.stack.size()&&site.stack[s.resultArgument].known){origin.sources=site.stack[s.resultArgument].values;origin.assumed|=site.stack[s.resultArgument].assumed;}
         else continue;
-        origins_[site.result]=std::move(origin);
+        setOrigin(site.result,std::move(origin));
     }
 }
 bool Body::evaluate(unsigned rounds,size_t* work,size_t limit) {
-    origins_.clear();representative_.clear();for(auto& site:calls)site.stack.clear();
+    origins_.clear();originOf_.assign(values_,nullptr);representative_.clear();for(auto& site:calls)site.stack.clear();
     for(unsigned round=0;;++round) {
         bindResults();
         do {if(!solveAddresses(work,limit))return false;} while(realign());
@@ -1440,7 +1563,7 @@ template<typename Test> bool Body::anyTrace(u32 id,const Varnode& storage,std::s
         if(n.kind==Node::Kind::kMerge)return any(n.arguments);
         return test(n.kind==Node::Kind::kRegister&&tracked_[n.index]==storage?Trace::kEntry:n.kind==Node::Kind::kOpaque?Trace::kUnclear:Trace::kOther);
     }
-    const auto origin=origins_.find(id);if(origin!=origins_.end())return any(origin->second.sources);
+    if(const auto* own=origin(id))return any(own->sources);
     const auto& value=f.values[id];
     if(value.def==SsaDef::kEntry)return test(value.storage==storage?Trace::kEntry:Trace::kOther);
     if(value.def==SsaDef::kPhi&&value.defIndex<f.phis.size())return any(f.phis[value.defIndex].args);
@@ -1729,17 +1852,85 @@ bool Body::locate(size_t* work,size_t limit) {
     return true;
 }
 
+// Also what the comparison of approximants leaves out, because it never changes on the way.
+bool identical(const Summary& a,const Summary& b) {
+    return a==b&&a.copiesFrom==b.copiesFrom&&a.copiesTo==b.copiesTo&&a.sizeArgument==b.sizeArgument&&a.countArgument==b.countArgument&&
+        a.borrowed==b.borrowed&&a.contract==b.contract;
+}
+// Summaries have numbers, equal ones of a function the same. These are for a callee that is not looked into.
+constexpr u64 kFirstNumber=256;
+u64 numberFor(MemorySummaryReason reason){return 1+static_cast<u64>(reason);}
+// What a group of callees that call each other does, or a callee by itself.
+struct Solution {
+    struct Member {Summary summary;u64 number=0;std::shared_ptr<const MemoryAnalysis> memory;}; // No memory: a callee contradicts the convention.
+    std::vector<u64> inputs; // The bodies, and what each callee outside of the group does.
+    std::vector<Member> members;
+    size_t work=0,values=0;u64 used=0;
+};
+struct Record {
+    std::weak_ptr<const SsaFunction> function;u64 number=0;
+    // What the body says by itself. Without `prepared` nobody has seen all of it yet.
+    bool bounded=false,valid=false,prepared=false,built=false;
+    u64 fingerprint=0;size_t work=0;
+    struct Site {Address target=kNoAddress;std::shared_ptr<const MemoryContract> contract;};
+    std::vector<Site> sites;    // By call.
+    std::vector<Address> edges; // Callees without a contract.
+    std::vector<Solution> solutions;             // With this body as the first of its group.
+    std::vector<std::pair<Summary,u64>> numbers; // Of the summaries it had.
+};
+} // namespace
+
+struct CalleeCache::Effects {
+    std::map<const SsaFunction*,Record> functions;
+    u64 number=kFirstNumber,run=0,solved=0,reused=0;
+    size_t values=0; // In all kept analyses.
+    void drop(Solution& solution){values-=solution.values;}
+    // Never in the middle of a question.
+    void trim();
+};
+CalleeCache::Statistics CalleeCache::effectStatistics() const {
+    Statistics result;if(!effects)return result;
+    result.functions=effects->functions.size();result.values=effects->values;result.solved=effects->solved;result.reused=effects->reused;
+    for(const auto& item:effects->functions)result.results+=item.second.solutions.size();
+    return result;
+}
+void CalleeCache::Effects::trim() {
+    ++run;
+    for(auto it=functions.begin();it!=functions.end();) {
+        if(!it->second.function.expired()){++it;continue;}
+        for(auto& solution:it->second.solutions)drop(solution);
+        it=functions.erase(it);
+    }
+    if(values<=kKeptValues)return;
+    // The longest unused go first.
+    std::vector<u64> used;for(const auto& item:functions)for(const auto& solution:item.second.solutions)used.push_back(solution.used);
+    std::sort(used.begin(),used.end());
+    for(size_t n=0;n<used.size()&&values>kKeptValues/4*3;) {
+        const u64 oldest=used[n];while(n<used.size()&&used[n]==oldest)++n;
+        for(auto& item:functions) {
+            auto& solutions=item.second.solutions;
+            const auto old=std::stable_partition(solutions.begin(),solutions.end(),[&](const Solution& solution){return solution.used!=oldest;});
+            for(auto it=old;it!=solutions.end();++it)drop(*it);
+            solutions.erase(old,solutions.end());
+        }
+    }
+}
+
+namespace {
 class Engine {
 public:
-    Engine(const SsaFunction& root,const MemoryAnalysisOptions& options):root_(root),options_(options){}
+    Engine(const SsaFunction& root,const MemoryAnalysisOptions& options)
+        :root_(root),options_(options),kept_(options.cache&&options.cache->effects?options.cache->effects:std::make_shared<CalleeCache::Effects>()),known_(*kept_)
+        {if(options.cache)options.cache->effects=kept_;}
     Status run(MemoryAnalysis* out);
 private:
     struct Callee {
-        std::shared_ptr<const SsaFunction> function;std::unique_ptr<Body> body;
-        std::vector<Address> edges;Summary summary;bool solved=true;
-        u64 fingerprint=0;
+        std::shared_ptr<const SsaFunction> function;Record* record=nullptr;
+        std::unique_ptr<Body> body; // Only when the callee has to be solved.
+        Summary summary;u64 number=0;bool solved=true;
     };
     const SsaFunction& root_;const MemoryAnalysisOptions& options_;
+    const std::shared_ptr<CalleeCache::Effects> kept_;CalleeCache::Effects& known_;
     Convention convention_;
     std::map<Address,Callee> callees_;
     std::map<const MemoryContract*,Summary> contracts_;
@@ -1778,23 +1969,56 @@ private:
         while(!queue.empty()) {
             const auto [target,depth]=queue.front();queue.pop_front();
             if(callees_.count(target))continue;
-            auto& callee=callees_[target];callee.summary=missing_;
+            auto& callee=callees_[target];close(callee,MemorySummaryReason::kNoBody);
             if(!options_.functions)continue;
-            if(bodies>=kMaxBodies||depth>kMaxDepth||work_>kBodyWork){callee.summary=open(MemorySummaryReason::kBudget);continue;}
+            if(bodies>=kMaxBodies||depth>kMaxDepth||work_>kBodyWork){close(callee,MemorySummaryReason::kBudget);continue;}
             std::shared_ptr<const SsaFunction> body;
             try{body=options_.functions(target);}catch(...){}
             if(!body||body->entry!=target||!related(body->arch,root_.arch)||body->byteOrder!=root_.byteOrder||body->windowsAbi!=root_.windowsAbi||body->blocks.empty())continue;
-            if(!boundedGraph(*body)||body->values.size()>32768||body->phis.size()>32768||body->insns.size()>8192||body->blocks.size()>512||
-                body->values.size()>250000-values_||body->insns.size()>250000-instructions_){callee.summary=open(MemorySummaryReason::kBudget);continue;}
-            if(!body->verify().empty())continue;
+            auto& record=recordOf(body);
+            if(!record.bounded||body->values.size()>250000-values_||body->insns.size()>250000-instructions_){close(callee,MemorySummaryReason::kBudget);continue;}
+            if(!record.valid)continue;
             ++bodies;values_+=body->values.size();instructions_+=body->insns.size();
-            callee.fingerprint=fingerprint(*body);dependencies_.push_back({body,callee.fingerprint});
-            callee.function=body;callee.body=std::make_unique<Body>(*body,convention_,options_);
-            if(!callee.body->build(&work_)){callee.body.reset();callee.summary=open(MemorySummaryReason::kUnmodeledEffect);continue;}
-            if(!callee.body->locate(&work_,kBodyWork)){callee.body.reset();callee.summary=open(MemorySummaryReason::kBudget);continue;}
-            callee.edges=resolve(callee.body.get());callee.solved=false;
-            for(auto next:callee.edges)queue.push_back({next,depth+1});
+            dependencies_.push_back({body,record.fingerprint});
+            callee.function=body;callee.record=&record;
+            if(!prepare(callee)){callee.body.reset();continue;}
+            callee.solved=false;
+            for(auto next:record.edges)queue.push_back({next,depth+1});
         }
+    }
+    void close(Callee& callee,MemorySummaryReason reason){callee.summary=reason==MemorySummaryReason::kNoBody?missing_:open(reason);callee.number=numberFor(reason);}
+    Record& recordOf(const std::shared_ptr<const SsaFunction>& body) {
+        auto& record=known_.functions[body.get()];
+        // Another function can lie where a forgotten one was.
+        if(record.number&&!record.function.owner_before(body)&&!body.owner_before(record.function))return record;
+        for(auto& solution:record.solutions)known_.drop(solution);
+        record={};record.function=body;record.number=++known_.number;
+        record.bounded=boundedGraph(*body)&&body->values.size()<=32768&&body->phis.size()<=32768&&body->insns.size()<=8192&&body->blocks.size()<=512;
+        record.valid=record.bounded&&body->verify().empty();
+        if(record.valid)record.fingerprint=fingerprint(*body);
+        return record;
+    }
+    // What the body says by itself, and the work for that. False when it is not to be looked into.
+    bool prepare(Callee& callee) {
+        auto& record=*callee.record;
+        if(!record.prepared) {
+            const size_t start=work_;callee.body=std::make_unique<Body>(*callee.function,convention_,options_);
+            const bool built=callee.body->build(&work_);
+            if(built&&!callee.body->locate(&work_,kBodyWork)){close(callee,MemorySummaryReason::kBudget);return false;}
+            record.prepared=true;record.built=built;record.work=work_-start;
+            if(built)record.edges=resolve(callee.body.get());
+            for(const auto& site:callee.body->calls)record.sites.push_back({site.target,site.contract});
+        } else work_+=record.work;
+        if(!record.built){close(callee,MemorySummaryReason::kUnmodeledEffect);return false;}
+        // Then the body reaches the bound before it knows its callees.
+        if(work_>kBodyWork){close(callee,MemorySummaryReason::kBudget);return false;}
+        return true;
+    }
+    void rebuild(Callee& callee) {
+        if(callee.body)return;
+        callee.body=std::make_unique<Body>(*callee.function,convention_,options_);
+        size_t work=0;callee.body->build(&work);callee.body->locate(&work,~size_t{0}); // Has been counted.
+        for(size_t n=0;n<callee.body->calls.size();++n)callee.body->calls[n].contract=callee.record->sites[n].contract;
     }
     const Summary* effectFor(const CallSite& site) {
         if(site.contract) {
@@ -1805,12 +2029,57 @@ private:
         const auto found=callees_.find(site.target);return found==callees_.end()?&missing_:&found->second.summary;
     }
     void attach(Body* body){for(auto& site:body->calls)site.effect=effectFor(site);}
+    // Everything that decides what the group does. Contracts and calls through pointers belong to the bodies.
+    std::vector<u64> inputs(const std::vector<Address>& component) const {
+        std::vector<u64> result;
+        for(auto target:component) {
+            // Those of the group itself have no number of their own yet.
+            const auto& record=*callees_.at(target).record;result.push_back(record.number);
+            for(const auto& site:record.sites)if(!site.contract&&site.target!=kNoAddress)result.push_back(callees_.at(site.target).number);
+        }
+        return result;
+    }
+    bool reuse(const std::vector<Address>& component,const std::vector<u64>& inputs) {
+        auto& solutions=callees_.at(component[0]).record->solutions;
+        const auto known=std::find_if(solutions.begin(),solutions.end(),[&](const Solution& item){return item.inputs==inputs;});
+        if(known==solutions.end()||work_+known->work>kBodyWork)return false; // The bound decides how far it gets.
+        work_+=known->work;known->used=known_.run;++known_.reused;
+        for(size_t n=0;n<component.size();++n) {
+            auto& callee=callees_.at(component[n]);const auto& member=known->members[n];
+            callee.summary=member.summary;callee.number=member.number;callee.solved=true;callee.body.reset();
+            if(options_.bodies&&member.memory)(*options_.bodies)[component[n]]={callee.function,member.memory};
+        }
+        return true;
+    }
+    void keep(const std::vector<Address>& component,std::vector<u64> inputs,size_t work,const std::map<Address,std::shared_ptr<const MemoryAnalysis>>& published) {
+        // Next to the bound it is worked out again, although it is known.
+        for(auto& known:callees_.at(component[0]).record->solutions)if(known.inputs==inputs){known.used=known_.run;return;}
+        Solution solution;solution.inputs=std::move(inputs);solution.work=work;solution.used=known_.run;
+        for(auto target:component) {
+            const auto& callee=callees_.at(target);const auto memory=published.find(target);
+            solution.members.push_back({callee.summary,callee.number,memory==published.end()?nullptr:memory->second});
+            if(memory!=published.end())solution.values+=memory->second->values.size();
+        }
+        auto& solutions=callees_.at(component[0]).record->solutions;
+        if(solutions.size()>=kKeptSolutions) {
+            const auto old=std::min_element(solutions.begin(),solutions.end(),[](const Solution& a,const Solution& b){return a.used<b.used;});
+            known_.drop(*old);solutions.erase(old);
+        }
+        known_.values+=solution.values;solutions.push_back(std::move(solution));
+    }
     void solve(std::vector<Address> component) {
+        const auto whole=component;const auto inputs=options_.cache?this->inputs(whole):std::vector<u64>{};
+        if(options_.cache&&reuse(whole,inputs))return;
+        const size_t start=work_;++known_.solved;
+        for(auto target:whole)rebuild(callees_.at(target));
         bool recursive=component.size()>1;
-        for(auto target:component){const auto& edges=callees_.at(target).edges;recursive|=std::find(edges.begin(),edges.end(),target)!=edges.end();}
+        for(auto target:component){const auto& edges=callees_.at(target).record->edges;recursive|=std::find(edges.begin(),edges.end(),target)!=edges.end();}
         MemorySummaryReason failure=MemorySummaryReason::kNotConverged;bool done=false;
+        std::map<Address,std::shared_ptr<const MemoryAnalysis>> published;
         const auto finish=[&](Address target){auto& callee=callees_.at(target);callee.solved=true;callee.body.reset();return &callee.summary;};
-        const auto complete=[&]{if(options_.bodies)for(auto target:component)hand(target);};
+        const auto complete=[&]{if(options_.bodies||options_.cache)for(auto target:component)if(auto memory=hand(target)){
+            if(options_.bodies)(*options_.bodies)[target]={callees_.at(target).function,memory};
+            published.emplace(target,std::move(memory));}};
         for(bool again=true;again;) {
             // Approximants start at "does nothing and never returns" and only grow. They
             // become a statement when a round over the whole component changes nothing.
@@ -1837,14 +2106,26 @@ private:
         for(auto target:component) {
             auto* summary=finish(target);
             // Nothing in the code bounds the frames of a recursion.
-            if(done)summary->assumed|=recursive&&summary->framed;else *summary=open(failure);
+            if(done)summary->assumed|=recursive&&summary->framed;else close(callees_.at(target),failure);
         }
+        if(!options_.cache)return;
+        for(auto target:whole)if(done||std::find(component.begin(),component.end(),target)==component.end())number(callees_.at(target));
+        // Without an end it is the same every time. Where a bound comes in the way depends on what was before.
+        if(done||failure==MemorySummaryReason::kNotConverged)keep(whole,inputs,work_-start,published);
+    }
+    void number(Callee& callee) {
+        auto& numbers=callee.record->numbers;
+        const auto known=std::find_if(numbers.begin(),numbers.end(),[&](const auto& item){return identical(item.first,callee.summary);});
+        if(known!=numbers.end()){callee.number=known->second;return;}
+        callee.number=++known_.number;
+        if(numbers.size()>=kKeptNumbers)numbers.erase(numbers.begin());
+        numbers.push_back({callee.summary,callee.number});
     }
     void solveAll() {
         std::map<Address,size_t> index,low;std::set<Address> active;std::vector<Address> stack;size_t next=0;
         std::function<void(Address)> visit=[&](Address target) {
             index[target]=low[target]=next++;stack.push_back(target);active.insert(target);
-            for(auto callee:callees_.at(target).edges) {
+            for(auto callee:callees_.at(target).record->edges) {
                 const auto found=callees_.find(callee);if(found==callees_.end()||found->second.solved)continue;
                 if(!index.count(callee)){visit(callee);low[target]=std::min(low[target],low[callee]);}
                 else if(active.count(callee))low[target]=std::min(low[target],index[callee]);
@@ -1856,18 +2137,20 @@ private:
         };
         for(const auto& item:callees_)if(!item.second.solved&&!index.count(item.first))visit(item.first);
     }
-    void hand(Address target);
+    std::shared_ptr<const MemoryAnalysis> hand(Address target) const;
     void publish(const Body& body,MemoryAnalysis* out) const;
 };
 // Register facts behind a callee that breaks the convention are not trustworthy.
-void Engine::hand(Address target) {
+std::shared_ptr<const MemoryAnalysis> Engine::hand(Address target) const {
     const auto& callee=callees_.at(target);const auto& calls=callee.body->calls;
-    if(std::any_of(calls.begin(),calls.end(),[&](const CallSite& site){return !site.tail&&callee.body->reachableBlock(site.block)&&contradicted(site);}))return;
-    auto& body=(*options_.bodies)[target];body.function=callee.function;publish(*callee.body,&body.memory);
-    body.memory.analyzedFunction=callee.function.get();body.memory.functionFingerprint=callee.fingerprint;
+    if(std::any_of(calls.begin(),calls.end(),[&](const CallSite& site){return !site.tail&&callee.body->reachableBlock(site.block)&&contradicted(site);}))return {};
+    auto memory=std::make_shared<MemoryAnalysis>();publish(*callee.body,memory.get());
+    memory->analyzedFunction=callee.function.get();memory->functionFingerprint=callee.record->fingerprint;
+    return memory;
 }
 Status Engine::run(MemoryAnalysis* out) {
     if(!conventionFor(root_,&convention_))return Status::error(ErrorCode::kUnsupported,"no calling convention model for this architecture");
+    known_.trim();
     missing_=open(MemorySummaryReason::kNoBody);indirect_=open(MemorySummaryReason::kUnmodeledEffect);
     Body body(root_,convention_,options_);size_t work=0;
     if(!body.build(&work))return Status::error(ErrorCode::kUnsupported,"control flow without a model of the registers");

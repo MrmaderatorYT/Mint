@@ -15,7 +15,7 @@ PACKAGE = "com.ccs.mint.prod006test"
 TEST_CLASS = "com.ccs.mint.ui.WorkspacePerformanceProbe#probe"
 RUNNER = PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner"
 ARCHITECTURES = {62: "x86_64", 183: "aarch64"}
-MODES = ("measure", "native", "cancel")
+MODES = ("measure", "native", "texts", "cancel")
 
 
 def fixture_info(path):
@@ -53,10 +53,12 @@ def read_result(text, mode, fixture):
             raise RuntimeError(f"Unexpected analysis modes: cold={cold}, warm={warm}")
     elif mode == "native" and result.get("native", {}).get("analysis_mode") != "full":
         raise RuntimeError("Standalone native probe did not run full analysis")
+    elif mode == "texts" and not result.get("texts", {}).get("decompile_ns"):
+        raise RuntimeError("Android performance probe returned no texts")
     return result
 
 
-def run_probe(adb, path, fixture, mode, entry, cancel_progress):
+def run_probe(adb, path, fixture, mode, entry, further, cancel_progress):
     name = "mint-perf-" + uuid.uuid4().hex
     workspace = f"cache/{name}"
 
@@ -80,6 +82,7 @@ def run_probe(adb, path, fixture, mode, entry, cancel_progress):
             "-e", "mint_perf_run", name,
             "-e", "mint_perf_mode", mode,
             "-e", "mint_perf_entry", format(entry, "x"),
+            "-e", "mint_perf_entries", ",".join(format(address, "x") for address in [entry, *further]),
             "-e", "mint_perf_cancel_progress", str(cancel_progress),
             RUNNER,
         )
@@ -99,6 +102,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--entry", type=lambda value: int(value, 16), help="Verified decompile entry, hexadecimal")
+    parser.add_argument("--further", type=lambda value: [int(address, 16) for address in value.split(",")], default=[],
+                        help="Entries that mode texts shows after --entry, hexadecimal, separated by commas")
     parser.add_argument("--build-label", required=True, help="Provenance label for the installed APK, such as the Git SHA")
     parser.add_argument("--mode", choices=MODES, action="append", help="Select modes; defaults to measure")
     parser.add_argument("--cancel-progress", type=int, default=11, help="Request cancel at this progress or later (default: 11)")
@@ -107,8 +112,8 @@ def main():
     parser.add_argument("--serial", help="Select one Android device by adb serial")
     args = parser.parse_args()
     modes = args.mode or ["measure"]
-    if "measure" in modes and (args.entry is None or not 0 <= args.entry < 1 << 64):
-        parser.error("measure requires --entry with a 64-bit hexadecimal address")
+    if {"measure", "texts"} & set(modes) and (args.entry is None or not 0 <= args.entry < 1 << 64):
+        parser.error("measure and texts require --entry with a 64-bit hexadecimal address")
     if args.repeat <= 0 or not 10 <= args.cancel_progress < 100:
         parser.error("--repeat must be positive and --cancel-progress must be between 10 and 99")
     adb = [args.adb, "-s", args.serial] if args.serial else [args.adb]
@@ -116,7 +121,7 @@ def main():
         fixture = fixture_info(args.fixture)
         for attempt in range(1, args.repeat + 1):
             for mode in modes:
-                result = run_probe(adb, args.fixture, fixture, mode, args.entry or 0, args.cancel_progress)
+                result = run_probe(adb, args.fixture, fixture, mode, args.entry or 0, args.further, args.cancel_progress)
                 result.update(fixture, build_label=args.build_label, attempt=attempt)
                 print(json.dumps(result, sort_keys=True), flush=True)
     except subprocess.CalledProcessError as error:

@@ -170,6 +170,10 @@
    "kind": "model",
    "proof": "compares the layouts recovered from compiled functions of eight targets at four levels with the declared structures"
   },
+  "callee_cache": {
+   "kind": "model",
+   "proof": "asks for the memory effects and layouts of random programs with and without kept answers, compares every field, and finds the amount of work at which a bound ends each question"
+  },
   "library_contracts": {
    "kind": "model",
    "proof": "the same function under the name, library and version a contract needs, and under wrong ones"
@@ -595,7 +599,8 @@
    "interprocedural_type_evidence",
    "layout_propagation_rules",
    "layout_propagation_oracle",
-   "compiled_layouts"
+   "compiled_layouts",
+   "callee_cache"
   ],
   "app/src/main/cpp/mint/ir/ir_simplify.cpp": [
    "optimization_soundness_c",
@@ -652,7 +657,8 @@
   "app/src/main/cpp/mint/ir/memory_effects.cpp": [
    "memory_trace",
    "memory_effect_oracle",
-   "memory_effect_rules"
+   "memory_effect_rules",
+   "callee_cache"
   ],
   "app/src/main/cpp/mint/ir/memory_model.cpp": [
    "memory_trace",

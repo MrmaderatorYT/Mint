@@ -684,6 +684,9 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         // The bytes can have told the mode of a function that only the unwind table names.
         if (old.origin == FunctionOrigin::kUnwind && image.calledArchitecture(ArmModes{}.pointerTo(image, old.entry)) != old.decodeArch)
             return fallback("the patched bytes tell another mode");
+        // A stub of a PE file has the name of the function that it leads to.
+        if (const std::string import = image.format() == ImageFormat::kPe64 ? image.importName(old.entry) : std::string{}; !import.empty() && import != old.name)
+            return fallback("a patched stub leads to another import");
         std::vector<Root> pending;
         prepared.descend(image, options, Root{old.entry, old.origin, old.name, old.decodeArch}, &pending);
         if (cancelled(options)) return Status::error(ErrorCode::kCancelled, "incremental analysis cancelled");

@@ -108,6 +108,9 @@ public:
     Status mergeLibrary(const std::string& text);
     Status resolve(const std::string& expression, DataTypeLayout* out) const;
     std::vector<DataTypeDefinition> definitions() const;
+    bool empty() const { return !compiled_ || definitions_.empty(); }
+    // The same object as long as every definition is the same.
+    std::shared_ptr<const void> content() const { return compiled_; }
     std::string declarationFor(const std::string& name) const;
     std::string renderDefinitions() const;
     // Self-contained GNU C11 header with explicit target layout assertions.

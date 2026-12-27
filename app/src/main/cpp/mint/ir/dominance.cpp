@@ -2,13 +2,15 @@
 
 #include <algorithm>
 
+#include "mint/ssa/ssa_function.h"
+
 namespace mint {
 namespace {
 
 /// Iterative postorder, so that a function with a few thousand blocks in a chain
 /// cannot overflow the stack. Obfuscated code reaches those shapes routinely, and a
 /// recursive walk here would turn a hostile input into a crash.
-std::vector<u32> postorder(const std::vector<std::vector<u32>>& graph) {
+std::vector<u32> postorder(const BlockLists& graph) {
     const size_t count = graph.size();
     std::vector<u32> order;
     if (count == 0) return order;
@@ -20,7 +22,7 @@ std::vector<u32> postorder(const std::vector<std::vector<u32>>& graph) {
 
     while (!stack.empty()) {
         auto& [block, next] = stack.back();
-        const std::vector<u32>& successors = graph[block];
+        const BlockLists::List successors = graph[block];
         if (next < successors.size()) {
             const u32 successor = successors[next++];
             if (successor < count && state[successor] == 0) {
@@ -36,35 +38,58 @@ std::vector<u32> postorder(const std::vector<std::vector<u32>>& graph) {
     return order;
 }
 
+Dominance dominanceOf(size_t count, const std::vector<u32>& from, const std::vector<u32>& to);
+
 }  // namespace
+
+BlockLists::BlockLists(size_t count, const std::vector<u32>& owners, const std::vector<u32>& items) : start_(count + 1, 0), items_(items.size()) {
+    for (u32 owner : owners) ++start_[owner + 1];
+    for (size_t block = 0; block < count; ++block) start_[block + 1] += start_[block];
+    std::vector<u32> next(start_.begin(), start_.end() - 1);
+    for (size_t n = 0; n < items.size(); ++n) items_[next[owners[n]]++] = items[n];
+}
 
 bool Dominance::dominates(u32 a, u32 b) const {
     return reachable(a) && reachable(b) && first[a] <= first[b] && first[b] < end[a];
 }
 
 Dominance computeDominance(const IrFunction& function) {
-    std::vector<std::vector<u32>> graph(function.blocks.size());
-    for (size_t i = 0; i < function.blocks.size(); ++i) {
-        graph[i] = function.blocks[i].successors;
-    }
-    return computeDominance(graph);
+    std::vector<u32> from, to;
+    for (u32 block = 0; block < function.blocks.size(); ++block)
+        for (u32 successor : function.blocks[block].successors) from.push_back(block), to.push_back(successor);
+    return dominanceOf(function.blocks.size(), from, to);
 }
 
-Dominance computeDominance(const std::vector<std::vector<u32>>& graph) {
+Dominance computeDominance(const SsaFunction& function) {
+    std::vector<u32> from, to;
+    for (u32 block = 0; block < function.blocks.size(); ++block) {
+        for (u32 successor : function.blocks[block].successors) from.push_back(block), to.push_back(successor);
+        for (const ExceptionCfgEdge& edge : function.blocks[block].exceptionSuccessors) from.push_back(block), to.push_back(edge.target);
+    }
+    return dominanceOf(function.blocks.size(), from, to);
+}
+
+Dominance computeDominance(const std::vector<std::vector<u32>>& successors) {
+    std::vector<u32> from, to;
+    for (u32 block = 0; block < successors.size(); ++block)
+        for (u32 successor : successors[block]) from.push_back(block), to.push_back(successor);
+    return dominanceOf(successors.size(), from, to);
+}
+
+namespace {
+/// The edges come in the order of their first block. One to a block that is not there counts for nothing.
+Dominance dominanceOf(size_t count, const std::vector<u32>& from, const std::vector<u32>& to) {
     Dominance result;
-    const size_t count = graph.size();
     result.rpoIndex.assign(count, Dominance::kUnreachable);
     result.idom.assign(count, Dominance::kUnreachable);
-    result.children.assign(count, {});
-    result.frontier.assign(count, {});
-    result.predecessors.assign(count, {});
     if (count == 0) return result;
 
-    for (u32 block = 0; block < count; ++block) {
-        for (u32 successor : graph[block]) {
-            if (successor < count) result.predecessors[successor].push_back(block);
-        }
-    }
+    std::vector<u32> owners, items;
+    owners.reserve(to.size());
+    items.reserve(to.size());
+    for (size_t n = 0; n < to.size(); ++n) if (to[n] < count) owners.push_back(to[n]), items.push_back(from[n]);
+    result.predecessors = BlockLists(count, owners, items);
+    const BlockLists graph(count, items, owners);
 
     result.rpo = postorder(graph);
     std::reverse(result.rpo.begin(), result.rpo.end());
@@ -109,11 +134,11 @@ Dominance computeDominance(const std::vector<std::vector<u32>>& graph) {
         }
     }
 
-    for (u32 block : result.rpo) {
-        if (block != entry && result.idom[block] != Dominance::kUnreachable) {
-            result.children[result.idom[block]].push_back(block);
-        }
-    }
+    owners.clear();
+    items.clear();
+    for (u32 block : result.rpo)
+        if (block != entry && result.idom[block] != Dominance::kUnreachable) owners.push_back(result.idom[block]), items.push_back(block);
+    result.children = BlockLists(count, owners, items);
     // A dominator comes earlier in reverse postorder. So the sizes of the subtrees can be summed up from the end.
     std::vector<u32> size(count, 1);
     for (size_t i = result.rpo.size(); i-- > 1;) size[result.idom[result.rpo[i]]] += size[result.rpo[i]];
@@ -132,23 +157,29 @@ Dominance computeDominance(const std::vector<std::vector<u32>>& graph) {
     // including, its own dominator: those are precisely the blocks that reach it
     // without dominating it, which is where a value defined in them stops being the
     // only definition that can arrive.
+    owners.clear();
+    items.clear();
+    std::vector<u32> latest(count, Dominance::kUnreachable);  // In the frontier of each block.
     for (u32 block : result.rpo) {
         if (result.predecessors[block].size() < 2) continue;
         for (u32 predecessor : result.predecessors[block]) {
             if (!result.reachable(predecessor)) continue;
             u32 runner = predecessor;
             while (runner != result.idom[block] && runner != Dominance::kUnreachable) {
-                std::vector<u32>& into = result.frontier[runner];
-                if (!into.empty() && into.back() == block) break;  // Another predecessor has come this way.
-                into.push_back(block);
+                if (latest[runner] == block) break;  // Another predecessor has come this way.
+                latest[runner] = block;
+                owners.push_back(runner);
+                items.push_back(block);
                 const u32 next = result.idom[runner];
                 if (next == runner) break;  // reached the entry
                 runner = next;
             }
         }
     }
+    result.frontier = BlockLists(count, owners, items);
 
     return result;
 }
+}  // namespace
 
 }  // namespace mint

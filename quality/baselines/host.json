@@ -149,28 +149,28 @@
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 28384111220,
-   "peak_bytes": 44843904
+   "instructions": 16733340894,
+   "peak_bytes": 68256768
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 31928403165,
-   "peak_bytes": 33883008
+   "instructions": 22407028514,
+   "peak_bytes": 47596416
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 33771935881,
-   "peak_bytes": 50267072
+   "instructions": 24554000554,
+   "peak_bytes": 58983424
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 41105384398,
-   "peak_bytes": 63243264
+   "instructions": 33264604258,
+   "peak_bytes": 68142144
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 24230522838,
-   "peak_bytes": 118703168
+   "instructions": 21137107218,
+   "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 29178821000,
-   "peak_bytes": 118473856
+   "instructions": 26710903991,
+   "peak_bytes": 118441024
   }
  },
  "changes": [
@@ -289,6 +289,16 @@
     "coverage upstream/llvm-openmp-x86_64-packaged.elf gotos: 255 -> 267"
    ],
    "other": 25
+  },
+  {
+   "date": "2026-12-27",
+   "reason": "What was found out about called functions is kept for the next text (BLK-93). The six libraries need 8 to 41 % fewer instructions; what is kept needs memory, up to 23 MB for Lua. No text and no number of the coverage changed.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "cost Darwin-arm64 upstream/lua-aarch64-stripped.elf peak_bytes: 44843904 -> 68256768",
+    "cost Darwin-arm64 upstream/lua-x86_64-stripped.elf peak_bytes: 33883008 -> 47596416"
+   ],
+   "other": 6
   }
  ]
 }

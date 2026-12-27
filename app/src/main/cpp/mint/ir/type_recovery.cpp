@@ -137,11 +137,7 @@ PointerBases::PointerBases(const SsaFunction& function,const MemoryAnalysis* mem
         if(phi.dead||phi.args.empty()||!valid(function,phi.dest)||phi.block>=function.blocks.size())continue;
         const SsaId only=meeting(phi.args.data(),phi.args.data()+phi.args.size());const auto& from=function.blocks[phi.block].predecessors;
         if(only==kNoValue||from.size()!=phi.args.size())continue;
-        if(order.empty()) {
-            std::vector<std::vector<u32>> edges;
-            for(const auto& block:function.blocks){edges.push_back(block.successors);for(const auto& edge:block.exceptionSuccessors)edges.back().push_back(edge.target);}
-            order=computeDominance(edges).rpoIndex;
-        }
+        if(order.empty())order=computeDominance(function).rpoIndex;
         if(std::any_of(from.begin(),from.end(),[&](u32 block){return order[block]>=order[phi.block];}))continue;
         const bool once=std::count(phi.args.begin(),phi.args.end(),only)==1;
         nulls_[phi.dest]={only,once?from[std::find(phi.args.begin(),phi.args.end(),only)-phi.args.begin()]:kNoValue};

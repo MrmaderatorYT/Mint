@@ -13,6 +13,7 @@
 //
 // Usage: mint_layout_propagation_oracle [programs per ABI] [seed] [ABI]
 // MINT_ORACLE_TEXT=1 prints the SSA form of a program that fails.
+#include "analysis_equality.h"
 #include "layout_fixture.h"
 #include <atomic>
 #include <iostream>
@@ -782,6 +783,14 @@ std::string checkProgram(const Abi& abi, u64 seed, Statistics* s) {
         }
         std::vector<Answer> answers;
         for (const Function& function : world.functions) { answers.push_back(recover(world.program, function.entry)); ++at; }
+        // What is kept from other questions changes no answer, in any order.
+        CalleeCache cache;
+        Random order(seed);
+        for (size_t k = 0; k < 2 * world.functions.size(); ++k) {
+            at = pick(order, world.functions.size());
+            const Answer again = recover(world.program, world.functions[at].entry, &cache);
+            need(testing::everything(again.memory) == testing::everything(answers[at].memory) && testing::everything(again.types) == testing::everything(answers[at].types), "what is kept about callees changes the answer");
+        }
         const Truth truth(world, answers);
         const Expected expected(world);
         for (at = 0; at < world.functions.size(); ++at) {

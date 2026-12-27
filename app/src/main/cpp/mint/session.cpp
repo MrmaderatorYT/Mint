@@ -508,7 +508,7 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address target) { return calleeNameAt(target); },
         [this](Address data) { return stringAt(data); },
         [this](Address base) { return offsetTableText(base); },
-        [this](Address target) { return prototypeAt(target); },
+        [this](Address target) { return declarationAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
         [this](Address entry) {return program_.locals(entry);},
         memoryFunctions,
@@ -582,9 +582,11 @@ DecompileReport Session::renderReport(Address address) {
         while((at=safe.find("*/",at))!=std::string::npos){safe.replace(at,2,"* /");at+=3;}
         result.cSource="/* DWARF source: "+safe+" */\n"+result.cSource;
     }
-    if(!program_.types().definitions().empty()) {
-        std::string header;const auto status=program_.types().cHeader(&header);
-        if(status.ok())result.cSource=header+'\n'+result.cSource;
+    if(const auto& types=program_.types();!types.empty()) {
+        if(typeHeader_.types!=types.content()) {
+            typeHeader_={types.content(),{}};typeHeader_.valid=types.cHeader(&typeHeader_.text).ok();
+        }
+        if(typeHeader_.valid)result.cSource=typeHeader_.text+'\n'+result.cSource;
         else result.cSource="/* C type export unavailable; consult the Data Type Manager. */\n"+result.cSource;
     }
     notifyPluginEvent(MINT_EVENT_AFTER_DECOMPILE,address,"pseudo-C available");

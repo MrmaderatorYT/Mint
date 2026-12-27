@@ -387,6 +387,39 @@ bool checkDominators() {
             if (found != std::vector<u32>(frontier.begin(), frontier.end())) return expectEffect(false, "a frontier has each block once where the dominance ends");
             wide += graph[a].size() > 2;
         }
+        // The lists of the tree and of the ways into a block, by their definition.
+        const auto list = [](const BlockLists& lists, u32 block) { return std::vector<u32>(lists[block].begin(), lists[block].end()); };
+        for (u32 a = 0; a < count; ++a) {
+            std::vector<u32> into, below;
+            for (u32 from = 0; from < count; ++from) into.insert(into.end(), std::count(graph[from].begin(), graph[from].end(), a), from);
+            for (u32 b : dominance.rpo) {
+                // The next one above `b` is what every other one above it dominates as well.
+                bool next = a != b && dominates[a][b];
+                for (u32 other = 0; other < count; ++other) next &= other == b || !dominates[other][b] || dominates[other][a];
+                if (next) below.push_back(b);
+                if (next && dominance.idom[b] != a) return expectEffect(false, "the parent of a block is the last one that dominates it");
+            }
+            if (list(dominance.predecessors, a) != into) return expectEffect(false, "every edge has its predecessor, in the order of the blocks");
+            if (list(dominance.children, a) != below) return expectEffect(false, "a block has its children in the order in which they are reached");
+        }
+        // Some of the edges lead to landing pads. A function has them behind the others of a block.
+        SsaFunction thrown = function;
+        for (u32 a = 0; a < count; ++a) {
+            auto& block = thrown.blocks[a];
+            const size_t kept = block.successors.empty() ? 0 : random() % (block.successors.size() + 1);
+            for (size_t n = kept; n < block.successors.size(); ++n) { block.exceptionSuccessors.emplace_back(); block.exceptionSuccessors.back().target = block.successors[n]; }
+            block.successors.resize(kept);
+        }
+        const Dominance same = computeDominance(thrown);
+        bool equal = same.rpo == dominance.rpo && same.rpoIndex == dominance.rpoIndex && same.idom == dominance.idom && same.first == dominance.first && same.end == dominance.end;
+        for (u32 a = 0; a < count; ++a)
+            equal &= list(same.children, a) == list(dominance.children, a) && list(same.frontier, a) == list(dominance.frontier, a) && list(same.predecessors, a) == list(dominance.predecessors, a);
+        if (!equal) return expectEffect(false, "an edge to a landing pad counts like any other");
+        // One to a block that is not there counts for nothing.
+        auto beyond = graph;
+        for (auto& next : beyond) next.push_back(count + random() % 3);
+        const Dominance without = computeDominance(beyond);
+        if (without.rpo != dominance.rpo || without.idom != dominance.idom) return expectEffect(false, "an edge to nowhere counts for nothing");
         const ControlFlowStructure structure = structureControlFlow(function);
         if (structure.loops != back || structure.switches != wide) return expectEffect(false, "a loop is an edge back to a block that dominates its start, a switch has more than two ways");
         loops += back;

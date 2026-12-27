@@ -6,8 +6,8 @@
 
 namespace mint {
 Status Session::runScript(const std::string& source,bool allowEdits,std::string* output) {
-    cancel_.store(false);ScriptOptions options;options.allowEdits=allowEdits;options.cancel=&cancel_;
-    const auto status=runLuaScript(*this,source,options,output);cancel_.store(false);return status;
+    clearCancel();ScriptOptions options;options.allowEdits=allowEdits;options.cancel=&cancel_;
+    const auto status=runLuaScript(*this,source,options,output);clearCancel();return status;
 }
 Status Session::assembleAt(Address address,const std::string& source,bool apply,std::string* output) {
     if(!output || !analyzed_ || isDexLike() || !image_.memory().isExecutable(image_.canonicalAddress(address)))

@@ -1,4 +1,5 @@
 #include "mint/analysis/user_prototype.h"
+#include <algorithm>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -18,9 +19,9 @@ bool type(const std::string& value) {
 }
 }
 bool userIdentifier(const std::string& text) {
-    static const std::regex identifier("[A-Za-z_][A-Za-z0-9_]*");
     static const std::set<std::string> keywords={"auto","break","case","char","const","continue","default","do","double","else","enum","extern","float","for","goto","if","inline","int","long","register","restrict","return","short","signed","sizeof","static","struct","switch","typedef","union","unsigned","void","volatile","while","_Bool","_Complex","_Atomic","_Alignas","_Alignof","_Generic","_Noreturn","_Static_assert","_Thread_local"};
-    return std::regex_match(text,identifier) && !keywords.count(text);
+    const auto letter=[](char c){return (c>='A' && c<='Z') || (c>='a' && c<='z') || c=='_';};
+    return !text.empty() && letter(text[0]) && std::all_of(text.begin(),text.end(),[&](char c){return letter(c) || (c>='0' && c<='9');}) && !keywords.count(text);
 }
 Status parseUserPrototype(const std::string& text,UserPrototype* result) {
     if(!result)return Status::error(ErrorCode::kInternalError,"null prototype output");

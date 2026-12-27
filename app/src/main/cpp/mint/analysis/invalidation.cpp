@@ -56,7 +56,7 @@ const std::array<Row, kEditClassCount> kTable = {{
         "function pseudo-C header carries the comment", with(allNone(), {{Artifact::kPseudoC, E::kProgram}})),
     // A name is rendered into every call site that names the address and into the
     // program prototype list, so both are whole-program even though nothing is
-    // re-decoded.
+    // re-decoded. No fact about a callee comes from the name a user gave it.
     MINT_INVALIDATION_ROW(EditClass::kName, kNameKinds, "name",
         "symbol text appears in pseudo-C call sites and the prototype list",
         with(allNone(), {{Artifact::kPseudoC, E::kProgram}, {Artifact::kSummaries, E::kProgram}})),
@@ -69,7 +69,7 @@ const std::array<Row, kEditClassCount> kTable = {{
     MINT_INVALIDATION_ROW(EditClass::kPrototype, kPrototypeKinds, "prototype",
         "ABI contract: summaries, prototype list and typed body, no re-decode",
         with(allNone(), {{Artifact::kPseudoC, E::kProgram}, {Artifact::kSummaries, E::kProgram},
-                         {Artifact::kTypeBindings, E::kProgram}})),
+                         {Artifact::kTypeBindings, E::kProgram}, {Artifact::kCalleeFacts, E::kProgram}})),
     // An incremental code patch can keep decode and lift local. A caller's
     // pseudo-C can use the patched function's transitive memory and type facts.
     MINT_INVALIDATION_ROW(EditClass::kCodePatch, kPatchKinds, "code-patch",
@@ -78,7 +78,7 @@ const std::array<Row, kEditClassCount> kTable = {{
                          {Artifact::kSsa, E::kFunction}, {Artifact::kReferences, E::kProgram},
                          {Artifact::kPseudoC, E::kProgram}, {Artifact::kCfg, E::kFunction},
                          {Artifact::kCaseTables, E::kFunction}, {Artifact::kSummaries, E::kProgram},
-                         {Artifact::kTypeBindings, E::kProgram}})),
+                         {Artifact::kTypeBindings, E::kProgram}, {Artifact::kCalleeFacts, E::kProgram}})),
     // A table patch changes how a range is read, so the boundaries around it move:
     // no local bound is safe.
     MINT_INVALIDATION_ROW(EditClass::kTablePatch, kTableKinds, "table-patch",
@@ -90,7 +90,7 @@ const std::array<Row, kEditClassCount> kTable = {{
     MINT_INVALIDATION_ROW(EditClass::kLibraryImport, kLibraryKinds, "library-import",
         "imported signature/type library changes every prototype it covers",
         with(allNone(), {{Artifact::kPseudoC, E::kProgram}, {Artifact::kSummaries, E::kProgram},
-                         {Artifact::kTypeBindings, E::kProgram}})),
+                         {Artifact::kTypeBindings, E::kProgram}, {Artifact::kCalleeFacts, E::kProgram}})),
     MINT_INVALIDATION_ROW(EditClass::kOptionChange, kOptionKinds, "option-change",
         "an analysis option can move roots, sweep and budgets", allProgram()),
     // The recorded source path is printed above the pseudo-C.
@@ -122,7 +122,7 @@ size_t index(Artifact artifact) {
     return value < kArtifactCount ? value : static_cast<size_t>(Artifact::kPseudoC);
 }
 constexpr const char* kArtifactNames[kArtifactCount] = {
-    "discovery", "ir", "ssa", "references", "pseudo-c", "cfg", "case-tables", "summaries", "type-bindings",
+    "discovery", "ir", "ssa", "references", "pseudo-c", "cfg", "case-tables", "summaries", "type-bindings", "callee-facts",
 };
 
 }  // namespace

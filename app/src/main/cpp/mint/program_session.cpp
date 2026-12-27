@@ -689,6 +689,11 @@ UserPrototype Session::prototypeAt(Address address, bool* named) const {
     }
     return result;
 }
+const UserPrototype& Session::declarationAt(Address address) const {
+    const auto [known,added]=declarations_.try_emplace(address);
+    if(added)known->second=prototypeAt(address);
+    return known->second;
+}
 std::vector<Session::ListingRow> Session::dexListing(Address start, size_t limit) const {
     std::vector<ListingRow> rows;
     const u32 index = dexMethodIndex(start);

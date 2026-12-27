@@ -238,7 +238,17 @@ Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
 // The analysis of a callee body the model went through, with the function it belongs to.
 struct MemoryBody {
     std::shared_ptr<const SsaFunction> function;
-    MemoryAnalysis memory;
+    std::shared_ptr<const MemoryAnalysis> memory;
+};
+// What was found out about callees, kept for further questions about the same program. It saves
+// time and changes nothing: a result is kept with everything it depends on, and with the work it
+// took, which counts against the bounds as if it was done again. It keeps no function alive.
+struct CalleeCache {
+    struct Effects;struct Types;
+    std::shared_ptr<Effects> effects; // Of the convention model,
+    std::shared_ptr<Types> types;     // of the types behind it.
+    struct Statistics {size_t functions=0,results=0,values=0;u64 solved=0,reused=0;};
+    Statistics effectStatistics() const,typeStatistics() const;
 };
 struct MemoryAnalysisOptions {
     MemoryFunctionResolver functions;
@@ -263,6 +273,8 @@ struct MemoryAnalysisOptions {
     bool saves=true;       // No pointer reaches the slots where registers are put aside.
     // Receives every callee body whose summary is final and keeps the convention, by entry.
     std::map<Address,MemoryBody>* bodies=nullptr;
+    // Belongs to one program. All that `functions` leads to and all options above it have to stay the same.
+    CalleeCache* cache=nullptr;
 };
 Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
                      const MemoryAnalysisOptions& options);

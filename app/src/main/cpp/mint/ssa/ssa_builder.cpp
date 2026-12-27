@@ -415,7 +415,7 @@ void Builder::materializePhis() {
 
 void Builder::fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal) {
     if (successor >= output_->blocks.size()) return;
-    const std::vector<u32>& predecessors = dominance_.predecessors[successor];
+    const BlockLists::List predecessors = dominance_.predecessors[successor];
     size_t occurrence = 0;
     size_t slot = predecessors.size();
     for (size_t i = 0; i < predecessors.size(); ++i) {
@@ -486,7 +486,7 @@ void Builder::renameTree(u32 root, std::vector<u8>* visited) {
     enter(root);
     while (!pending.empty()) {
         Frame& frame = pending.back();
-        const std::vector<u32>& children = dominance_.children[frame.block];
+        const BlockLists::List children = dominance_.children[frame.block];
         if (frame.nextChild < children.size()) {
             enter(children[frame.nextChild++]);  // May reallocate `pending`.
             continue;
@@ -754,18 +754,12 @@ Status Builder::run() {
     // Exception targets join the dominance graph so a landing pad is reachable:
     // without them every pad instruction would read as unreachable and any value
     // it uses would fail the dominance check. Static `successors` stays untouched.
-    std::vector<std::vector<u32>> graph(input_.blocks.size());
-    for (size_t i = 0; i < input_.blocks.size(); ++i) {
-        graph[i] = input_.blocks[i].successors;
-        for (const ExceptionCfgEdge& edge : input_.blocks[i].exceptionSuccessors)
-            graph[i].push_back(edge.target);
-    }
-    dominance_ = computeDominance(graph);
+    dominance_ = computeDominance(*output_);
     // In 0.9 a loop could begin there, and its form keeps that.
     if (input_.form == LiftForm::kCurrent && !dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
         return Status::error(ErrorCode::kBadFormat, "the entry block of the IR has a predecessor");
     for (size_t i = 0; i < output_->blocks.size(); ++i) {
-        output_->blocks[i].predecessors = dominance_.predecessors[i];
+        output_->blocks[i].predecessors.assign(dominance_.predecessors[i].begin(), dominance_.predecessors[i].end());
     }
 
     // No architecture that is built in has a larger register file; a plugin's uses the map.

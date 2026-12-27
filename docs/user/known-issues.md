@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-31, BLK-42 and BLK-93.
-BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-92
+Open findings on this revision: BLK-31, BLK-42 and BLK-96.
+BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-95
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -26,7 +26,7 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-93 | The Pseudo-C of a function that calls many others appears later than in 0.9: after 0.3 s in place of 0.05 s for Lua on a Galaxy Tab S5e. | Nothing is wrong. The listing needs no such wait. |
+| BLK-96 | 32-bit Windows programs: a call of a function from another DLL shows no arguments, `take3()` for `take3(a, 7, a + 5)`, and the text does not say that some can be missing. It happens when Mint does not know the function and the program calls it through a small piece of code with a single jump. | The `push` instructions in front of the call are in the listing. Give the small piece of code a declaration, for example `uint32_t(uint32_t a, uint32_t b, uint32_t c)`, and all its calls show the arguments. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -114,6 +114,9 @@ open. Compiled code does not read this half.
 | BLK-90 | Projects from 0.9: names of local variables in a function that begins with a loop were not shown. | They are shown. |
 | BLK-91 | In development builds after 0.9, a function with a very long computation, hundreds of operations one after another, could end Mint or never be finished. | The computation is split into several statements with variables in between. |
 | BLK-92 | Files with tens of thousands of functions, and functions with thousands of calls, conditions or loops, took much longer than their size explains. | The time grows only as fast as the size. |
+| BLK-93 | In development builds after 0.9, the Pseudo-C of a function that calls many others appeared later than in 0.9. In Lua on a Galaxy Tab S5e each function took 0.23 s, also again after a comment. | Mint keeps what it found out about the called functions. Each further function takes 0.1 s there, and one that was shown before 0.05 s. The first one after opening still takes 0.24 s, in 0.9 it took 0.05 s. |
+| BLK-94 | In development builds after 0.9, the text could name a contradiction as the reason for missing fields when the search for them had only reached its limit. | It says that the search did not finish. |
+| BLK-95 | In development builds after 0.9, a Windows program could keep the name of the old import when a patch led a call to another one. | The new name appears at once. |
 
 ## Gaps, not defects
 

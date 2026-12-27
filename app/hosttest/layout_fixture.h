@@ -151,6 +151,13 @@ struct Program {
     std::map<Address, UserPrototype> prototypes;
     std::map<Address, std::vector<Address>> callers;
     InterproceduralTypeOptions limits;
+    // Always the same object for one function: results that are kept are told apart by it.
+    mutable std::map<Address, std::shared_ptr<const MemoryContract>> contracts;
+    std::shared_ptr<const MemoryContract> contract(Address target) const {
+        auto& known = contracts[target];
+        if (!known) known = contractFor(target, abi.width);
+        return known;
+    }
     void add(Address entry, size_t parameters, const std::function<void(Body&)>& write, bool close = true) {
         Body body(abi, entry);
         body.take(parameters); write(body);
@@ -178,7 +185,7 @@ struct Answer {
     bool conflict(SsaId base) const { return std::count(types.conflictingLayouts.begin(), types.conflictingLayouts.end(), base) != 0; }
     size_t evidence(TypeCallEvidence::Kind kind) const { return static_cast<size_t>(std::count_if(types.callEvidence.begin(), types.callEvidence.end(), [&](const auto& item) { return item.kind == kind; })); }
 };
-inline Answer recover(const Program& program, Address entry = kRoot) {
+inline Answer recover(const Program& program, Address entry = kRoot, CalleeCache* cache = nullptr) {
     Answer answer;
     answer.function = program.bodies.at(entry);
     const auto find = [&](Address at) -> std::shared_ptr<const SsaFunction> { const auto found = program.bodies.find(at); return found == program.bodies.end() ? nullptr : found->second; };
@@ -186,7 +193,8 @@ inline Answer recover(const Program& program, Address entry = kRoot) {
     InterproceduralTypeOptions options = program.limits;
     options.model.convention = true;
     options.model.functions = find;
-    options.model.contracts = [&](Address target, bool slot) { return slot ? nullptr : contractFor(target, program.abi.width); };
+    options.model.contracts = [&](Address target, bool slot) { return slot ? nullptr : program.contract(target); };
+    options.model.cache = cache;
     MemoryAnalysisOptions model = options.model;
     model.bodies = &bodies;
     const Status modeled = analyzeMemory(*answer.function, &answer.memory, model);

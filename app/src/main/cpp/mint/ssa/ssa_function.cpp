@@ -70,13 +70,7 @@ std::vector<std::string> SsaFunction::verify() const {
         if (problems.size() < 128) problems.push_back(message);
     };
 
-    std::vector<std::vector<u32>> successors(blocks.size());
     for (size_t i = 0; i < blocks.size(); ++i) {
-        successors[i] = blocks[i].successors;
-        // Exception targets are predecessors too: a pad is entered from the
-        // protected call, so dominance and phi arity must see that edge.
-        for (const ExceptionCfgEdge& edge : blocks[i].exceptionSuccessors)
-            successors[i].push_back(edge.target);
         for (u32 successor : blocks[i].successors) {
             if (successor >= blocks.size()) {
                 report("block " + std::to_string(i) +
@@ -84,7 +78,9 @@ std::vector<std::string> SsaFunction::verify() const {
             }
         }
     }
-    const Dominance dominance = computeDominance(successors);
+    // Exception targets are predecessors too: a pad is entered from the
+    // protected call, so dominance and phi arity must see that edge.
+    const Dominance dominance = computeDominance(*this);
 
     std::vector<u8> covered(insns.size(), 0);
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
@@ -234,10 +230,8 @@ std::vector<std::string> SsaFunction::verify() const {
         if (values[phi.dest].def != SsaDef::kPhi || values[phi.dest].defIndex != pi) {
             report("phi " + std::to_string(pi) + " destination does not point back");
         }
-        const std::vector<u32>& predecessors =
-            phi.block < dominance.predecessors.size()
-                ? dominance.predecessors[phi.block]
-                : std::vector<u32>();
+        const BlockLists::List predecessors =
+            phi.block < dominance.predecessors.size() ? dominance.predecessors[phi.block] : BlockLists::List{};
         const size_t count = std::min(phi.args.size(), predecessors.size());
         for (size_t edge = 0; edge < count; ++edge) {
             const SsaId arg = phi.args[edge];

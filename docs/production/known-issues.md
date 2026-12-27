@@ -524,6 +524,35 @@ Regressions: `long_functions` compares the processor time for one length and for
 of input. `ssa_opaque_join` compares the dominators of 3,000 small graphs with their definition. On a
 [tablet](../../quality/performance/sm-t720.md) the library with 40,000 functions opens in 3.8 s, and in 49 s with 0.9.
 
+**BLK-93 is fixed in the development tree, and so are BLK-94 and BLK-95, which were found on the way.** For the text of a
+function Mint asks what the functions that it calls do: which arguments they read, which memory they write, what they return
+and which fields they use. It asked all of that again for each text. Now the answers stay until the code, a declaration or a
+type changes. A name or a comment changes none of them.
+
+| Pseudo-C on a [tablet](../../quality/performance/sm-t720.md), in ms | 0.9 | Before | Now |
+| --- | ---: | ---: | ---: |
+| Lua for AArch64, the first function after opening | 50 | 326 | 244 |
+| Lua for AArch64, each of 50 further functions on average | 66 | 226 | 105 |
+| Lua for AArch64, the first function again after a comment | 48 | 322 | 48 |
+| GoogleTest for x86-64, the first function after opening | 368 | 973 | 683 |
+| GoogleTest for x86-64, each of 50 further functions on average | 42 | 81 | 37 |
+| GoogleTest for x86-64, the first function again after a comment | 362 | 981 | 401 |
+
+- **The same text.** An answer counts only when everything that it rests on is the same again. The bounds of a search end it
+  in the same place as before. The texts of all 21,461 functions of 15 libraries are the same as without the change, in three
+  different orders.
+- **What remains.** The first function still takes longer than in 0.9, which did not look into the called functions this far.
+  In Lua for AArch64 0.9 has no pseudo-C for 7 of the 51 functions.
+- **Memory.** All that is kept has bounds. After 51 texts of Lua the app needs 173 MiB in place of 134 MiB on the tablet for
+  AArch64, and 154 MiB in place of 142 MiB for x86-64. For GoogleTest and the C++ library it needs as much as before.
+- **BLK-94.** The text says that the search did not finish, and no longer names a contradiction.
+- **BLK-95.** A patch of a function that only jumps to an import gives it the name of the new import.
+
+Regressions: `callee_cache` compares random programs with and without kept answers, field by field and at the bounds.
+`invalidation` and `memory_dependencies` check which edits forget and which ones keep. `memory_effect_oracle` and
+`layout_propagation_oracle` ask everything again with kept answers. The rules are in the
+[memory contract](memory-summary-contract.md#dependencies-and-reuse-mem-05). BLK-96 was found on the way and is open.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -618,6 +647,9 @@ of input. `ssa_opaque_join` compares the dominators of 3,000 small graphs with t
 | BLK-91 | P1 · Long expressions, DECOMP-01 | Development builds after 0.9 wrote a computation of many operations without a branch or a stored value between them as one expression. From 400 operations on the process ended because the stack was used up. With signed shifts or sign extensions the time doubled with every step, so that 50 of them did not end. Found by synthetic functions; no function of the 14 sample libraries has such a computation. | A long computation is written in several statements with the same meaning, on the stack that a thread of the app has. |
 | BLK-92 | P2 · Long functions and files with many functions, PERF-02 | The time for a function with thousands of calls, conditions, loops, `return`s or stored values grew with the square of their number, and so did the time to open a file with tens of thousands of functions. 5,000 calls in one AArch64 function took 3.7 s on a Mac and 0.3 s in 0.9. Found while testing BLK-91. | Four times the length takes about four times the work. |
 | BLK-93 | P2 · Time for one text, PERF-02 / PERF-03 | The pseudo-C of a function takes longer than in 0.9. On a tablet with Android 15 (SM-T720) the first text of Lua for AArch64 took 0.33 s, and 0.05 s in 0.9. On a Mac 50 further functions took 45 ms each, and 4 ms in 0.9. More than half of that is the question what the called functions do with memory, a fifth their types. Both are asked again for each text, although the program is the same. Found while measuring BLK-92. | What was found out about a called function is kept, within a bound, until the program changes. The text is the same as without that, whatever was opened before. |
+| BLK-94 | P3 · Reason for missing fields, TYPE-04 | The search for the fields that other functions see behind a pointer has a bound of work. When it was reached while Mint asked whether one way through a function passes two accesses, the answer counted as "no", and the two accesses as a contradiction. The text left the fields out and named a contradiction as the reason. Found by random programs while testing BLK-93; the texts of the 15 sample libraries are the same with and without the fix. | The text says that the search did not finish. |
+| BLK-95 | P3 · Names after a patch, STATE-06 | In a PE file a function that only jumps to an import has the name of that import. When a patch leads it to another import, the old name stayed in the list of functions and in the pseudo-C until the next full analysis: `strlen(p)` for code that calls `free`. 0.9 did not show such names. Found while testing BLK-93. | The function has the name of the new import at once. |
+| BLK-96 | P2 · Arguments of imports on 32-bit Windows, ABI-03 | A program that uses an import without `dllimport` calls it through a small function that only jumps to it. On 32-bit x86 such a call shows no arguments when Mint does not know the import: `take3()` for `take3(a, 7, a + 5)`. The text names the code of the small function as the source and does not say that arguments can be missing. A function that ends with a jump to such an import has the same defect: its header says `(void)`. An import that takes its arguments off the stack, as `__stdcall` functions do, shows them when it is called directly, but not behind such a jump. On x86-64 and ARM64 the arguments are shown. Found while testing BLK-93 with clang and `lld-link`; 0.9 shows no arguments there either. | What a jump hands on in the stack counts as arguments of the function that jumps, as far as the import shows how many there are. Otherwise the text says that there can be more. |
 
 ## Qualification gaps
 

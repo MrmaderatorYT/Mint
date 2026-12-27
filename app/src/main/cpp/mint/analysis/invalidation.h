@@ -49,6 +49,9 @@ enum class Artifact : unsigned {
     kCaseTables,
     kSummaries,
     kTypeBindings,
+    /// What is kept about other functions for the texts of those that call them: their bodies,
+    /// signatures, memory effects and types.
+    kCalleeFacts,
     kCount,
 };
 inline constexpr size_t kArtifactCount = static_cast<size_t>(Artifact::kCount);

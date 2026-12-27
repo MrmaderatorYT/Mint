@@ -14,6 +14,7 @@
 // survive a call: the SSA form itself takes that for granted.
 //
 // Usage: mint_memory_effects_oracle [programs per ABI] [seed]
+#include "analysis_equality.h"
 #include "memory_fixture.h"
 #include "mint/ir/memory_analysis.h"
 #include "mint/ir/normalize.h"
@@ -784,6 +785,16 @@ std::string checkProgram(const Abi& abi, u64 seed, Statistics* statistics) {
             for (const MemoryCallEffect& effect : f.analysis[n].calls) f.effects[n][effect.instruction] = &effect;
             for (const MemoryAccess& access : f.analysis[n].accesses) if (!access.store) { statistics->loads += n; statistics->proven[n] += access.reachingStore != kNoValue || access.reachingPhi != kNoValue; statistics->assumed += n && access.assumed; }
         }
+    }
+    // What is kept from other questions changes no answer, in any order.
+    CalleeCache cache;
+    Random order(seed);
+    for (size_t k = 0; k < 2 * program.functions.size(); ++k) {
+        const Function& f = program.functions[pick(order, program.functions.size())];
+        std::map<Address, MemoryBody> callees[2];
+        MemoryAnalysis again[2];
+        for (size_t n = 0; n < 2; ++n) { options.bodies = &callees[n]; options.cache = n ? &cache : nullptr; if (!analyzeMemory(*f.ssa, &again[n], options).ok()) return "analysis failed"; }
+        if (testing::everything(again[0]) != testing::everything(f.analysis[1]) || testing::everything(again[1]) != testing::everything(again[0]) || testing::everything(callees[1]) != testing::everything(callees[0])) return "what is kept about callees changes the answer";
     }
     for (unsigned run = 0; run < 8; ++run) {
         try { Machine(program, seed * 31 + run, statistics, run >= 4).start(); }
