@@ -37,6 +37,7 @@ EXECUTED = ("aarch64", "x86_64")
 CALLEES = {
     "take1": "w", "take2": "ww", "take3": "www", "wide2": "WW", "wide_mixed": "wWw", "wide_last": "wwwW", "many": "W" * 10, "real1": "d", "real2": "dd",
     "real_mixed": "wdwdw", "single2": "fwf", "halved": "d", "relay": "www", "relay_twice": "www", "relay_real": "dd", "stop": "w",
+    "jump3": "www", "jump_many": "W" * 10,
     "kept": "w", "kept_wide": "W", "low_byte": "w", "kept_real": "d", "relay_kept": "w", "handed_over": "ww",
     "checked": "ww", "scanned": "ww", "store_pair": "wdd", "store_singles": "wffff", "local3": "www", "local4": "wwww",
     "fill": "ww", "pushed": "www", "room": "w", "popped": "w", "called": "ww", "spilled": "w",
@@ -50,6 +51,8 @@ CALLERS = {
     "joined_calls": (U2, "word", ["take1 .", "take2 . ."]),
     "loaded_again": (U2, "word", ["take1 .", "take2 . 1", "take2 . ."]),
     "through": (U2, "word", ["relay_twice . . 6"]),
+    "jumped": (U2, "word", ["jump3 . 51 ."]),
+    "jumped_far": (U64, "wide", ["jump_many 61 . 62 . 63 64 65 66 . 67"]),
     "result_passed": (U2, "word", ["take1 .", "take2 . ."]),
     "in_loop": (U2, "word", ["take3 . . ."]),
     "behind_check": (U2, "word", ["checked . .", "checked . 11"]),
@@ -83,6 +86,8 @@ CALLERS = {
     "relay": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["take3 . . ."]),
     "relay_twice": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["relay . . ."]),
     "relay_real": (REAL, None, ["real2 . ."]),
+    "jump3": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["take3 . . ."]),
+    "jump_many": (f"uint64_t({', '.join(f'uint64_t {name}' for name in 'abcdefghij')})", None, ["many" + " ." * 10]),
     "handed_over": ("uint64_t(uint32_t a, uint32_t b)", None, []),
 }
 # Callers of functions that nobody knows: their parameters, and what each of their calls passes.

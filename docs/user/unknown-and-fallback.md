@@ -175,7 +175,8 @@ itself. A function that returns its first argument without touching it can look 
 RISC-V. `prototypes` gives the same answer as the header. Declare the prototype to replace it.
 
 The header names the parameters that the calls of the function show, with the same types. `This function can have more
-parameters than are shown.` stands above it when something else can be one too. A parameter that the function never
+parameters than are shown.` stands above it when something else can be one too. The small functions that only jump to
+another library have this line when Mint does not know what they lead to. A parameter that the function never
 uses is missing in its header, although a call can show it. `...` at the end stands for a list of arguments, as `printf`
 has one. The name that you give to a register or a stack word at the
 entry of the function appears in the header.

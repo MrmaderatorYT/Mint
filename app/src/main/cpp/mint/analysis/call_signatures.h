@@ -57,6 +57,8 @@ struct CalleeSignature {
     u32 open = 0;         ///< Registers that also reach code nobody looked at.
     u32 passedBack = 0;   ///< Registers it can leave alone where its result lies. An argument if a caller reads that result.
     u32 stackWords = 0;   ///< Words it loads from its stack arguments.
+    bool openStack = false;  ///< Its stack arguments also reach code nobody looked at. So there can be more of them.
+    bool taken = false;   ///< Only the bytes that an unknown function takes off the stack say how many words there are.
     bool variadic = false;
     bool keeps = false;   ///< It puts every register it uses into its frame first, as unoptimized code does.
     bool more = false;    ///< It can load stack words behind the counted ones.
@@ -64,7 +66,8 @@ struct CalleeSignature {
     bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called. It can
                           ///< get arguments in the registers of `open` only.
     /// The callee takes this many bytes of arguments off the stack. So it has them, whether it reads them or not.
-    void takes(u32 bytes);
+    /// `all`: one that does so takes all of them, as on 32-bit Windows.
+    void takes(u32 bytes, bool all);
 };
 using CalleeSignatureResolver = std::function<CalleeSignature(Address)>;
 
@@ -77,12 +80,15 @@ struct SignatureFacts {
     struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; u32 aligned = 0; bool waited = false; };
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
     struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; bool whole = false; u8 most = 16; };
+    /// `taken`: an unknown target takes this many words off the stack, which are all that it gets. Zero: nobody knows.
+    struct HandedStack { Address target = 0; u32 word = 0; u32 taken = 0; };
     struct Unnamed { Address call = 0; u32 registers = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
     std::vector<Handed> handed;  ///< Floating-point registers whose value a callee gets, behind its first `over` bytes.
     std::vector<FunctionPrototypeEvidence::HandedPart> handedParts;  ///< The same for a packed layout.
+    std::vector<HandedStack> handedStack;  ///< Jumps that leave the stack arguments to their target, see FunctionPrototypeEvidence.
     bool packed = false;
     std::vector<Unnamed> unnamed;  ///< Registers that can hold unnamed arguments of a library function.
     ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
@@ -90,8 +96,8 @@ struct SignatureFacts {
     SecondResult second;                         ///< The part of it that inferCallSignatures() finds.
 };
 
-/// Follows the registers a function passes on. `facts` answers for one function at a time and is
-/// asked for a bounded number of them; what lies behind that bound stays in `open`.
+/// Follows the registers and the stack words a function passes on. `facts` answers for one function at a time and is
+/// asked for a bounded number of them; what lies behind that bound stays in `open` and `openStack`.
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts);
 /// The same for the result: a function can return what its last call returns.
 ResultKind resolveResultKind(Address function, const std::function<SignatureFacts(Address)>& facts);
@@ -118,7 +124,7 @@ struct CallSignature {
     bool more = false;      ///< There can be arguments behind the shown ones.
     bool passing = false;   ///< The only sign of `more` is a register this function never wrote.
     bool list = false;      ///< See CalleeSignature. Then a format can say what the others are.
-    bool goesOn = false;    ///< Nobody knows the callee, and only the stack can hold another argument.
+    bool goesOn = false;    ///< Only the stack can hold another argument, and nobody knows how many words the callee gets.
 };
 /// The signatures of the calls without a full declaration, by the address of the call.
 struct CallSignatures {
@@ -126,6 +132,7 @@ struct CallSignatures {
     std::map<Address, CallSignature> calls;
     /// The function itself, as its callers show it. Without a value when it is declared or nothing is known.
     std::optional<CallSignature> own;
+    bool unknown = false;  ///< It has no declaration, and nobody knows its parameters. It can lead to another library, for example.
     /// The results of the functions that are called or jumped to directly, by their address. Declared ones too.
     std::map<Address, ResultKind> returned;
     std::function<std::string(Address)> texts;  ///< See CallSignatureOptions.

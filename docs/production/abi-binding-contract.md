@@ -92,16 +92,16 @@ parameter the body ignores is not found.
 ## Calls to a function without a declaration
 
 Roadmap: ABI-03. Source: `analysis/call_signatures.cpp`, `ir/call_arguments.cpp`, `ssa/path_conditions.cpp`.
-Suites: `call_signatures`, `call_arguments`, `number_registers`.
+Suites: `call_signatures`, `call_arguments`, `jump_arguments`, `number_registers`.
 
 A machine call does not name its arguments, and an argument register can hold a leftover. Pseudo-C shows an
 argument only when one of these proves it:
 
 | Proof | Rule |
 | --- | --- |
-| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
+| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions, and so are the stack words that it leaves to a function it jumps to. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
 | A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
-| The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. |
+| The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. A function that jumps to such a callee has these arguments, too. |
 | A literal format names it | The last named argument of the call is a text with conversions, see below. |
 | It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. An instruction that loads several values counts for each of them. A `pop` does not, because it can load a register only to free the stack; one that loads two argument registers and nothing else does. |
 
@@ -141,6 +141,11 @@ written for the call counts. On 32-bit x86 that is each of them.
 A known function can hand a register on to one that nobody knows. A `float` or `double` that was put there for its call,
 and that no argument shows, has a line of its own in front of the call, and the last reason stands there, too.
 
+It can also leave the arguments on its stack to one that nobody knows. That happens when it ends with a jump. The last
+reason then stands at its calls where the word behind the shown ones was written for the call, or where the caller got that
+word itself and leaves it there. A chain of jumps is followed, at most 32 words are counted, and what a jump through a
+pointer leads to counts as unknown.
+
 A call of a variadic function shows the named arguments and what was written for it. When the last named argument is a
 literal format, its conversions say which others there are, how wide each of them is and which are texts. The call then
 shows exactly these, whatever else a register holds. They have the places that the platform gives to unnamed arguments:
@@ -179,7 +184,7 @@ Only announced, never shown:
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
 
-`call_arguments` compiles 34 callees and 39 callers for 9 targets at four levels, and looks at each file also without
+`call_arguments` compiles 36 callees and 43 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
 argument changes a result, and so does a header that differs from its calls. Ten more callers call functions that nobody
@@ -190,6 +195,11 @@ parameters that the callee never uses, or belong to callees whose body is not kn
 were compared again on 2026-12-27: 43 of 32,490 calls show fewer arguments and none shows more. The 43 leave out
 parameters that the callee never uses.
 
+`jump_arguments` compiles 44 functions for ten targets at four levels. Most of them end with a jump to a function of the
+file or of another library, or call one that does. Each header and each call has to show the arguments of the source or say
+that there can be more, and no text may compute a stack address that it does not read. With declarations for the imports
+every header has to be complete, except behind a jump through a pointer and for unnamed arguments.
+
 `number_registers` compiles three sets of 2,560 random functions that hand numbers to each other, for eight targets at
 four levels. Each argument, each result and each value at a call has to have the register, the width and the value that
 the source and the convention say. A call has to have the result type of the header of its callee, and no text may read a
@@ -198,7 +208,7 @@ register that the program does not read.
 ## Header of a function without a declaration
 
 Roadmap: ABI-03, DECOMP-01. Source: `analysis/call_signatures.cpp`, `decompile/c_emitter.cpp`. Suites:
-`call_arguments`, `call_signatures`, `argument_lists`, `local_variables`.
+`call_arguments`, `call_signatures`, `jump_arguments`, `argument_lists`, `local_variables`.
 
 The header names the parameters that the calls of the function show. Both come from the same signature.
 
@@ -208,6 +218,8 @@ The header names the parameters that the calls of the function show. Both come f
 - When something else can be a parameter too, the text says `This function can have more parameters than are shown.`
   One such case is a function that keeps the address of its stack arguments. Code of GCC that aligns the stack pointer,
   such as every 32-bit `main`, keeps that address only to find the old stack pointer again. That does not count.
+  Another case is a function that ends with a jump to one that nobody knows. The pieces of a linkage table that lead to
+  another library are such functions.
 - A stack argument is an expression of its parameter as long as every access to these bytes is known. Otherwise the
   body writes it to memory first and reads it there.
 - A variadic function has its named parameters and an ellipsis. Mint recognises it by the registers of the unnamed

@@ -190,6 +190,17 @@ bool addParameters(const std::vector<Entry>& entries, const CalleeSignature& cal
     return words;
 }
 
+/// The first register of one kind behind the shown ones.
+u32 behindShown(const std::vector<Entry>& entries, u32 begin, u32 end) {
+    u32 next = begin;
+    for (const Entry& entry : entries) if (entry.unit >= begin && entry.unit < end) next = entry.unit + (entry.pair ? 2 : 1);
+    return next;
+}
+/// The next argument is a word on the stack.
+bool registersFilled(const std::vector<Entry>& entries, const ArgumentLayout& layout) {
+    return (layout.shared ? static_cast<u32>(entries.size()) : behindShown(entries, 0, layout.integers)) >= layout.integers;
+}
+
 /// The function itself, from what is known about it as a callee. `results` are the registers it returns a value of this `kind` in.
 CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& results, ResultKind kind, const ArgumentLayout& standard, const ArgumentLayout& evidence, const ArgumentLayout& clang) {
     const ArgumentLayout* layout = &standard;
@@ -208,17 +219,12 @@ CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& r
     signature.prototype.returnType = wordType(*layout);
     signature.prototype.callingConvention = layout->convention;
     signature.prototype.variadic = callee.variadic;
-    const bool words = addParameters(shownRegisters(0, callee, *layout), callee, *layout, false, &signature, [](u32) {});
-    signature.more = callee.more || (!words && !callee.variadic) || callee.open != 0;
+    const std::vector<Entry> entries = shownRegisters(0, callee, *layout);
+    const bool words = addParameters(entries, callee, *layout, false, &signature, [](u32) {});
+    signature.goesOn = callee.openStack && registersFilled(entries, *layout);
+    signature.more = callee.more || (!words && !callee.variadic) || callee.open != 0 || signature.goesOn;
     signature.complete = !signature.more && !callee.variadic;
     return signature;
-}
-
-/// The first register of one kind behind the shown ones.
-u32 behindShown(const std::vector<Entry>& entries, u32 begin, u32 end) {
-    u32 next = begin;
-    for (const Entry& entry : entries) if (entry.unit >= begin && entry.unit < end) next = entry.unit + (entry.pair ? 2 : 1);
-    return next;
 }
 
 /// Nobody counts the unnamed arguments. A value that has another reader too can be one, and behind
@@ -263,8 +269,8 @@ void othersCanFollow(const std::vector<Entry>& entries, const ArgumentLayout& la
         const u32 next = layout.shared ? begin + static_cast<u32>(entries.size()) : behindShown(entries, begin, end);
         const u32 behind = layout.pairs && next % 2 == 1 ? next + 2 : next + 1;
         for (u32 n = next; n < std::min(behind, end); ++n) signature->more |= holds(n);
-        if (begin == 0) signature->goesOn = next >= end;
     }
+    signature->goesOn = registersFilled(entries, layout);
     for (const Entry& entry : entries) signature->more |= entry.pair && holds(entry.unit - 1);
 }
 
@@ -448,9 +454,45 @@ static void resolveParts(Address function, const SignatureFacts& first, const st
     result->read = (result->read & low(kPackedRegisters)) | registersOf(result->parts.read);
 }
 
-void CalleeSignature::takes(u32 bytes) {
+/// The same for the words on the stack. A jump leaves them where the caller of `function` has put them.
+static void resolveStack(Address function, const SignatureFacts& first, const std::function<SignatureFacts(Address)>& facts, CalleeSignature* result) {
+    std::map<Address, std::set<u32>> reached{{function, {0}}};  // With the word of `function` that is the first one there.
+    std::vector<std::pair<Address, u32>> pending;
+    std::set<u32> lists;  // Where those begin that can be longer than the words in front of them. ~0: anywhere.
+    u32 taken = 0;
+    const auto look = [&](const SignatureFacts& known, u32 word) {
+        const CalleeSignature& own = known.own;
+        if (own.stackWords != 0) result->stackWords = std::max(result->stackWords, word + own.stackWords);
+        if (own.more) lists.insert(own.list ? word + own.stackWords : ~u32{0});
+        result->openStack |= own.openStack;
+        for (const SignatureFacts::HandedStack& item : known.handedStack) {
+            const u32 at = word + item.word;
+            if (item.taken != 0) { taken = std::max(taken, at + item.taken); continue; }
+            const bool followed = item.target != kNoAddress && at <= kMaxStackWords && (reached.size() < kMaxFunctions || reached.count(item.target) != 0);
+            if (!followed) result->openStack = true;
+            else if (reached[item.target].insert(at).second) pending.push_back({item.target, at});
+        }
+    };
+    look(first, 0);
+    while (!pending.empty()) {
+        const auto [target, word] = pending.back();
+        pending.pop_back();
+        const SignatureFacts next = facts(target);
+        result->openStack |= next.own.source == CalleeSignature::Source::kNone || next.own.variadic;
+        look(next, word);
+    }
+    result->taken = taken > result->stackWords;
+    result->stackWords = std::max(result->stackWords, taken);
+    result->more = !lists.empty() || result->stackWords > kMaxStackWords;
+    result->list = lists.size() == 1 && *lists.begin() == result->stackWords && !result->openStack;
+    result->stackWords = std::min(result->stackWords, kMaxStackWords);
+}
+
+void CalleeSignature::takes(u32 bytes, bool all) {
     if (bytes != 0) list = false;  // Only the caller knows how many unnamed arguments there are.
-    if (bytes % 4 == 0 && bytes / 4 <= kMaxStackWords) stackWords = std::max(stackWords, bytes / 4);
+    if (bytes % 4 != 0 || bytes / 4 > kMaxStackWords) return;
+    stackWords = std::max(stackWords, bytes / 4);
+    openStack &= bytes == 0 || !all;
 }
 
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts) {
@@ -522,6 +564,7 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
                 add({passed->target, passed->registers & item.registers, passed->used & item.registers, passed->between & item.registers, passed->aligned, item.waited || passed->waited});
     }
     if (first.packed) resolveParts(function, first, facts, &result);
+    if (!first.handedStack.empty()) resolveStack(function, first, facts, &result);
     result.open &= ~result.read;
     for (u32 n = 0; n < 32; ++n) if (handed & result.read & ~result.vectors & u32{1} << n) {
         const u8 width = floatingWidth(function, n, facts);
@@ -608,7 +651,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     std::vector<u64> keptBits;
     for (const Varnode& unit : evidence.units) keptBits.push_back(keptRegisterBit(function->arch, function->windowsAbi, unit));
 
-    struct Call { u32 block = 0; CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0, computed = 0; bool direct = false, taken = false, hidden = false; };
+    struct Call { u32 block = 0; CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0, computed = 0; bool direct = false, hidden = false; };
     std::vector<Call> calls;
     {
         // As long as the callees are not known, every register can hold an argument for one that is called later.
@@ -641,9 +684,10 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
                 call.declared = target->second.first;
                 call.callee = target->second.second;
             }
-            if (options.takesAll && call.callee.source == CalleeSignature::Source::kNone && !call.declared.valid() && insn.stackBehind == StackBehindCall::kKnown) {
-                call.callee.takes(removedBehind(*function, block, index));
-                call.taken = call.callee.stackWords != 0;
+            if (options.takesAll && (call.callee.source == CalleeSignature::Source::kNone || call.callee.openStack) && !call.declared.valid() && insn.stackBehind == StackBehindCall::kKnown) {
+                const u32 known = call.callee.stackWords;
+                call.callee.takes(removedBehind(*function, block, index), true);
+                call.callee.taken |= call.callee.stackWords > known;
             }
             // As long as nobody knows what the callee reads, its code does.
             u64 waits = insn.kept;
@@ -783,8 +827,8 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             CallSignature signature;
             signature.source = declared ? CallSignature::Source::kDeclared :
                                callee.source == CalleeSignature::Source::kContract ? CallSignature::Source::kContract :
-                               call.taken ? CallSignature::Source::kStack :
-                               callee.source == CalleeSignature::Source::kNone || (callee.open != 0 && callee.read == 0 && callee.stackWords == 0) ?
+                               callee.taken ? CallSignature::Source::kStack :
+                               callee.source == CalleeSignature::Source::kNone || ((callee.open != 0 || callee.openStack) && callee.read == 0 && callee.stackWords == 0) ?
                                                                                       CallSignature::Source::kSite : CallSignature::Source::kCallee;
             signature.complete = callee.source != CalleeSignature::Source::kNone && callee.open == 0 && !callee.variadic && !dropped;
             UserPrototype& prototype = signature.prototype;
@@ -802,6 +846,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             }
             if (callee.variadic && registers) unnamedCanFollow(entries, call.site, layout, &signature);
             else signature.more = callee.variadic || callee.more || !words;
+            signature.goesOn = !declared && callee.openStack && registersFilled(entries, layout);
             if (facts == nullptr && !declared && signature.source == CallSignature::Source::kSite) {
                 // Nothing says how many there are. A value that is not there for this call alone can be one, too.
                 const u32 reached = callee.source == CalleeSignature::Source::kNone ? ~u32{0} : callee.open;
@@ -851,13 +896,17 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         else facts->own.open |= evidence.local ? rest & low(result.layout.integers) : rest;  // A function whose address is taken has the standard convention.
     }
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
-        if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) facts->own.open = ~u32{0};
+        if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) {
+            facts->own.open = ~u32{0};
+            facts->own.openStack = true;
+        }
 
     if (!options.prototypes || !options.prototypes(function->entry).valid()) {
         const ResultKind kind = options.results ? options.results(function->entry) : ResultKind::kUnknown;
         const Varnode second = kind == ResultKind::kWide ? secondResultRegister(function->arch, function->windowsAbi) : Varnode{};
         expectResult(function, {floating ? floatingResultRegister(result.layout) : Varnode{}, second, x87 ? x86::x87Top() : Varnode{}});
         const CalleeSignature own = options.callees ? options.callees(function->entry) : CalleeSignature{};
+        result.unknown = options.callees && own.source == CalleeSignature::Source::kNone;
         if (own.source != CalleeSignature::Source::kNone) {
             const auto registers = abiResultRegisters(function->arch);
             std::vector<Varnode> returned;
@@ -938,6 +987,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         own.passedBack |= found->passedBack >> found->parameters.size() << layout.integers;
         facts->handedParts = found->handedParts;
     }
+    for (const auto& item : found->handedStack) facts->handedStack.push_back({item.target, item.word});
     for (const auto& item : found->pushed) {
         // The integer registers come first.
         if (item.position >= layout.integers) continue;

@@ -2554,7 +2554,8 @@ void keptRegisters() {
 }
 
 /// What the body of a function reads of its own arguments.
-struct Own { CalleeSignature signature; std::vector<SignatureFacts::Pushed> pushed; std::vector<SignatureFacts::Handed> handed; FunctionPrototypeEvidence evidence; std::vector<FunctionPrototypeEvidence::HandedPart> handedParts; };
+struct Own { CalleeSignature signature; std::vector<SignatureFacts::Pushed> pushed; std::vector<SignatureFacts::Handed> handed; FunctionPrototypeEvidence evidence; std::vector<FunctionPrototypeEvidence::HandedPart> handedParts;
+             std::vector<SignatureFacts::HandedStack> handedStack; };
 Own own(IrFunction ir, const std::string& convention = {}, const FormatCalls& formats = {}) {
     SsaFunction body;
     SignatureFacts facts;
@@ -2562,7 +2563,7 @@ Own own(IrFunction ir, const std::string& convention = {}, const FormatCalls& fo
     // The last three registers of a library call can hold something.
     if (formats.arguments) for (const IrInsn& insn : ir.insns) if (insn.op == MintOp::kCall && insn.a.isConstant() && insn.a.offset == kTarget) facts.unnamed.push_back({insn.address, 0b11100000});
     readOwnSignature(body, convention, &facts, formats);
-    Own out{facts.own, facts.pushed, facts.handed, {}, facts.handedParts};
+    Own out{facts.own, facts.pushed, facts.handed, {}, facts.handedParts, facts.handedStack};
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;
     options.convention = evidenceLayout(body.arch, body.windowsAbi, convention).convention;
@@ -3672,8 +3673,171 @@ void lists() {
     const Shown hidden = infer(registers, behind, {}, {}, true);
     check(hidden.last != nullptr && !hidden.last->list && hidden.last->more, "not when the word in front of it cannot be shown");
     CalleeSignature removes = callee;
-    removes.takes(4);
+    removes.takes(4, false);
     check(!removes.list && callee.list, "a function that removes its arguments has a fixed number of them");
+}
+
+/// A function that ends with a jump leaves its stack arguments to the next one (BLK-96).
+void jumps() {
+    // What its code says: the target, and which of its words is the first one there.
+    const auto left = [](const std::string& name, const std::function<void(Code&)>& body) {
+        Code code(name);
+        body(code);
+        code.done();
+        const Own found = own(code);
+        std::string out;
+        for (const auto& item : found.handedStack) out += (item.target == kNoAddress ? "unknown " : item.target == kTarget ? "target " : "second ") + std::to_string(item.word) + ", ";
+        return out + (found.signature.more ? "more" : "no more");
+    };
+    const auto above = [](Code& code, unsigned bytes) { code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(bytes)); };
+    // The return address is not there any more for the call that takes the place of a jump.
+    for (const std::string name : {"x86_32", "x86_64", "windows64", "aarch64", "arm32", "riscv64"}) {
+        const unsigned word = Code(name).width(), address = name == "x86_32" ? 4 : name == "x86_64" || name == "windows64" ? 8 : 0;
+        const auto jump = [&](unsigned words, bool computed = false) {
+            return left(name, [&](Code& code) {
+                if (address + words * word != 0) above(code, address + words * word);
+                if (computed) code.toComputed({code.sp()});
+                else code.to(kTarget, {code.sp()});
+            });
+        };
+        same<std::string>(jump(0), "target 0, no more", "all of them, on " + name);
+        same<std::string>(jump(0, true), "unknown 0, no more", "for a function that a pointer names, on " + name);
+        same<std::string>(jump(2), "target 2, no more", "without two that are taken off first, on " + name);
+        same<std::string>(left(name, [&](Code& code) { code.frame(); code.to(kTarget, {code.sp()}); }), "no more", "a call from a frame gets none, on " + name);
+        same<std::string>(left(name, [&](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            if (address != 0) above(code, address);
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); code.to(kSecond, {code.sp()}); code.done();
+            code.enter(out); code.to(kTarget, {code.sp()});
+        }), "target 0, second 0, no more", "two ways out, on " + name);
+    }
+    same<std::string>(left("x86_32", [&](Code& code) { code.push(code.elsewhere()); code.to(kTarget, {code.sp()}); }), "no more", "a pushed word is no parameter");
+    same<std::string>(left("x86_32", [&](Code& code) { above(code, 6); code.to(kTarget, {code.sp()}); }), "more", "the middle of a word is no place for the next one");
+    same<std::string>(left("aarch64", [&](Code& code) { code.op(MintOp::kCopy, code.argument(0), code.sp()); code.to(kTarget, {code.argument(0), code.sp()}); }), "target 0, more",
+                      "the target can get their address, too");
+
+    // Answers for a chain of functions.
+    std::map<Address, SignatureFacts> program;
+    std::vector<Address> asked;
+    const auto facts = [&](Address address) { asked.push_back(address); const auto found = program.find(address); return found == program.end() ? SignatureFacts{} : found->second; };
+    const auto words = [&](Address address = 1) {
+        asked.clear();
+        const CalleeSignature found = resolveCalleeSignature(address, facts);
+        return std::to_string(found.stackWords) + (found.taken ? " taken" : "") + (found.list ? " list" : "") + (found.more ? " more" : "") + (found.openStack ? " open" : "");
+    };
+    const auto function = [](u32 stackWords, std::vector<SignatureFacts::HandedStack> onward = {}) {
+        SignatureFacts out;
+        out.own = reads(0, stackWords);
+        out.handedStack = std::move(onward);
+        return out;
+    };
+    program[2] = function(3);
+    program[1] = function(0, {{2, 0}});
+    same<std::string>(words(), "3", "what the target reads");
+    program[1] = function(4, {{2, 0}});
+    same<std::string>(words(), "4", "the function reads more itself");
+    program[1] = function(1, {{2, 2}});
+    same<std::string>(words(), "5", "the target begins with the third word");
+    program[1] = function(0, {{2, 1}}); program[2] = function(1, {{3, 1}}); program[3] = function(2);
+    same<std::string>(words(), "4", "one jump behind another");
+    program[1] = function(0, {{2, 0}, {3, 0}});
+    same<std::string>(words(), "3", "two ways, and the longer one counts");
+    // In a circle.
+    program[1] = function(1, {{2, 0}}); program[2] = function(2, {{1, 0}});
+    same<std::string>(words(), "2", "two functions that jump to each other");
+    check(asked.size() < 4, "are asked once");
+    program[2] = function(2, {{1, 1}});
+    check(words().find("open") != std::string::npos && asked.size() < 100, "a circle that takes a word off each time ends as well");
+    // Nobody knows the target.
+    program.clear();
+    program[1] = function(0, {{77, 0}});
+    same<std::string>(words(), "0 open", "a function nobody looked at");
+    program[1] = function(2, {{kNoAddress, 0}});
+    same<std::string>(words() + (asked.size() == 1 ? "" : " asked"), "2 open", "or one that a pointer names");
+    program[1] = function(0, {{2, 0}}); program[2] = function(1); program[2].own.openStack = true;
+    same<std::string>(words(), "1 open", "or the target does not know it itself");
+    program[2] = function(1); program[2].own.variadic = true;
+    same<std::string>(words(), "1 open", "nobody counts unnamed arguments");
+    program[2] = function(1); program[1] = function(0, {{2, 0}, {77, 0}});
+    same<std::string>(words(), "1 open", "one of two ways is enough");
+    // An import of 32-bit Windows that takes its arguments off the stack.
+    program[1] = function(0, {{77, 0, 3}});
+    same<std::string>(words() + (asked.size() == 1 ? "" : " asked"), "3 taken", "the bytes say how many there are");
+    program[1] = function(4, {{77, 0, 3}});
+    same<std::string>(words(), "4", "a word that the function reads is proven by that");
+    program[1] = function(1, {{77, 1, 3}});
+    same<std::string>(words(), "4 taken", "behind the first word");
+    program[1] = function(0, {{77, 0, 3}, {78, 0}});
+    same<std::string>(words(), "3 taken open", "the other way stays unknown");
+    // Unnamed arguments of a function that finds them on the stack.
+    program[2] = function(1); program[2].own.more = program[2].own.list = true;
+    program[1] = function(0, {{2, 0}});
+    same<std::string>(words(), "1 list more", "the list of the target");
+    program[1] = function(1, {{2, 1}});
+    same<std::string>(words(), "2 list more", "that begins one word later here");
+    program[1] = function(2, {{2, 0}});
+    same<std::string>(words(), "2 more", "a word behind its beginning is read, so nobody knows where it begins");
+    program[3] = function(2); program[3].own.more = program[3].own.list = true;
+    program[1] = function(0, {{2, 0}, {3, 0}});
+    same<std::string>(words(), "2 more", "two lists that begin at different places");
+    program[2].own.list = false; program[1] = function(0, {{2, 0}});
+    same<std::string>(words(), "1 more", "an address of the arguments that is no list");
+    // Bounds.
+    program.clear();
+    for (Address n = 0; n < 200; ++n) program[100 + n] = function(0, {{101 + n, 0}});
+    same<std::string>(words(100), "0 open", "a chain without end stays open");
+    check(asked.size() < 100, "after a bounded number of questions");
+    program[2] = function(3); program[1] = function(0, {{2, 30}});
+    same<std::string>(words(), "32 more", "more words than are shown");
+    program[1] = function(0, {{2, 33}});
+    same<std::string>(words() + (asked.size() == 1 ? "" : " asked"), "0 open", "a place that is too far away");
+    {
+        CalleeSignature callee = reads(0, 1);
+        callee.openStack = true;
+        const auto after = [&](u32 bytes, bool all) { CalleeSignature out = callee; out.takes(bytes, all); return std::to_string(out.stackWords) + (out.openStack ? " open" : ""); };
+        same<std::string>(after(12, true) + ", " + after(12, false) + ", " + after(0, true), "3, 3 open, 1 open", "a callee that takes its arguments off the stack takes all of them, on Windows");
+        same<std::string>(after(6, true) + ", " + after(4 * 33, true), "1 open, 1 open", "half a word and too many of them say nothing");
+    }
+
+    // The calls of such a function, and its header.
+    const auto shown = [](const std::string& name, u32 registers, u32 stackWords, bool open) {
+        Code code(name);
+        code.to(kTarget); code.done();
+        CalleeSignature callee = reads(registers, stackWords);
+        callee.openStack = open;
+        IrFunction ir = code.code();
+        CallSignatureOptions options;
+        options.callees = [&](Address) { return callee; };
+        const CallSignatures found = inferCallSignatures(&ir, options);
+        const CallSignature* call = found.calls.empty() ? nullptr : &found.calls.begin()->second;
+        const auto side = [](const CallSignature* signature) { return text(signature) + (signature != nullptr && signature->goesOn ? " and the stack" : ""); };
+        return side(call) + (call != nullptr && call->source == Source::kSite ? " site" : "") + "; " + side(found.own ? &*found.own : nullptr) + (found.unknown ? " unknown" : "");
+    };
+    same<std::string>(shown("x86_32", 0, 0, true), "() and the stack site; () more and the stack", "nothing is known but that there can be some");
+    same<std::string>(shown("x86_32", 0, 2, true), "(uint32_t, uint32_t) and the stack; (uint32_t, uint32_t) more and the stack", "two are known");
+    same<std::string>(shown("x86_32", 0, 2, false), "(uint32_t, uint32_t); (uint32_t, uint32_t)", "there are no others");
+    same<std::string>(shown("x86_64", 0b1, 0, true), "(uint64_t); (uint64_t)", "the registers have room for the second one");
+    const std::string six = "(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)", eight = "(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)";
+    same<std::string>(shown("x86_64", 0b111111, 0, true), six + " and the stack; " + six + " more and the stack", "they are full");
+    same<std::string>(shown("aarch64", 0b11111111, 0, true), eight + " and the stack; " + eight + " more and the stack", "the same on AArch64");
+    {
+        // Nobody knows the function itself, such as a stub that leads to another library.
+        const auto unknown = [](const std::function<void(CallSignatureOptions*)>& change) {
+            Code code("aarch64");
+            code.to(kTarget); code.done();
+            IrFunction ir = code.code();
+            CallSignatureOptions options;
+            options.callees = [](Address) { return CalleeSignature{}; };
+            change(&options);
+            const CallSignatures found = inferCallSignatures(&ir, options);
+            return found.unknown && !found.own;
+        };
+        check(unknown([](CallSignatureOptions*) {}), "nothing says which parameters it has");
+        check(!unknown([](CallSignatureOptions* options) { options->callees = [](Address) { return reads(0); }; }), "its code says that it has none");
+        check(!unknown([](CallSignatureOptions* options) { options->prototypes = [](Address) { UserPrototype out; parseUserPrototype("uint64_t()", &out); return out; }; }), "a declaration says it");
+        check(!unknown([](CallSignatureOptions* options) { options->callees = {}; }), "nobody was asked");
+    }
 }
 
 /// Names of locals that were saved before calls had arguments.
@@ -3810,6 +3974,7 @@ int main() {
     formatCalls();
     formattedParameters();
     lists();
+    jumps();
     results();
     wideResults();
     keptRegisters();

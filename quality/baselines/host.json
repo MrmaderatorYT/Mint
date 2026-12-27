@@ -62,7 +62,7 @@
    "complete": 8,
    "partial": 2,
    "none": 0,
-   "lines": 251,
+   "lines": 249,
    "gotos": 0,
    "casts": 48
   },
@@ -102,7 +102,7 @@
    "complete": 7,
    "partial": 53,
    "none": 0,
-   "lines": 3812,
+   "lines": 3810,
    "gotos": 81,
    "casts": 1400
   },
@@ -142,34 +142,34 @@
    "complete": 14,
    "partial": 46,
    "none": 0,
-   "lines": 4852,
+   "lines": 4844,
    "gotos": 174,
    "casts": 1350
   }
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 16733340894,
-   "peak_bytes": 68256768
+   "instructions": 16885148237,
+   "peak_bytes": 68207552
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 22407028514,
-   "peak_bytes": 47596416
+   "instructions": 22526792984,
+   "peak_bytes": 47645632
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 24554000554,
-   "peak_bytes": 58983424
+   "instructions": 24676346916,
+   "peak_bytes": 59016192
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 33264604258,
-   "peak_bytes": 68142144
+   "instructions": 33338075353,
+   "peak_bytes": 68158528
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 21137107218,
+   "instructions": 21160347276,
    "peak_bytes": 118686784
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 26710903991,
+   "instructions": 26743386900,
    "peak_bytes": 118441024
   }
  },
@@ -299,6 +299,13 @@
     "cost Darwin-arm64 upstream/lua-x86_64-stripped.elf peak_bytes: 33883008 -> 47596416"
    ],
    "other": 6
+  },
+  {
+   "date": "2026-12-27",
+   "reason": "A jump at the end of a function hands its stack arguments on, and a call whose arguments on the stack are all shown no longer computes the stack pointer in the text (BLK-96). The 12 lines fewer are such computations, which nothing read.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [],
+   "other": 3
   }
  ]
 }

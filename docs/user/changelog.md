@@ -88,6 +88,10 @@ Towards 1.0, in progress — nothing here is released:
   on 32-bit x86 and without registers that are only saved. A name given to a stack parameter appears in the header.
 - 32-bit Windows: calls of functions that remove their own arguments, such as the WinAPI, show these arguments, and the
   stack variables behind the call are right. So are those of functions with a large local array or with `alloca`.
+- A function that ends with a jump to another one keeps the arguments on the stack that it leaves to it, in its header and
+  at its calls. 32-bit Windows programs call functions of other DLLs like this, and the calls had no arguments. Where nobody
+  knows how many there are, the text says so.
+- 32-bit x86: Pseudo-C no longer computes the stack pointer for a call whose arguments it shows.
 - x86: string instructions such as `rep movs`, `leave`, flags, bit strings, BMI and more vector instructions are shown
   as code. Before, Pseudo-C stopped there.
 - x86-64: a 32-bit `cmpxchg` leaves the upper half of the register alone that it does not write.

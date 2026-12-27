@@ -82,7 +82,7 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
         result.own.open = (u32{1} << argumentLayout(image_.arch(), windows, options.convention).integers) - 1;
     }
     if (const UserPrototype declared = declarationAt(target); declared.valid())
-        result.returned = declaredSignature(declared, evidence, image_.arch(), options.typeLayouts).returned;
+        if (SignatureFacts known = declaredSignature(declared, evidence, image_.arch(), options.typeLayouts); known.own.source != CalleeSignature::Source::kNone) result = std::move(known);
     if (const auto stub = image_.pltStubs().find(target); stub != image_.pltStubs().end()) {
         // A call through the image's own linkage table. Another library can replace the
         // function, but not what its callers pass to it.
@@ -123,11 +123,19 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     formats.fixedWord = [this](Address address, u8 bytes, u64* value) { return fixedWord(image_, address, bytes, value); };
     formats.unnamedOnStack = unnamedOnStack();
     readOwnSignature(body, options.convention, &facts, formats);
-    if (function->removalKnown) facts.own.takes(function->removedArguments);
     if (function->incomplete || function->undecodableSites != 0) {
         facts.own.open = ~facts.own.read;
+        facts.own.openStack = true;
         facts.result->open = true;
     }
+    if (function->removalKnown) {
+        facts.own.takes(function->removedArguments, windows);
+        if (windows && function->removedArguments != 0) facts.handedStack.clear();
+    }
+    // Nobody looks into an import. On Windows one that takes its arguments off the stack takes all of them.
+    if (windows && image_.arch() == Arch::kX86_32)
+        for (auto& item : facts.handedStack) if (item.target != kNoAddress && analyzer_.functionAt(item.target) == nullptr)
+            if (const i64 removed = removedArguments(item.target); removed > 0 && removed % 4 == 0) item.taken = static_cast<u32>(removed / 4);
     return result = std::move(facts);
 }
 

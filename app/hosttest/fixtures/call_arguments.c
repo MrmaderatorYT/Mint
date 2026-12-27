@@ -33,6 +33,9 @@ CALLEE double halved(double a) { return a * 0.5; }
 CALLEE u32 relay(u32 a, u32 b, u32 c) { return take3(a, b, c) + 1; }
 CALLEE u32 relay_twice(u32 a, u32 b, u32 c) { return relay(a, b, c) + 1; }
 CALLEE u64 relay_real(double a, double b) { return real2(a, b) + 1; }
+/* These end with a jump. The next function finds the arguments behind the registers where the caller of this one has put them. */
+CALLEE u32 jump3(u32 a, u32 b, u32 c) { return take3(a, b, c); }
+CALLEE u64 jump_many(u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 g, u64 h, u64 i, u64 j) { return many(a, b, c, d, e, f, g, h, i, j); }
 /* The rest of the code follows a call that does not return. */
 CALLEE __attribute__((noreturn)) void stop(u32 a) { for (;;) *(volatile u32 *)4096 = a; }
 CALLEE u32 checked(u32 a, u32 b) {
@@ -99,6 +102,8 @@ EXPORT u32 loaded_again(u32 a, u32 b) {
     return take2(b, x) + 2;
 }
 EXPORT u32 through(u32 a, u32 b) { return relay_twice(a, b, 6) + 3; }
+EXPORT u32 jumped(u32 a, u32 b) { return jump3(b, 51, a) + 3; }
+EXPORT u64 jumped_far(u64 a, u64 b) { return jump_many(61, a, 62, b, 63, 64, 65, 66, a ^ b, 67) + 3; }
 EXPORT u32 result_passed(u32 a, u32 b) { return take2(take1(a), take1(b)); }
 EXPORT u32 in_loop(u32 a, u32 b) { u32 s = 1; for (u32 i = 0; i < (b & 7); ++i) s = take3(s, i, a); return s; }
 EXPORT u32 behind_check(u32 a, u32 b) { return checked(b, a) + checked(a, 11); }

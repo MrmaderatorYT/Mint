@@ -632,6 +632,8 @@ static std::pair<std::string, std::string> joinedParts(const std::vector<const S
 /// The values that make up the bytes [low, low + width) above the stack pointer at the call with this index.
 /// None when somebody else can have written a part of them, or nobody knows what.
 using HandedWords = std::function<std::vector<MemoryHandedWord>(u32 call, i64 low, unsigned width)>;
+/// The same bytes as an expression of the parameters of this function. A jump to another one leaves them there.
+using OwnWords = std::function<std::string(u32 block, u32 call, i64 low, unsigned width)>;
 /// Where the stack pointer of the text stands: behind the return address that the call pushes.
 static i64 returnAddressBytes(Arch arch) { return arch == Arch::kX86_64 ? 8 : arch == Arch::kX86_32 ? 4 : 0; }
 
@@ -765,7 +767,7 @@ std::vector<bool> floatRegisters(const SsaFunction& function, const CEmitterOpti
 /// The values the calls read by contract, which no operand names. A call that finds all of its arguments
 /// this way does not read the stack pointer any more. `beside` gets the numbers that can be an argument, too,
 /// by the index of their call.
-std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDefs& reaching, const CEmitterOptions& options, const std::vector<bool>& pinned, const HandedWords& handed, const ShownCalls& calls, CallInputs* beside) {
+std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDefs& reaching, const CEmitterOptions& options, const std::vector<bool>& pinned, const HandedWords& handed, const OwnWords& ownWords, const ShownCalls& calls, CallInputs* beside) {
     const SsaFunction& function = *target;
     std::vector<ReadValue> read;
     const ArgumentLayout layout = argumentStorageOf(function, options);
@@ -796,6 +798,7 @@ std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDef
             };
             // Registers that hold a number of this call, and whether the call needs all of the register.
             std::map<SsaId, bool> numbers;
+            bool words = false, found = true;  // Arguments on the stack, and the text shows the value of each.
             for (const auto& parameter : model.parameters) for (const auto& piece : parameter.pieces) {
                 if (piece.storage.valid()) {
                     const SsaId id = reaching.at(block.id, index, piece.storage);
@@ -806,12 +809,20 @@ std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDef
                     else read.push_back(part);
                     continue;
                 }
-                const auto words = handed(index, piece.stackOffset - returnAddressBytes(function.arch), piece.width);
-                for (const MemoryHandedWord& word : words) reads(word.value());
-                if (words.empty()) reads(reaching.at(block.id, index, stack));
+                const i64 low = piece.stackOffset - returnAddressBytes(function.arch);
+                words = true;
+                if (!ownWords(block.id, index, low, piece.width).empty()) continue;
+                const auto parts = handed(index, low, piece.width);
+                for (const MemoryHandedWord& part : parts) reads(part.value());
+                if (parts.empty()) reads(reaching.at(block.id, index, stack));
+                found &= !parts.empty();
             }
             // The text needs nothing else of what the signature bound to this call.
             if (shown.exact) unread = operands;
+            else if (words && found) {
+                const auto pointer = std::find(operands.begin(), operands.end(), copySource(function, reaching.at(block.id, index, stack), pinned));
+                if (pointer != operands.end()) unread.push_back(*pointer);
+            }
             auto& inputs = target->insns[index].callInputs;
             inputs.erase(std::remove_if(inputs.begin(), inputs.end(), [&](SsaId id) {
                 if (const auto number = numbers.find(copySource(function, id, pinned)); number != numbers.end() && !number->second) return true;
@@ -1449,6 +1460,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         return values;
     };
     const auto numbersOf=[&](SsaId id){return possibleNumbers(function,id,options.memoryModel.fixedWord,storedValues,8);};
+    // Where a place above the stack pointer of a call lies above the one that this function got. Below that is its own frame.
+    const auto fromEntry=[&](u32 block,u32 call,i64 low) {
+        const SsaId sp=reaching.at(block,call,stackPointer(function.arch,memory::pointerWidth(function.arch)));
+        return sp<stack.values.size() && stack.values[sp].exact() ? stack.values[sp].offset+low : i64{-1};
+    };
+    const OwnWords ownWords=[&](u32 block,u32 call,i64 low,unsigned width) -> std::string {
+        low=fromEntry(block,call,low);
+        const auto held=low<0 ? std::vector<size_t>{} : stackHolders(low,width);
+        if(!stackCovered(held,low,width) || std::any_of(held.begin(),held.end(),[&](size_t n){return stackArguments[n].use==StackArgument::Use::kMemory;}))return {};
+        return stackBits(held,low,width).first;
+    };
     // Whether this function has written to a place above the stack pointer of a call since that pointer was above the
     // place. Otherwise nothing that lies there is meant for the call.
     const Varnode stackRegister=stackPointer(function.arch,memory::pointerWidth(function.arch));
@@ -1575,7 +1597,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
     // Count what the text will read. Bookkeeping that only the machine code needs has no use.
     {
         UseRoots roots;
-        for (const ReadValue& entry : callContractInputs(&function, reaching, options, pinned, handedWords, shownCalls, &numbersBeside))
+        for (const ReadValue& entry : callContractInputs(&function, reaching, options, pinned, handedWords, ownWords, shownCalls, &numbersBeside))
             if (usableHiddenValue(entry.value) && !opaqueDefinition(entry.value)) readElsewhere.push_back(entry);
         for (const auto& [call, id] : numbersBeside) expr.materialize(id);
         for (SsaId id : needed) readElsewhere.push_back({id});
@@ -1687,7 +1709,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             if(abiStatus.ok())out<<"/* Authoritative ABI: "<<functionAbi.convention<<"; stack extent "<<functionAbi.stackBytes<<"; hidden return pieces "<<functionAbi.hiddenResult.size()<<". Composite/FP storage conversions remain explicit op_abi helpers. */\n";
             else out<<"/* Authoritative ABI cannot be mapped: "<<abiStatus.message()<<". Storage kept explicit, no positional register guess. */\n";
         }
-        if(inferred!=nullptr && inferred->more)out<<"/* This function can have more parameters than are shown. */\n";
+        if(inferred!=nullptr ? inferred->more : !userPrototype.valid() && options.calls!=nullptr && options.calls->unknown)
+            out<<"/* This function can have more parameters than are shown. */\n";
         if(staleLocalEdits)out<<"/* "<<staleLocalEdits<<" saved local edits do not match the current analysis; retained in project, not applied. */\n";
         if(memoryStatus.ok())out<<"/* General memory: "<<memorySummary(memory)<<" */\n";
         else out<<"/* General memory evidence unavailable; explicit loads/stores retained. */\n";
@@ -2553,11 +2576,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                                 else {
                                     const auto sp=reaching.at(block.id,index,stackPointer(function.arch,calleeAbi.pointerWidth));
                                     const auto displacement=piece.stackOffset-returnAddressBytes(function.arch);
-                                    // Of a call that takes the place of this function: it gets the words this one got.
-                                    const i64 low=sp<stack.values.size() && stack.values[sp].exact() ? stack.values[sp].offset+displacement : i64{-1};
-                                    const auto held=low<0 ? std::vector<size_t>{} : stackHolders(low,piece.width);
-                                    if(stackCovered(held,low,piece.width) && std::none_of(held.begin(),held.end(),[&](size_t n){return stackArguments[n].use==StackArgument::Use::kMemory;}))
-                                        value=stackBits(held,low,piece.width).first;
+                                    // A call that takes the place of this function gets the words this one got.
+                                    if(const std::string own=ownWords(block.id,index,displacement,piece.width);!own.empty())value=own;
                                     else if(const auto words=handedWords(index,displacement,piece.width);!words.empty()) {
                                         std::vector<StackPart> parts;std::vector<const StackPart*> all;
                                         const bool whole=words.size()==1 && words[0].width==piece.width;
@@ -2605,7 +2625,14 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         const size_t first=std::min(shown.found->named,calleePrototype.parameters.size());
                         const int words=argumentWords({calleePrototype.parameters.begin()+static_cast<std::ptrdiff_t>(first),calleePrototype.parameters.end()},calleeAbi.pointerWidth);
                         const auto storage=argumentStorageOf(function,options);
-                        const bool behind=shown.found->goesOn && !writtenWords(index,i64(storage.stack)-returnAddressBytes(function.arch),storage.word).empty();
+                        // The word behind the shown ones. It was written for this call, or this function got it and leaves it to its callee.
+                        const i64 next=std::max<i64>(storage.stack,calleeStatus.ok() ? static_cast<i64>(calleeAbi.stackBytes) : 0)-returnAddressBytes(function.arch);
+                        const i64 own=fromEntry(block.id,index,next);
+                        const bool left=own>=i64(storage.stack) && ((inferred!=nullptr && inferred->goesOn) ||
+                            std::any_of(stackArguments.begin(),stackArguments.end(),[&](const auto& argument){return argument.low+argument.width>own;}));
+                        // An `int` leaves the rest of its place alone.
+                        bool behind=shown.found->goesOn && left;
+                        for(u8 n=0;shown.found->goesOn && !behind && n<storage.word;++n)behind=!writtenWords(index,next+n,1).empty();
                         const auto number=numbersBeside.lower_bound({index,0});
                         const bool beside=number!=numbersBeside.end() && number->first==index;
                         if (shown.exact) {}

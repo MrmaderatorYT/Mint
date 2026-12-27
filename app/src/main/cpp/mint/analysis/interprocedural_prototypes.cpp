@@ -797,14 +797,30 @@ void Inference::entryStorage(Context& c) {
             std::all_of(uses.begin(),uses.end(),[&](const auto& use){const SsaId to=f.insns[use.first].dest;return to<f.values.size() && untold[to];}));
     }
     const auto restoring=storesOfOldStack(f);
+    // A callee that finds the arguments of this function where its own have to be gets them. That is no address that is kept.
+    const auto handsStack=[&](u32 at) {
+        const auto& call=f.insns[at];i64 offset=0;
+        if(!stack || (call.op!=MintOp::kCall && call.op!=MintOp::kCallInd) || !outgoingSlot(c,call.block,at,*stack,&offset))return kNoValue;
+        offset-=static_cast<i64>(stack->offset);
+        if(offset<0 || offset%stack->width!=0)return kNoValue;
+        const bool direct=call.op==MintOp::kCall && call.use[0]<f.values.size() && f.values[call.use[0]].def==SsaDef::kConstant;
+        prototype.handedStack.push_back({direct ? f.values[call.use[0]].storage.offset : kNoAddress,static_cast<u32>(offset/stack->width)});
+        const SsaId pointer=reaching(c,call.block,at,stackPointer(f.arch)).value;
+        const bool given=std::any_of(c.abi.slots.begin(),c.abi.slots.end(),[&](const auto& slot){return slot.kind==AbiStorageKind::kRegister && reaching(c,call.block,at,slot.offset).value==pointer;});
+        return given ? kNoValue : pointer;
+    };
     for(const auto& phi:f.phis)if(!phi.dead && !lost[phi.dest] && !address(phi.dest))for(SsaId id:phi.args)keep(id);
     for(const auto& instruction:f.insns) {
         if(instruction.dead || restoring.count(static_cast<u32>(&instruction-f.insns.data())))continue;
         const bool memory=instruction.op==MintOp::kLoad || instruction.op==MintOp::kStore || instruction.op==MintOp::kVectorLoad || instruction.op==MintOp::kVectorStore;
         const bool moves=instruction.dest<f.values.size() && (address(instruction.dest) || untold[instruction.dest]);
         for(unsigned operand=0;operand<3;++operand)if(!(memory && operand==0) && !moves)keep(instruction.use[operand]);
-        for(SsaId id:instruction.callInputs)keep(id);
+        const SsaId handed=handsStack(static_cast<u32>(&instruction-f.insns.data()));
+        for(SsaId id:instruction.callInputs)if(id!=handed)keep(id);
     }
+    auto& onward=prototype.handedStack;
+    std::sort(onward.begin(),onward.end(),[](const auto& a,const auto& b){return std::tie(a.target,a.word)<std::tie(b.target,b.word);});
+    onward.erase(std::unique(onward.begin(),onward.end(),[](const auto& a,const auto& b){return a.target==b.target && a.word==b.word;}),onward.end());
     const auto used=[&](bool store,i64 begin,i64 end) {
         return std::any_of(c.memory.accesses.begin(),c.memory.accesses.end(),[&](const auto& access) {
             return bool(access.store)==store && !f.insns[access.instruction].dead && access.address.kind==MemoryBaseKind::kEntryStack && access.address.offset<end && begin<access.address.offset+access.width;});

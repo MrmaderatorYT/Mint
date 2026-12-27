@@ -65,6 +65,9 @@ struct FunctionPrototypeEvidence {
     /// frame as sixteen bytes, where a compiler for AArch64 saves only as many as the value has.
     struct Handed { u64 from = 0; Address target = 0; u64 to = 0; u8 over = 0; bool whole = false; u8 most = 16; };
     std::vector<Handed> handed;   ///< Only with InterproceduralPrototypeOptions::handed.
+    /// A jump to another function leaves it the stack arguments of this one. The word `word` of them is the first one there.
+    struct HandedStack { Address target = 0; u32 word = 0; };
+    std::vector<HandedStack> handedStack;  ///< Sorted. The target of a computed jump is kNoAddress.
     std::vector<Address> formatted;  ///< The calls whose unnamed arguments a format names, sorted. They count as uses.
     bool stackKept = false;       ///< It keeps the address of a stack argument, so there can be more of them.
     bool stackList = false;       ///< That is the word right behind those it loads, as `va_start` gives it.

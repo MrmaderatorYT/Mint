@@ -551,7 +551,33 @@ type changes. A name or a comment changes none of them.
 Regressions: `callee_cache` compares random programs with and without kept answers, field by field and at the bounds.
 `invalidation` and `memory_dependencies` check which edits forget and which ones keep. `memory_effect_oracle` and
 `layout_propagation_oracle` ask everything again with kept answers. The rules are in the
-[memory contract](memory-summary-contract.md#dependencies-and-reuse-mem-05). BLK-96 was found on the way and is open.
+[memory contract](memory-summary-contract.md#dependencies-and-reuse-mem-05). BLK-96 was found on the way.
+
+**BLK-96 is fixed in the development tree.** A function can end with a jump to another one. That one finds its arguments
+where the caller of the first has put them, in registers and on the stack. Mint followed the registers, but not the stack.
+
+| Source | Shown for | Before, without the cast | Now |
+| --- | --- | --- | --- |
+| `removes3(a, 41, a + 5)`, which jumps to an import that takes its arguments off the stack | 32-bit Windows | `_removes3_12()` | `_removes3_12(a_stack0, 0x29, v4)` |
+| `jumps3(a, 21, a + 5)`, which jumps to an import that does not | 32-bit Windows | `jumps3()` | `jumps3()`, and the text says that there can be more |
+| The header of `jumps12`, which jumps to a function of the same file with 12 parameters | 32-bit Windows | `(void)` | 12 parameters |
+| The same | x64 Windows, x86-64 Linux | 4 and 6 parameters | 12 parameters |
+
+- **On x86-64, too.** The entry named only 32-bit Windows. Where arguments lie behind the last register, the recovered code
+  of a caller computed another number than the program: it called a function with ten parameters and passed six.
+- **Functions of other libraries.** When nobody knows the function behind the jump, the header and the calls say that there
+  can be more. The pieces that the linker puts in front of imports on Linux say so as well. Their header was `(void)`.
+- **In the libraries.** 1,588 of the 21,461 texts of 15 libraries change, and 893 of them only get that remark. 78 calls show
+  more arguments and 8 headers more parameters; none shows fewer. When the text shows the value of every argument on the
+  stack, it no longer computes the stack pointer for the call. All in all the texts are 6,018 lines shorter.
+- **Random functions.** In 1,100 images for ten targets 1,091 of 27,653 headers and 2,352 of 55,580 calls were incomplete or
+  wrong. 13 headers and 4 calls are left, and all of them are BLK-97.
+- **Limits.** Mint follows a jump through at most 64 functions and counts at most 32 words on the stack. Behind that, the
+  text says that there can be more. It says so, too, where a ninth `float` or `double` lies on the stack while registers for
+  integers are free.
+
+Regressions: `jump_arguments` compares 44 functions with their source, for ten targets at four levels. `call_arguments` runs
+the recovered callers. `call_signatures` has the single cases. BLK-97 and BLK-98 were found on the way and are open.
 
 ## Reproduced findings
 
@@ -649,7 +675,9 @@ Regressions: `callee_cache` compares random programs with and without kept answe
 | BLK-93 | P2 · Time for one text, PERF-02 / PERF-03 | The pseudo-C of a function takes longer than in 0.9. On a tablet with Android 15 (SM-T720) the first text of Lua for AArch64 took 0.33 s, and 0.05 s in 0.9. On a Mac 50 further functions took 45 ms each, and 4 ms in 0.9. More than half of that is the question what the called functions do with memory, a fifth their types. Both are asked again for each text, although the program is the same. Found while measuring BLK-92. | What was found out about a called function is kept, within a bound, until the program changes. The text is the same as without that, whatever was opened before. |
 | BLK-94 | P3 · Reason for missing fields, TYPE-04 | The search for the fields that other functions see behind a pointer has a bound of work. When it was reached while Mint asked whether one way through a function passes two accesses, the answer counted as "no", and the two accesses as a contradiction. The text left the fields out and named a contradiction as the reason. Found by random programs while testing BLK-93; the texts of the 15 sample libraries are the same with and without the fix. | The text says that the search did not finish. |
 | BLK-95 | P3 · Names after a patch, STATE-06 | In a PE file a function that only jumps to an import has the name of that import. When a patch leads it to another import, the old name stayed in the list of functions and in the pseudo-C until the next full analysis: `strlen(p)` for code that calls `free`. 0.9 did not show such names. Found while testing BLK-93. | The function has the name of the new import at once. |
-| BLK-96 | P2 · Arguments of imports on 32-bit Windows, ABI-03 | A program that uses an import without `dllimport` calls it through a small function that only jumps to it. On 32-bit x86 such a call shows no arguments when Mint does not know the import: `take3()` for `take3(a, 7, a + 5)`. The text names the code of the small function as the source and does not say that arguments can be missing. A function that ends with a jump to such an import has the same defect: its header says `(void)`. An import that takes its arguments off the stack, as `__stdcall` functions do, shows them when it is called directly, but not behind such a jump. On x86-64 and ARM64 the arguments are shown. Found while testing BLK-93 with clang and `lld-link`; 0.9 shows no arguments there either. | What a jump hands on in the stack counts as arguments of the function that jumps, as far as the import shows how many there are. Otherwise the text says that there can be more. |
+| BLK-96 | P2 · Arguments of imports on 32-bit Windows, ABI-03 | A program that uses an import without `dllimport` calls it through a small function that only jumps to it. On 32-bit x86 such a call shows no arguments when Mint does not know the import: `take3()` for `take3(a, 7, a + 5)`. The text names the code of the small function as the source and does not say that arguments can be missing. A function that ends with a jump to such an import has the same defect: its header says `(void)`. An import that takes its arguments off the stack, as `__stdcall` functions do, shows them when it is called directly, but not behind such a jump. On x86-64 and ARM64 the arguments in registers are shown. Behind the last register x86-64 has the same defect, also when both functions are in one file: a function with 12 parameters that only jumps to another one shows 6 of them on Linux and 4 on Windows. Found while testing BLK-93 with clang and `lld-link`; 0.9 shows no arguments on 32-bit x86 either. | What a jump hands on in the stack counts as arguments of the function that jumps, as far as the import shows how many there are. Otherwise the text says that there can be more. |
+| BLK-97 | P2 · Parameters behind a computed value, ABI-03 | A function computes a value from its parameters, or only extends or moves one of them, and two calls need it, for example one on each way of an `if`. Each call then takes the value for one that something else reads as well, so neither of them proves the parameter. The header leaves it out, and nothing says so when the called functions are known: `sum_ways(void)` for `int sum_ways(int a, int b) { int c = a + b; if (cell & 4) return one(c); return two(c); }`. The text reads `in_rdi` and `in_rsi` there, and the calls of `sum_ways` show no arguments. This is so on x86-64, 32-bit ARM and RISC-V, and on AArch64 for a value that is only extended or moved. 32-bit x86 loads its parameters from the stack, which counts. 0.9 showed the parameters of this example. Found by random functions while testing BLK-96. | The header and the calls show each parameter that such a value comes from when one of the called functions reads the value. |
+| BLK-98 | P2 · Parameters that only an atomic instruction reads, ABI-03 | When the result of an atomic operation has no reader, as in `lock add [rdi + 8], 1`, `xchg [rdi], rsi` or `amoadd.d zero, a1, (a0)`, its address and its value do not count as read. The header says `(void)`, the text reads `in_rdi`, the status can be `complete`, and the calls of the function show no arguments. This is so on x86-64 and RISC-V, and on AArch64 with the instructions of ARMv8.1, such as `ldaddal`. The loops of older AArch64 code are right, and on 32-bit x86 the load from the stack counts. In the 15 sample libraries 11 functions have it: `__shared_count::__add_shared()` and two more of `libc++`, and eight of the OpenMP runtime such as `__kmpc_atomic_fixed4_add`. 0.9 showed these parameters. Found while testing BLK-96. | The header and the calls show each register that an atomic instruction reads. |
 
 ## Qualification gaps
 
