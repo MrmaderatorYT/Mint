@@ -5,12 +5,13 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-27`. Nothing
+Status of this page: `restated from the register on 2026-12-28`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-31, BLK-42 and BLK-100 to BLK-102.
-BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-99
-are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
+Open findings on this revision: BLK-31, BLK-42, BLK-100 to BLK-102,
+BLK-105 and BLK-106.
+BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43 to BLK-99, BLK-103 and BLK-104
+are fixed in 0.10 Preview, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
 ## Open

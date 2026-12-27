@@ -1,6 +1,6 @@
-Mint 0.6 Preview
+Mint 0.10 Preview
 
-• Recover more x86-64 switch cases in optimized ELF64 binaries.
-• See when decompilation is partial and why.
-• Tap a mapped Pseudo-C line to open its instructions. Back restores your scroll position.
-• Get clearer project save errors, with added checks for interrupted saves and damaged analysis caches.
+• Projects: a list on the start screen and one file for each in Documents/Mint, with its analysis. Copy it to another device and go on there.
+• Optional windows, menus and keys like those of Ghidra. Every window explains itself.
+• Pseudo-C shows more arguments, results, loops, switch cases and callbacks, also for 32-bit ARM, x86 and Windows programs.
+• Projects from 0.9 open with your names and comments.

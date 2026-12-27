@@ -11,10 +11,10 @@ repository README as it stood, `update_0_4.md`, the
 [0.6 baseline report](../../quality/releases/0.6-preview/report.md) and the
 [known-issues register](../production/known-issues.md). Dates are tag dates.
 
-## 0.10 Preview — not released yet
+## 0.10 Preview — 2026-12-28
 
-The development tree has this version number (`versionCode` 10). There is no tag
-and no published build of it.
+Tag `0.10-preview`, `versionCode` 10. Work on roadmap phases C and D goes on; 82 of
+118 tasks are closed. Open findings are in [Known issues](known-issues.md).
 
 - The start screen is a list of projects. **New project** makes one for a program and asks for its name; a program can
   have several. **Open file** opens a program or a project file. The list shows format, processor, size and state, and it
@@ -278,8 +278,8 @@ Tag `0.2-preview`.
 
 `versionName` is `0.10 Preview`, `versionCode` 10, application id `com.ccs.mint`,
 minimum API 26. Artifacts embed the source revision in
-`META-INF/version-control-info.textproto`; the 0.9-preview artifact carries the
-`0.9-preview` tag commit.
+`META-INF/version-control-info.textproto`; the 0.10-preview artifact carries the
+`0.10-preview` tag commit.
 
 ## Reading a changelog entry against support
 
