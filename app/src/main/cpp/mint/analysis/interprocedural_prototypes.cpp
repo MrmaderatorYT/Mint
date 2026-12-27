@@ -95,6 +95,8 @@ struct Context {
     u32 back=0;                  // Parameter bits whose entry value can be left in the register of a result.
     struct Passed {SsaId id;u32 call;u8 width;};
     std::vector<Passed> passed;  // The unnamed arguments of calls with a known format.
+    struct Shared {SsaId id;u32 call;u64 storage;};
+    std::vector<Shared> shared;  // What several calls can get in this register, and nothing else reads.
     std::set<u32> formatted;     // Those calls.
 };
 /// The uses of a value that are no operands.
@@ -135,6 +137,7 @@ private:
     void entryStorage(Context&);
     bool storedArgument(const Context&,u32 block,u32 limit,const AbiStoragePiece&,std::vector<SsaId>*);
     void formatCalls(Context&);
+    void sharedInputs(Context&);
     void demand(Context&);
     void unreadEntries(Context&);
     PartOrigin partOrigin(const Context&,SsaId,unsigned part) const;
@@ -269,6 +272,21 @@ void Inference::formatCalls(Context& c) {
         for(const auto& [slot,width]:untouched)constrainSlot(c,slot,width,false,"unnamed argument");
     }
     for(const auto& [address,known]:calls)if(known)prototype.formatted.push_back(address);
+}
+/// Finds the values of InterproceduralPrototypeOptions::shared.
+void Inference::sharedInputs(Context& c) {
+    const auto& f=*c.f;if(options_.shared.empty() || evidence_[f.entry].authoritative)return;
+    std::map<std::pair<u64,Address>,std::vector<SsaId>> values;std::map<Address,std::vector<u32>> calls;
+    for(const auto& item:options_.shared){values[{item.storage,item.write}];calls[item.call];}
+    for(auto& [place,found]:values)if(const auto known=c.definitions.find(place.first);known!=c.definitions.end())
+        for(auto at=known->second.begin();at!=known->second.end();++at) {
+            // Only what the instruction leaves there in the end.
+            const auto& insn=f.insns[at->first];const auto next=std::next(at);if(!work())return;
+            if(insn.address==place.second && (next==known->second.end() || f.insns[next->first].address!=insn.address || f.insns[next->first].block!=insn.block))found.push_back(at->second);
+        }
+    for(u32 n=0;n<f.insns.size();++n)if(const auto& insn=f.insns[n];!insn.dead && (insn.op==MintOp::kCall || insn.op==MintOp::kCallInd))
+        if(const auto found=calls.find(insn.address);found!=calls.end())found->second.push_back(n);
+    for(const auto& item:options_.shared)for(SsaId id:values[{item.storage,item.write}])for(u32 call:calls[item.call])c.shared.push_back({id,call,item.storage});
 }
 /// Goes back through copies, joins and the frame.
 PartOrigin Inference::partOrigin(const Context& c,SsaId root,unsigned part) const {
@@ -478,43 +496,51 @@ void Inference::demand(Context& c) {
         }
     follow(std::move(returned),&visited);
     std::set<SsaId> given; // Call inputs that hold such a parameter. The callee says how much of it is used.
+    const auto targetOf=[&](const SsaInsn& call) {
+        const bool direct=call.op==MintOp::kCall && call.use[0]<f.values.size() && f.values[call.use[0]].def==SsaDef::kConstant;
+        return direct ? f.values[call.use[0]].storage.offset : kNoAddress;
+    };
+    // `lies`: the call finds the value in this register.
+    const auto gives=[&](SsaId id,Address target,const std::function<bool(u64)>& lies) {
+        const auto parameters=held(id);if(parameters.empty())return;
+        const auto there=[&](const AbiSlotLayout& slot,bool floating){return slot.floating==floating && slot.kind==AbiStorageKind::kRegister && lies(slot.offset);};
+        // An integer register took all of it: a float is moved there as a word.
+        const bool whole=std::any_of(c.abi.slots.begin(),c.abi.slots.end(),[&](const auto& slot){return there(slot,false);});
+        for(const auto& slot:c.abi.slots)if(there(slot,true)) {
+            if(!whole)given.insert(id);
+            for(const auto& from:parameters)evidence_[f.entry].handed.push_back({from.storage,target,slot.offset,from.over,from.whole,from.most});
+        }
+    };
     if(options_.handed)for(u32 n=0;n<f.insns.size();++n) {
         const auto& insn=f.insns[n];if(insn.dead || (insn.op!=MintOp::kCall && insn.op!=MintOp::kCallInd))continue;
-        const bool direct=insn.op==MintOp::kCall && insn.use[0]<f.values.size() && f.values[insn.use[0]].def==SsaDef::kConstant;
-        for(SsaId id:insn.callInputs) {
-            const auto parameters=held(id);if(parameters.empty())continue;
-            const auto there=[&](const AbiSlotLayout& slot,bool floating) {
-                if(slot.floating!=floating || slot.kind!=AbiStorageKind::kRegister)return false;
-                const Reach reach=reaching(c,insn.block,n,slot.offset);
-                return std::find(reach.all.begin(),reach.all.end(),id)!=reach.all.end();
-            };
-            // An integer register took all of it: a float is moved there as a word.
-            const bool whole=std::any_of(c.abi.slots.begin(),c.abi.slots.end(),[&](const auto& slot){return there(slot,false);});
-            for(const auto& slot:c.abi.slots)if(there(slot,true)) {
-                if(!whole)given.insert(id);
-                for(const auto& from:parameters)
-                    evidence_[f.entry].handed.push_back({from.storage,direct ? f.values[insn.use[0]].storage.offset : kNoAddress,slot.offset,from.over,from.whole,from.most});
-            }
-        }
+        for(SsaId id:insn.callInputs)gives(id,targetOf(insn),[&](u64 offset) {
+            const Reach reach=reaching(c,insn.block,n,offset);
+            return std::find(reach.all.begin(),reach.all.end(),id)!=reach.all.end();
+        });
     }
+    if(options_.handed)for(const auto& item:c.shared)gives(item.id,targetOf(f.insns[item.call]),[&](u64 offset){return offset==item.storage;});
     // A call takes the whole of q0 to q3. The callee says what it reads of the parts that the caller of this function left,
     // also when that is so on some of the ways only.
     std::map<SsaId,Bits> written;std::map<SsaId,std::array<PartOrigin,4>> origins;
-    if(packed)for(const auto& insn:f.insns)if(!insn.dead)for(SsaId id:insn.callInputs)if(id<f.values.size() && f.values[id].storage.size==16) {
+    const auto writes=[&](SsaId id,bool direct) {
+        if(!packed || id>=f.values.size() || f.values[id].storage.size!=16)return;
         const auto [from,added]=origins.try_emplace(id);
         if(added)for(unsigned part=0;part<4;++part)from->second[part]=partOrigin(c,id,part);
-        const bool direct=insn.op==MintOp::kCall && insn.use[0]<f.values.size() && f.values[insn.use[0]].def==SsaDef::kConstant;
         Bits& own=written[id];
         for(unsigned part=0;part<4;++part)if(from->second[part].other && !(direct && from->second[part].entry))own|=Bits{~u32{0}}<<(part*32);
-    }
+    };
+    if(packed)for(const auto& insn:f.insns)if(!insn.dead)for(SsaId id:insn.callInputs)writes(id,targetOf(insn)!=kNoAddress);
+    for(const auto& item:c.shared)writes(item.id,targetOf(f.insns[item.call])!=kNoAddress);
+    // The inputs a call is known to read. Arguments are scalars, whatever else the register holds.
+    const auto input=[&](SsaId id){return given.count(id) ? Bits{~u32{0}} : written.count(id) ? written[id] : Bits{~u64{0}};};
     for(const auto& item:c.passed)need(item.id,item.width>=16 ? ~Bits{0} : (Bits{1}<<(item.width*8))-1);
+    for(const auto& item:c.shared)need(item.id,input(item.id));
     for(size_t round=0;round<options_.maxIterations;++round) {
         bool changed=false;
         for(const auto& phi:f.phis)if(!phi.dead)for(SsaId id:phi.args)changed|=need(id,wanted[phi.dest]);
         for(size_t n=f.insns.size();n--;) {
             const auto& insn=f.insns[n];if(insn.dead)continue;if(!work())return;
-            // The inputs a call is known to read. Arguments are scalars, whatever else the register holds.
-            for(SsaId id:insn.callInputs)changed|=need(id,given.count(id) ? Bits{~u32{0}} : written.count(id) ? written[id] : Bits{~u64{0}});
+            for(SsaId id:insn.callInputs)changed|=need(id,input(id));
             const Bits result=insn.dest<wanted.size() ? wanted[insn.dest] : 0;
             const SsaId a=insn.use[0],b=insn.use[1];
             switch(insn.op) {
@@ -546,7 +572,10 @@ void Inference::demand(Context& c) {
                     else if(!(c.captures && entry))changed|=need(b,~Bits{0});
                     break;
                 }
-                default: operands.read(insn,result,[&](SsaId id,Bits bits){changed|=need(id,bits);});
+                default:
+                    // It reads its address and its values also when nobody wants what was there before.
+                    if(isAtomicMemory(insn.op)){for(SsaId id:insn.use)changed|=need(id,~Bits{0});break;}
+                    operands.read(insn,result,[&](SsaId id,Bits bits){changed|=need(id,bits);});
             }
         }
         if(!changed)break;
@@ -579,7 +608,7 @@ bool Inference::reachesUse(Context& c,const PathConditions& conditions,const Oth
             c.back|=c.origins[entry];
         }
         for(const auto& [n,operand]:c.uses[value]) {
-            const auto& insn=f.insns[n];const bool memory=insn.op==MintOp::kLoad || insn.op==MintOp::kStore || insn.op==MintOp::kVectorLoad || insn.op==MintOp::kVectorStore;
+            const auto& insn=f.insns[n];const bool memory=insn.op==MintOp::kLoad || insn.op==MintOp::kStore || insn.op==MintOp::kVectorLoad || insn.op==MintOp::kVectorStore || isAtomicMemory(insn.op);
             if((insn.op==MintOp::kStore || insn.op==MintOp::kVectorStore) && operand==1 && !c.spills[n]) {
                 const u32 access=n<c.memory.accessByInstruction.size() ? c.memory.accessByInstruction[n] : kNoValue;
                 if(access<c.memory.accesses.size() && c.memory.accesses[access].address.kind==MemoryBaseKind::kEntryStack)continue;
@@ -614,6 +643,7 @@ void Inference::unreadEntries(Context& c) {
                 if(c.carried[n]!=kNoValue)others.reloads[c.carried[n]].push_back(f.insns[n].dest);
             }
             for(const auto& item:c.passed)others.inputs[item.id].push_back(f.insns[item.call].block);
+            for(const auto& item:c.shared)others.inputs[item.id].push_back(f.insns[item.call].block);
         }
         if(reachesUse(c,*conditions,others,id))continue;
         c.unread|=c.origins[id];c.demanded[id]=0;
@@ -970,7 +1000,7 @@ bool Inference::observed(Context& c){
             if(c.abi.slots[slot].floating && (c.origins[id]&(1u<<slot)))prototype.parameters[slot].vector=true;
     }
     for(const auto& instruction:f.insns){if(!work())break;if(instruction.dead)continue;
-        if((instruction.op==MintOp::kLoad || instruction.op==MintOp::kStore) && instruction.use[0]<c.origins.size() && !evidence_[f.entry].authoritative)
+        if((instruction.op==MintOp::kLoad || instruction.op==MintOp::kStore || isAtomicMemory(instruction.op)) && instruction.use[0]<c.origins.size() && !evidence_[f.entry].authoritative)
             for(size_t slot=0;slot<c.abi.slots.size();++slot)if(c.origins[instruction.use[0]]&~c.unread&(1u<<slot))
                 changed|=constrainSlot(c,slot,c.abi.slots[slot].width,true,"used as memory address");
     }
@@ -1056,6 +1086,7 @@ Status Inference::run(const std::vector<const SsaFunction*>& functions,const std
         for(SsaId id=0;id<f.values.size();++id)if(f.values[id].def==SsaDef::kEntry && f.values[id].storage.isRegister())c.entries.emplace(f.values[id].storage.offset,id);
         entryStorage(c);
         formatCalls(c);
+        sharedInputs(c);
         demand(c);
         unreadEntries(c);
         if(!evidence_[f.entry].authoritative) {

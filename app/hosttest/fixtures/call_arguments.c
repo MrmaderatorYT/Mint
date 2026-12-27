@@ -71,6 +71,33 @@ CALLEE unsigned char low_byte(u32 a) { return (unsigned char)a; }
 CALLEE double kept_real(double a) { return chosen ? a : 7.5; }
 CALLEE u32 relay_kept(u32 a) { return kept(a) + 1; }
 CALLEE void fill(u32 a, u32 *out) { *out = a * 3 + 1; }
+/* Several calls can get the same value, one on each way or one behind the other. So none of them shows alone that the
+   parameters it comes from are read (BLK-97). */
+CALLEE u32 sum_ways(u32 a, u32 b) { u32 c = a + b; return chosen & 4 ? take1(c) : kept(c); }
+CALLEE u32 swap_ways(u32 a, u32 b) { if (chosen & 4) return take2(b, a); return checked(b, a); }
+CALLEE u32 narrow_ways(u32 a, u32 b) { u32 c = (u32)(short)a, d = (unsigned char)b; if (chosen & 4) return take2(c, d); return checked(c, d); }
+CALLEE u32 some_ways(u32 a, u32 b) { u32 c = a + b; if (chosen & 4) return 5; return chosen & 1 ? take1(c) : take2(c, 6); }
+CALLEE u64 wide_ways(u64 a, u64 b) { u64 c = a + b; return chosen & 4 ? wide2(c, 8) : wide2(c, 9); }
+CALLEE u64 real_ways(double a, double b) { double c = a * b; return chosen & 4 ? real1(c) : real2(c, 0.5); }
+/* Nobody reads what these instructions return (BLK-98). The atomic instructions of 32-bit ARM have no model. */
+#if defined(__aarch64__)
+#define ATOMIC CALLEE __attribute__((target("lse")))
+#else
+#define ATOMIC CALLEE
+#endif
+#if defined(__arm__)
+#define ADD(at, value) (*(at) += (value))
+#define PUT(at, value) (*(at) = (value))
+#define OR(at, value) (*(at) |= (value))
+#else
+#define ADD(at, value) __atomic_fetch_add(at, value, __ATOMIC_SEQ_CST)
+#define PUT(at, value) __atomic_exchange_n(at, value, __ATOMIC_SEQ_CST)
+#define OR(at, value) __atomic_fetch_or(at, value, __ATOMIC_SEQ_CST)
+#endif
+ATOMIC void add_one(u32 *at) { ADD(at, 1); }
+ATOMIC void add_value(u32 *at, u32 value) { ADD(at, value); }
+ATOMIC void put_value(u32 a, u32 *at, u32 value) { PUT(at, value ^ a); }
+ATOMIC void set_bits(u32 *at, u32 value) { OR(at, value); }
 #if defined(__arm__)
 /* A push that keeps a parameter for later, one that only makes room for the word of a callee, one that a pop into another
    register takes back, one that makes room for the word of an unknown callee, and one whose place another store takes. */
@@ -144,6 +171,14 @@ EXPORT u32 halves_taken(double a, double b) { union { double d; float f[2]; } x,
 EXPORT u32 result_kept(u32 a, u32 b) { return kept(b) * 3 + low_byte(a) * 5 + relay_kept(b ^ 1); }
 EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
 EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
+EXPORT u32 on_all_ways(u32 a, u32 b) { return sum_ways(a, 41) + swap_ways(b, a) * 3 + narrow_ways(42, b) * 5 + some_ways(b, 43) * 7; }
+EXPORT u64 wide_on_ways(u64 a, u64 b) { return wide_ways(b, 44) + wide_ways(a, b) * 3; }
+EXPORT u64 real_on_ways(double a, double b) { return real_ways(b, a) + 1; }
+EXPORT u32 atomically(u32 a, u32 b) {
+    u32 cells[4] = {a, b, 7, a ^ b};
+    add_one(cells); add_value(cells + 1, a); put_value(b, cells + 2, a); set_bits(cells + 3, 45);
+    return cells[0] + cells[1] * 3 + cells[2] * 5 + cells[3] * 7;
+}
 EXPORT u32 waits(u32 a, u32 b) { return pushed(a, b, 28) + room(b) * 3 + popped(a ^ b) * 5 + called(b, a) + spilled(b) * 7; }
 EXPORT u32 unknown_target(u32 (*fn)(u32 *, u32), u32 *p, u32 v) { return fn(p, v) + *p; }
 /* Nobody knows what these call either. Here an argument stays where it was, or something else needs it as well. */

@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-31, BLK-42 and BLK-97 to BLK-99.
-BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-96
+Open findings on this revision: BLK-31, BLK-42 and BLK-99.
+BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-98
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -26,7 +26,6 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-97, BLK-98 | The header of a function leaves a parameter out, or says `(void)`, while its Pseudo-C reads a register such as `in_rdi`. The calls of this function miss the argument, too. It happens when the function computes a value from the parameter and two different calls need it. In x86-64, RISC-V and newer AArch64 programs it also happens when only an atomic operation reads the parameter, as in the counter of a `std::shared_ptr`. | Give the function a declaration, for example `int32_t(int32_t a, int32_t b)`. The header, the text and all calls then show the parameters. |
 | BLK-99 | Pseudo-C of a function ends at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | Read the line `transfer target`: it is the pointer that the program calls. The arguments are in the listing. |
 
 ## Fixed since 0.6, keep in mind on older builds
@@ -119,6 +118,7 @@ open. Compiled code does not read this half.
 | BLK-94 | In development builds after 0.9, the text could name a contradiction as the reason for missing fields when the search for them had only reached its limit. | It says that the search did not finish. |
 | BLK-95 | In development builds after 0.9, a Windows program could keep the name of the old import when a patch led a call to another one. | The new name appears at once. |
 | BLK-96 | A function that ends with a jump to another one leaves that one its own arguments. When they lie on the stack, its header and its calls left them out without saying so, as `take3()` for `take3(a, 7, a + 5)`. Most of these calls are in 32-bit Windows programs, which call functions of another DLL like this. x86-64 programs had it from the fifth or seventh argument on. | The arguments are shown when the function behind the jump shows how many it gets. Otherwise the text says that there can be more. |
+| BLK-97, BLK-98 | The header of a function left a parameter out, or said `(void)`, while its Pseudo-C read a register such as `in_rdi`. The calls missed the argument, too. Two different calls needed the value of the parameter, or only an atomic operation read it, as in the counter of a `std::shared_ptr`. | The header and the calls show it. |
 
 ## Gaps, not defects
 

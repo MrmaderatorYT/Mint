@@ -40,6 +40,8 @@ CALLEES = {
     "jump3": "www", "jump_many": "W" * 10,
     "kept": "w", "kept_wide": "W", "low_byte": "w", "kept_real": "d", "relay_kept": "w", "handed_over": "ww",
     "checked": "ww", "scanned": "ww", "store_pair": "wdd", "store_singles": "wffff", "local3": "www", "local4": "wwww",
+    "sum_ways": "ww", "swap_ways": "ww", "narrow_ways": "ww", "some_ways": "ww", "wide_ways": "WW", "real_ways": "dd",
+    "add_one": "w", "add_value": "ww", "put_value": "www", "set_bits": "ww",
     "fill": "ww", "pushed": "www", "room": "w", "popped": "w", "called": "ww", "spilled": "w",
 }
 U2, U64, REAL = "uint32_t(uint32_t a, uint32_t b)", "uint64_t(uint64_t a, uint64_t b)", "uint64_t(double a, double b)"
@@ -80,6 +82,10 @@ CALLERS = {
     "result_kept": (U2, "word", ["kept .", "low_byte .", "relay_kept ."]),
     "wide_kept": (U64, "wide", ["kept_wide ."]),
     "real_kept": (REAL, "f64", ["kept_real ."]),
+    "on_all_ways": (U2, "word", ["sum_ways . 41", "swap_ways . .", "narrow_ways 42 .", "some_ways . 43"]),
+    "wide_on_ways": (U64, "wide", ["wide_ways . 44", "wide_ways . ."]),
+    "real_on_ways": (REAL, "f64", ["real_ways . ."]),
+    "atomically": (U2, "word", ["add_one .", "add_value . .", "put_value . . .", "set_bits . 45"]),
     "waits": (U2, "word", ["pushed . . 28", "room .", "popped .", "called . .", "spilled ."]),
     "unknown_target": ("uint32_t(uint64_t fn, uint32_t* p, uint32_t v)", "callback", []),
     # What a function hands on is known from the function that gets it.
@@ -229,7 +235,8 @@ LEFT_OUT = {"riscv32": ("handed_over", "unnamed_behind")}
 # Not with --kept: the assembly behind `waits` writes a register and does not tell the compiler. For RISC-V clang forgets
 # what a function writes that another one ends with a jump to. On ARM a number can wait beside the result in q0, and that
 # is a known limit.
-NOT_KEPT = {"arm": ("waits",), "thumb": ("waits",), "armhf": ("waits", "real_kept"), "riscv64": ("unnamed_behind",), "riscv32": ("unnamed_behind",)}
+NOT_KEPT = {"arm": ("waits",), "thumb": ("waits",), "armhf": ("waits", "real_kept"), "riscv64": ("unnamed_behind",),
+            "riscv32": ("unnamed_behind", "wide_on_ways")}
 
 
 def compare_header(target, level, name, report):

@@ -118,6 +118,12 @@ struct FormatCalls {
     std::function<bool(Address address, u8 bytes, u64* value)> fixedWord;
     bool unnamedOnStack = false;  ///< See UserPrototype.
 };
+/// A value that is written into a register for calls only. Several can get it, and at least one of them reads it.
+struct SharedInput {
+    Address write = 0;  ///< The instruction that puts it there.
+    Address call = 0;
+    u64 storage = 0;    ///< Offset of the register.
+};
 struct InterproceduralPrototypeOptions {
     /// Convention the container declares; empty selects the default of each architecture.
     std::string convention;
@@ -126,6 +132,7 @@ struct InterproceduralPrototypeOptions {
     std::function<ResultKind(Address)> returned;
     /// A call says nothing about the width of a floating-point value it gets. Without this it counts as a `double`.
     bool handed = false;
+    std::vector<SharedInput> shared;
     FormatCalls formats;
     size_t maxFunctions = 20000;
     size_t maxValues = 1000000;

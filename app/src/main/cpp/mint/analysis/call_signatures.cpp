@@ -702,6 +702,12 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
                 if ((waits & keptBits[n]) == 0 || (call.callee.read >> n & 1)) continue;
                 for (u32* mask : {&call.site.written, &call.site.copied, &call.site.untouched, &call.site.used}) *mask &= ~(u32{1} << n);
             }
+            // Only a function with a known list of arguments is no reader of the others.
+            if (facts != nullptr) for (const auto& [write, registers] : call.site.shared) for (u32 n = 0; n < keptBits.size(); ++n) {
+                const bool listed = call.declared.valid() || call.callee.source != CalleeSignature::Source::kNone;
+                const bool read = call.callee.read >> n & 1, left = (waits & keptBits[n]) != 0 || (listed && !call.callee.variadic);
+                if ((registers >> n & 1) && (read || !left)) facts->shared.push_back({function->insns[write].address, insn.address, n});
+            }
             const u32 back = call.callee.passedBack & call.site.used & ~call.callee.read;
             call.callee.read |= back & low(evidence.integers);
             call.hidden = back >> evidence.integers != 0;
@@ -957,6 +963,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
     };
     options.handed = true;
     options.formats = formats;
+    for (const auto& item : facts->shared) if (item.unit < layout.units.size()) options.shared.push_back({item.write, item.call, layout.units[item.unit].offset});
     if (layout.word == 0 || !inferInterproceduralPrototypes({&body}, {}, {}, &report, options).ok() || report.functions.empty()) return;
     const auto found = std::find_if(report.functions.begin(), report.functions.end(), [&](const auto& item) { return item.entry == body.entry; });
     if (found == report.functions.end()) return;

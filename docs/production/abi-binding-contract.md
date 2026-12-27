@@ -184,7 +184,7 @@ Only announced, never shown:
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
 
-`call_arguments` compiles 36 callees and 43 callers for 9 targets at four levels, and looks at each file also without
+`call_arguments` compiles 46 callees and 47 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
 argument changes a result, and so does a header that differs from its calls. Ten more callers call functions that nobody
@@ -220,6 +220,10 @@ The header names the parameters that the calls of the function show. Both come f
   such as every 32-bit `main`, keeps that address only to find the old stack pointer again. That does not count.
   Another case is a function that ends with a jump to one that nobody knows. The pieces of a linkage table that lead to
   another library are such functions.
+- When only calls can read a value, one of them does, because a compiler does not compute what nobody uses. In
+  `return c ? f(a + b) : g(a + b);` the function reads `a` and `b`, although neither call alone proves it. This does not
+  hold when all these calls are known and none of them takes the register.
+- An atomic instruction reads its address and its values, whether or not anything reads what it returns.
 - A stack argument is an expression of its parameter as long as every access to these bytes is known. Otherwise the
   body writes it to memory first and reads it there.
 - A variadic function has its named parameters and an ellipsis. Mint recognises it by the registers of the unnamed

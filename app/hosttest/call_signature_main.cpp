@@ -135,6 +135,8 @@ public:
         op(size == target.size ? MintOp::kCopy : MintOp::kZeroExt, target, kept);
         together_.push_back({current_, first, 6});
     }
+    /// The third operand of the operation written last.
+    void third(Varnode value) { code_[current_].back().c = value; }
     /// A conditional move: the register keeps its value when the condition holds.
     void choose(Varnode target, Varnode condition, Varnode value) {
         const u32 first = static_cast<u32>(code_[current_].size());
@@ -231,6 +233,15 @@ std::string inputs(const Shown& shown) {
     std::string out;
     for (const Varnode& input : shown.call->callInputs) out += (out.empty() ? "" : " ") + registerName(shown.ir.arch, input.offset, input.size);
     return out;
+}
+
+/// The registers that a function reads of its own, from its body and from what its calls get.
+std::string readBy(const Code& code, const std::string& callee = "nobody knows it") {
+    Shown shown = infer(code, callee == "nobody knows it" ? CalleeSignature{} : callee == "reads" ? reads(1) : reads(0));
+    SsaFunction body;
+    check(simplifyIr(&shown.ir).ok() && buildSsa(shown.ir, &body).ok() && body.verify().empty(), "the SSA of a body with calls is built");
+    readOwnSignature(body, {}, &shown.facts);
+    return mask(shown.facts.own.read);
 }
 
 /// ARM passes up to sixteen numbers in q0 to q3. Four bytes are s<n>, eight are d<n>.
@@ -3212,6 +3223,59 @@ void ownArguments() {
     }
 }
 
+/// An atomic instruction reads its address and its values also when nobody wants the number that it returns (BLK-98).
+void atomicOperands() {
+    const auto read = [](const std::string& name, MintOp operation, bool result) {
+        Code code(name);
+        const Varnode before = code.temp();
+        code.op(operation, before, code.plus(code.argument(1), 8), operation == MintOp::kAtomicLoad ? Varnode{} : code.argument(2));
+        if (operation == MintOp::kAtomicCompareExchange) code.third(code.argument(0));
+        if (result) code.reads(before);
+        code.done();
+        return mask(own(code).signature.read);
+    };
+    for (const std::string name : {"aarch64", "x86_64", "windows64", "riscv64", "arm32"}) for (const bool result : {false, true}) {
+        const std::string which = name + (result ? " with a reader of the result" : "");
+        for (const MintOp operation : {MintOp::kAtomicAdd, MintOp::kAtomicExchange, MintOp::kAtomicOr, MintOp::kAtomicMinS})
+            same<std::string>(read(name, operation, result), "1,2", "address and value of an atomic instruction, " + which);
+        same<std::string>(read(name, MintOp::kAtomicLoad, result), "1", "the address of an atomic load, " + which);
+        same<std::string>(read(name, MintOp::kAtomicCompareExchange, result), "0,1,2", "both values of a comparison, " + which);
+    }
+}
+
+/// Several calls can get a value that nothing else reads. One of them does, so what it comes from is read (BLK-97).
+void sharedValues() {
+    // `prepare` fills the first argument. Then each way calls, or only one of them.
+    const auto ways = [](const std::string& name, const std::function<void(Code&)>& prepare, Address other = kSecond, bool named = false) {
+        Code code(name);
+        const u32 first = code.reserve(), second = code.reserve(), out = code.reserve();
+        const Varnode condition = code.elsewhere(1);
+        prepare(code);
+        code.branch(condition, first, second);
+        code.enter(first); code.to(kTarget); code.jump(out);
+        code.enter(second); if (other != 0) code.to(other); else code.put({0}); code.jump(out);
+        code.enter(out); if (named) code.reads(code.argument(0)); code.done();
+        return code;
+    };
+    const auto sum = [](Code& code) { code.op(MintOp::kAdd, code.argument(0), code.argument(0), code.argument(1)); };
+    const auto moved = [](Code& code) { code.op(MintOp::kCopy, code.argument(0), code.argument(1)); };
+    const auto narrow = [](Code& code) { code.op(MintOp::kSignExt, code.argument(0), Varnode::reg(code.argument(0).offset, 2)); };
+    for (const std::string name : {"aarch64", "x86_64", "windows64", "riscv64", "arm32"}) {
+        same<std::string>(readBy(ways(name, sum)), "0,1", "the sum that both ways need, " + name);
+        same<std::string>(readBy(ways(name, moved)), "1", "a value that is only moved, " + name);
+        same<std::string>(readBy(ways(name, narrow)), "0", "a value that is only extended, " + name);
+        same<std::string>(readBy(ways(name, sum, 0)), "0,1", "one way goes past all calls, " + name);
+        same<std::string>(readBy(ways(name, sum, kTarget), "reads"), "0,1", "both callees are known and read it, " + name);
+        same<std::string>(readBy(ways(name, sum, kTarget), "reads nothing"), "none", "both callees are known and take nothing, " + name);
+        same<std::string>(readBy(ways(name, [](Code&) {})), "none", "nothing is computed for them, " + name);
+    }
+    // One call behind the other. What the first one destroys does not reach the second.
+    Code code("aarch64");
+    code.op(MintOp::kAdd, code.argument(0), code.argument(0), code.argument(1));
+    code.to(kSecond); code.to(kTarget); code.done();
+    same<std::string>(readBy(code, "reads nothing"), "0,1", "the call right behind it gets the value");
+}
+
 void numberRegisters() {
     const std::string hard = "aapcs32-vfp";
     // What a body reads of them, and how wide it is. In the base convention the same registers are looked at.
@@ -3969,6 +4033,8 @@ int main() {
     passedOn();
     knownPrototypes();
     ownArguments();
+    atomicOperands();
+    sharedValues();
     numberRegisters();
     formatTexts();
     formatCalls();

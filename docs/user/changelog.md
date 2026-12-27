@@ -91,6 +91,7 @@ Towards 1.0, in progress — nothing here is released:
 - A function that ends with a jump to another one keeps the arguments on the stack that it leaves to it, in its header and
   at its calls. 32-bit Windows programs call functions of other DLLs like this, and the calls had no arguments. Where nobody
   knows how many there are, the text says so.
+- Parameters that only an atomic operation reads, or whose value two calls share, are in the header and at the calls.
 - 32-bit x86: Pseudo-C no longer computes the stack pointer for a call whose arguments it shows.
 - x86: string instructions such as `rep movs`, `leave`, flags, bit strings, BMI and more vector instructions are shown
   as code. Before, Pseudo-C stopped there.

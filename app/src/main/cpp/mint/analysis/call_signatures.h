@@ -83,6 +83,8 @@ struct SignatureFacts {
     /// `taken`: an unknown target takes this many words off the stack, which are all that it gets. Zero: nobody knows.
     struct HandedStack { Address target = 0; u32 word = 0; u32 taken = 0; };
     struct Unnamed { Address call = 0; u32 registers = 0; };
+    /// The instruction at `write` puts a value into the register `unit` that only calls read. The one at `call` can be the reader.
+    struct Shared { Address write = 0; Address call = 0; u32 unit = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
@@ -91,6 +93,7 @@ struct SignatureFacts {
     std::vector<HandedStack> handedStack;  ///< Jumps that leave the stack arguments to their target, see FunctionPrototypeEvidence.
     bool packed = false;
     std::vector<Unnamed> unnamed;  ///< Registers that can hold unnamed arguments of a library function.
+    std::vector<Shared> shared;  ///< What such a value is computed from is used, whichever call reads it.
     ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
     std::optional<ResultEvidence> result;        ///< What the code says.
     SecondResult second;                         ///< The part of it that inferCallSignatures() finds.

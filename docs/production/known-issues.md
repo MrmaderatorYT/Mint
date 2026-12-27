@@ -577,7 +577,30 @@ where the caller of the first has put them, in registers and on the stack. Mint 
   integers are free.
 
 Regressions: `jump_arguments` compares 44 functions with their source, for ten targets at four levels. `call_arguments` runs
-the recovered callers. `call_signatures` has the single cases. BLK-97 and BLK-98 were found on the way and are open.
+the recovered callers. `call_signatures` has the single cases. BLK-97 and BLK-98 were found on the way.
+
+**BLK-97 and BLK-98 are fixed in the development tree.** Both left a parameter out of a header, so the calls of that function
+missed it, too.
+
+| Source | Shown for | Before | Now |
+| --- | --- | --- | --- |
+| `u32 c = a + b; return chosen & 4 ? take1(c) : kept(c);` | x86-64 | `sum_ways(void)`, and the text adds `in_rdi` and `in_rsi` | `sum_ways(uint64_t a_rdi, uint64_t a_rsi)` |
+| `__atomic_fetch_add(at, value, __ATOMIC_SEQ_CST);`, and nobody uses the result | x86-64 | `add_value(void)` with the status `complete` | `add_value(uint64_t a_rdi, uint64_t a_rsi)` |
+
+- **A value for several calls.** When nothing but calls can read what is in an argument register, one of them does, because a
+  compiler does not compute what nobody uses. So the function reads the parameters that the value comes from, also when no
+  single call proves it. When all these calls are known and none of them takes the register, nothing is added.
+- **Atomic instructions.** They read their address and their values, whether or not anything reads what they return.
+- **In the libraries.** 28 of the 21,461 texts of 15 libraries change, and none of them loses anything: `luaK_fixline` in both
+  builds of Lua for x86-64, 13 functions of the OpenMP runtime for AArch64, ten of it for x86-64 and three of `libc++`.
+- **Random functions.** 1,100 images for ten targets had 30 incomplete or wrong headers and calls, and have 9 now. All
+  of these are in one image for Windows on ARM64, where a ninth `float` lies on the stack. The text says there that an
+  argument can be missing.
+- **Limits.** The atomic instructions of 32-bit ARM, `ldrex` and `strex`, have no model, and neither have `lr` and `sc` of
+  RISC-V. A text with one of them says so.
+
+Regressions: `call_arguments` compares ten more functions with their source for nine targets and runs them on AArch64 and
+x86-64. `call_signatures` has the single cases.
 
 ## Reproduced findings
 

@@ -48,7 +48,7 @@ public:
             State state = states[block.id];
             for (u32 index = block.firstInsn; index < block.firstInsn + block.insnCount; ++index) {
                 if (isCall(f_.insns[index].op)) {
-                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.waited), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index]});
+                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.waited), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index], {}});
                     writtenFor(block, index, &calls.back());
                 }
                 state = after(state, index);
@@ -495,7 +495,11 @@ private:
                     const u64 unit = writes_[at] & open;
                     if (!unit) continue;
                     open &= ~unit;
-                    if (!(unused_[at] & unit) || !(onlyResult(block, at) || exceptionObject(block, at)) || !(same || reachesOnly(b, at, unit, call))) continue;
+                    if (!(unused_[at] & unit) || !(onlyResult(block, at) || exceptionObject(block, at))) continue;
+                    if (!same && !reachesOnly(b, at, unit, call)) {
+                        result->shared.push_back({at, static_cast<u32>(unit)});
+                        continue;
+                    }
                     result->written |= static_cast<u32>(unit);
                     if (copies(at)) result->copied |= static_cast<u32>(unit);
                 }

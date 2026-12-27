@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include "mint/ir/ir_function.h"
@@ -17,6 +18,9 @@ struct CallRegisters {
     u32 destroyed = 0;    ///< Holds what an earlier call left there on some path.
     u32 returned = 0;     ///< The same for the registers that can hold the result of a call.
     u32 used = 0;         ///< Holds a result of this call, because an instruction behind it reads one there.
+    /// Writes of values that only calls read, with the registers. This call can get them, but another one can, too, or
+    /// a path leads past all calls. So one of the calls behind such a write reads the value.
+    std::vector<std::pair<u32, u32>> shared;
 };
 
 /// What the code in front of every call says about the arguments of that call.
