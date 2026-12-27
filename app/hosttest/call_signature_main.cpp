@@ -957,6 +957,19 @@ void unnamedArguments() {
     for (const bool onStack : {false, true})
         same<std::string>(text(infer(call("aarch64", {0, 1}, true), format, {}, {}, onStack).last), onStack ? "(uint64_t |) more" : "(uint64_t, | uint64_t)",
                           onStack ? "Apple passes the unnamed ones on the stack, so the next register has none" : "elsewhere it can have one");
+    // The registers behind the named ones still hold what this function got. When nobody can read the format of a library
+    // function, they can be arguments of it.
+    const auto open = [&](const CalleeSignature& callee, bool onStack) {
+        const Shown shown = infer(call("aarch64", {0, 1}, false), callee, {}, {}, onStack);
+        std::string out;
+        for (const auto& item : shown.facts.unnamed) out += mask(item.registers & 0xff) + (item.call == shown.call->address ? "" : " elsewhere");
+        return out;
+    };
+    CalleeSignature library = format;
+    library.source = Known::kContract;
+    same<std::string>(open(library, false), "2,3,4,5,6,7", "a library function can take them");
+    same<std::string>(open(library, true), "", "Apple passes nothing there");
+    same<std::string>(open(format, false), "", "the code of a function of the file says what it takes");
     // A declaration names the first ones.
     const Shown declared = infer(call("riscv64", {0, 1, 2}, true), {}, {}, "int32_t(char* format, ...)");
     check(declared.last && declared.last->source == Source::kDeclared, "a declaration with an ellipsis is continued");

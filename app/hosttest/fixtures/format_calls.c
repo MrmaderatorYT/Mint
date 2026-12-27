@@ -4,6 +4,8 @@
 typedef unsigned u32;
 typedef unsigned long long u64;
 
+volatile int taken;
+
 #ifndef HOST
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport) __attribute__((noinline))
@@ -16,8 +18,6 @@ int sscanf(const char *from, const char *format, ...);
 #ifdef ANDROID
 int __android_log_print(int priority, const char *tag, const char *format, ...);
 #endif
-
-volatile int taken;
 
 /* A function of the program itself. It takes unnamed arguments, and only its code says so. */
 EXPORT int note_down(const char *format, ...) {
@@ -48,6 +48,18 @@ EXPORT u32 plain_note(u32 a, u32 b) {
 
 EXPORT u32 longer_note(u32 a, u32 b) {
     return note_down("a longer call\n", a, b) + a * b;
+}
+
+/* The words of the first call are gone when the second one follows. */
+EXPORT u32 one_by_one(u32 a, u32 b) {
+    u32 sum = note_down("%d and %x\n", a, b);
+    return sum + note_down("a plain text\n");
+}
+
+/* The second call asks for a value that nobody passes. */
+EXPORT u32 missing(u32 a, u32 b) {
+    u32 sum = note_down("%d first\n", a);
+    return sum + note_down("%d and %d\n", b);
 }
 
 #ifndef _WIN32
@@ -92,6 +104,77 @@ EXPORT u32 percent(u32 a, u32 b) {
 EXPORT u32 stars(u32 a, u32 b) {
     return printf("%*d|%.*f|%-*u|\n", 12, a, 2, (double)b / 4, 8, b);
 }
+
+/* Values that are narrower than an argument, with a sign and without one. */
+EXPORT u32 narrow(u32 a, u32 b) {
+    return printf("%d %d %u %d\n", (signed char)a, (short)b, (unsigned char)(a ^ b), (signed char)(a + b) * 2);
+}
+
+/* Nobody knows what this format asks for, but the text shows it. */
+EXPORT u32 positional(u32 a, u32 b) {
+    return printf("%2$u comes before %1$u\n", a, b);
+}
+
+/* The second parameter already is where the call wants it. */
+EXPORT u32 passed_on(u32 a, u32 b) {
+    return printf("%d stays\n", b);
+}
+
+EXPORT u32 read_again(u32 a, u32 b) {
+    return printf("%d stays\n", b) ^ b;
+}
+
+/* A text that is too short to be listed as one. */
+EXPORT u32 brief(u32 a, u32 b) {
+    return printf("%y", a) + b;
+}
+
+/* On 32-bit x86 the format waits where the caller has put it, unless the condition holds. */
+EXPORT u32 given(const char *format, u32 b) {
+    if (b & 1) format = "%d is odd\n";
+    return printf(format, b);
+}
+
+/* What the format does not ask for is no argument. */
+EXPORT u32 unasked(u32 a, u32 b) {
+    return printf("nothing here\n", taken * a, b + 1) + b;
+}
+
+/* The two formats ask for a different number of arguments. */
+EXPORT u32 fewer(u32 a, u32 b) {
+    return printf(a > b ? "%d and %d\n" : "only %d\n", a, b);
+}
+
+/* Somebody else can write the format. */
+#ifndef HOST
+EXPORT void choose(const char **format) { *format = "%x and %x\n"; }
+#endif
+EXPORT u32 replaced(u32 a, u32 b) {
+    const char *format = "%d and %d\n";
+    if (a > b) choose(&format);
+    return printf(format, a, b);
+}
+
+#ifdef __i386__
+/* Calls that only an assembler writes. Nobody but the caller of `handed` knows what lies behind the text, `filled` gives
+   the address of the next word away, and the word in `left_over` is what a call happened to leave in a register. */
+__attribute__((used)) static const char ready[] = "a plain text\n", asking[] = "%d is not known\n";
+__attribute__((naked)) EXPORT u32 handed(u32 a, u32 b) {
+    __asm__("call 1f\n1: popl %eax\n leal ready-1b(%eax), %eax\n movl %eax, 4(%esp)\n jmp note_down");
+}
+__attribute__((naked)) EXPORT u32 filled(u32 a, u32 b) {
+    __asm__("subl $12, %esp\n leal 4(%esp), %eax\n movl %eax, (%esp)\n call choose\n"
+            "call 1f\n1: popl %eax\n leal ready-1b(%eax), %eax\n movl %eax, (%esp)\n call note_down\n addl $12, %esp\n ret");
+}
+__attribute__((naked)) EXPORT u32 left_over(u32 a, u32 b) {
+    __asm__("subl $12, %esp\n call 1f\n1: popl %eax\n leal ready-1b(%eax), %eax\n movl %eax, (%esp)\n call printf@plt\n"
+            "movl %edx, 4(%esp)\n call 1f\n1: popl %eax\n leal asking-1b(%eax), %eax\n movl %eax, (%esp)\n call note_down\n addl $12, %esp\n ret");
+}
+#elif defined(HOST)
+EXPORT u32 handed(u32 a, u32 b) { return 0; }
+EXPORT u32 filled(u32 a, u32 b) { return 0; }
+EXPORT u32 left_over(u32 a, u32 b) { return 0; }
+#endif
 
 /* The format is one of two, so the text of it is not known. */
 EXPORT u32 either(u32 a, u32 b) {

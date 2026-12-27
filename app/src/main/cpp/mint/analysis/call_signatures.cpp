@@ -903,7 +903,6 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
     options.returned = [&](Address) {
         const u8 bytes = std::max(facts->result->floating, facts->result->floatingMoved);
         if (facts->result->x87 != 0) return ResultKind::kX87Double;
-        if (facts->result->computed || (bytes == 0 && facts->result->moved)) return ResultKind::kNarrow;
         // Where nothing says that a number comes back, the code that reads what is left in its register knows how wide it is.
         return bytes == 16 ? ResultKind::kVector : bytes == 4 || bytes == 0 ? ResultKind::kFloat : layout.packed ? ResultKind::kDouble : ResultKind::kUnknown;
     };

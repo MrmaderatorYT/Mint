@@ -184,7 +184,7 @@ std::string ExprBuilder::assigned(SsaId id) { return bare(render(id).code); }
 std::string ExprBuilder::low(SsaId id, u8 bytes) {
     SsaId at = source(id);
     // An extension leaves the low bytes as they were.
-    while (at < function_.values.size() && function_.values[at].def == SsaDef::kInsn && function_.values[at].uses != 0 && !needsStatement(at) && !isKnown(at)) {
+    while (at < function_.values.size() && function_.values[at].def == SsaDef::kInsn && function_.values[at].uses != 0 && !needsStatement(at)) {
         const SsaInsn& insn = function_.insns[function_.values[at].defIndex];
         const SsaId inner = source(insn.use[0]);
         if (insn.dest != at || (insn.op != MintOp::kSignExt && insn.op != MintOp::kZeroExt) || inner >= function_.values.size() || valueWidth(inner) < bytes) break;

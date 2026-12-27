@@ -760,7 +760,6 @@ std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDef
         if (shown.prototype.valid() && buildAbiModel(function.arch, shown.prototype, &model, options.typeLayouts).ok()) {
             carryVfpPieces(function.arch, &model);
             const Varnode stack = stackPointer(function.arch, model.pointerWidth);
-            bool addressed = false, known = false;  // Of the arguments on the stack.
             const auto reads = [&](SsaId id) {
                 if (id == kNoValue) return;
                 const auto operand = std::find(operands.begin(), operands.end(), copySource(function, id, pinned));
@@ -781,7 +780,6 @@ std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDef
                 }
                 const auto words = handed(index, piece.stackOffset - returnAddressBytes(function.arch), piece.width);
                 for (const MemoryHandedWord& word : words) reads(word.value());
-                (words.empty() ? addressed : known) = true;
                 if (words.empty()) reads(reaching.at(block.id, index, stack));
             }
             // The text needs nothing else of what the signature bound to this call.
@@ -789,7 +787,6 @@ std::vector<ReadValue> callContractInputs(SsaFunction* target, const ReachingDef
             auto& inputs = target->insns[index].callInputs;
             inputs.erase(std::remove_if(inputs.begin(), inputs.end(), [&](SsaId id) {
                 if (const auto number = numbers.find(copySource(function, id, pinned)); number != numbers.end() && !number->second) return true;
-                if (known && !addressed && id < function.values.size() && function.values[id].storage == stack) return true;
                 const auto left = std::find(unread.begin(), unread.end(), copySource(function, id, pinned));
                 if (left == unread.end()) return false;
                 unread.erase(left);
@@ -1410,21 +1407,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if(id==kNoValue)return incomingRegisters.count({piece.storage.offset,piece.storage.size})!=0 && reaching.untouched(block,index,piece.storage);
         return usableHiddenValue(id) && !opaqueDefinition(id) && expr.name(id).compare(0,14,"op_undefined()")!=0;
     };
-    // The text at an address. `sure`: there is one, however short it is. Otherwise a short one has to look like a format.
-    const auto textAt=[&](Address address,bool sure) -> std::string {
+    // The text at an address, also one that is too short for the list of strings.
+    const auto textAt=[&](Address address) -> std::string {
         if(const std::string text=options.strings ? options.strings(address) : std::string();!text.empty())return text;
-        const std::string text=options.calls!=nullptr && options.calls->texts ? options.calls->texts(address) : std::string();
-        return sure || text.find('%')!=std::string::npos ? text : std::string();
+        return options.calls!=nullptr && options.calls->texts ? options.calls->texts(address) : std::string();
     };
     const StoredValues storedValues=[&](u32 index)->std::vector<SsaId> {
         if(const SsaId value=stored(index);value!=kNoValue)return {value};
         const u32 at=memoryStatus.ok() && index<memory.accessByInstruction.size() ? memory.accessByInstruction[index] : kNoValue;
         if(at>=memory.accesses.size() || memory.accesses[at].store || memory.accesses[at].reachingPhi>=memory.phis.size())return {};
         std::vector<SsaId> values;
-        for(const u32 store:memory.phis[memory.accesses[at].reachingPhi].stores) {
-            if(store>=function.insns.size())return {};
-            values.push_back(function.insns[store].use[1]);
-        }
+        for(const u32 store:memory.phis[memory.accesses[at].reachingPhi].stores)values.push_back(function.insns[store].use[1]);
         return values;
     };
     const auto numbersOf=[&](SsaId id){return possibleNumbers(function,id,options.memoryModel.fixedWord,storedValues,8);};
@@ -1515,7 +1508,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         std::optional<FormatArguments> asked;
         std::string literal;
         for(const u64 address:formats) {
-            literal=textAt(address,library);
+            literal=textAt(address);
             const auto next=formatArguments(literal,model.pointerWidth,function.windowsAbi,scans(insn,index));
             if(address==*formats.begin())asked=next;
             else if(asked && !(next && *next==*asked))asked.reset();
@@ -1544,7 +1537,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         for(size_t n:asked->texts)if(const auto& all=model.parameters[count+n].pieces;all.size()==1) {
             const auto values=passed(all[0]);const auto address=numbersIn(values);
             if(address.size()!=1 || std::any_of(values.begin(),values.end(),named))continue;
-            if(const std::string text=textAt(*address.begin(),true);!text.empty())shown.texts[count+n]=text;
+            if(const std::string text=textAt(*address.begin());!text.empty())shown.texts[count+n]=text;
         }
     }
 
