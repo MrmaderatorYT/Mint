@@ -101,6 +101,8 @@ UNKNOWN = {
     "goes_on": ("wwww", ["www"]), "goes_outside": ("www", ["www"]), "read_again": ("www", ["ww"]), "of_object": ("ww", ["ww"]),
     "result_goes_on": ("www", ["w", "w"]), "real_goes_on": ("wdw", ["wd"]), "straight": ("www", ["www"]), "filled": ("w", ["wwww"]),
     "beside_single": ("www", ["www"]), "starts": ("ww", ["ww"]),
+    "ends_going_on": ("wwww", ["www"]), "ends_with_object": ("ww", ["ww"]), "ends_with_pointer": ("www", ["ww"]),
+    "ends_with_one_of": ("wwww", ["ww"]), "ends_with_result": ("ww", ["w", "ww"]),
 }
 IMPORTS = ("goes_outside", "straight", "filled", "beside_single")
 # Nothing reads one of the parameters here. Where it stays in its register, only the header can say that it may be there.

@@ -187,8 +187,8 @@ passes it straight on.
 `call_arguments` compiles 46 callees and 47 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
-argument changes a result, and so does a header that differs from its calls. Ten more callers call functions that nobody
-knows. Their texts have to announce every argument that they leave out. On 2026-12-23 the signatures were also
+argument changes a result, and so does a header that differs from its calls. Fifteen more callers call functions that nobody
+knows, five of them as their last step. Their texts have to announce every argument that they leave out. On 2026-12-23 the signatures were also
 compared with the debug data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed
 argument list, 82 299 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are
 parameters that the callee never uses, or belong to callees whose body is not known. The eight ARM and Thumb builds
@@ -321,7 +321,7 @@ Limits:
 - A `void` function shows a value when every way back leaves something in its result register, for example a number it
   stored or used as an address.
 - On AArch64, ARM and RISC-V a function that returns its first argument without touching the register looks like `void`
-  when it uses no argument.
+  when it uses no argument. So does `return handler ? handler(v) : v;`, which is the same code as `if (handler) handler(v);`.
 - A function that itself uses the number its last call returned can show it as its result, also when it is `void`.
 - An x87 register always holds 80 bits. On 32-bit x86 such a result shows `double`, or `float` when the function only
   returns a constant that fits. On x86-64 it can only be a `long double`.
@@ -330,7 +330,8 @@ Limits:
   an instruction fills which also moves the stack pointer (Thumb `ldrd r0, r1, [sp], #8`), shows a word, unless a caller
   reads it. What a division helper such as `__aeabi_ldivmod` leaves in `r2` and `r3` is `op_undefined()`.
 - A result that is only copied from one whole register into another, and that nothing else reads, shows `double`.
-- A body with unknown parts, for example a jump through a pointer at its end, shows a word instead of `void`.
+- A body with unknown parts shows a word instead of `void`. So does one whose every way back is a call of a function that
+  nobody knows, for example through a pointer.
 - An argument that waited while another function ran is missing in a call of an unknown function, whose signature is
   unverified in any case. In a call with a list of arguments it is missing with the remark that there can be more.
 - On 32-bit ARM a call leaves the whole of a register from `q0` to `q3` alone or nothing of it. A number that waits
@@ -474,6 +475,21 @@ path that makes it, also when the callee never returns.
   target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then
   makes it a direct jump, and the rules for tail branches apply. A target that is only likely changes nothing.
   Suite: `linker_thunks`.
+- **Calls through a pointer at the end.** A compiler makes a jump of the last call of a function:
+  `jmp [rax + 0x28]` for `return object->method();`. `recoverIndirectFlow` follows the target back on every way. It has to
+  come from where programs keep the address of a function: a register or a stack word that the caller has filled, the
+  result of a call, a word behind a pointer, a variable, or a table with an index. Whatever the function has put into a
+  word of its own frame counts, and so does what a callee can have put there. `CodeAnalyzer::isPointerExit` asks the rest.
+  The stack pointer and the return address have to be as at the entry. Where the file says what a variable or a table
+  holds, that has to be the entry of a function, and a table has to name at least one. No label of this function may have
+  its address in use, unless a jump is known to go there. `lowerTailExits` then writes an indirect call and a return. The
+  target stays unproven, and the call has the remarks of every call through a pointer. A jump with several known targets
+  is a call, too, when all of them are entries of functions. Every other jump stays an unresolved transfer. Suites:
+  `pointer_exits`, `indirect_flow`, `call_arguments`.
+- **Stubs of own functions.** A library that is linked without `-Bsymbolic` calls its own exported functions through its
+  linkage table, so another library can replace them. `ElfImage::linkedFunction` names the function that the loader binds
+  otherwise. The stub shows a call of it with its arguments, and the text says that it can be replaced. The memory model
+  assumes nothing about such a call. Suite: `pointer_exits`.
 - **Pieces that a linker moves.** For a fault of the Cortex-A53 a linker moves a load or a store out of its function, for
   one of the Cortex-A8 `lld` leads a Thumb jump through another one. The symbol table has a function for each piece:
   `__CortexA53843419_…`, `__CortexA8657417_…`, with GNU `ld` `e843419@…` and `__erratum_835769_veneer_…`.

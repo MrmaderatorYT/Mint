@@ -97,14 +97,10 @@ CalleeStack calleeStack(const ElfImage& image, Address target, const std::functi
         return result.removal.exact();
     };
     if (read(target)) return result;
-    // A function of the file itself behind its linkage table. Another library can replace it, but not what its callers count on.
-    if (const auto stub = image.pltStubs().find(target); stub != image.pltStubs().end()) {
-        const ElfSymbol* symbol = image.findSymbol(stub->second);
-        if (symbol != nullptr && !symbol->undefined && symbol->value != 0) {
-            result.callee = image.canonicalAddress(symbol->value);
-            read(result.callee);
-            return result;
-        }
+    if (const Address linked = image.linkedFunction(target); linked != kNoAddress) {
+        result.callee = linked;
+        read(linked);
+        return result;
     }
     ImportBinding import;
     if (!image.importBehind(target, &import) && !image.importedCallee(target, &import)) return result;

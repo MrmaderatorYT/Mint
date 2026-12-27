@@ -125,7 +125,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     code_ = CodeMap{}; decidedBranches_.clear();
     functions_.clear(); knownEntries_.clear(); analyzed_.clear();
     functionBoundaries_.clear(); sortedFunctionBoundaries_.clear();
-    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); unwindStarts_.clear(); unwindMarks_.clear(); written_.reset();
+    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); everyEntry_.clear(); unwindStarts_.clear(); unwindMarks_.clear(); written_.reset();
     functionByEntry_.clear(); functionByInstruction_.clear(); callers_.clear();
     warnings_.clear(); stats_ = Stats{}; hasState_ = false;
     discardedSwitchProposals_ = false;
@@ -212,6 +212,7 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     unwindExtents_ = std::move(state.unwindExtents_);
     symbolExtents_ = std::move(state.symbolExtents_);
     foundedEntries_ = std::move(state.foundedEntries_);
+    everyEntry_ = std::move(state.everyEntry_);
     written_ = std::move(state.written_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
@@ -483,6 +484,10 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (!leaves(record)) follow(record.target, true);
             else if (!prepared.excluded(record.target)) callees.insert(record.target);
         };
+        const auto callThroughPointer = [&](Address address) {
+            if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
+                for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
+        };
         std::unordered_set<Address> owned(function.instructions.begin(), function.instructions.end());
         while (!pending.empty()) {
             const Address address = pending.back(); pending.pop_back();
@@ -501,9 +506,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     break;
                 case FlowKind::kCall: case FlowKind::kIndirectCall:
                     if (record.hasKnownTarget() && !prepared.excluded(record.target)) callees.insert(record.target);
-                    if (record.flow == FlowKind::kIndirectCall)
-                        if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
-                            for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
+                    if (record.flow == FlowKind::kIndirectCall) callThroughPointer(address);
                     if (!prepared.callEndsPath(image, function.entry, record)) follow(record.next());
                     break;
                 case FlowKind::kCondIndirectJump:
@@ -511,7 +514,11 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     [[fallthrough]];
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
-                    if (jump == resolved.end()) { incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress; break; }
+                    if (jump == resolved.end()) {
+                        callThroughPointer(address);
+                        incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress && !prepared.leavesThroughPointer(function.entry, address);
+                        break;
+                    }
                     if (const auto* site = prepared.provenIndirectSite(function.entry, address, false))
                         incomplete |= site->candidate;
                     for (Address target : jump->second->targets) follow(target);

@@ -54,6 +54,21 @@ at its entry value on every path. Otherwise it stays `Branch leaves the recovere
 function`. After a call that cannot return, the listing ends with
 `__builtin_unreachable(); /* the callee does not return */`.
 
+### A call through a pointer at the end
+
+Compilers make a jump of the last call of a function, also of `return object->method(value);`. Pseudo-C shows the call
+and returns what it gives:
+
+```c
+    vf_rax = ((uint64_t(*)(uintptr_t, uint64_t, uint64_t, uint64_t))call)(v3_2, a_rdi, (uint32_t)a_rsi + 0x3, 0x898);
+    return vf_rax;
+```
+
+The first word behind `call` is the pointer, and the arguments follow. Mint does not know which function this is, so the
+report says `Indirect call target unproven`. Mint reads a jump in this way only when the pointer comes from a parameter, a
+variable, an object, a table or another call, and when nothing says that it leads into the function itself. Otherwise the
+text stops there with `Unresolved indirect transfer`.
+
 ### A computed jump
 
 Obfuscated code often computes the address where it goes on, as in `adr x16, 1f; br x16`. When every way

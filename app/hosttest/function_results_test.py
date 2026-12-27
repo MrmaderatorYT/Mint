@@ -82,12 +82,13 @@ def accepted(target, level, name):
         return {"void"}
     if truth == "word":
         # Code that never touches the register looks like code without a result.
-        untouched = name == "same_first" and level != "O0" and target not in ("x86_64", "pe64", *STACK87)
+        untouched = name in ("same_first", "handed_on") and level != "O0" and target not in ("x86_64", "pe64", *STACK87)
         return {"word", "void"} if untouched else {"word"}
     if truth == "void":
         # The register also held an address, a counter or a value the function stored.
-        # `handed_over` is the same code as `handed_on`.
-        used = level == "O0" or target in STACK87 or name in ("fill", "handed_over", "vector_copied", "guarded_nothing") or (name == "store_real" and target in (*SOFT, *RISCV))
+        # On x86-64 `handed_over` leaves the pointer there that it has compared with zero.
+        used = level == "O0" or target in STACK87 or name in ("fill", "vector_copied", "guarded_nothing") or \
+            (name, target) == ("handed_over", "x86_64") or (name == "store_real" and target in (*SOFT, *RISCV))
         if name == "tail_nothing":
             used = False  # Only the number that guards the frame is left in the register.
         return {"void", "word"} if used else {"void"}
@@ -320,11 +321,9 @@ def main():
                 if listed != shown and target != "pe64_arm":
                     problems.append(f"{target} {level} {name}: prototypes say {listed}, the header {shown}")
             if target in EXECUTED and (guarded or target != "pe64"):
-                # The text of `handed_on` can say that the returned value is not known. Two runs of `seeded` have
-                # another address of the frame.
+                # Two runs of `seeded` have another address of the frame.
                 usable = {name: report for name, (report, _) in reports.items()
-                          if FUNCTIONS[name][0] != "never" and name != "seeded" and (FUNCTIONS[name][0] == "void" or shown_result(report) != "void") and
-                          (name != "handed_on" or "no proven ABI return value" not in report)}
+                          if FUNCTIONS[name][0] != "never" and name != "seeded" and (FUNCTIONS[name][0] == "void" or shown_result(report) != "void")}
                 executed, wrong = execute(args.compiler, fixture, image, usable, directory, unnamed_functions(args.tool, image, addresses) if guarded else ("", ()))
                 problems += wrong
             return executed, problems

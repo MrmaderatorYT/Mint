@@ -392,12 +392,12 @@ void chainNextToAnother() {
     program.name("calls", from);
     walk(&program, "walk", 100, 0, other);
     program.at(other);
-    program.op({0xd61f0020});                                        // br x1
+    program.op({0xca020021, 0xd61f0020});                            // eor x1, x1, x2; br x1
     const Neighbours neighbours(&program);
     const Subject subject("chain next to another function", program.bytes());
     subject.closed("walk", 100);
     const Function* called = subject.analyzer.functionAt(program.place(other));
-    check(called != nullptr && called->incomplete && called->instructions.size() == 1, subject.label + ": the other one stays open", state(subject.analyzer));
+    check(called != nullptr && called->incomplete && called->instructions.size() == 2, subject.label + ": the other one stays open", state(subject.analyzer));
     neighbours.intact(program, subject);
 }
 
@@ -499,7 +499,7 @@ void unknownWayBack() {
     const int one = program.label(), two = program.label();
     program.op({kAddOne}); program.adr(16, one); program.op({0xd61f0200, 0xffffffff}); program.at(one);
     program.op({kAddOne}); program.adr(16, two); program.op({0xd61f0200, 0xffffffff}); program.at(two);
-    program.op({0xf9400009, 0xd61f0120});                            // ldr x9, [x0]; br x9
+    program.op({0xf9400009, 0xca010129, 0xd61f0120});                // ldr x9, [x0]; eor x9, x9, x1; br x9
     program.name("hidden", from);
     const Neighbours neighbours(&program);
     const Subject subject("unknown jumps", program.bytes());

@@ -88,17 +88,17 @@
   },
   "upstream/lua-aarch64-stripped.elf": {
    "functions": 782,
-   "incomplete": 8,
+   "incomplete": 1,
    "complete": 5,
    "partial": 55,
    "none": 0,
-   "lines": 10884,
+   "lines": 10885,
    "gotos": 538,
    "casts": 3487
   },
   "upstream/lua-x86_64-stripped.elf": {
    "functions": 777,
-   "incomplete": 13,
+   "incomplete": 6,
    "complete": 7,
    "partial": 53,
    "none": 0,
@@ -108,68 +108,68 @@
   },
   "upstream/llvm-openmp-aarch64-packaged.elf": {
    "functions": 1975,
-   "incomplete": 355,
+   "incomplete": 0,
    "complete": 3,
    "partial": 57,
    "none": 0,
-   "lines": 6588,
+   "lines": 6608,
    "gotos": 193,
-   "casts": 2442
+   "casts": 2448
   },
   "upstream/llvm-openmp-x86_64-packaged.elf": {
    "functions": 2129,
-   "incomplete": 320,
+   "incomplete": 2,
    "complete": 12,
    "partial": 48,
    "none": 0,
-   "lines": 8943,
+   "lines": 8950,
    "gotos": 267,
-   "casts": 2753
+   "casts": 2758
   },
   "upstream/llvm-libcxx-aarch64-packaged.elf": {
    "functions": 2878,
-   "incomplete": 432,
+   "incomplete": 0,
    "complete": 10,
    "partial": 50,
    "none": 0,
-   "lines": 5084,
+   "lines": 5091,
    "gotos": 144,
-   "casts": 1578
+   "casts": 1581
   },
   "upstream/llvm-libcxx-x86_64-packaged.elf": {
    "functions": 2859,
-   "incomplete": 437,
+   "incomplete": 8,
    "complete": 14,
    "partial": 46,
    "none": 0,
-   "lines": 4844,
+   "lines": 4835,
    "gotos": 174,
-   "casts": 1350
+   "casts": 1346
   }
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 16885148237,
-   "peak_bytes": 68207552
+   "instructions": 21127321223,
+   "peak_bytes": 70583296
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 22526792984,
-   "peak_bytes": 47645632
+   "instructions": 24885696013,
+   "peak_bytes": 48710592
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 24676346916,
-   "peak_bytes": 59016192
+   "instructions": 25477346723,
+   "peak_bytes": 70501312
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 33338075353,
-   "peak_bytes": 68158528
+   "instructions": 34628572993,
+   "peak_bytes": 70796352
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 21160347276,
-   "peak_bytes": 118686784
+   "instructions": 21291758528,
+   "peak_bytes": 118703232
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 26743386900,
+   "instructions": 26975279675,
    "peak_bytes": 118441024
   }
  },
@@ -306,6 +306,23 @@
    "reviewed_by": "Claude Opus 5.6",
    "worse": [],
    "other": 3
+  },
+  {
+   "date": "2026-12-28",
+   "reason": "Calls through a pointer at the end of a function, stubs of own functions, and parameters that several calls or an atomic instruction read (BLK-97 to BLK-99). 1,548 more functions of the six large files are complete, so more evidence about structures is followed, and opening Lua with 60 texts takes up to 25% more instructions.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "coverage upstream/lua-aarch64-stripped.elf lines: 10884 -> 10885",
+    "coverage upstream/llvm-openmp-aarch64-packaged.elf casts: 2442 -> 2448",
+    "coverage upstream/llvm-openmp-aarch64-packaged.elf lines: 6588 -> 6608",
+    "coverage upstream/llvm-openmp-x86_64-packaged.elf casts: 2753 -> 2758",
+    "coverage upstream/llvm-openmp-x86_64-packaged.elf lines: 8943 -> 8950",
+    "coverage upstream/llvm-libcxx-aarch64-packaged.elf casts: 1578 -> 1581",
+    "coverage upstream/llvm-libcxx-aarch64-packaged.elf lines: 5084 -> 5091",
+    "cost Darwin-arm64 upstream/lua-aarch64-stripped.elf instructions: 16885148237 -> 21127321223",
+    "cost Darwin-arm64 upstream/lua-x86_64-stripped.elf instructions: 22526792984 -> 24885696013"
+   ],
+   "other": 8
   }
  ]
 }

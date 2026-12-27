@@ -684,16 +684,16 @@ public final class PlatformJniProbe {
                     "a missing function is an error with scope on the diagnostic row");
         }
         Path indirect = directory.resolve("jni-fallback.bin");
-        // br x0, inspected by Mint as bytes only.
-        Files.write(indirect, new byte[]{0, 0, 0x1f, (byte) 0xd6});
+        // add x8, x0, x1; br x8, inspected by Mint as bytes only. Nothing says where the sum leads.
+        Files.write(indirect, new byte[]{8, 0, 1, (byte) 0x8b, 0, 1, 0x1f, (byte) 0xd6});
         try (MintSession session = MintSession.openRaw(indirect.toString(), "aarch64", 0x4000, 0x4000)) {
             session.analyze();
             MintSession.DecompileView partial = session.decompileResult(0x4000);
             check(partial.status == MintSession.DecompilationStatus.PARTIAL
                             && partial.diagnostics.stream().anyMatch(row -> row.analysis.equals("cfg")
                                     && row.action.equals("inspect-cfg")
-                                    && Long.valueOf(0x4000).equals(row.address)
-                                    && Long.valueOf(0x4004).equals(row.instructionEnd)),
+                                    && Long.valueOf(0x4004).equals(row.address)
+                                    && Long.valueOf(0x4008).equals(row.instructionEnd)),
                     "a fallback stage, action and verified instruction range cross native JNI together");
         }
     }

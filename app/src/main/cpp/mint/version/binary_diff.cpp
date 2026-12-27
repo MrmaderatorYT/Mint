@@ -89,10 +89,12 @@ Status fingerprint(const Session& session,const Function& function,const Symbols
             else if(external!=linkage.end())targetName="symbol:"+external->second;
             else{targetName="unidentified:"+hex(record->target);result.eligible=false;}
             if(record->flow==FlowKind::kCall||record->flow==FlowKind::kJump||record->flow==FlowKind::kCondJump){const auto comma=operands.find_last_of(',');operands=comma==std::string::npos?std::string():operands.substr(0,comma+1);}
-        } else if(const Address slot=session.analyzer().importSlot(session.image(),function.entry,*record);slot!=kNoAddress) {
-            // Two stubs can have the same bytes and different imports.
-            targetName="import:"+session.image().importName(slot);
-            if(operands.find('[')!=std::string::npos)operands.clear();
+        } else if(isIndirectJump(record->flow) || record->flow==FlowKind::kIndirectCall) {
+            // Two stubs can have the same bytes and lead to different functions.
+            const Address slot=session.analyzer().importSlot(session.image(),function.entry,*record);
+            if(slot!=kNoAddress)targetName="import:"+session.image().importName(slot);
+            else if(session.image().linkedFunction(function.entry)!=kNoAddress)targetName="linked:"+session.image().pltStubs().at(function.entry);
+            if(!targetName.empty() && operands.find('[')!=std::string::npos)operands.clear();
         }
         normalized<<static_cast<unsigned>(record->size)<<':'<<static_cast<unsigned>(record->flow)<<':'<<record->id<<':'<<decoded.mnemonic<<':'<<operands<<':'<<targetName<<'\n';
         if(normalized.tellp()>static_cast<std::streampos>(kMaxNormalizedBytes))return Status::error(ErrorCode::kTooLarge,"binary diff normalized code limit");

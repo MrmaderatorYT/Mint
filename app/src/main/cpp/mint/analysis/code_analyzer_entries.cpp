@@ -87,9 +87,8 @@ size_t fillerLength(Arch arch, ByteView bytes) {
 
 std::unordered_map<Address, Address> CodeAnalyzer::definitionsBehindStubs(const ElfImage& image) const {
     std::unordered_map<Address, Address> own, result;
-    for (const auto& [stub, name] : image.pltStubs())
-        if (const ElfSymbol* symbol = image.findSymbol(name); symbol != nullptr && !symbol->undefined && symbol->value != 0)
-            own.emplace(stub, image.canonicalAddress(symbol->value));
+    for (const auto& stub : image.pltStubs())
+        if (const Address linked = image.linkedFunction(stub.first); linked != kNoAddress) own.emplace(stub.first, linked);
     if (own.empty()) return result;
     std::unordered_set<Address> entries;
     for (const Function& function : functions_) entries.insert(function.entry);

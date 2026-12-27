@@ -512,7 +512,7 @@ private:
     mutable std::unique_ptr<ImportRemovals> importRemovals_;
     /// The slot through which the call or jump at `site` reaches an import, or kNoAddress.
     Address importSlotAt(Address function, Address site) const;
-    /// See Function::leavesFor().
+    /// See Function::leavesFor(). The jump of a stub leaves for the function of this file behind it.
     Address leavesFor(Address function, Address site) const;
     /// The mode of the function that owns the instruction. Only other bytes are left to what the file says.
     Arch architectureAt(Address address) const;

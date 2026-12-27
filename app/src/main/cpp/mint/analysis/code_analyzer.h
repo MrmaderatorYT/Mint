@@ -154,6 +154,8 @@ public:
     Address importSlot(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
     /// True when the call or jump at `site` ends the running process. See endsOwnProcess().
     bool endsProcess(Address functionEntry, Address site) const;
+    /// True when the jump at `site` calls a function through a pointer and ends the function. See IndirectFlowSite::pointerExit.
+    bool leavesThroughPointer(Address functionEntry, Address site) const;
 
     struct Stats {
         size_t instructions = 0;
@@ -263,7 +265,9 @@ private:
     static void describeJump(const IndirectFlowSite& site, ResolvedIndirectJump* jump);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
-    const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;
+    /// What is known about the targets of a transfer. With `calls` they are entries of functions, otherwise labels. See
+    /// IndirectFlowSite::calls().
+    const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool calls) const;
     /// True for a function with a transfer that proveIndirectFlow() has an answer for.
     bool hasComputedFlow(const ElfImage& image, const Function& function) const;
     /// Without `overPaths` only the instructions right before each transfer are looked at.
@@ -293,8 +297,16 @@ private:
     /// list, so the function stays open. The addresses of the jumps that got one, and whether their table has distances.
     std::map<Address, bool> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
                                        const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
-    /// Keeps the entries that do not rest on an address or on the sweep, for labelsOf().
+    /// Keeps the entries, and those that do not rest on an address or on the sweep for labelsOf().
     void rememberEntries(const std::vector<Function>& functions);
+    /// Decides about IndirectFlowSite::pointerExit. The frame has to be gone, and nothing may speak for a label of this
+    /// function: neither what the pointer holds when the program starts nor a label that no jump is known to lead to. A
+    /// table with an index has to consist of functions.
+    bool isPointerExit(const ElfImage& image, const Function& function, const IrFunction& ir, const SsaFunction& ssa, Address jump,
+                       const IndirectFlowSources& from) const;
+    /// True when a function starts at `address`. An entry that rests on nothing but its address can be a label when it lies
+    /// in the code of the function that `labels` are of.
+    bool isStart(const Labels& labels, Address address) const;
 
     /// The run of an instruction in a finished body: what its block runs right before it.
     std::vector<InsnRecord> runBefore(const Function& function, const InsnRecord& record) const;
@@ -432,7 +444,7 @@ private:
     std::set<Address> labels_;
     /// Validated extents of functions from unwind tables and from symbols, in order. See insideExtent().
     std::vector<AddressRange> unwindExtents_, symbolExtents_;
-    std::vector<Address> foundedEntries_;  ///< See rememberEntries(). In order.
+    std::vector<Address> foundedEntries_, everyEntry_;  ///< See rememberEntries(). In order.
     /// The addresses that the instructions of `code_` name, or null as long as no table needs them. See writtenBy().
     mutable std::shared_ptr<const std::vector<Address>> written_;
     const CodeAnalyzer* whole_ = nullptr;  ///< The analysis of the whole program, when this one settles a single function for it.

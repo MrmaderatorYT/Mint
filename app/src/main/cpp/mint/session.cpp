@@ -326,7 +326,7 @@ std::string Session::commentFor(const InsnRecord& record) const {
         const Function* owner = analyzer_.functionContaining(record.address);
         if (owner == nullptr) return {};
         const Address slot = analyzer_.importSlot(image_, owner->entry, record);
-        const Address target = slot != kNoAddress ? slot : owner->leavesFor(record.address);
+        const Address target = slot != kNoAddress ? slot : leavesFor(owner->entry, record.address);
         return target == kNoAddress ? std::string{} : nameAt(target);
     }
     std::string name = nameAt(record.target);
@@ -537,15 +537,16 @@ DecompileReport Session::renderReport(Address address) {
         }
     }
     std::set<Address> imports;
+    const Address linked = image_.linkedFunction(function->entry);
     if (const auto found = analyzer_.indirectFlowReports().find(function->entry);
         found != analyzer_.indirectFlowReports().end()) {
         for (const auto& site : found->second.sites) {
             if (site.importSlot != kNoAddress) { imports.insert(site.importSlot); continue; }
-            if (site.complete || site.reason.empty()) continue;
+            if (site.complete || site.reason.empty() || (site.pointerExit && linked != kNoAddress)) continue;
             // Without the target of a call the text is still whole. Behind a branch there can be more code.
-            const bool cut = !found->second.converged && !site.call;
+            const bool call = site.call || site.pointerExit, cut = !found->second.converged && !call;
             result.report.note(cut ? DecompileStatus::kBudgetExhausted : DecompileStatus::kPartial,
-                (site.call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
+                (call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
                 site.address, "discovery", cut ? DecompileAction::kUseListingOrIr : DecompileAction::kInspectCfg);
         }
     }
@@ -567,6 +568,8 @@ DecompileReport Session::renderReport(Address address) {
         }
         size_t at = 0; while ((at = list.find("*/", at)) != std::string::npos) { list.replace(at, 2, "* /"); at += 3; }
         result.cSource = "/* Imports the loader binds: " + list + ". It decides what these calls reach. */\n" + result.cSource;
+    } else if (linked != kNoAddress) {
+        result.cSource = "/* The loader binds this stub to " + insideComment(nameAt(linked)) + ". Another library can replace that function. */\n" + result.cSource;
     }
     if (const auto& decided = function->cfg.decidedJumps(); !decided.empty())
         result.cSource = "/* Jumps whose condition never changes: " + decidedJumpsText(decided, 32) +
@@ -615,7 +618,8 @@ void Session::lowerExits(IrFunction* ir) const {
                        TailCallContract contract;
                        return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
                                                                       layouts, &contract).ok();
-                   }, [this](Address target) { return removedArguments(target); });
+                   }, [this](Address target) { return removedArguments(target); },
+                   [&](Address site) { return analyzer_.leavesThroughPointer(ir->entry, site); });
     unbindJumps(ir);
 }
 
@@ -626,7 +630,8 @@ Address Session::importSlotAt(Address function, Address site) const {
 
 Address Session::leavesFor(Address function, Address site) const {
     const Function* body = analyzer_.functionAt(function);
-    return body == nullptr ? kNoAddress : body->leavesFor(site);
+    const Address known = body == nullptr ? kNoAddress : body->leavesFor(site);
+    return known == kNoAddress && analyzer_.leavesThroughPointer(function, site) ? image_.linkedFunction(function) : known;
 }
 
 Arch Session::architectureAt(Address address) const {

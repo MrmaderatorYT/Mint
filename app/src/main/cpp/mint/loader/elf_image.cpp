@@ -691,6 +691,12 @@ bool ElfImage::importedCallee(Address target, ImportBinding* out) const {
     return stubSlot(target, &slot, &length) && importBehind(slot, out);
 }
 
+Address ElfImage::linkedFunction(Address stub) const {
+    const auto name = pltStubs_.find(stub);
+    const ElfSymbol* symbol = name == pltStubs_.end() ? nullptr : findSymbol(name->second);
+    return symbol == nullptr || symbol->undefined || symbol->value == 0 ? kNoAddress : canonicalAddress(symbol->value);
+}
+
 Address ElfImage::linkerThunkTarget(Address at) const {
     u8 code[16] = {};
     if ((arch_ != Arch::kArm32 && arch_ != Arch::kThumb) || !memory_.isExecutable(at) || !memory_.read(at, code, 12)) return 0;

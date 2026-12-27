@@ -19,7 +19,7 @@ void require(bool condition,const std::string& label){++checks;if(!condition){st
 void okay(const Status& status,const std::string& label){require(status.ok(),label+": "+status.toString());}
 template<class T>void put(std::vector<u8>& bytes,size_t offset,T value){require(offset+sizeof(value)<=bytes.size(),"fixture write is bounded");std::memcpy(bytes.data()+offset,&value,sizeof(value));}
 ByteView view(const std::vector<u8>& bytes){return ByteView(bytes.data(),bytes.size());}
-enum class Variant {kNormal,kNoGuard,kBypass,kChangedIndex,kShortTable,kWritable,kBadTarget,kMiddleTarget,kTooMany,kWideJbe,kLeaFirst,kReenter,kUnknownCaseExit,
+enum class Variant {kNormal,kNoGuard,kBypass,kChangedIndex,kShortTable,kWritable,kBadTarget,kMiddleTarget,kTooMany,kWideJbe,kLeaFirst,kReenter,kUnknownCaseExit,kPointerCaseExit,
     kCopyElided,kCopyElidedChangedIndex,kCopyElidedUnknownHigh,kCopyElidedClobberedHigh,kCopyElidedBypassedDefinition};
 struct Fixture {std::vector<u8> bytes;Address branch=0,guard=0x1000;};
 Fixture fixture(Variant variant=Variant::kNormal){
@@ -65,6 +65,10 @@ Fixture fixture(Variant variant=Variant::kNormal){
         bytes[0x2a5]=0xe9;put<u32>(bytes,0x2a6,static_cast<u32>(dispatch-(0x2a5+5)));
     }
     if (variant == Variant::kUnknownCaseExit) { // One case has an unresolved successor.
+        const u8 code[] = {0x48, 0x31, 0xf2, 0xff, 0xe2}; // xor rdx, rsi; jmp rdx
+        std::copy(std::begin(code), std::end(code), bytes.begin() + 0x2a0);
+    }
+    if (variant == Variant::kPointerCaseExit) { // One case ends with a call through a pointer that the caller has passed.
         bytes[0x2a0] = 0xff;
         bytes[0x2a1] = 0xe2; // jmp rdx
     }
@@ -145,6 +149,20 @@ void openCases() {
         CodeAnalyzer restored;
         okay(restored.restore(image, analysisOptions(), analyzed.snapshot()), "restore an open function");
         check(restored);
+    }
+}
+/// A call through a pointer in a case leaves nothing open.
+void calledThroughPointer() {
+    const auto input = fixture(Variant::kPointerCaseExit);
+    ElfImage image;
+    okay(image.load(view(input.bytes)), "load a case that calls through a pointer");
+    CodeAnalyzer analyzed, restored;
+    okay(analyzed.analyze(image, analysisOptions()), "analyze a case that calls through a pointer");
+    okay(restored.restore(image, analysisOptions(), analyzed.snapshot()), "restore a case that calls through a pointer");
+    for (const CodeAnalyzer* analyzer : {&analyzed, &restored}) {
+        const auto& function = entryFunction(*analyzer);
+        require(!function.incomplete && switchAt(function, input.branch) && analyzer->leavesThroughPointer(function.entry, 0x10a0),
+                "a call through a pointer leaves the switch proved");
     }
 }
 class TemporaryDirectory {
@@ -342,7 +360,7 @@ void compilerFixture(const std::string& path,bool copyElided){
 int main(int argc,char** argv){
     if(argc==3&&std::string(argv[1])=="--copy-elided")compilerFixture(argv[2],true);
     else {
-        positiveAndBounds();rejectedInputs();openCases();openLifecycle();sessionLifecycle();copyElidedLifecycle();
+        positiveAndBounds();rejectedInputs();openCases();calledThroughPointer();openLifecycle();sessionLifecycle();copyElidedLifecycle();
         for(int n=1;n<argc;++n)compilerFixture(argv[n],false);
     }
     std::cout<<checks<<" x86 PIC switch checks passed\n";

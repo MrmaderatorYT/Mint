@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-31, BLK-42 and BLK-99.
-BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-98
+Open findings on this revision: BLK-31, BLK-42 and BLK-100 to BLK-102.
+BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-99
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -26,7 +26,9 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-99 | Pseudo-C of a function ends at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | Read the line `transfer target`: it is the pointer that the program calls. The arguments are in the listing. |
+| BLK-100 | 32-bit ARM: a call through a pointer, or of a function that Mint does not know, shows two arguments as one, such as `op_abi_unpack_uint64_t(0x3e8, 0x7d0)`, and leaves out the one in front of them. | These can be the third and the fourth argument. The second one is then in `r1`, see the listing in front of the call. |
+| BLK-101 | Comparison of two versions of a program for ARM64 or RISC-V: small functions such as `malloc@plt` count as changed, although only their place is another one. | They need no review when both have the same name. |
+| BLK-102 | Windows programs for x64 with Control Flow Guard: a call through a pointer does not say which pointer. It shows a variable or a small function of the runtime instead. The arguments are right. | The pointer is in `rax`, see the listing in front of the call. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -119,6 +121,7 @@ open. Compiled code does not read this half.
 | BLK-95 | In development builds after 0.9, a Windows program could keep the name of the old import when a patch led a call to another one. | The new name appears at once. |
 | BLK-96 | A function that ends with a jump to another one leaves that one its own arguments. When they lie on the stack, its header and its calls left them out without saying so, as `take3()` for `take3(a, 7, a + 5)`. Most of these calls are in 32-bit Windows programs, which call functions of another DLL like this. x86-64 programs had it from the fifth or seventh argument on. | The arguments are shown when the function behind the jump shows how many it gets. Otherwise the text says that there can be more. |
 | BLK-97, BLK-98 | The header of a function left a parameter out, or said `(void)`, while its Pseudo-C read a register such as `in_rdi`. The calls missed the argument, too. Two different calls needed the value of the parameter, or only an atomic operation read it, as in the counter of a `std::shared_ptr`. | The header and the calls show it. |
+| BLK-99 | Pseudo-C of a function ended at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | It shows [the call](unknown-and-fallback.md#a-call-through-a-pointer-at-the-end) with its arguments and returns its result. |
 
 ## Gaps, not defects
 

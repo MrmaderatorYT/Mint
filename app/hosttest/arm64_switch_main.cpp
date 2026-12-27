@@ -52,13 +52,16 @@ enum class Variant {
     kWritable, kShortTable, kRelocated, kExternalTarget, kMisalignedTarget, kOtherFunction, kTooMany, kHalfRotated,
     // A guarded table whose function is not closed: edges are candidates only.
     kUnknownCaseExit, kReenter, kOpaqueCase,
+    // One case ends with a call through a pointer that the caller has passed. That leaves nothing open.
+    kPointerCaseExit,
 };
 const char* name(Variant v) {
     static const char* const names[] = {"normal", "byte table", "inverted guard", "signed word", "copied index",
         "extended index", "lower-than guard", "distant guard", "rotated loop", "hoisted base", "shifted index", "no guard", "bypassed guard",
         "wrong guard edge", "signed guard", "unknown high bits", "other register guarded", "writable table",
         "short table", "relocated table", "external target", "misaligned target", "other function target",
-        "too many entries", "loop entry without a guard", "unknown case exit", "re-entered dispatcher", "opaque case"};
+        "too many entries", "loop entry without a guard", "unknown case exit", "re-entered dispatcher", "opaque case",
+        "call through a pointer"};
     return names[static_cast<unsigned>(v)];
 }
 
@@ -185,7 +188,11 @@ Fixture fixture(Variant variant) {
         place(kCaseB, 0x4ea10c00u);  // sqadd v0.4s: the lifter reports unknown register effects
         place(kCaseB + 4, jump(kCaseB + 4, result.guard));
     }
-    if (variant == Variant::kUnknownCaseExit) place(kCaseB, 0xd61f0040u);  // br x2
+    if (variant == Variant::kUnknownCaseExit) {
+        place(kCaseB, 0xca010042u);      // eor x2, x2, x1
+        place(kCaseB + 4, 0xd61f0040u);  // br x2
+    }
+    if (variant == Variant::kPointerCaseExit) place(kCaseB, 0xd61f0040u);  // br x2
     for (unsigned n = 0; n < 3; ++n) {
         Address target = n == 1 ? kCaseB : kCaseA;
         if (n == 2 && variant == Variant::kExternalTarget) target = 0x1400;
@@ -346,6 +353,22 @@ void openFunction() {
               again->switchCases.size() == edges->switchCases.size(),
               label + ": restore keeps candidate edges and the incomplete status");
         check(!analyzer.discardedSwitchProposals(), label + ": the derived cache stays usable");
+    }
+}
+
+void calledThroughPointer() {
+    const std::string label = name(Variant::kPointerCaseExit);
+    const auto input = fixture(Variant::kPointerCaseExit);
+    ElfImage image;
+    okay(image.load(view(input.bytes)), "load " + label);
+    CodeAnalyzer analyzed, restored;
+    okay(analyzed.analyze(image, analysisOptions()), "analyze " + label);
+    okay(restored.restore(image, analysisOptions(), analyzed.snapshot()), "restore " + label);
+    for (const CodeAnalyzer* analyzer : {&analyzed, &restored}) {
+        const auto& function = entryFunction(*analyzer);
+        const auto* edges = edgesAt(function, input.branch);
+        check(!function.incomplete && edges && edges->targetsProven && edges->switchCases.size() == 3 &&
+              analyzer->leavesThroughPointer(function.entry, kCaseB), label + ": the switch is proved and the function whole");
     }
 }
 
@@ -516,6 +539,7 @@ int main(int argc, char** argv) {
     shifted();
     rejected();
     openFunction();
+    calledThroughPointer();
     limits();
     restoreProof();
     lifecycle();

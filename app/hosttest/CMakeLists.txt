@@ -518,6 +518,9 @@ if(MINT_HOST_CORPUS)
     # Functions that end with a jump leave their stack arguments to the next one, such as those of a linker that lead to an import.
     add_test(NAME jump_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/jump_arguments_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/jump_arguments.c")
+    # Functions that end with a call through a pointer, of which the compiler makes a jump, and the stubs of own functions.
+    add_test(NAME pointer_exits COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pointer_exits_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/pointer_exits.c")
     # Helpers like `__chkstk` there, which lower the stack pointer of their caller.
     add_test(NAME stack_room COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/stack_room_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/stack_room.c")
@@ -539,7 +542,7 @@ if(MINT_HOST_CORPUS)
     # The time that long functions, and files with many functions, take in proportion to their length.
     add_test(NAME long_functions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/long_functions_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
     set_tests_properties(long_functions PROPERTIES TIMEOUT 900 LABELS prod004)
-    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments jump_arguments stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results
+    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments jump_arguments pointer_exits stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results
         call_arguments_kept function_results_kept number_registers_kept PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"

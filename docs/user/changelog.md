@@ -91,6 +91,9 @@ Towards 1.0, in progress — nothing here is released:
 - A function that ends with a jump to another one keeps the arguments on the stack that it leaves to it, in its header and
   at its calls. 32-bit Windows programs call functions of other DLLs like this, and the calls had no arguments. Where nobody
   knows how many there are, the text says so.
+- A function whose last step is a call of a virtual method or a callback shows this call with its arguments and returns
+  its result. Compilers write a jump there, and Pseudo-C stopped at it. A `switch` beside such a call is proven again.
+- The pieces of code through which a library calls its own functions show the name and the arguments of the function.
 - Parameters that only an atomic operation reads, or whose value two calls share, are in the header and at the calls.
 - 32-bit x86: Pseudo-C no longer computes the stack pointer for a call whose arguments it shows.
 - x86: string instructions such as `rep movs`, `leave`, flags, bit strings, BMI and more vector instructions are shown

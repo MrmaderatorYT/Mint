@@ -83,13 +83,7 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     }
     if (const UserPrototype declared = declarationAt(target); declared.valid())
         if (SignatureFacts known = declaredSignature(declared, evidence, image_.arch(), options.typeLayouts); known.own.source != CalleeSignature::Source::kNone) result = std::move(known);
-    if (const auto stub = image_.pltStubs().find(target); stub != image_.pltStubs().end()) {
-        // A call through the image's own linkage table. Another library can replace the
-        // function, but not what its callers pass to it.
-        const ElfSymbol* symbol = image_.findSymbol(stub->second);
-        if (symbol == nullptr || symbol->undefined || symbol->value == 0) return result;
-        entry = image_.canonicalAddress(symbol->value);
-    }
+    if (image_.pltStubs().count(target) != 0 && (entry = image_.linkedFunction(target)) == kNoAddress) return result;
     const Function* function = analyzer_.functionAt(entry);
     if (function == nullptr) return result;
     result.own.foreign = false;

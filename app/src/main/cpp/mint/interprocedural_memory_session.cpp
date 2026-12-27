@@ -29,7 +29,8 @@ bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* outpu
     cleanUpBehindCalls(&ir);
     ImportBinding import;
     lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr||image_.importBehind(address,&import);},[](Address){return false;},
-                   [this](Address address){return removedArguments(address);});
+                   [this](Address address){return removedArguments(address);},
+                   [&](Address site){return analyzer_.leavesThroughPointer(function.entry,site);});
     unbindJumps(&ir);
     normalizeRegisterAccesses(&ir);
     return ir.insns.size()<=100000;
@@ -54,7 +55,9 @@ std::shared_ptr<const IrFunction> Session::liftedBody(const Function& function,L
 }
 std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifter* lifter) {
     const auto* function=analyzer_.functionAt(target);
-    if(!function || function->incomplete)return {};
+    // A stub of the linkage table has no effects of its own. What an import does is known from its contract, and
+    // another library can replace a function of this file.
+    if(!function || function->incomplete || image_.pltStubs().count(target)!=0)return {};
     const auto code=liftedBody(*function,lifter);if(!code)return {};
     // Constants written to a part of a register become constants again, as they do
     // in the function that is shown.

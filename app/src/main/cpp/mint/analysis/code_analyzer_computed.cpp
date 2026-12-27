@@ -170,7 +170,7 @@ void CodeAnalyzer::withholdAnswers(const ComputedFlow& flow, Address entry, cons
             site->address = at->second;
             site->call = call;
         }
-        site->complete = site->candidate = false;
+        site->complete = site->candidate = site->pointerExit = false;
         site->importSlot = kNoAddress;
         site->confidence = IndirectFlowConfidence::kPartial;
         site->reason = "the targets did not settle within the bounds of the analysis";
@@ -318,6 +318,7 @@ Status CodeAnalyzer::settleIndirectFlow(const ElfImage& image, const Options& op
                 alone->functionBoundaries_ = functionBoundaries_;
             }
             alone->foundedEntries_ = foundedEntries_;
+            alone->everyEntry_ = everyEntry_;
             alone->openBranches_ = openBranches_;
             alone->decidesBranches_ = decidesBranches_;
             alone->noReturn_ = noReturn_;

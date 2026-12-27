@@ -444,6 +444,15 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
         for (const DecidedBranch& both : walk.enter(target)) follow(both.otherWay());
         follow(target);
     };
+    const auto callThroughPointer = [&](Address site) {
+        const auto* proven = provenIndirectSite(function.entry, site, true);
+        if (proven != nullptr) for (const auto& target : proven->targets) {
+            if (excluded(target.address)) continue;
+            callees.insert(target.address);
+            branchModeHints_[target.address] = target.decodeArch;
+            if (options.followCalls) pending->push_back(Root{target.address, FunctionOrigin::kCallTarget, {}, target.decodeArch});
+        }
+    };
     const auto jumpFrom = [&](const InsnRecord& record) {
         if (leaving == leavingJumps_.end()) return jumpTo(record.target);
         const auto jump = leaving->second.find(record.address);
@@ -570,14 +579,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
                     }
                 }
                 answerFromRun(image, function, walk.run());
-                if (const auto* proven = provenIndirectSite(function.entry, record.address, true)) {
-                    for (const auto& target : proven->targets) {
-                        if (excluded(target.address)) continue;
-                        callees.insert(target.address);
-                        branchModeHints_[target.address] = target.decodeArch;
-                        if (options.followCalls) pending->push_back(Root{target.address, FunctionOrigin::kCallTarget, {}, target.decodeArch});
-                    }
-                }
+                callThroughPointer(record.address);
                 if (!callEndsPath(image, function.entry, record)) follow(record.next());
                 break;
 
@@ -590,6 +592,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
                 // and an OLLVM dispatcher, and resolving it is what the emulator
                 // and jump-table recovery are for.
                 for (Address target : leaveIndirectly(image, &function, walk.run())) jumpTo(target);
+                callThroughPointer(record.address);
                 break;
 
             case FlowKind::kReturn:
@@ -646,7 +649,7 @@ std::vector<Address> CodeAnalyzer::leaveIndirectly(const ElfImage& image, Functi
     std::vector<Address> targets;
     if (!recoverBranchTargets(image, function->entry, record, &targets)) {
         // A jump through the slot of an import leaves for it, as every PLT stub does.
-        if (importSlot(image, function->entry, record) == kNoAddress) function->incomplete = true;
+        if (importSlot(image, function->entry, record) == kNoAddress && !leavesThroughPointer(function->entry, record.address)) function->incomplete = true;
         return {};
     }
     jump.branch = record.address;
@@ -801,8 +804,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
                     !excluded(record.target)) {
                     callees.insert(record.target);
                 }
-                if (record.flow != FlowKind::kIndirectCall) continue;
-                answerFromRun(image, function, walk.run());
+                if (record.flow == FlowKind::kIndirectCall) answerFromRun(image, function, walk.run());
                 if (const auto* proven = provenIndirectSite(function.entry, record.address, true))
                     for (const auto& target : proven->targets) if (!excluded(target.address)) callees.insert(target.address);
             }
@@ -1210,7 +1212,7 @@ CodeAnalyzer::LeavingJumps CodeAnalyzer::findLeavingJumps(const ElfImage& image)
     for (const InsnRecord& record : code_.instructions()) if (record.flow == FlowKind::kCall && record.hasKnownTarget()) called.insert(record.target);
     for (const auto& [entry, report] : indirectFlowReports_)
         for (const IndirectFlowSite& site : report.sites)
-            if (site.complete && site.call) for (const auto& target : site.targets) called.insert(target.address);
+            if (site.complete && site.calls()) for (const auto& target : site.targets) called.insert(target.address);
     std::map<Address, bool> jumps;
     for (const InsnRecord& record : code_.instructions()) {
         if ((record.flow != FlowKind::kJump && record.flow != FlowKind::kCondJump) || !record.hasKnownTarget() ||
@@ -1276,7 +1278,7 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
     }
     for (const auto& entry : indirectFlowReports_) {
         for (const auto& site : entry.second.sites) {
-            if (!site.complete || !site.call) continue;
+            if (!site.complete || !site.calls()) continue;
             for (const auto& target : site.targets) called.insert(target.address);
         }
     }
@@ -1570,11 +1572,11 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
     return Status::success();
 }
 
-const IndirectFlowSite* CodeAnalyzer::provenIndirectSite(Address entry, Address address, bool call) const {
+const IndirectFlowSite* CodeAnalyzer::provenIndirectSite(Address entry, Address address, bool calls) const {
     const auto report = indirectFlowReports_.find(entry);
     if (report == indirectFlowReports_.end()) return nullptr;
     for (const auto& site : report->second.sites)
-        if (site.address == address && site.call == call && (site.complete || site.candidate) && !site.targets.empty()) return &site;
+        if (site.address == address && site.calls() == calls && (site.complete || site.candidate) && !site.targets.empty()) return &site;
     return nullptr;
 }
 
@@ -1593,6 +1595,12 @@ bool CodeAnalyzer::endsProcess(Address entry, Address site) const {
     const auto report = indirectFlowReports_.find(entry);
     return report != indirectFlowReports_.end() && std::any_of(report->second.sites.begin(), report->second.sites.end(),
                                                                [&](const auto& item) { return item.address == site && item.endsProcess; });
+}
+
+bool CodeAnalyzer::leavesThroughPointer(Address entry, Address site) const {
+    const auto report = indirectFlowReports_.find(entry);
+    return report != indirectFlowReports_.end() && std::any_of(report->second.sites.begin(), report->second.sites.end(),
+                                                               [&](const auto& item) { return item.address == site && item.pointerExit; });
 }
 
 bool CodeAnalyzer::callEndsPath(const ElfImage& image, Address entry, const InsnRecord& record) const {
@@ -1615,9 +1623,10 @@ std::vector<CodeAnalyzer::ProvenFlow> CodeAnalyzer::provenFlow(const ElfImage& i
             const InsnRecord* record = code_.find(site.address);
             if (record == nullptr || !x86PointerSlot(image, *record, &slot)) add(site.address, 0, site.importSlot, 0);
         }
+        if (site.pointerExit) add(site.address, 9, 0, 0);
         if (!site.complete && !site.candidate) continue;
         for (const auto& target : site.targets)
-            add(site.address, 1 + (site.call ? 1 : 0) + (site.candidate ? 2 : 0), target.address, static_cast<u64>(target.decodeArch));
+            add(site.address, 1 + (site.calls() ? 1 : 0) + (site.candidate ? 2 : 0), target.address, static_cast<u64>(target.decodeArch));
         const ResolvedIndirectJump& table = site.switchTable;
         if (table.switchCases.empty()) continue;
         add(site.address, 5, table.selectorAddress, table.selectorRegister);
@@ -1664,7 +1673,9 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
     normalizeRegisterAccesses(&ir);
     std::vector<SsaRegisterRead> registers;
     if (!buildSsa(ir, &ssa, nullptr, &registers).ok() || !ssa.verify().empty()) return "the function has no valid SSA form";
-    if (!recoverIndirectFlow(image, ssa, report).ok()) return "the function has too many values or computed transfers for a proof over all its paths";
+    IndirectFlowOptions limits;
+    limits.leaves = [&](Address jump, const IndirectFlowSources& from) { return isPointerExit(image, function, ir, ssa, jump, from); };
+    if (!recoverIndirectFlow(image, ssa, report, limits).ok()) return "the function has too many values or computed transfers for a proof over all its paths";
     proveFromRuns(image, function, report);
     if(image.format()==ImageFormat::kElf64 && function.decodeArch==Arch::kX86_64 &&
         image.memory().byteOrder()==ByteOrder::kLittle && !image.memory().hasOverlaps()) {
@@ -1726,7 +1737,15 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
         };
         std::vector<GuardedSwitch> guarded;
         const bool searched = recoverGuardedSwitches(image, ssa, registers, &guarded).ok();
+        // The jump through a table of functions is a call.
+        const auto leaves = [&](const ResolvedIndirectJump& jump) {
+            const auto site = std::find_if(report->sites.begin(), report->sites.end(), [&](const auto& item) { return !item.call && item.address == jump.branch; });
+            if (site == report->sites.end() || !std::all_of(jump.targets.begin(), jump.targets.end(), [&](Address target) { return isStart(labels, target); })) return false;
+            if (!site->complete && !site->pointerExit) site->pointerExit = isPointerExit(image, function, ir, ssa, jump.branch, {{jump.targets.begin(), jump.targets.end()}, {}, {}});
+            return site->pointerExit;
+        };
         if (searched) for (auto& table : guarded) {
+            if (leaves(table.jump)) continue;
             if (table.byteIndex && ((!labels.certain && leavesFrame(ir, table.jump.branch)) ||
                 !std::all_of(table.jump.targets.begin(), table.jump.targets.end(), [&](Address target) { return isLabel(labels, target); }))) continue;
             publish(std::move(table), "guarded immutable table; the function around it is not closed");
@@ -1744,7 +1763,7 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
             const auto open = labelled.find(jump.branch);
             if (!record || record->hasKnownTarget() ||
                 std::any_of(report->sites.begin(), report->sites.end(), [&](const auto& site) {
-                    return !site.call && site.address == jump.branch && (site.complete || site.candidate) &&
+                    return !site.call && site.address == jump.branch && (site.complete || site.candidate || site.pointerExit) &&
                         (open == labelled.end() ||
                          (!open->second && std::equal(site.targets.begin(), site.targets.end(), jump.targets.begin(), jump.targets.end(),
                                                       [](const auto& target, Address address) { return target.address == address; })));
@@ -1766,7 +1785,7 @@ const char* CodeAnalyzer::proveOverPaths(const ElfImage& image, const Function& 
     // The code behind a jump can come back to it with a value that nobody knows. The targets that led
     // there are still right, so they stay in the graph, and the function stays open.
     for (auto& site : report->sites) {
-        if (site.call || site.complete || site.candidate || site.targets.empty() || site.importSlot != kNoAddress ||
+        if (site.call || site.complete || site.candidate || site.pointerExit || site.targets.empty() || site.importSlot != kNoAddress ||
             std::none_of(function.resolvedIndirectJumps.begin(), function.resolvedIndirectJumps.end(),
                          [&](const auto& jump) { return jump.branch == site.address; })) continue;
         site.candidate = *weakened = true;
@@ -1809,9 +1828,60 @@ std::vector<u64> CodeAnalyzer::proofInputs(const ElfImage& image, const Function
 
 void CodeAnalyzer::rememberEntries(const std::vector<Function>& functions) {
     foundedEntries_.clear();
-    for (const Function& function : functions)
+    everyEntry_.clear();
+    for (const Function& function : functions) {
+        everyEntry_.push_back(function.entry);
         if (!knownByAddressOnly(function) && function.origin != FunctionOrigin::kLinearSweep) foundedEntries_.push_back(function.entry);
+    }
     std::sort(foundedEntries_.begin(), foundedEntries_.end());
+    std::sort(everyEntry_.begin(), everyEntry_.end());
+}
+
+bool CodeAnalyzer::isPointerExit(const ElfImage& image, const Function& function, const IrFunction& ir, const SsaFunction& ssa, Address jump,
+                                 const IndirectFlowSources& from) const {
+    constexpr unsigned kMostWords = 256;
+    if (!leavesFrame(ir, jump)) return false;
+    const Labels labels = labelsOf(function);
+    const auto starts = [&](Address address) { return isStart(labels, address); };
+    const auto elsewhere = [&](const ElfRelocation* relocation) {
+        const ElfSymbol* symbol = relocation == nullptr || relocation->symbolName.empty() ? nullptr : image.findSymbol(relocation->symbolName);
+        return symbol != nullptr && symbol->undefined;
+    };
+    const auto codeAt = [&](Address word, Address* target) {
+        Address pointer = 0;
+        if (elsewhere(image.relocationAt(word)) || !image.resolvePointer(word, &pointer)) return false;
+        *target = image.canonicalAddress(pointer);
+        return image.holdsCode(*target);
+    };
+    Address target = 0;
+    for (const u64 number : from.code) if (number != 0 && !starts(image.canonicalAddress(number))) return false;
+    for (const Address word : from.words) if (codeAt(word, &target) && !starts(target)) return false;
+    for (const Address table : from.tables) {
+        bool functions = false;
+        for (unsigned n = 0; n < kMostWords; ++n) {
+            const Address word = table + n * image.pointerSize();
+            const ElfRelocation* relocation = image.relocationAt(word);
+            u64 raw = 0;
+            if (relocation == nullptr && image.memory().readUnsigned(word, image.pointerSize(), &raw) && raw == 0) continue;
+            if (!elsewhere(relocation)) {
+                if ((relocation == nullptr && image.isPositionIndependent()) || !codeAt(word, &target)) break;
+                if (!starts(target)) return false;
+            }
+            functions = true;
+        }
+        if (!functions) return false;
+    }
+    const auto known = [&](Address address) {
+        return std::any_of(function.resolvedIndirectJumps.begin(), function.resolvedIndirectJumps.end(), [&](const ResolvedIndirectJump& item) {
+            return item.table == address || std::find(item.targets.begin(), item.targets.end(), address) != item.targets.end(); });
+    };
+    for (auto label = labels_.upper_bound(labels.code.start); label != labels_.end() && *label < labels.code.end; ++label)
+        if (isLabel(labels, *label) && !known(*label)) return false;
+    const std::vector<HandedOnAddress> named = handedOnAddresses(image, code_, ir, ssa);
+    return std::all_of(named.begin(), named.end(), [&](const HandedOnAddress& item) {
+        const Address address = image.canonicalAddress(item.pointer);
+        return !image.holdsCode(address) || starts(address) || known(address);
+    });
 }
 
 CodeAnalyzer::Labels CodeAnalyzer::labelsOf(const Function& function) const {
@@ -1828,6 +1898,10 @@ CodeAnalyzer::Labels CodeAnalyzer::labelsOf(const Function& function) const {
         }
     }
     return labels;
+}
+
+bool CodeAnalyzer::isStart(const Labels& labels, Address address) const {
+    return functionBoundaries_.count(address) != 0 || (std::binary_search(everyEntry_.begin(), everyEntry_.end(), address) && !isLabel(labels, address));
 }
 
 bool CodeAnalyzer::isLabel(const Labels& labels, Address address) const {
@@ -1924,7 +1998,7 @@ std::map<Address, bool> CodeAnalyzer::nameLabels(const ElfImage& image, const La
     for (const SsaInsn& insn : ssa.insns) {
         if (insn.dead || insn.op != MintOp::kBranchInd) continue;
         const auto site = siteAt(insn.address);
-        if (site == report->sites.end() || site->complete || site->candidate || site->importSlot != kNoAddress) continue;
+        if (site == report->sites.end() || site->complete || site->candidate || site->pointerExit || site->importSlot != kNoAddress) continue;
         if (named.empty()) named = namedAddresses(image, code_, ir, ssa);
         if (GuardedSwitch table; readDistances(image, labels, ssa, registers, insn, &tables, named, false, &table) ||
                                  readDistances(image, labels, ssa, registers, insn, &tables, named, true, &table)) {
@@ -2069,6 +2143,7 @@ bool CodeAnalyzer::closedOverIndirectJumps(const Function& function, const Indir
         else {
             const auto site = std::find_if(report.sites.begin(), report.sites.end(),
                 [&](const auto& item) { return !item.call && item.address == address; });
+            if (site != report.sites.end() && site->pointerExit) continue;
             if (site == report.sites.end() || (!site->complete && !site->candidate)) return false;
             // Without a table the targets rest on what every register holds.
             if (report.opaque && site->candidate && site->switchTable.switchCases.empty()) return false;

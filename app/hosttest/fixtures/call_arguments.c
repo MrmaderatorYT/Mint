@@ -195,6 +195,12 @@ EXPORT u32 filled(u32 a) { return outside4(a + 1, a, 2, 3) + 1; }
 EXPORT u32 beside_single(const float *v, float *out, u32 a) { *out = v[0] * v[1]; return straight(a, 1, 2) + 1; }
 EXPORT u32 read_again(u32 a, u32 *p, fn2 *f) { u32 v = p[1]; return (*f)(a + 1, v) + v; }
 EXPORT u32 of_object(object *o, u32 n) { return o->table[2](o, n) + 1; }
+/* The same as the last thing of a function. The compiler makes a jump of the call (BLK-99). */
+EXPORT u32 ends_going_on(u32 a, u32 b, u32 c, fn3 *f) { return (*f)(a + 1, b + 1, c); }
+EXPORT u32 ends_with_object(object *o, u32 n) { return o->table[2](o, n + 5); }
+EXPORT u32 ends_with_pointer(fn2 f, u32 a, u32 b) { return f(b, a ^ 3); }
+EXPORT u32 ends_with_one_of(u32 a, u32 b, fn2 f, fn2 g) { return (a > 7 ? f : g)(b + 2, 46); }
+EXPORT u32 ends_with_result(u32 a, fn2 (*find)(u32)) { return find(a ^ 47)(48, 49); }
 /* One instruction loads the function and its first argument. */
 typedef struct closure { u32 (*code)(void *, u32); void *state; } closure;
 EXPORT u32 starts(const closure *c, u32 n) { return c->code(c->state, n + 1) + 1; }
