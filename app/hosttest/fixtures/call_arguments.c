@@ -132,6 +132,10 @@ EXPORT u32 real_single(float a, float b) { return single2(b, 34, a) + 1; }
 EXPORT u32 scans(u32 a, u32 b) { return scanned(a, b) + scanned(b, 48); }
 EXPORT u64 real_stored(double a, double b) { double v[2]; store_pair(v, b, a); return bits(v[0]) * 3 + bits(v[1]); }
 EXPORT u32 singles_stored(float a, float b) { float v[4]; store_singles(v, b, a, 1.5f, a); return bits32(v[0]) * 3 + bits32(v[1]) * 5 + bits32(v[2]) * 7 + bits32(v[3]); }
+/* On ARM both numbers lie in one register. They change places in a loop, are the halves of another one, and are taken out of two. */
+EXPORT u32 singles_moved(float a, float b) { for (u32 i = bits32(a) & 3; i != 0; --i) { float t = a; a = b * 0.5f; b = t; } return single2(a, 5, b) + 1; }
+EXPORT u64 halves_joined(float a, float b) { union { float f[2]; double d; } x; x.f[0] = b; x.f[1] = a; return real1(x.d) + 1; }
+EXPORT u32 halves_taken(double a, double b) { union { double d; float f[2]; } x, y; x.d = a * 2.0; y.d = b; return single2(x.f[1], 6, y.f[0]) + bits32(y.f[0]) * 3 + bits32(y.f[1]); }
 EXPORT u32 result_kept(u32 a, u32 b) { return kept(b) * 3 + low_byte(a) * 5 + relay_kept(b ^ 1); }
 EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
 EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
@@ -143,9 +147,16 @@ typedef u32 (*fn2)(u32, u32);
 typedef u32 (*fn3)(u32, u32, u32);
 typedef struct object { u32 (**table)(struct object *, u32); } object;
 extern u32 outside(u32, u32, u32);
+extern u32 outside4(u32, u32, u32, u32);
 EXPORT u32 goes_on(u32 a, u32 b, u32 c, fn3 *f) { return (*f)(a + 1, b + 1, c) + 1; }
 EXPORT u32 goes_outside(u32 a, u32 b, u32 c) { return outside(a + 1, b + 1, c) + c; }
+EXPORT u32 straight(u32 a, u32 b, u32 c) { return outside(a, b, c) + 1; }
+EXPORT u32 filled(u32 a) { return outside4(a + 1, a, 2, 3) + 1; }
+EXPORT u32 beside_single(const float *v, float *out, u32 a) { *out = v[0] * v[1]; return straight(a, 1, 2) + 1; }
 EXPORT u32 read_again(u32 a, u32 *p, fn2 *f) { u32 v = p[1]; return (*f)(a + 1, v) + v; }
 EXPORT u32 of_object(object *o, u32 n) { return o->table[2](o, n) + 1; }
+/* One instruction loads the function and its first argument. */
+typedef struct closure { u32 (*code)(void *, u32); void *state; } closure;
+EXPORT u32 starts(const closure *c, u32 n) { return c->code(c->state, n + 1) + 1; }
 EXPORT u32 result_goes_on(u32 a, fn1 *f, fn1 *g) { return (*g)((*f)(a ^ 5)) + 1; }
 EXPORT double real_goes_on(u32 a, double x, double (**f)(u32, double)) { return (*f)(a + 1, x) + 1.0; }

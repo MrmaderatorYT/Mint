@@ -71,6 +71,8 @@ struct SsaInsn {
     StackBehindCall stackBehind = StackBehindCall::kKnown;
     u32 block = 0;
     bool dead = false;
+    /// An instruction reads `dest`, also through a join. Set before the readers of a copy get its source instead.
+    bool read = false;
 };
 
 /// A phi: the value of a variable at a join, one argument per predecessor edge.

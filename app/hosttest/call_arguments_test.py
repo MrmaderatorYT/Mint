@@ -19,7 +19,7 @@ from semantic_differential_test import HELPERS, IMAGE_BASE, PRELUDE, driver, map
 LEVELS = ("O0", "O1", "O2", "Os")
 SHARED = ["-shared", "-fPIC", "-Wl,-Bsymbolic", "-Wl,--unresolved-symbols=ignore-all"]
 # How a target passes a word, a 64-bit integer, a double and a float: "w" is one integer register or stack
-# slot, "f" a floating-point register, "" something that is only announced.
+# slot, "f" a floating-point register.
 WIDE = {"w": "w", "W": "w", "d": "f", "f": "f"}
 NARROW = {"w": "w", "W": "ww", "d": "ww", "f": "w"}
 TARGETS = {
@@ -29,8 +29,7 @@ TARGETS = {
     "riscv32": (["--target=riscv32-unknown-elf", "-march=rv32gc", "-mabi=ilp32d", *SHARED], {"w": "w", "W": "ww", "d": "f", "f": "f"}),
     "arm": (["--target=armv7a-linux-androideabi28", "-marm", *SHARED], NARROW),
     "thumb": (["--target=armv7a-linux-androideabi28", "-mthumb", *SHARED], NARROW),
-    # Floating-point registers of this convention hold several arguments each. The call says that there can be more.
-    "armhf": (["--target=armv7a-linux-gnueabihf", "-marm", "-mfpu=neon", "-mfloat-abi=hard", *SHARED], {"w": "w", "W": "ww", "d": "", "f": ""}),
+    "armhf": (["--target=armv7a-linux-gnueabihf", "-marm", "-mfpu=neon", "-mfloat-abi=hard", *SHARED], {"w": "w", "W": "ww", "d": "f", "f": "f"}),
     "x86_32": (["--target=i686-linux-android28", "-mstackrealign", *SHARED], NARROW),
 }
 ARM = ("arm", "thumb", "armhf")
@@ -72,6 +71,9 @@ CALLERS = {
     "real_single": ("uint32_t(float a, float b)", "f32", ["single2 . 34 ."]),
     "real_stored": (REAL, "f64", ["store_pair . . ."]),
     "singles_stored": ("uint32_t(float a, float b)", "f32", ["store_singles . . . . ."]),
+    "singles_moved": ("uint32_t(float a, float b)", "f32", ["single2 . 5 ."]),
+    "halves_joined": ("uint64_t(float a, float b)", "f32", ["real1 ."]),
+    "halves_taken": ("uint32_t(double a, double b)", "f64", ["single2 . 6 ."]),
     "result_kept": (U2, "word", ["kept .", "low_byte .", "relay_kept ."]),
     "wide_kept": (U64, "wide", ["kept_wide ."]),
     "real_kept": (REAL, "f64", ["kept_real ."]),
@@ -86,10 +88,12 @@ CALLERS = {
 # Callers of functions that nobody knows: their parameters, and what each of their calls passes.
 UNKNOWN = {
     "goes_on": ("wwww", ["www"]), "goes_outside": ("www", ["www"]), "read_again": ("www", ["ww"]), "of_object": ("ww", ["ww"]),
-    "result_goes_on": ("www", ["w", "w"]), "real_goes_on": ("wdw", ["wd"]),
+    "result_goes_on": ("www", ["w", "w"]), "real_goes_on": ("wdw", ["wd"]), "straight": ("www", ["www"]), "filled": ("w", ["wwww"]),
+    "beside_single": ("www", ["www"]), "starts": ("ww", ["ww"]),
 }
+IMPORTS = ("goes_outside", "straight", "filled", "beside_single")
 # Nothing reads one of the parameters here. Where it stays in its register, only the header can say that it may be there.
-UNREAD = ("of_object", "real_goes_on")
+UNREAD = ("of_object", "real_goes_on", "straight")
 KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
 # The parameters of every function in the source.
 SOURCE = {**{name: "".join(KINDS[part.split()[0]] for part in prototype.split("(")[1].split(",")) for name, (prototype, *_) in CALLERS.items()
@@ -110,8 +114,6 @@ def reasons_for(target, name):
     if TARGETS[target][1] is not WIDE:
         if name == "not_counted" or (name == "also_read" and target == "x86_32"):
             required.add(MORE)  # The rest is on the stack.
-        if any(kind in "df" and not TARGETS[target][1][kind] for row in CALLERS[name][2] for kind in CALLEES[row.split()[0]]):
-            required.add(MORE)
         if name == "real_joined" and target in ARM:
             possible.add("Machine value is undefined or unmodeled")  # Exception flags of a comparison.
     return required, possible
@@ -230,9 +232,9 @@ def compare_header(target, level, name, report):
     found, expected = shape([part.split()[0] for part in parts], TARGETS[target][1]), expected_shape(target, SOURCE[name])
     if level != "O0" and target in UNTOUCHED.get(name, ()):
         expected = (expected[0] - 1, expected[1])
-    hidden = any(not TARGETS[target][1][kind] for kind in SOURCE[name])
-    if level != "O0" and name in LEFT_OUT.get(target, ()):
-        expected, hidden = (1, 0), True
+    hidden = level != "O0" and name in LEFT_OUT.get(target, ())
+    if hidden:
+        expected = (1, 0)
     if found != expected or len({part.split()[1] for part in parts}) != len(parts):
         return [f"{name} takes {SOURCE[name]}: {header[0]}"]
     return [f"{name}: the header does not say that parameters are missing"] if hidden and LONGER not in report else []
@@ -246,7 +248,7 @@ def compare_unknown(target, name, report):
         found, expected = shape(types, units), expected_shape(target, kinds)
         if found[0] > expected[0] or found[1] > expected[1]:
             problems.append(f"{name}: {what} takes {kinds}: {types}")
-        elif (found != expected or any(not units[kind] for kind in kinds)) and remark not in report:
+        elif found != expected and remark not in report:
             problems.append(f"{name}: {what} takes {kinds}, and nothing says that some are missing: {types}")
 
     header = HEADER.search(report)
@@ -258,6 +260,12 @@ def compare_unknown(target, name, report):
         return [*problems, f"{name}: {len(calls)} calls expected: {shown}"]
     for (types, callee), kinds in zip(shown, calls):
         compare(callee, types[1:] if callee == "call" else types, kinds, LONGER if name in UNREAD and target != "x86_32" else MORE)
+    # On 32-bit x86 `ecx` holds a pointer here, and that can be an argument, too.
+    if name == "starts" and target != "x86_32" and MORE in report:
+        problems.append(f"{name}: both arguments are only loaded or calculated for the call")
+    # Another file does not know which registers this one chooses for functions of its own.
+    if target in ("arm", "thumb", "x86_32") and {"filled": LONGER, "beside_single": MORE}.get(name, "a remark") in report:
+        problems.append(f"{name}: every register that another file can read holds an argument")
     return problems
 
 
@@ -375,7 +383,7 @@ def main():
                 for name, report in reports.items():
                     if name in UNKNOWN:
                         # Without the driver for Linux a RISC-V program calls no function of another file.
-                        if name != "goes_outside" or not target.startswith("riscv") or reports is not undeclared:
+                        if name not in IMPORTS or not target.startswith("riscv") or reports is not undeclared:
                             problems += [f"{target} {label} {row}" for row in compare_unknown(target, name, report)]
                         continue
                     problems += [f"{target} {label} {row}" for row in compare_header(target, level, name, report)]

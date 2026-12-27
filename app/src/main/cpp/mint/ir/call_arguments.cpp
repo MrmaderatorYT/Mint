@@ -66,6 +66,16 @@ public:
         SecondResult out;
         bool firstPassed = false, passed = false;
         const std::vector<Write> firsts = lastWrites(kFirst, &firstPassed);
+        returned_.resize(f_.insns.size());
+        for (const Write& first : firsts) {
+            returned_[first.index] = 1;
+            // `vmov r2, r1, d16` and `mov r0, r2`: the first half can take another way.
+            const Varnode& from = f_.insns[first.index].a;
+            u32 at = first.index;
+            if (f_.insns[at].op != MintOp::kCopy || !from.isRegister()) continue;
+            while (at > f_.blocks[first.block].firstInsn && !f_.insns[at].dest.overlaps(from)) --at;
+            if (f_.insns[at].dest == from) returned_[at] = 1;
+        }
         const bool argument = std::any_of(firsts.begin(), firsts.end(), [&](const Write& write) { return f_.insns[write.index].op == MintOp::kLoad && ownStackArgument(write.index); });
         for (const Write& write : lastWrites(kSecond, &passed)) {
             const IrInsn& insn = f_.insns[write.index];
@@ -103,7 +113,7 @@ private:
         const IrInsn& insn = f_.insns[index];
         switch (insn.op) {
             case MintOp::kAnd: return insn.b.isConstant() && (insn.b.offset & 0xff) == 0;
-            case MintOp::kXor: return insn.a == insn.b;
+            case MintOp::kXor: case MintOp::kVectorCmpEq: return insn.a == insn.b;
             case MintOp::kVectorInsert: return true;
             case MintOp::kSelect: return f_.arch == Arch::kArm32 || f_.arch == Arch::kThumb;
             case MintOp::kStore: return x86() && index != 0 && f_.insns[index - 1].address == insn.address && f_.insns[index - 1].dest == Varnode::reg(x86::kRsp, insn.a.size);
@@ -248,11 +258,29 @@ private:
     }
 
     /// The machine instruction only puts values that were there into registers, like `vmov r0, r1, d16` and `ldm sp, {r0, r1}`.
-    bool onlyMoves(const IrBlock& block, u32 index) const {
+    /// The operations of the same machine instruction.
+    std::pair<std::vector<IrInsn>::const_iterator, std::vector<IrInsn>::const_iterator> instruction(const IrBlock& block, u32 index) const {
         u32 first = index, end = index + 1;
         while (first > block.firstInsn && f_.insns[first - 1].address == f_.insns[index].address) --first;
         while (end < block.firstInsn + block.insnCount && f_.insns[end].address == f_.insns[index].address) ++end;
-        return std::all_of(f_.insns.begin() + first, f_.insns.begin() + end, [](const IrInsn& insn) {
+        return {f_.insns.begin() + first, f_.insns.begin() + end};
+    }
+    /// The value comes from memory. An address that the instruction updates does not.
+    bool loaded(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        const Varnode& from = f_.insns[index].a;
+        return f_.insns[index].op == MintOp::kLoad ||
+               (f_.insns[index].op == MintOp::kCopy && std::any_of(first, end, [&](const IrInsn& insn) { return insn.op == MintOp::kLoad && insn.dest == from; }));
+    }
+    /// The instruction loads two listed registers and nothing else.
+    bool loadsPair(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        const auto listed = [&](const IrInsn& insn) { return insn.op == MintOp::kCopy && (units(insn.dest) & all_) != 0; };
+        return std::count_if(first, end, [](const IrInsn& insn) { return insn.op == MintOp::kLoad; }) == 2 && std::count_if(first, end, listed) == 2;
+    }
+    bool onlyMoves(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        return std::all_of(first, end, [](const IrInsn& insn) {
             return insn.op == MintOp::kCopy || insn.op == MintOp::kTrunc || insn.op == MintOp::kVectorExtract || (insn.op == MintOp::kShrU && insn.b.isConstant()) ||
                    insn.op == MintOp::kLoad || (insn.op == MintOp::kAdd && insn.b.isConstant() && !insn.dest.isRegister());
         });
@@ -271,8 +299,13 @@ private:
             if (near.op == MintOp::kStore || near.op == MintOp::kVectorStore || (near.op == MintOp::kLoad && ownStackArgument(at))) return true;
             // x86 and Thumb have to name a register when only the condition is wanted.
             if (near.dest.size == 1 && f_.arch != Arch::kAArch64 && (writes_[at] & ~unused_[at])) return true;
-            // Two arguments, or the halves of one.
-            const bool both = (writes_[at] & all_) != 0 && ((near.op == MintOp::kLoad && insn.op == MintOp::kLoad) || (near.op == MintOp::kCopy && insn.op == MintOp::kCopy && onlyMoves(block, index)));
+            // `ldrd r0, r1, [sp], #8` also frees the stack. A `pop` can do that with registers that nobody wants.
+            if (near.dest.isRegister() && near.dest.offset == stackPointer(f_.arch) && loadsPair(block, index)) return false;
+            // Nobody loads two values to use one. The halves of a number can only move together: when something else
+            // reads the other one, the instruction may be there for that.
+            const u64 unit = writes_[at] & all_;
+            const bool idle = (unit != 0 && (unit & ~unused_[at]) == 0) || (at < returned_.size() && returned_[at]);
+            const bool both = (loaded(block, index) && loaded(block, at)) || (idle && near.op == MintOp::kCopy && insn.op == MintOp::kCopy && onlyMoves(block, index));
             return near.dest.isRegister() && !status(near.dest) && !near.dest.overlaps(insn.dest) && !both;
         };
         for (u32 at = index; at-- > block.firstInsn && f_.insns[at].address == insn.address;) if (other(at)) return false;
@@ -471,6 +504,7 @@ private:
     u64 result_[32] = {};    // Entry of the list -> its second bit.
     std::vector<u32> used_;  // Per call: the result registers somebody reads.
     std::vector<u64> reads_, passes_, writes_, unused_;
+    std::vector<u8> returned_;  // Per instruction, for second(): the first register of the result comes from it.
     std::vector<bool> ends_;  // A call or an instruction without a model: no value survives.
     std::set<u32> pads_;      // Landing pads.
     std::vector<Block> blocks_;

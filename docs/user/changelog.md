@@ -95,6 +95,12 @@ Towards 1.0, in progress — nothing here is released:
   parameter of the calling function goes on in its register.
 - Mach-O and older ELF libraries: strings and tables in the segment with the code are data, no longer functions.
 - Strings with a colour for the terminal are shown as strings.
+- 32-bit ARM and x86 libraries: functions that only their own file calls show their `float` and `double` arguments and
+  results. RISC-V functions that calculate with numbers show the result, and a `float` is no longer a `double` there.
+- Vectors and the `long double` of Android have their full width in headers and calls. `...` in a header stands only for
+  a list of arguments.
+- A call of an unknown function no longer returns a `double` that nobody uses. On x86, registers that the program sets
+  to zero are zero in Pseudo-C, no longer `x ^ x`.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was
   `op_undefined()`.
 - A function that ends in a call that never returns on one path still shows the result of its other paths.

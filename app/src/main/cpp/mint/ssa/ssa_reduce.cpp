@@ -7,7 +7,9 @@
 
 #include "mint/ir/ir_op.h"
 #include "mint/ir/ir_simplify.h"
+#include "mint/ir/memory_model.h"
 #include "mint/ir/registers.h"
+#include "mint/ssa/operand_bits.h"
 
 namespace mint {
 namespace {
@@ -16,8 +18,8 @@ bool marked(const std::vector<bool>& set, size_t id) { return id < set.size() &&
 
 class Reducer {
 public:
-    Reducer(SsaFunction& function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored)
-        : f_(function), pinned_(pinned), fixed_(fixed), stored_(stored) {
+    Reducer(SsaFunction& function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored, const std::vector<bool>& floats)
+        : f_(function), pinned_(pinned), fixed_(fixed), stored_(stored), floats_(floats) {
         for (SsaId id = 0; id < f_.values.size(); ++id)
             if (f_.values[id].def == SsaDef::kConstant && f_.values[id].storage.isConstant())
                 constants_.emplace(std::make_pair(f_.values[id].storage.offset, f_.values[id].storage.size), id);
@@ -105,7 +107,7 @@ private:
         switch (op) {
             case MintOp::kZeroExt: case MintOp::kSignExt: case MintOp::kTrunc: case MintOp::kAdd: case MintOp::kSub:
             case MintOp::kAnd: case MintOp::kOr: case MintOp::kXor: case MintOp::kNot: case MintOp::kNeg:
-            case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS: return true;
+            case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS: case MintOp::kVectorExtract: return true;
             default: return false;
         }
     }
@@ -536,6 +538,12 @@ private:
     bool reduce(SsaInsn& insn) {
         const u8 size = width(insn.dest);
         if (size == x86::kStSize) return reduceX87(insn);
+        // `xorps xmm0, xmm0` and `pcmpeqd xmm0, xmm0`. No constant is as wide as that.
+        if (size == 16 && fillsRegister(insn.op) && same(insn.use[0], insn.use[1])) {
+            const bool ones = insn.op == MintOp::kVectorCmpEq;
+            insn.laneWidth = ones ? 8 : 0;
+            return set(insn, ones ? MintOp::kVectorSplat : MintOp::kZeroExt, literal(ones ? ~u64{0} : 0, 8));
+        }
         if (size == 0 || size > 8) return false;
         if (numbers_ && size == 1 && relation(insn)) return true;
         const SsaId a = insn.use[0], b = insn.use[1];
@@ -547,6 +555,7 @@ private:
         switch (insn.op) {
             case MintOp::kLoad: return fixed_ && constant(a, &value) && fixed_(value, size, &other) && copy(insn, literal(other, size));
             case MintOp::kTrunc: return truncation(insn, a, size);
+            case MintOp::kVectorExtract: return width(a) == 16 && insn.laneWidth == size && constant(b, &value) && value < 16u / size && part(insn, a, static_cast<unsigned>(value) * size, size);
             case MintOp::kZeroExt: {
                 if (constant(a, &value)) return copy(insn, literal(value, size));
                 if (const SsaInsn* inner = def(a, MintOp::kZeroExt)) return set(insn, MintOp::kZeroExt, inner->use[0]);
@@ -568,7 +577,8 @@ private:
                 if (is(a, 0)) return copy(insn, b);
                 return is(b, 0) && copy(insn, a);
             case MintOp::kShl: case MintOp::kShrU: case MintOp::kShrS:
-                return constant(b, &value) && value % (unsigned(size) * 8) == 0 && copy(insn, a);
+                if (!constant(b, &value)) return false;
+                return value % (unsigned(size) * 8) == 0 ? copy(insn, a) : insn.op == MintOp::kShrU && upper(insn, a, value, size);
             case MintOp::kAnd:
                 if (same(a, b)) return copy(insn, a);
                 if (is(a, 0) || is(b, 0)) return copy(insn, literal(0, size));
@@ -586,8 +596,12 @@ private:
             case MintOp::kOr:
                 if (same(a, b) || is(b, 0)) return copy(insn, a);
                 if (is(a, 0)) return copy(insn, b);
+                // RISC-V copies a number as its sign and the rest of it.
+                if (const SsaInsn *left = def(a, MintOp::kAnd), *right = def(b, MintOp::kAnd); left && right && constant(left->use[1], &value) &&
+                    constant(right->use[1], &other) && (value | other) == mask(size) && same(left->use[0], right->use[0])) return copy(insn, left->use[0]);
                 return joined(insn, a, b, MintOp::kEqual, MintOp::kLessU, MintOp::kLessEqU, MintOp::kLessS, MintOp::kLessEqS);
             case MintOp::kSelect: {
+                if (constant(a, &value)) return copy(insn, value != 0 ? b : insn.use[2]);
                 if (same(b, insn.use[2])) return copy(insn, b);
                 if (agree(a, b, insn.use[2], size)) return copy(insn, insn.use[2]);
                 if (!is(b, 1) || !is(insn.use[2], 0) || bits(a) > 1) return false;
@@ -614,6 +628,34 @@ private:
         }
     }
 
+    /// The value without its low `count` bits. RISC-V keeps a `float` under 32 ones and looks at them before each use.
+    bool upper(SsaInsn& insn, SsaId a, u64 count, u8 size) {
+        if (count >= unsigned(size) * 8) return false;
+        u64 value = 0;
+        if (const SsaInsn* parts = def(a, MintOp::kOr))
+            if (constant(parts->use[1], &value) && possible(parts->use[0]) >> count == 0) return copy(insn, literal(value >> count, size));
+        return count == 32 && size == 8 && holdsFloat(a) && copy(insn, literal(0xffffffff, size));
+    }
+    /// The same for a register of RISC-V, whichever way the value came there.
+    bool holdsFloat(SsaId id) const {
+        if (floats_.empty()) return false;
+        std::vector<SsaId> pending{id}, seen;
+        while (!pending.empty() && seen.size() < 64) {
+            id = source(pending.back());
+            pending.pop_back();
+            if (marked(floats_, id) || std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+            seen.push_back(id);
+            u64 value = 0;
+            const SsaInsn* insn = def(id);
+            if (constant(id, &value) && value >> 32 == 0xffffffff) continue;
+            if (insn && insn->op == MintOp::kOr && constant(insn->use[1], &value) && value >> 32 == 0xffffffff) continue;
+            if (id >= f_.values.size() || marked(pinned_, id) || f_.values[id].def != SsaDef::kPhi) return false;
+            const auto& from = f_.phis[f_.values[id].defIndex].args;
+            pending.insert(pending.end(), from.begin(), from.end());
+        }
+        return pending.empty();
+    }
+
     static bool covers(u64 value, unsigned used) {
         const u64 needed = used >= 64 ? ~u64{0} : (u64{1} << used) - 1;
         return (value & needed) == needed;
@@ -623,6 +665,10 @@ private:
         u64 value = 0;
         if (constant(a, &value)) return copy(insn, literal(value, size));
         const SsaInsn* inner = def(a);
+        if (width(a) == 16) {
+            const bool shifted = inner && inner->op == MintOp::kShrU && constant(inner->use[1], &value) && value < 128 && value % 8 == 0;
+            return shifted ? part(insn, inner->use[0], static_cast<unsigned>(value) / 8, size) : part(insn, a, 0, size);
+        }
         if (!inner || width(a) > 8) return false;
         switch (inner->op) {
             case MintOp::kTrunc: return set(insn, MintOp::kTrunc, inner->use[0]);
@@ -644,6 +690,33 @@ private:
                        set(insn, MintOp::kLessS, inner->use[0], literal(0, width(a)));
             default: return false;
         }
+    }
+
+    /// `insn` reads these bytes of a vector register. They are a number that was put there, or what the register held
+    /// before something else was put beside them.
+    bool part(SsaInsn& insn, SsaId from, unsigned at, u8 size) {
+        const auto become = [&](MintOp op, SsaId a, SsaId b, u8 lane) {
+            insn.laneWidth = lane;
+            return set(insn, op, a, b);
+        };
+        u64 number = 0;
+        SsaId whole = source(from);
+        const SsaId before = whole;
+        for (unsigned step = 0; step < 16; ++step) {
+            const SsaInsn* inner = def(whole);
+            if (!inner || width(whole) != 16) break;
+            const bool insert = inner->op == MintOp::kVectorInsert;
+            if (insert ? !constant(inner->use[2], &number) : inner->op != MintOp::kZeroExt) break;
+            const SsaId value = inner->use[insert ? 1 : 0];
+            const unsigned bytes = width(value), first = insert ? static_cast<unsigned>(number) * bytes : 0;
+            if (first == at && bytes >= size) return become(bytes == size ? MintOp::kCopy : MintOp::kTrunc, value, kNoValue, 0);
+            if (first < at + size && at < first + bytes) break;
+            if (!insert) return become(MintOp::kCopy, literal(0, size), kNoValue, 0);
+            whole = source(inner->use[0]);
+        }
+        if (whole == before) return false;
+        if (at == 0) return become(MintOp::kTrunc, whole, kNoValue, 0);
+        return at % size == 0 && become(MintOp::kVectorExtract, whole, literal(at / size, 1), size);
     }
 
     /// The low `size` bytes of the value are zero.
@@ -678,12 +751,23 @@ private:
         return right && constant(a, &value) && value <= mask(width(right->use[0])) && set(insn, insn.op, literal(value, width(right->use[0])), right->use[0]);
     }
 
+    /// The rounding mode of RISC-V that every function starts with. No other function changes it for this one, says the C
+    /// standard, unless that is what it is for.
+    bool roundsToNearest(SsaId id) const {
+        id = source(id);
+        if ((f_.arch != Arch::kRiscV64 && f_.arch != Arch::kRiscV32) || id >= f_.values.size()) return false;
+        const Varnode mode = Varnode::reg(riscv::kFrm, 8);
+        const auto sets = [&](const SsaInsn& insn) { return !insn.dead && insn.dest < f_.values.size() && f_.values[insn.dest].storage == mode; };
+        return f_.values[id].storage == mode && (f_.values[id].def == SsaDef::kEntry || std::none_of(f_.insns.begin(), f_.insns.end(), sets));
+    }
+
     bool equality(SsaInsn& insn, SsaId a, SsaId b, u8 size) {
         const bool equal = insn.op == MintOp::kEqual;
         u64 value = 0;
         if (same(a, b)) return copy(insn, literal(equal ? 1 : 0, size));
         if (constant(a, &value) && !constant(b, &value)) return set(insn, insn.op, b, a);
         if (constant(b, &value)) {
+            if (value == 0 && roundsToNearest(a)) return copy(insn, literal(equal ? 1 : 0, size));
             if (value <= 1 && bits(a) <= 1 && size == 1 && width(a) == 1) {
                 if (equal == (value == 1)) return copy(insn, a);
                 if (const SsaInsn* test = def(a)) if (invert(insn, *test)) return true;
@@ -721,6 +805,7 @@ private:
     const std::vector<bool>& pinned_;
     const FixedWord& fixed_;
     const StoredValue& stored_;
+    const std::vector<bool>& floats_;
     std::map<std::pair<u64, u8>, SsaId> constants_;
     std::vector<u64> possible_;  // The bits that can be set in each value.
     bool numbers_ = false;  // The function compares floating-point numbers.
@@ -741,8 +826,8 @@ SsaId copySource(const SsaFunction& function, SsaId id, const std::vector<bool>&
     return id;
 }
 
-Address reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored) {
-    return Reducer(*function, pinned, fixed, stored).run();
+Address reduceForDisplay(SsaFunction* function, const std::vector<bool>& pinned, const FixedWord& fixed, const StoredValue& stored, const std::vector<bool>& floats) {
+    return Reducer(*function, pinned, fixed, stored, floats).run();
 }
 
 void countUses(SsaFunction* function, const std::vector<bool>& pinned, const UseRoots& roots) {
@@ -779,6 +864,77 @@ void countUses(SsaFunction* function, const std::vector<bool>& pinned, const Use
             for (SsaId id : f.phis[value.defIndex].args) read(id);
         }
     }
+}
+
+namespace {
+
+/// Whole registers that a function keeps in its frame, by the values that it loads from there. A compiler keeps all of a
+/// register, also when only a small number is in it.
+class KeptRegisters {
+public:
+    explicit KeptRegisters(const SsaFunction& f) : f_(f) {
+        const auto whole = [&](const SsaInsn& insn) { return stores(insn) && insn.use[1] < f.values.size() && f.values[insn.use[1]].storage.size == 16; };
+        if (std::none_of(f.insns.begin(), f.insns.end(), whole) || !memory::addressFacts(f, &facts_).ok()) return;
+        for (u32 index = 0; index < f.insns.size(); ++index) if (whole(f.insns[index]) && inFrame(f.insns[index]))
+            for (const SsaInsn& load : f.insns) {
+                if (load.dead || (load.op != MintOp::kLoad && load.op != MintOp::kVectorLoad) || load.dest >= f.values.size() || !inFrame(load)) continue;
+                const i64 at = offset(load) - offset(f.insns[index]);
+                if (at <= -i64{f.values[load.dest].storage.size} || at >= 16) continue;
+                again_[load.dest].push_back({f.insns[index].use[1], at * 8});
+                kept_.insert(index);
+            }
+    }
+    /// The function reads again what the instruction `index` keeps.
+    bool contains(u32 index) const { return kept_.count(index) != 0; }
+    /// The parts of such registers that are read with these bits of the value `id`.
+    template <class Need>
+    void read(SsaId id, OperandBits::Bits bits, Need need) const {
+        const auto found = again_.find(id);
+        if (found != again_.end()) for (const auto& [value, at] : found->second) need(value, at < 0 ? bits >> -at : bits << at);
+    }
+
+private:
+    static bool stores(const SsaInsn& insn) { return !insn.dead && (insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore); }
+    bool inFrame(const SsaInsn& insn) const { return insn.use[0] < facts_.size() && facts_[insn.use[0]].kind == MemoryBaseKind::kEntryStack; }
+    i64 offset(const SsaInsn& insn) const { return facts_[insn.use[0]].offset; }
+
+    const SsaFunction& f_;
+    std::vector<MemoryAddress> facts_;
+    std::map<SsaId, std::vector<std::pair<SsaId, i64>>> again_;
+    std::set<u32> kept_;
+};
+
+}  // namespace
+
+std::vector<unsigned __int128> readBits(const SsaFunction& f, const std::vector<ReadValue>& values, const CallInputs& named) {
+    using Bits = OperandBits::Bits;
+    const OperandBits operands(f);
+    std::vector<Bits> found(f.values.size());
+    std::vector<SsaId> pending;
+    const auto need = [&](SsaId id, Bits bits) {
+        if (id >= found.size()) return;
+        bits = found[id] | (bits & operands.full(id));
+        if (bits == found[id]) return;
+        found[id] = bits;
+        pending.push_back(id);
+    };
+    const KeptRegisters kept(f);
+    for (const ReadValue& entry : values) need(entry.value, entry.bits);
+    for (u32 index = 0; index < f.insns.size(); ++index) {
+        const SsaInsn& insn = f.insns[index];
+        if (insn.dead || !hasSideEffect(insn.op)) continue;
+        for (unsigned slot = 0; slot < 3; ++slot) if (slot != 1 || !kept.contains(index)) need(insn.use[slot], ~Bits{0});
+        for (SsaId id : insn.callInputs) if (named.empty() || named.count({index, id}) == 0) need(id, ~u64{0});
+    }
+    while (!pending.empty()) {
+        const SsaId id = pending.back();
+        pending.pop_back();
+        const SsaValue& value = f.values[id];
+        kept.read(id, found[id], need);
+        if (value.def == SsaDef::kPhi && value.defIndex < f.phis.size()) for (SsaId from : f.phis[value.defIndex].args) need(from, found[id]);
+        if (value.def == SsaDef::kInsn && value.defIndex < f.insns.size() && f.insns[value.defIndex].dest == id) operands.read(f.insns[value.defIndex], found[id], need);
+    }
+    return found;
 }
 
 std::set<u64> possibleNumbers(const SsaFunction& function, SsaId root, const FixedWord& fixed, const StoredValues& stored, size_t most) {

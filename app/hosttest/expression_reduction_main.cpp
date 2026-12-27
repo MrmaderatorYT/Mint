@@ -602,32 +602,268 @@ void sharedResult() {
 }
 }  // namespace
 
+/// Values that are written as they are needed.
+struct Code {
+    SsaFunction f;
+    explicit Code(Arch arch = Arch::kAArch64) { f.arch = arch; f.blocks.resize(1); }
+    SsaId add(SsaDef def, u32 index, Varnode storage) {
+        SsaValue value; value.def = def; value.defIndex = index; value.storage = storage;
+        f.values.push_back(value);
+        return static_cast<SsaId>(f.values.size() - 1);
+    }
+    SsaId number(u64 value, u8 size = 8) { return add(SsaDef::kConstant, kNoValue, Varnode::constant(value, size)); }
+    SsaId unknown() { return add(SsaDef::kEntry, kNoValue, Varnode::constant(0, 8)); }
+    SsaId entry(u64 offset, u8 size) { return add(SsaDef::kEntry, kNoValue, Varnode::reg(offset, size)); }
+    SsaId op(MintOp op, u8 size, SsaId a, SsaId b = kNoValue, SsaId c = kNoValue, u8 lane = 0) {
+        const SsaId id = add(SsaDef::kInsn, static_cast<u32>(f.insns.size()), Varnode::constant(0, size));
+        SsaInsn insn; insn.op = op; insn.dest = id; insn.use[0] = a; insn.use[1] = b; insn.use[2] = c; insn.laneWidth = lane;
+        f.insns.push_back(insn);
+        f.blocks[0].insnCount = static_cast<u32>(f.insns.size());
+        return id;
+    }
+    SsaId phi(std::vector<SsaId> from) {
+        const SsaId id = add(SsaDef::kPhi, static_cast<u32>(f.phis.size()), Varnode::constant(0, 8));
+        SsaPhi join; join.dest = id; join.args = std::move(from);
+        f.phis.push_back(join);
+        return id;
+    }
+    /// A call, and what is in these registers behind it.
+    std::vector<SsaId> call(const std::vector<Varnode>& registers, std::vector<SsaId> inputs = {}) {
+        SsaInsn insn; insn.op = MintOp::kCall; insn.use[0] = number(0x4000); insn.callInputs = std::move(inputs);
+        for (const Varnode& storage : registers) insn.clobbers.push_back(add(SsaDef::kInsn, static_cast<u32>(f.insns.size()), storage));
+        f.insns.push_back(insn);
+        f.blocks[0].insnCount = static_cast<u32>(f.insns.size());
+        return f.insns.back().clobbers;
+    }
+    void store(SsaId address, SsaId value) {
+        SsaInsn insn; insn.op = MintOp::kStore; insn.use[0] = address; insn.use[1] = value;
+        f.insns.push_back(insn);
+        f.blocks[0].insnCount = static_cast<u32>(f.insns.size());
+    }
+    /// Lane `n` of a register gets `value`, and the others stay.
+    SsaId insert(SsaId whole, SsaId value, unsigned n) { const u8 size = f.values[value].storage.size; return op(MintOp::kVectorInsert, 16, whole, value, number(n, 1), size); }
+    SsaId extract(SsaId whole, u8 size, unsigned n) { return op(MintOp::kVectorExtract, size, whole, number(n, 1), kNoValue, size); }
+    /// What the reduction makes of a value: the operation and its operands.
+    std::string reduced(SsaId id, const std::vector<bool>& floats = {}) const {
+        SsaFunction out = f;
+        reduceForDisplay(&out, std::vector<bool>(f.values.size()), {}, {}, floats);
+        const SsaInsn& insn = out.insns[f.values[id].defIndex];
+        std::string text = opName(insn.op);
+        for (const SsaId use : insn.use) if (use != kNoValue)
+            text += out.values[use].def == SsaDef::kConstant ? " #" + std::to_string(out.values[use].storage.offset) : " v" + std::to_string(use);
+        return text;
+    }
+};
+
+/// Numbers in registers of sixteen bytes. They are put there one by one and read again in other parts.
+void vectorParts() {
+    using Wide = unsigned __int128;
+    const auto low = [](unsigned bytes) { return bytes >= 16 ? ~Wide{0} : (Wide{1} << (bytes * 8)) - 1; };
+    const auto values = [&](const SsaFunction& f) {
+        std::vector<Wide> out(f.values.size());
+        for (SsaId id = 0; id < f.values.size(); ++id) {
+            const Varnode& storage = f.values[id].storage;
+            if (f.values[id].def == SsaDef::kConstant) out[id] = storage.offset & low(storage.size);
+            if (f.values[id].def == SsaDef::kEntry) out[id] = (Wide{word(storage.offset + 1)} << 64 | word(storage.offset)) & low(storage.size);
+        }
+        for (const SsaInsn& insn : f.insns) {
+            const auto of = [&](unsigned n) { return insn.use[n] == kNoValue ? Wide{0} : out[insn.use[n]]; };
+            const auto size = [&](unsigned n) { return unsigned(f.values[insn.use[n]].storage.size); };
+            Wide value = 0;
+            switch (insn.op) {
+                case MintOp::kCopy: case MintOp::kZeroExt: case MintOp::kTrunc: value = of(0); break;
+                case MintOp::kShrU: value = of(1) < 128 ? of(0) >> static_cast<unsigned>(of(1)) : 0; break;
+                case MintOp::kXor: value = of(0) ^ of(1); break;
+                case MintOp::kVectorCmpEq: case MintOp::kVectorSplat: {
+                    const Wide lane = low(insn.laneWidth);
+                    for (unsigned at = 0; at < 128; at += insn.laneWidth * 8)
+                        value |= (insn.op == MintOp::kVectorSplat ? of(0) & lane : (of(0) >> at & lane) == (of(1) >> at & lane) ? lane : 0) << at;
+                    break;
+                }
+                case MintOp::kVectorExtract: value = of(0) >> static_cast<unsigned>(of(1)) * insn.laneWidth * 8; break;
+                case MintOp::kVectorInsert: {
+                    const unsigned at = static_cast<unsigned>(of(2)) * size(1) * 8;
+                    value = (of(0) & ~(low(size(1)) << at)) | of(1) << at;
+                    break;
+                }
+                default: require(false, "an operation this test does not know", opName(insn.op));
+            }
+            out[insn.dest] = value & low(f.values[insn.dest].storage.size);
+        }
+        return out;
+    };
+    std::mt19937_64 random(7);
+    const auto pick = [&](size_t count) { return static_cast<unsigned>(random() % count); };
+    unsigned shorter = 0;
+    for (unsigned round = 0; round < 6000; ++round) {
+        Code c;
+        std::vector<SsaId> wide = {c.entry(arm64::kVn(0), 16), c.entry(arm64::kVn(1), 16)};
+        std::map<u8, std::vector<SsaId>> narrow;
+        for (const u8 size : {1, 2, 4, 8}) narrow[size] = {c.entry(arm64::kXn(size), size), c.number(random() & mask(size), size)};
+        for (unsigned step = 0; step < 14; ++step) {
+            const u8 size = static_cast<u8>(1u << pick(4));
+            const SsaId from = wide[wide.size() - 1 - pick(std::min<size_t>(wide.size(), 3))], number = narrow[size][pick(narrow[size].size())];
+            switch (pick(10)) {
+                case 0: case 1: case 2: case 3: wide.push_back(c.insert(from, number, pick(16 / size))); break;
+                case 4: wide.push_back(c.op(MintOp::kZeroExt, 16, number)); break;
+                case 5: wide.push_back(pick(3) ? c.op(MintOp::kCopy, 16, from) : c.op(MintOp::kXor, 16, from, from)); break;
+                case 6: narrow[size].push_back(c.op(MintOp::kTrunc, size, from)); break;
+                case 7: narrow[size].push_back(c.extract(from, size, pick(16 / size))); break;
+                case 8: narrow[size].push_back(c.op(MintOp::kTrunc, size, c.op(MintOp::kShrU, 16, from, c.number(pick(3) ? 8 * pick(16) : pick(128), 1)))); break;
+                case 9: wide.push_back(c.op(MintOp::kVectorCmpEq, 16, from, pick(3) ? from : wide[pick(wide.size())], kNoValue, size)); break;
+            }
+        }
+        SsaFunction reduced = c.f;
+        reduceForDisplay(&reduced, std::vector<bool>(c.f.values.size()), {});
+        const std::vector<Wide> before = values(c.f), after = values(reduced);
+        require(std::equal(before.begin(), before.end(), after.begin()), "the parts of vector registers in round " + std::to_string(round), c.f.toText() + reduced.toText());
+        for (size_t n = 0; n < c.f.insns.size(); ++n) shorter += reduced.insns[n].op != c.f.insns[n].op;
+    }
+    require(shorter > 10000, "parts of registers become simpler", std::to_string(shorter));
+
+    const auto expect = [](const std::string& found, const std::string& wanted, const char* what) { require(found == wanted, what, found + ", expected " + wanted); };
+    Code c;
+    const SsaId q0 = c.entry(arm64::kVn(0), 16), eight = c.entry(arm64::kXn(0), 8), four = c.entry(arm64::kXn(1), 4);  // v0, v1, v2
+    const SsaId first = c.insert(q0, eight, 0), second = c.insert(q0, eight, 1), alone = c.op(MintOp::kZeroExt, 16, eight);
+    expect(c.reduced(c.extract(first, 8, 0)), "copy v1", "a number that was put there");
+    expect(c.reduced(c.extract(first, 4, 0)), "trunc v1", "its lower half");
+    expect(c.reduced(c.extract(first, 4, 1)), "vextract v" + std::to_string(first) + " #1", "its upper half has no shorter form");
+    expect(c.reduced(c.extract(first, 8, 1)), "vextract v0 #1", "what lies beside it");
+    expect(c.reduced(c.op(MintOp::kTrunc, 8, second)), "trunc v0", "at the lower end");
+    expect(c.reduced(c.op(MintOp::kTrunc, 8, c.op(MintOp::kShrU, 16, second, c.number(64, 1)))), "copy v1", "a part that is shifted down");
+    expect(c.reduced(c.extract(alone, 8, 1)), "copy #0", "nothing above a number that is alone");
+    expect(c.reduced(c.extract(alone, 8, 0)), "copy v1", "and itself");
+    expect(c.reduced(c.extract(c.insert(c.insert(q0, eight, 0), four, 2), 8, 0)), "copy v1", "under another one that lies apart from it");
+    const SsaId covered = c.insert(first, four, 1);
+    expect(c.reduced(c.extract(covered, 8, 0)), "vextract v" + std::to_string(covered) + " #0", "a number of which one half was replaced");
+    expect(c.reduced(c.op(MintOp::kTrunc, 4, c.op(MintOp::kShrU, 16, second, c.number(24, 1)))).substr(0, 6), "trunc ", "a part between two lanes");
+    const SsaId unknown = c.op(MintOp::kVectorInsert, 16, q0, eight, c.entry(arm64::kXn(2), 1), 8);
+    expect(c.reduced(c.extract(unknown, 8, 0)), "vextract v" + std::to_string(unknown) + " #0", "a lane that nobody knows");
+    expect(c.reduced(c.op(MintOp::kXor, 16, first, first)), "zext #0", "a register that is cleared");
+    expect(c.reduced(c.op(MintOp::kXor, 16, first, second)), "xor v" + std::to_string(first) + " v" + std::to_string(second), "two different ones");
+    expect(c.reduced(c.op(MintOp::kVectorCmpEq, 16, first, c.op(MintOp::kCopy, 16, first), kNoValue, 4)), "vsplat #18446744073709551615", "one that is filled with ones");
+    expect(c.reduced(c.op(MintOp::kVectorCmpEq, 16, first, second, kNoValue, 4)), "vcmpeq v" + std::to_string(first) + " v" + std::to_string(second), "a comparison");
+}
+
+/// RISC-V keeps a `float` under 32 ones in its registers and looks at them before each use.
+void boxedNumbers() {
+    const auto expect = [](const std::string& found, const std::string& wanted, const char* what) { require(found == wanted, what, found + ", expected " + wanted); };
+    const u64 ones = 0xffffffff00000000;
+    Code c(Arch::kRiscV64);
+    const SsaId real = c.entry(riscv::kF0 + 80, 8), other = c.entry(riscv::kF0 + 88, 8), narrow = c.op(MintOp::kZeroExt, 8, c.op(MintOp::kTrunc, 4, other));
+    const SsaId boxed = c.op(MintOp::kOr, 8, narrow, c.number(ones)), either = c.phi({real, boxed, c.number(ones | 5)}), unknown = c.phi({real, other});
+    const auto above = [&](SsaId id, u64 count = 32) { return c.op(MintOp::kShrU, 8, id, c.number(count)); };
+    std::vector<SsaId> asked = {above(real), above(boxed), above(either), above(unknown), above(real, 31), above(boxed, 40)};
+    std::vector<bool> floats(c.f.values.size());
+    floats[real] = true;
+    expect(c.reduced(asked[0], floats), "copy #4294967295", "a parameter that is a float");
+    expect(c.reduced(asked[0]), "shru v0 #32", "one that nobody knows");
+    expect(c.reduced(asked[1], floats), "copy #4294967295", "a float that was put in a register");
+    expect(c.reduced(asked[1]), "copy #4294967295", "its form alone says so");
+    expect(c.reduced(asked[2], floats), "copy #4294967295", "floats on every way");
+    expect(c.reduced(asked[3], floats), "shru v" + std::to_string(unknown) + " #32", "another number on one way");
+    expect(c.reduced(asked[4], floats), "shru v0 #31", "a bit of the float itself");
+    expect(c.reduced(asked[5]), "copy #16777215", "fewer of the ones");
+    // A loop hands a float on to itself.
+    const SsaId loop = c.phi({real});
+    c.f.phis.back().args.push_back(loop);
+    expect(c.reduced(above(loop), floats), "copy #4294967295", "a float that stays what it is in a loop");
+    // A choice that is known, and the sign of a number next to the rest of it.
+    const SsaId yes = c.number(1, 1), no = c.number(0, 1), sign = c.number(u64{1} << 63), rest = c.number(~(u64{1} << 63));
+    expect(c.reduced(c.op(MintOp::kSelect, 8, yes, real, other)), "copy v0", "the first of two");
+    expect(c.reduced(c.op(MintOp::kSelect, 8, no, real, other)), "copy v1", "the second one");
+    const auto parts = [&](SsaId a, SsaId b, SsaId left, SsaId right) { return c.op(MintOp::kOr, 8, c.op(MintOp::kAnd, 8, a, left), c.op(MintOp::kAnd, 8, b, right)); };
+    expect(c.reduced(parts(real, real, sign, rest)), "copy v0", "both parts of one number");
+    expect(c.reduced(parts(real, other, sign, rest)).substr(0, 3), "or ", "the sign of another number");
+    expect(c.reduced(parts(real, real, sign, c.number(1))).substr(0, 3), "or ", "parts that are not all of it");
+    // How the program rounds. It starts with the usual way.
+    const auto rounds = [&](Arch arch, u64 offset, u64 value, MintOp op) {
+        Code code(arch);
+        return code.reduced(code.op(op, 1, code.entry(offset, 8), code.number(value)));
+    };
+    expect(rounds(Arch::kRiscV64, riscv::kFrm, 0, MintOp::kEqual), "copy #1", "the usual way at the entry");
+    expect(rounds(Arch::kRiscV32, riscv::kFrm, 0, MintOp::kNotEqual), "copy #0", "on 32 bits, too");
+    expect(rounds(Arch::kRiscV64, riscv::kFrm, 1, MintOp::kEqual), "eq v0 #1", "another one is still asked for");
+    expect(rounds(Arch::kRiscV64, riscv::kXn(10), 0, MintOp::kEqual), "eq v0 #0", "another register");
+    expect(rounds(Arch::kAArch64, riscv::kFrm, 0, MintOp::kEqual), "eq v0 #0", "another machine");
+    // A call leaves it as it was, says the C standard. A function that changes it itself has to be asked.
+    const Varnode mode = Varnode::reg(riscv::kFrm, 8);
+    for (const bool sets : {false, true}) {
+        Code code(Arch::kRiscV64);
+        const SsaId entry = code.entry(riscv::kFrm, 8), behind = code.call({mode, Varnode::reg(riscv::kXn(10), 8)})[0], loop = code.phi({entry, behind});
+        const SsaId word = behind + 1, zero = code.number(0);
+        code.f.values[loop].storage = mode;
+        if (sets) code.f.values[code.op(MintOp::kCopy, 8, word)].storage = mode;
+        const auto asked = [&](SsaId id) { return code.reduced(code.op(MintOp::kEqual, 1, id, zero)); };
+        expect(asked(entry), "copy #1", "the usual way at the entry, whatever follows");
+        expect(asked(behind), sets ? "eq v" + std::to_string(behind) + " #0" : "copy #1", "behind a call");
+        expect(asked(loop), sets ? "eq v" + std::to_string(loop) + " #0" : "copy #1", "in a loop with a call");
+        expect(asked(word), "eq v" + std::to_string(word) + " #0", "what the call returns");
+    }
+}
+
+/// Which bits of a value somebody reads. A compiler moves and saves whole registers for the number in one half of them.
+void bitsThatAreRead() {
+    using Wide = unsigned __int128;
+    const Wide all = ~Wide{0}, low = ~u64{0}, high = all << 64;
+    const auto expect = [](const Code& code, SsaId id, Wide wanted, const char* what, const std::vector<ReadValue>& values = {}) {
+        const Wide found = readBits(code.f, values)[id];
+        std::ostringstream text;
+        text << std::hex << u64(found >> 64) << ':' << u64(found) << ", expected " << u64(wanted >> 64) << ':' << u64(wanted);
+        require(found == wanted, what, text.str());
+    };
+    Code c;
+    const SsaId sp = c.entry(arm64::kSp, 8), q0 = c.entry(arm64::kVn(0), 16), q1 = c.entry(arm64::kVn(1), 16), x0 = c.entry(arm64::kXn(0), 8);
+    expect(c, q0, 0, "nobody reads it");
+    expect(c, q0, all, "something that no instruction shows", {{q0}});
+    expect(c, q0, 0xffffffff, "four bytes of it", {{q0, 0xffffffff}});
+    expect(c, x0, low, "never more than there are", {{x0}});
+    const SsaId either = c.phi({q0, q1});
+    c.f.values[either].storage = Varnode::reg(arm64::kVn(0), 16);
+    expect(c, q1, high, "through a join", {{either, high}});
+    const auto place = [&](Code& code, u64 below) { return code.op(MintOp::kSub, 8, sp, code.number(below)); };
+    Code passes = c;
+    passes.call({}, {q0, x0});
+    expect(passes, q0, low, "a call reads eight bytes of a number");
+    expect(passes, x0, low, "and all of a word");
+    // The frame. `at`: the place that is read, counted from the register.
+    const auto kept = [&](std::vector<std::pair<int, u8>> loads, SsaId stored) {
+        Code code = c;
+        code.store(place(code, 64), stored);
+        std::vector<ReadValue> read;
+        for (const auto& [at, size] : loads) read.push_back({code.op(MintOp::kLoad, size, place(code, static_cast<u64>(64 - at)))});
+        return readBits(code.f, read)[stored];
+    };
+    const auto same = [&](Wide found, Wide wanted, const char* what) { require(found == wanted, what, std::to_string(u64(found >> 64)) + ":" + std::to_string(u64(found))); };
+    same(kept({}, q0), all, "a register that waits for somebody else");
+    same(kept({{0, 8}}, q0), low, "its lower half is read again");
+    same(kept({{8, 8}}, q0), high, "the upper half");
+    same(kept({{0, 4}, {12, 4}}, q0), Wide{0xffffffff} << 96 | 0xffffffff, "the first and the last quarter");
+    same(kept({{0, 16}}, q0), all, "all of it");
+    same(kept({{-4, 8}}, q0), 0xffffffff, "a word that starts in front of it");
+    same(kept({{12, 8}}, q0), Wide{0xffffffff} << 96, "one that ends behind it");
+    same(kept({{-8, 8}, {16, 8}}, q0), all, "what lies beside it");
+    same(kept({{0, 4}}, x0), low, "a word counts as a whole");
+    Code unread = c;
+    unread.store(place(unread, 64), q0);
+    unread.op(MintOp::kLoad, 16, place(unread, 64));
+    expect(unread, q0, 0, "read again, and then by nobody");
+    Code elsewhere = c;
+    elsewhere.store(x0, q0);
+    expect(elsewhere, q0, all, "memory that is not the frame");
+    elsewhere.f.insns.back().dead = true;
+    expect(elsewhere, q0, 0, "a store that is gone");
+    // A register that is filled with itself.
+    for (const MintOp op : {MintOp::kXor, MintOp::kVectorCmpEq}) {
+        Code fill = c;
+        const SsaId same = fill.op(op, 16, q0, fill.op(MintOp::kCopy, 16, q0), kNoValue, 4), mixed = fill.op(op, 16, q1, q0, kNoValue, 4);
+        expect(fill, q0, 0, "a register that is filled with itself", {{same}});
+        expect(fill, q1, all, "two that are mixed", {{mixed}});
+    }
+}
+
 /// What a value can be when the function only chooses between numbers.
 void possible() {
-    // Values are written as they are needed; the last one is asked for.
-    struct Code {
-        SsaFunction f;
-        Code() { f.arch = Arch::kAArch64; f.blocks.resize(1); }
-        SsaId add(SsaDef def, u32 index, u64 offset, u8 size) {
-            SsaValue value; value.def = def; value.defIndex = index; value.storage = Varnode::constant(offset, size);
-            f.values.push_back(value);
-            return static_cast<SsaId>(f.values.size() - 1);
-        }
-        SsaId number(u64 value, u8 size = 8) { return add(SsaDef::kConstant, kNoValue, value, size); }
-        SsaId unknown() { return add(SsaDef::kEntry, kNoValue, 0, 8); }
-        SsaId op(MintOp op, u8 size, SsaId a, SsaId b = kNoValue, SsaId c = kNoValue) {
-            const SsaId id = add(SsaDef::kInsn, static_cast<u32>(f.insns.size()), 0, size);
-            SsaInsn insn; insn.op = op; insn.dest = id; insn.use[0] = a; insn.use[1] = b; insn.use[2] = c;
-            f.insns.push_back(insn);
-            return id;
-        }
-        SsaId phi(std::vector<SsaId> from) {
-            const SsaId id = add(SsaDef::kPhi, static_cast<u32>(f.phis.size()), 0, 8);
-            SsaPhi join; join.dest = id; join.args = std::move(from);
-            f.phis.push_back(join);
-            return id;
-        }
-    };
     const auto shown = [](const Code& code, SsaId id, const StoredValues& stored = {}, size_t most = 4) {
         std::string text;
         for (const u64 value : possibleNumbers(code.f, id, fixedWord, stored, most)) text += (text.empty() ? "" : " ") + std::to_string(value);
@@ -681,6 +917,9 @@ int main(int count, char** arguments) {
     fixedPointer();
     sharedResult();
     possible();
+    vectorParts();
+    boxedNumbers();
+    bitsThatAreRead();
     for (u64 seed = 1; seed <= 12000; ++seed) {
         const bool written = count == 2 && seed <= 400;
         one(Generator(seed, written).finish(6 + static_cast<unsigned>(seed % 20)), seed, written);

@@ -228,6 +228,10 @@ struct Builder {
     }
     /// A whole vector register, as code reads it that no declaration covers.
     Status vectorRegister(const std::string& name,AbiValue* value) {
+        if(model.convention=="aapcs32-vfp" && !prototype.variadic)for(u32 n=0;n<4;++n)if(!(vfpUsed>>(n*4)&15)) {
+            vfpUsed|=15u<<(n*4);value->type=name;value->size=16;
+            value->pieces.push_back({AbiStorageKind::kRegister,Varnode::reg(arm32::kV0+u64(n)*16,16),0,0,16,true});return Status::success();
+        }
         u32& next=model.convention=="windows64" ? nextPosition : nextFp;
         if(riscv() || model.convention=="aapcs32-vfp" || next>=fp.size())return Status::error(ErrorCode::kUnsupported,"no vector register is left for an argument");
         value->type=name;value->size=16;value->pieces.push_back(reg(fp[next++],16,0,true));return Status::success();

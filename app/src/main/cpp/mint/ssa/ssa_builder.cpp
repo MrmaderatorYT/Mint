@@ -128,6 +128,7 @@ private:
     void renameBlock(u32 block);
     void fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal);
     void fillExceptionPhiArguments(u32 block, u32 position);
+    void markReads();
     void simplifyAliases();
     void recalculateUses();
 
@@ -609,6 +610,30 @@ SsaId Builder::findAlias(SsaId id, std::vector<SsaId>* parent) const {
     return root;
 }
 
+void Builder::markReads() {
+    std::vector<SsaInsn>& insns = output_->insns;
+    std::vector<bool> joined(output_->phis.size());
+    std::vector<SsaId> pending;
+    const auto read = [&](SsaId id) {
+        if (id >= output_->values.size()) return;
+        const SsaValue& value = output_->values[id];
+        if (value.def == SsaDef::kInsn && insns[value.defIndex].dest == id) insns[value.defIndex].read = true;
+        if (value.def != SsaDef::kPhi || joined[value.defIndex]) return;
+        joined[value.defIndex] = true;
+        const std::vector<SsaId>& args = output_->phis[value.defIndex].args;
+        pending.insert(pending.end(), args.begin(), args.end());
+    };
+    for (const SsaInsn& insn : insns) {
+        for (SsaId use : insn.use) read(use);
+        for (SsaId use : insn.callInputs) read(use);
+    }
+    while (!pending.empty()) {
+        const SsaId id = pending.back();
+        pending.pop_back();
+        read(id);
+    }
+}
+
 void Builder::simplifyAliases() {
     std::vector<SsaId> parent(output_->values.size());
     for (SsaId i = 0; i < parent.size(); ++i) parent[i] = i;
@@ -773,6 +798,7 @@ Status Builder::run() {
     for (u32 block = 0; block < input_.blocks.size(); ++block) {
         if (!visited[block]) renameTree(block, &visited);
     }
+    markReads();
     simplifyAliases();
     recalculateUses();
     statsOut()->values = static_cast<u32>(output_->values.size());

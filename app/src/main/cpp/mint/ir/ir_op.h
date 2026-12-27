@@ -398,6 +398,9 @@ const OpInfo& opInfo(MintOp op);
 inline const char* opName(MintOp op) { return opInfo(op).name; }
 inline bool isTerminator(MintOp op) { return opInfo(op).terminator; }
 
+/// With the same register twice the result is all zeros or all ones, whatever was there. Compilers fill registers that way.
+inline bool fillsRegister(MintOp op) { return op == MintOp::kXor || op == MintOp::kVectorCmpEq; }
+
 /// True for ops whose dest is a 1-byte boolean, which is the set the condition
 /// recovery pass looks for.
 bool producesBoolean(MintOp op);

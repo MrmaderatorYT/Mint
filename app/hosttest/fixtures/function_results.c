@@ -80,6 +80,8 @@ EXPORT word seeded(word* p, word v) { volatile word here = v; return (p[0] + v) 
 // Written to memory only.
 EXPORT void add_to(word* p, word v) { p[1] += v; }
 EXPORT void fill(word* p, word v) { for (word i = 0; i < 4; ++i) p[i] = v + i; }
+// Eight bytes from the frame. One instruction can load both words and free the frame.
+EXPORT LAST_CALL u64 long_filled(word v) { union { word words[4]; u64 number; } found; fill(found.words, v); return found.number; }
 EXPORT LAST_CALL void store_real(double* p, double v) { p[1] = half(v); }
 EXPORT void scale(double* p, double v) { p[0] = p[0] * v; p[1] = p[1] * v; }
 
@@ -95,6 +97,10 @@ EXPORT double larger_real(double a, double b) { return a > b ? a + b : b; }
 // One way copies a whole register. Only the other one shows how wide the number is.
 EXPORT LAST_CALL float single_chosen(float a, float b) { if (a > b) return b; return half_single(a); }
 EXPORT LAST_CALL double real_chosen(double a, double b) { if (a > b) return b; return half(a); }
+/* One way leaves the first number where it came. */
+EXPORT double picked(double a, double b) { return handler == 0 ? b : a; }
+/* The number and a word are computed from each other. The word can lie in the register that returns integers. */
+EXPORT double stepped(double v, word n) { for (word i = 0; i < (n & 3); ++i) v = v * 0.5 + (int)(v * 0x1p-12); return v; }
 EXPORT double widened(float v) { return v; }
 EXPORT float narrowed(double v) { return (float)v; }
 // The pointer is only tested, the result of the call goes to the caller.

@@ -127,9 +127,8 @@ BLK-50 to BLK-52, which were found on the way.** The rules and their limits are 
 - **BLK-14.** The search for functions itself stops behind a call that never returns, so constants behind it are not read
   as code. Tables of distances are read behind the jump that uses them, in ARM and in Thumb code. In stripped Lua 147 of
   878 functions are incomplete on ARM and 147 of 879 on Thumb, before 236 and 235. 133 of the rest are stubs of imports,
-  whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls show fewer arguments than their
-  declaration and none shows more. Two thirds of them leave out a parameter that the callee never reads; 24 are BLK-47.
-  Tables in read-only data followed with BLK-44.
+  whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls showed fewer arguments than their
+  declaration and none showed more. 24 of them were BLK-47. Tables in read-only data followed with BLK-44.
 - **BLK-15.** A word that the program cannot change is shown as its value. In stripped Lua 609 lines show a string on ARM
   and 601 on Thumb, before 6 on both; on AArch64 it is 707.
 - **BLK-29.** Not only wrappers of variadic functions were concerned. In each stripped ARM and Thumb build of Lua 102 to
@@ -390,6 +389,42 @@ call that does not return. `elf32` has words that name constants, empty places a
 caller, also in a saved analysis and after a patch. `leaving_jumps` has the function without a frame, for x64 and
 ARM64, and `analysis_memory` has a small Windows file with six pieces of code that are none.
 
+**BLK-47 is fixed in the development tree, and so are BLK-74 to BLK-85, which were found on the way.** They are about
+what functions hand to each other in registers, most of them about numbers, that is `float`, `double` and vectors. The
+rules and their limits are in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration) and the
+two sections behind it.
+
+- **BLK-47.** On 32-bit ARM the numbers that a function gets in `s0` to `s15` are in its header and at its calls, also
+  in a file with the soft-float convention. In eight ARM and Thumb builds of Lua 43 of 32,490 calls show fewer arguments
+  than their declaration and none shows more. The 43 leave out parameters that the callee never reads.
+- **BLK-74, BLK-78 and BLK-81.** A header has a result only where the last thing that a function leaves in the register
+  can be one, and a number that it returns is not lost.
+- **BLK-75.** `x ^ x` stood 936 times in the pseudo-C of six libraries for x86. Now it is zero, and an unknown value
+  behind a call is no longer read there.
+- **BLK-76.** An argument that a static function for 32-bit x86 only hands on is in its header and at its calls.
+- **BLK-77 and BLK-79.** A number is as wide as the code uses it. In googletest, `libc++` and the OpenMP runtime for
+  AArch64 and x86-64 84 of 94 numbers in the headers have the width that the C++ name of their function says, before 62.
+- **BLK-80.** `...` stands only in the header of a function with a list of arguments, and there also for Windows on ARM.
+- **BLK-82.** A call of a function that nobody knows has the type of what its caller reads. In googletest for x86-64 29
+  calls of `operator delete` and 12 of `memcpy` were shown as if they returned a `double`, now none is. Of 14,453
+  functions of 14 libraries 84 say that a register is read which the call can have overwritten, before 416.
+- **BLK-83.** A number that can be one more argument has a line in front of its call, and the call says so. None of the
+  14 libraries has such a call.
+- **BLK-84.** A result in two registers is shown whole when one instruction loads both halves and frees the frame, and
+  when the first half takes another way to its register.
+- **BLK-85.** What one instruction loads together with another value is an argument as well. 33 functions of the 14
+  libraries have such a call, 24 of them in googletest for AArch64.
+- **Limits.** Code for x86-64 saves the whole register of any number around a call. A `float` or a vector that only
+  waits there, or only goes on to a function nobody knows, shows as `double`. A `void` function can still show a result
+  when it leaves a value in the register that it used itself. In the eight libraries for AArch64, x86-64 and ARM 200
+  template functions whose C++ name says `void` do, before 270.
+
+Regressions: `number_registers` has 2,560 random functions that hand numbers to each other, for eight targets at four
+levels, and compares the place, the width and the value of each. `argument_lists` has functions with and without a list
+of arguments, `unknown_results` functions that use what an unknown function returns. `call_signatures`,
+`expression_reduction`, `function_results`, `call_arguments`, `floating_atomic_semantics`.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -464,6 +499,20 @@ ARM64, and `analysis_memory` has a small Windows file with six pieces of code th
 | BLK-71 | P2 · Files with ARM and Thumb code, CFG-01 / FMT-02 | A function without a name was read in the mode of the last named function in front of it. ARM code behind Thumb code was shown as Thumb instructions when only the header of the program, a list of initializers or a word of the data names it, although these pointers tell the mode. Found while fixing BLK-46. | Without symbols each function has the same code as with them, in libraries that are linked from ARM and Thumb code. |
 | BLK-72 | P3 · Tables in the list of function starts, FMT-04 / CFG-01 | Apple's linker writes the table of a `switch` that stands between two functions into `LC_FUNCTION_STARTS`. Mint showed it as a function, `macho_function_N`, with constants as its code. Found while fixing BLK-44: 8 of 15 functions of a small ARM64 library built with `-O0` were tables. | A table that a jump of the program uses is no function, in a new analysis, in a saved one and after a patch. |
 | BLK-73 | P2 · Functions reached only by address, CFG-01 | On x86-64 a function that only its address leads to was missing when it clears a register that belongs to its caller, as `xor r14d, r14d` does: Mint took this for a use of the old value. The same happened when a register is set on one of two ways and used behind the same condition. Found while fixing BLK-45. | Clearing a register is no use. A register counts only when every first way to the place brings the old value. No function that the present tests know as wrong appears. |
+| BLK-74 | P2 · Numbers that a static function returns, ABI-03 | On 32-bit x86, and on ARM with the soft-float convention, clang lets a function that only its own file calls return a `float` or a `double` in `xmm0`, `s0` or `d0`. Mint looked where the convention of the file has it. The header said `uint32_t` or `void`, the text had no `return` with a value, and the callers computed with an unknown one. Found while fixing BLK-47. | The header, `return` and the callers show the number of the source. |
+| BLK-75 | P2 · Registers that are set with themselves, DECOMP-01 | `xorps xmm0, xmm0` makes a register zero and `pcmpeqd xmm0, xmm0` fills it with ones, whatever it held. Mint took both for a use of the old value. The pseudo-C had `x ^ x` in place of a zero, and behind a call it read a register that the call can have overwritten. Found while fixing BLK-47. | Both show a constant and read nothing. |
+| BLK-76 | P2 · Arguments that only go on, ABI-03 | On 32-bit x86 a static function gets its first arguments in `ecx` and `edx`. When it handed one of them on to another function and did nothing else with it, the argument was missing in its header and at its calls, and nothing said so. Found while fixing BLK-47. | The header and every call have the argument. |
+| BLK-77 | P2 · `float` parameters on RISC-V, ABI-03 | On RISC-V a `float` lies in the lower half of a register, and each instruction that uses it checks the upper one. Mint counted that as a use of eight bytes and showed the parameter as `double`. Found while fixing BLK-47. | A `float` is shown as `float`. |
+| BLK-78 | P2 · Number results on RISC-V, ABI-03 | Code for RISC-V loads a constant for a calculation with `float` or `double` through `a0`. Mint took the constant for the result: the header said `uint64_t`, and the number was gone from the text. Found while fixing BLK-47. | The header and `return` show the number. |
+| BLK-79 | P2 · Width of numbers, ABI-03 | A vector or an Android `long double`, both 16 bytes wide, could be shown as `double` or be missing. A `float` that a function only hands on was a `double`. A `double` function with a way back that returns zero had a result of 16 bytes. A call whose number nobody reads returned a word. On ARM code that moves both halves of a number to two integer registers and needs one of them passed the other one as an argument. Found while fixing BLK-47. | Parameters, arguments and results have the width of the source wherever the code tells it. |
+| BLK-80 | P2 · Lists of arguments, ABI-03 | A function that keeps its last vector parameters on the stack during a call stores the same registers as one with a list of arguments. On AArch64 and x86-64 its header showed `...` in the place of the parameters. On Windows for x64 the same happened to functions that keep their parameters where the caller has reserved room for them. Functions with a list of arguments for Windows on ARM had eight parameters and no `...`. Found while fixing BLK-79. | `...` stands exactly where the source has it, checked for functions of both kinds. |
+| BLK-81 | P2 · Results nobody returned, ABI-03 | A function has to put some values into the result register for its own use, for example the constant that an instruction stores. Mint showed them as the result, also of `void` functions and in place of a number that the function does return. The other way round, `__udivsi3` and `__aeabi_uidivmod` for ARM were `void`. Found while fixing BLK-74. | A value that an instruction of the function needs in that register is only a result when nothing better is known. The helpers for division show theirs. |
+| BLK-82 | P2 · What unknown functions return, ABI-03 | Mint took every instruction that names a result register behind a call for a reader of the result, also one that only moves a whole register for the number in its lower half or that replaces a part of it. Calls of `operator delete` and `memcpy` returned a `double` or 16 bytes, while a number that the caller does use could be an unknown value. The text said `A register the call may overwrite is read afterwards` in such places. In RISC-V code every call seemed to change the way numbers are rounded. Found while fixing BLK-79. | The call has the type of what its caller reads. The remark stands only where the code uses bits that the call can have changed. |
+| BLK-83 | P2 · Arguments left out without a note, ABI-03 | A static function can hand a `float` or `double` on to a function that nobody knows and not use it itself. Its header then says that there can be more parameters, but at its calls the number was gone without a note, for example the second one of `gives(a * 2.5f, b * 3.5f)` on x86-64. The same note was missing on ARM where a value of eight bytes in `r2` and `r3` leaves `r1` out and `r1` holds something. Found while testing BLK-82. | The number has a line in front of the call, and the call says that it can have more arguments. |
+| BLK-84 | P2 · Half of a result, ABI-03 | On 32-bit ARM a `double` or an integer of eight bytes comes back in `r0` and `r1`. Mint showed only the first word where Thumb code loads both and frees the frame with one instruction (`ldrd r0, r1, [sp], #8`), and where the first half goes through another register (`vmov r2, r1, d16` and `mov r0, r2`). The header said `uint32_t`, the other half was gone, and nothing said so. Examples are `lua_tointegerx` of Lua for Thumb and a function that returns the constant 2.75. On AArch64 it happened to `getBaseName()` in `libc++`, which returns a pointer and a length. Found while testing BLK-82. | The header and `return` have both halves. |
+| BLK-85 | P3 · Arguments loaded with something else, ABI-03 | One instruction can load the address of a function and its first argument, `ldp x8, x0, [x19]` on AArch64 or `ldrd r6, r0, [r4]` on ARM. The call then said only that it can have more arguments. On ARM two arguments behind the missing one could look like one of eight bytes in `r2` and `r3`. Found while testing BLK-82. | The call shows the argument. |
+| BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. In a file with a symbol table this patch has a name, `__CortexA53843419_…`, and Mint takes it for a function: the real one ends with a call of it, and what is behind is missing. Without symbols the text is right. Found while testing BLK-81: two such patches are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the patch, as it does without symbols. |
+| BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
 
 ## Qualification gaps
 

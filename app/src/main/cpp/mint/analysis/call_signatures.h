@@ -27,15 +27,16 @@ struct ArgumentLayout {
     u8 word = 0;          ///< Bytes of an integer register and of a stack slot. Zero: no such convention.
     bool shared = false;  ///< Windows x64: integer and floating-point entry n are the same argument.
     bool pairs = false;   ///< AAPCS32: a 64-bit argument starts at an even register.
-    bool local = false;   ///< x86-32: the compiler's own choice for a function local to its file.
+    bool local = false;   ///< The compiler's own choice for a function local to its file.
     bool unnamedOnStack = false;  ///< See UserPrototype.
     u32 stack = 0;        ///< Where the first word on the stack lies, from the stack pointer that the callee gets.
     bool packed = false;  ///< AAPCS32 with floating-point registers: one entry behind the integers can hold
-                          ///< several arguments. They are not told apart, only announced.
+                          ///< several arguments, see VfpParts.
+    Varnode number;       ///< Where only a function with such a choice returns a floating-point value.
 };
 ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& convention);
-/// The registers to look at. x86-32 passes nothing in one, except to a function that only its own
-/// file calls: there the compiler chooses them itself. Everything else uses its convention.
+/// The registers to look at. x86-32 passes nothing in one, and ARM without a convention for them nothing in a
+/// floating-point one, except to a function that only its own file calls: there the compiler chooses them itself.
 ArgumentLayout evidenceLayout(Arch arch, bool windowsAbi, const std::string& convention);
 /// The register of a floating-point result: the one of the first such argument. Invalid where there is none.
 Varnode floatingResultRegister(const ArgumentLayout& layout);
@@ -52,6 +53,7 @@ struct CalleeSignature {
     u32 read = 0;         ///< Argument registers it uses.
     u32 single = 0;       ///< The part of `read` that is a four-byte floating-point value.
     u32 vectors = 0;      ///< The part of `read` that is more than a scalar.
+    VfpParts parts;       ///< Instead of these two, where the layout is packed. `read` has the registers they lie in.
     u32 open = 0;         ///< Registers that also reach code nobody looked at.
     u32 passedBack = 0;   ///< Registers it can leave alone where its result lies. An argument if a caller reads that result.
     u32 stackWords = 0;   ///< Words it loads from its stack arguments.
@@ -59,7 +61,8 @@ struct CalleeSignature {
     bool keeps = false;   ///< It puts every register it uses into its frame first, as unoptimized code does.
     bool more = false;    ///< It can load stack words behind the counted ones.
     bool list = false;    ///< It takes the address of the one right behind them, as `va_start` does where unnamed arguments are on the stack.
-    bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called.
+    bool foreign = false; ///< Not a function of this image, so its file does not decide how it is called. It can
+                          ///< get arguments in the registers of `open` only.
     /// The callee takes this many bytes of arguments off the stack. So it has them, whether it reads them or not.
     void takes(u32 bytes);
 };
@@ -72,12 +75,14 @@ struct SignatureFacts {
     /// `aligned`: those of them that an unnamed 64-bit argument can leave out.
     struct Passed { Address target = 0; u32 registers = 0; u32 used = 0; u32 between = 0; u32 aligned = 0; };
     struct Pushed { Address target = 0; u32 registers = 0; u32 word = 0; };
-    struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; };
+    struct Handed { Address target = 0; u32 from = 0; u32 to = 0; u8 over = 0; bool whole = false; u8 most = 16; };
     struct Unnamed { Address call = 0; u32 registers = 0; };
     CalleeSignature own;
     std::vector<Passed> passed;
     std::vector<Pushed> pushed;  ///< The same for a stack word of the callee.
     std::vector<Handed> handed;  ///< Floating-point registers whose value a callee gets, behind its first `over` bytes.
+    std::vector<FunctionPrototypeEvidence::HandedPart> handedParts;  ///< The same for a packed layout.
+    bool packed = false;
     std::vector<Unnamed> unnamed;  ///< Registers that can hold unnamed arguments of a library function.
     ResultKind returned = ResultKind::kUnknown;  ///< What a declaration or a contract says.
     std::optional<ResultEvidence> result;        ///< What the code says.

@@ -1,6 +1,7 @@
 #include "mint/analysis/call_signatures.h"
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <tuple>
 
@@ -30,6 +31,27 @@ u32 length(u32 mask) {
     u32 count = 0;
     for (; mask != 0; mask >>= 1) ++count;
     return count;
+}
+
+constexpr u32 kPackedRegisters = 4;  // In front of q0 in a packed layout.
+/// The registers of a packed layout that these parts lie in.
+u32 registersOf(u16 parts) {
+    u32 mask = 0;
+    for (u32 n = 0; n < 4; ++n) if (parts >> (n * 4) & 15) mask |= u32{1} << (kPackedRegisters + n);
+    return mask;
+}
+/// Notes an argument of 4, 8 or 16 bytes that starts with the part `first`.
+void addPart(VfpParts* parts, unsigned first, unsigned bytes) {
+    const u16 all = static_cast<u16>(((1u << bytes / 4) - 1) << first);
+    parts->read |= all;
+    if (bytes == 8) parts->wide |= all;
+    if (bytes == 16) parts->whole |= all;
+}
+
+/// The convention that goes with the registers a callee reads, where the compiler could choose one.
+const ArgumentLayout& chosenLayout(const CalleeSignature& callee, const ArgumentLayout& standard, const ArgumentLayout& evidence, const ArgumentLayout& clang) {
+    if (evidence.packed) return callee.read >> evidence.integers ? evidence : standard;
+    return callee.read == 0 ? standard : callee.read & 1 ? evidence : clang;  // Only Clang leaves `eax` alone.
 }
 
 /// Entry `n` holds a value no caller would pass: an earlier call left it there.
@@ -64,7 +86,34 @@ u32 provenRegisters(const CallRegisters& site, const CalleeSignature& callee, co
     return proven;
 }
 
-struct Entry { u32 unit; bool pair; };
+/// `bytes`: it is the part of a packed register that starts with `part`.
+struct Entry { u32 unit; bool pair; unsigned bytes = 0, part = 0; };
+
+/// The arguments in q0 to q3, in an order in which each of them gets its place again. An argument takes the first
+/// place that is free and aligned for it. So one that nobody reads fills every other such place in front of it.
+/// `chosen`: the compiler has chosen the registers itself, and it passes nothing that nobody reads. Then a free place in
+/// front says that the value is a part of a wider one, for which that is no place.
+void addParts(const VfpParts& parts, bool chosen, std::vector<Entry>* list) {
+    u32 used = 0;
+    const auto place = [&](unsigned count) {
+        unsigned at = 0;
+        while (at < 16 && (used >> at & ((1u << count) - 1)) != 0) at += count;
+        return at;
+    };
+    const auto add = [&](unsigned at, unsigned count) {
+        used |= ((1u << count) - 1) << at;
+        list->push_back({kPackedRegisters + at / 4, false, count * 4, at});
+    };
+    for (unsigned at = 0; at < 16;) {
+        if (!(parts.read >> at & 1)) { ++at; continue; }
+        unsigned count = parts.whole >> at & 1 ? 4 : parts.wide >> at & 1 ? 2 : 1;
+        if (chosen) for (unsigned wider = count; wider <= 4; wider *= 2) if (place(wider) == at / wider * wider) { count = wider; break; }
+        const unsigned first = at / count * count;
+        while (place(count) < first) add(place(count), count);
+        add(first, count);
+        at = first + count;
+    }
+}
 
 /// The register entries of the argument list, in order.
 std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, const ArgumentLayout& layout) {
@@ -90,6 +139,7 @@ std::vector<Entry> shownRegisters(u32 proven, const CalleeSignature& callee, con
             list.push_back({n, false});
         }
     }
+    if (layout.packed && !callee.variadic) addParts(callee.parts, layout.local, &list);
     const u32 floating = layout.integers < 32 && !layout.packed ? length(shown >> layout.integers) : 0;
     for (u32 n = 0; n < floating; ++n) list.push_back({layout.integers + n, false});
     return list;
@@ -108,6 +158,7 @@ bool addParameters(const std::vector<Entry>& entries, const CalleeSignature& cal
     UserPrototype& prototype = signature->prototype;
     const auto parameter = [&](const Entry& entry) -> UserParameter {
         if (entry.pair) return {"uint64_t", {}};
+        if (entry.bytes != 0) return entry.bytes == 16 ? UserParameter{"__uint128_t", {}, true} : UserParameter{entry.bytes == 4 ? "float" : "double", {}};
         if (entry.unit < layout.integers) return {wordType(layout), {}};
         if (callee.vectors >> entry.unit & 1) return {"__uint128_t", {}, true};
         return {callee.single >> entry.unit & 1 ? "float" : "double", {}};
@@ -139,14 +190,17 @@ bool addParameters(const std::vector<Entry>& entries, const CalleeSignature& cal
     return words;
 }
 
-/// The function itself, from what is known about it as a callee. `results` are the registers it returns a value in.
-CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& results, const ArgumentLayout& standard, const ArgumentLayout& evidence, const ArgumentLayout& clang) {
+/// The function itself, from what is known about it as a callee. `results` are the registers it returns a value of this `kind` in.
+CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& results, ResultKind kind, const ArgumentLayout& standard, const ArgumentLayout& evidence, const ArgumentLayout& clang) {
     const ArgumentLayout* layout = &standard;
     // Returning what the caller left there makes that an argument.
     for (size_t n = 0; n < evidence.units.size(); ++n)
-        if (std::find(results.begin(), results.end(), evidence.units[n]) != results.end()) callee.read |= callee.passedBack & u32{1} << n;
+        if (std::find(results.begin(), results.end(), evidence.units[n]) != results.end() && (callee.passedBack >> n & 1)) {
+            callee.read |= u32{1} << n;
+            if (evidence.packed && n >= evidence.integers) addPart(&callee.parts, 0, floatingBytes(kind));
+        }
     if (evidence.local) {
-        if (callee.read != 0) layout = callee.read & 1 ? &evidence : &clang;
+        layout = &chosenLayout(callee, standard, evidence, clang);
         for (u32* mask : {&callee.read, &callee.single, &callee.vectors, &callee.open}) *mask = moved(*mask, evidence, *layout);
     }
     CallSignature signature;
@@ -155,8 +209,7 @@ CallSignature ownSignature(CalleeSignature callee, const std::vector<Varnode>& r
     signature.prototype.callingConvention = layout->convention;
     signature.prototype.variadic = callee.variadic;
     const bool words = addParameters(shownRegisters(0, callee, *layout), callee, *layout, false, &signature, [](u32) {});
-    const bool packed = layout->packed && !callee.variadic && callee.read >> layout->integers != 0;
-    signature.more = callee.more || packed || (!words && !callee.variadic) || callee.open != 0;
+    signature.more = callee.more || (!words && !callee.variadic) || callee.open != 0;
     signature.complete = !signature.more && !callee.variadic;
     return signature;
 }
@@ -203,7 +256,7 @@ Varnode targetRegister(const IrFunction& function, u32 call) {
 }
 
 /// Nobody knows how many arguments the callee has. Whether one behind the shown ones has a register that `holds` a
-/// value for it, or a place on the stack.
+/// value for it, or a place on the stack. So can the register that a value of eight bytes has left out: then that is two.
 void othersCanFollow(const std::vector<Entry>& entries, const ArgumentLayout& layout, const std::function<bool(u32)>& holds, CallSignature* signature) {
     const u32 total = static_cast<u32>(layout.units.size());
     for (const auto& [begin, end] : {std::pair<u32, u32>{0, layout.integers}, {layout.integers, total}}) {
@@ -212,6 +265,7 @@ void othersCanFollow(const std::vector<Entry>& entries, const ArgumentLayout& la
         for (u32 n = next; n < std::min(behind, end); ++n) signature->more |= holds(n);
         if (begin == 0) signature->goesOn = next >= end;
     }
+    for (const Entry& entry : entries) signature->more |= entry.pair && holds(entry.unit - 1);
 }
 
 ResultKind declaredResult(const AbiModel& model) {
@@ -249,15 +303,23 @@ ArgumentLayout argumentLayout(Arch arch, bool windowsAbi, const std::string& con
     out.local = out.convention == "clang-local32" || out.convention == "gcc-local32";
     out.packed = out.convention == "aapcs32-vfp";
     if (out.packed) for (u32 n = 0; n < 4; ++n) out.units.push_back(Varnode::reg(arm32::kV0 + n * 16, 16));
+    if (out.convention == "aapcs32") out.number = Varnode::reg(arm32::kV0, 16);
+    if (arch == Arch::kX86_32 && out.integers == 0) out.number = Varnode::reg(x86::kXmmN(0), 16);
     return out;
 }
 
 ArgumentLayout evidenceLayout(Arch arch, bool windowsAbi, const std::string& convention) {
-    return arch == Arch::kX86_32 ? argumentLayout(arch, windowsAbi, "gcc-local32") : argumentLayout(arch, windowsAbi, convention);
+    if (arch == Arch::kX86_32) return argumentLayout(arch, windowsAbi, "gcc-local32");
+    ArgumentLayout layout = argumentLayout(arch, windowsAbi, convention);
+    if (layout.convention == "aapcs32") {
+        layout = argumentLayout(arch, windowsAbi, "aapcs32-vfp");
+        layout.local = true;
+    }
+    return layout;
 }
 
 Varnode floatingResultRegister(const ArgumentLayout& layout) {
-    return layout.integers < layout.units.size() ? layout.units[layout.integers] : Varnode{};
+    return layout.integers < layout.units.size() ? layout.units[layout.integers] : layout.number;
 }
 
 SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentLayout& layout, Arch arch,
@@ -276,6 +338,7 @@ SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentL
             facts.own.read |= u32{1} << n;
             if (piece.floating && piece.width == 4) facts.own.single |= u32{1} << n;
             if (piece.floating && piece.width > 8) facts.own.vectors |= u32{1} << n;
+            if (piece.floating && layout.packed) addPart(&facts.own.parts, static_cast<unsigned>(piece.storage.offset - arm32::kV0) / 4, piece.width);
         }
     }
     return facts;
@@ -284,15 +347,20 @@ SignatureFacts declaredSignature(const UserPrototype& prototype, const ArgumentL
 SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentLayout& layout) {
     SignatureFacts facts;
     // `returnsTwice` says nothing about the arguments.
-    const u32 floating = static_cast<u32>(layout.units.size()) - layout.integers;
-    if (contract.returnsTwice || contract.floating > floating || (layout.integers && contract.arguments > layout.integers)) return facts;
+    const u32 floating = static_cast<u32>(layout.units.size()) - layout.integers, bytes = contract.floatingBytes == 4 ? 4 : 8;
+    if (contract.returnsTwice || contract.floating > (layout.packed ? 64 / bytes : floating) || (layout.integers && contract.arguments > layout.integers)) return facts;
     facts.own.source = CalleeSignature::Source::kContract;
     facts.own.variadic = contract.variadic;
     if (layout.integers) facts.own.read = low(contract.arguments);
     else facts.own.stackWords = contract.arguments;
-    const u32 registers = low(contract.floating) << layout.integers;
-    facts.own.read |= registers;
-    if (contract.floatingBytes == 4) facts.own.single = registers;
+    if (layout.packed) {
+        for (u32 n = 0; n < contract.floating; ++n) addPart(&facts.own.parts, n * bytes / 4, bytes);
+        facts.own.read |= registersOf(facts.own.parts.read);
+    } else {
+        const u32 registers = low(contract.floating) << layout.integers;
+        facts.own.read |= registers;
+        if (contract.floatingBytes == 4) facts.own.single = registers;
+    }
     using Returns = MemoryContract::Returns;
     const ResultKind eightBytes = layout.word == 4 ? ResultKind::kWide : ResultKind::kNarrow;
     // A convention that passes numbers in integer registers returns them there, too. No library uses a convention
@@ -311,26 +379,70 @@ SignatureFacts contractSignature(const MemoryContract& contract, const ArgumentL
 
 /// Bytes of the number in a floating-point register. A function that only hands it on does not say.
 static u8 floatingWidth(Address function, u32 unit, const std::function<SignatureFacts(Address)>& facts) {
-    struct Place { Address function; u32 unit; u8 over; };
-    std::set<std::tuple<Address, u32, u8>> asked;
-    std::vector<Place> pending{{function, unit, 0}};
+    struct Place { Address function; u32 unit; u8 over; bool whole; u8 most; };
+    std::set<std::tuple<Address, u32, u8, bool, u8>> asked;
+    std::vector<Place> pending{{function, unit, 0, false, 16}};
     u8 width = 4;
     while (!pending.empty() && width < 16) {
         const Place at = pending.back();
         pending.pop_back();
-        if (!asked.insert({at.function, at.unit, at.over}).second) continue;
+        if (!asked.insert({at.function, at.unit, at.over, at.whole, at.most}).second) continue;
         const SignatureFacts known = at.function == kNoAddress || asked.size() > kMaxFunctions ? SignatureFacts{} : facts(at.function);
         const u32 bit = u32{1} << at.unit;
-        const u8 used = known.own.vectors & bit ? 16 :
-                        known.own.source == CalleeSignature::Source::kNone || (known.own.read & ~known.own.single & bit) ? 8 : 4;
-        if (used > at.over) width = std::max(width, used);
+        // An unnamed argument is at least a double.
+        const bool unknown = known.own.source == CalleeSignature::Source::kNone || (known.own.variadic && !(known.own.read & bit));
+        const u8 used = (known.own.vectors & bit) || (unknown && at.whole) ? 16 : unknown || (known.own.read & ~known.own.single & bit) ? 8 : 4;
+        if (std::min(used, at.most) > at.over) width = std::max(width, std::min(used, at.most));
         for (const auto& item : known.handed)
-            if (item.from == at.unit) pending.push_back({item.target, item.to, std::max(at.over, item.over)});
+            if (item.from == at.unit) pending.push_back({item.target, item.to, std::max(at.over, item.over), at.whole || item.whole, std::min(at.most, item.most)});
         // Left where it was, it is not known to be an argument of a function nobody looked at.
         for (const auto& item : known.passed)
-            if ((item.registers & bit) && facts(item.target).own.source != CalleeSignature::Source::kNone) pending.push_back({item.target, at.unit, at.over});
+            if ((item.registers & bit) && facts(item.target).own.source != CalleeSignature::Source::kNone) pending.push_back({item.target, at.unit, at.over, at.whole, at.most});
     }
     return width;
+}
+
+/// The same as resolveCalleeSignature() for the parts of q0 to q3, which can be handed on one by one.
+static void resolveParts(Address function, const SignatureFacts& first, const std::function<SignatureFacts(Address)>& facts, CalleeSignature* result) {
+    // For every part of a function that is reached: the parts of the first one whose value can be there.
+    using Held = std::array<u16, 16>;
+    std::map<Address, Held> reached;
+    for (unsigned n = 0; n < 16; ++n) reached[function][n] = static_cast<u16>(1u << n);
+    std::vector<Address> pending{function};
+    result->parts = {};
+    while (!pending.empty()) {
+        const Address at = pending.back();
+        pending.pop_back();
+        const Held held = reached[at];
+        const SignatureFacts known = at == function ? first : facts(at);
+        if (known.own.source == CalleeSignature::Source::kNone) {
+            for (unsigned n = 0; n < 16; ++n) if (held[n] != 0 && !known.own.foreign) result->open |= registersOf(held[n]);
+            continue;
+        }
+        const auto give = [&](Address target, unsigned part, u16 from) {
+            if (from == 0) return;
+            if (reached.size() >= kMaxFunctions && reached.count(target) == 0) { result->open |= registersOf(from); return; }
+            u16& there = reached[target][part];
+            if ((there | from) == there) return;
+            there |= from;
+            pending.push_back(target);
+        };
+        for (const auto& item : known.passed) for (unsigned n = 0; n < 16; ++n) if (item.registers >> (kPackedRegisters + n / 4) & 1) give(item.target, n, held[n]);
+        for (const auto& item : known.handedParts) give(item.target, item.to, held[item.from]);
+    }
+    for (const auto& [at, held] : reached) {
+        const VfpParts parts = at == function ? first.own.parts : facts(at).own.parts;
+        for (unsigned n = 0; n < 16; ++n) {
+            if (parts.read >> n & 1) result->parts.read |= held[n];
+            if (parts.wide >> n & 1) result->parts.wide |= held[n];
+            if (parts.whole >> n & 1) result->parts.whole |= held[n];
+        }
+    }
+    // A part of a wider value stands for all of it.
+    for (unsigned n = 0; n < 16; n += 2) if (result->parts.wide >> n & 3) result->parts.wide |= static_cast<u16>(3u << n);
+    for (unsigned n = 0; n < 16; n += 4) if (result->parts.whole >> n & 15) result->parts.whole |= static_cast<u16>(15u << n);
+    result->parts.read |= result->parts.wide | result->parts.whole;
+    result->read = (result->read & low(kPackedRegisters)) | registersOf(result->parts.read);
 }
 
 void CalleeSignature::takes(u32 bytes) {
@@ -341,7 +453,10 @@ void CalleeSignature::takes(u32 bytes) {
 CalleeSignature resolveCalleeSignature(Address function, const std::function<SignatureFacts(Address)>& facts) {
     const SignatureFacts first = facts(function);
     CalleeSignature result = first.own;
-    if (result.source == CalleeSignature::Source::kNone) return result;
+    if (result.source == CalleeSignature::Source::kNone) {
+        result.open = 0;
+        return result;
+    }
     const auto pushed = [&](const SignatureFacts& from, u32 registers) {
         for (const auto& item : from.pushed) {
             const u32 bits = item.registers & registers & ~result.read;
@@ -360,6 +475,7 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
     // The registers each function was asked about. Passing them around in a circle adds nothing.
     std::map<Address, u32> asked{{function, ~u32{0}}};
     std::vector<SignatureFacts::Passed> pending(first.passed.rbegin(), first.passed.rend());
+    u32 bare = 0;  // Of the arguments below: those that no callee has read yet, which would say how wide they are.
     while (!pending.empty()) {
         SignatureFacts::Passed item = pending.back();
         pending.pop_back();
@@ -368,6 +484,7 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
             if (const u32 between = item.between & ~(facts(item.target).own.variadic ? item.aligned : 0) & ~result.read; between != 0) {
                 result.read |= between;
                 result.keeps = false;
+                bare |= between;
             }
         auto known = asked.find(item.target);
         if (known != asked.end()) item.registers &= ~known->second;
@@ -379,13 +496,14 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
         known->second |= item.registers;
         const SignatureFacts next = facts(item.target);
         if (next.own.source == CalleeSignature::Source::kNone) {
-            if (!next.own.foreign) result.open |= item.registers;
+            result.open |= item.registers & (next.own.foreign ? next.own.open : ~u32{0});
             continue;
         }
         const u32 added = (next.own.read & item.registers) | (next.own.passedBack & item.used);
         result.keeps &= (added & ~result.read) == 0;
-        result.single = (result.single & ~(added & ~next.own.single)) | (added & next.own.single & ~result.read);
+        result.single = (result.single & ~(added & ~next.own.single)) | (added & next.own.single & (~result.read | bare));
         result.read |= added;
+        bare &= ~added;
         result.vectors |= next.own.vectors & item.registers;
         result.open |= (next.own.variadic ? ~next.own.read : next.own.open) & item.registers;
         pushed(next, item.registers);
@@ -394,6 +512,7 @@ CalleeSignature resolveCalleeSignature(Address function, const std::function<Sig
             if (passed->registers & item.registers)
                 pending.push_back({passed->target, passed->registers & item.registers, passed->used & item.registers, passed->between & item.registers, passed->aligned});
     }
+    if (first.packed) resolveParts(function, first, facts, &result);
     result.open &= ~result.read;
     for (u32 n = 0; n < 32; ++n) if (handed & result.read & ~result.vectors & u32{1} << n) {
         const u8 width = floatingWidth(function, n, facts);
@@ -452,12 +571,13 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
     result.texts = options.texts;
     if (result.layout.word == 0) return result;
     const ArgumentLayout evidence = evidenceLayout(function->arch, function->windowsAbi, options.convention);
-    const ArgumentLayout clang = evidence.local ? argumentLayout(function->arch, function->windowsAbi, "clang-local32") : ArgumentLayout{};
+    const ArgumentLayout clang = function->arch == Arch::kX86_32 ? argumentLayout(function->arch, function->windowsAbi, "clang-local32") : ArgumentLayout{};
+    if (facts != nullptr) facts->packed = evidence.packed;
     bindKeptRegisters(function, options);
     std::vector<u64> keptBits;
     for (const Varnode& unit : evidence.units) keptBits.push_back(keptRegisterBit(function->arch, function->windowsAbi, unit));
 
-    struct Call { u32 block = 0; CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0; bool direct = false, taken = false, hidden = false; };
+    struct Call { u32 block = 0; CallRegisters site; CalleeSignature callee; UserPrototype declared; const ArgumentLayout* layout = nullptr; u32 untouched = 0, used = 0, computed = 0; bool direct = false, taken = false, hidden = false; };
     std::vector<Call> calls;
     {
         const auto sites = callRegisters(*function, evidence.units);
@@ -499,10 +619,11 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             call.hidden = back >> evidence.integers != 0;
             call.untouched = call.site.untouched;
             call.used = call.site.used;
+            // Nobody else reads these. So a callee that nobody knows yet does.
+            if (evidence.local && call.direct && facts != nullptr) call.computed = call.site.written & (evidence.packed ? ~low(evidence.integers) : ~u32{0});
             call.layout = &result.layout;
             if (evidence.local) {
-                // Only Clang leaves `eax` alone.
-                if (call.callee.read != 0) call.layout = call.callee.read & 1 ? &evidence : &clang;
+                call.layout = &chosenLayout(call.callee, result.layout, evidence, clang);
                 for (u32* mask : {&call.site.written, &call.site.copied, &call.site.untouched, &call.site.destroyed, &call.site.returned,
                                   &call.callee.read, &call.callee.single, &call.callee.vectors, &call.callee.open})
                     *mask = moved(*mask, evidence, *call.layout);
@@ -575,7 +696,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             // Where unnamed arguments are on the stack, a register behind the named ones is none.
             const bool registers = !callee.variadic || !options.unnamedOnStack;
             const u32 written = proven[insn.address] & (registers ? ~u32{0} : callee.read);
-            const bool cut = call.hidden || (layout.packed && !callee.variadic && (written | callee.read) >> layout.integers);
+            const bool cut = call.hidden || (layout.packed && !callee.variadic && ((written | callee.read) & ~registersOf(callee.parts.read)) >> layout.integers);
             auto entries = shownRegisters(declared ? written & ~callee.read : written, callee, layout);
             // What an earlier call left there is not a value of this function.
             const auto lost = [&](const Entry& entry) { return !entry.pair && (call.site.destroyed >> entry.unit & 1) && !(call.site.written >> entry.unit & 1); };
@@ -642,13 +763,20 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             if (insn.callInputs.size() > kMaxCallInputs) insn.callInputs.resize(kMaxCallInputs);
             result.calls.insert_or_assign(insn.address, std::move(signature));
         }
-        if (facts == nullptr || declared) continue;
-        const u32 rest = call.untouched & ~moved(bound, layout, evidence);
+        if (facts == nullptr) continue;
+        for (u32 n = 0; n < evidence.units.size(); ++n)
+            if ((call.computed >> n & 1) && insn.callInputs.size() < kMaxCallInputs && std::find(insn.callInputs.begin(), insn.callInputs.end(), evidence.units[n]) == insn.callInputs.end())
+                insn.callInputs.push_back(evidence.units[n]);
+        // Whatever is known about the callee, it says which parts of these registers it reads.
+        const u32 whole = evidence.packed && call.direct ? call.untouched & ~low(evidence.integers) : 0;
+        if (whole != 0) facts->passed.push_back({insn.a.offset, whole});
+        if (declared) continue;
+        const u32 rest = call.untouched & ~moved(bound, layout, evidence) & ~whole;
         if (rest != 0 && call.callee.source == CalleeSignature::Source::kContract && call.callee.variadic && !options.unnamedOnStack)
             facts->unnamed.push_back({insn.address, rest});
         if (rest == 0 || call.callee.source == CalleeSignature::Source::kContract) continue;
         if (call.direct) facts->passed.push_back({insn.a.offset, rest, rest & call.used & low(evidence.integers), rest & moved(between, layout, evidence), moved(aligned, layout, evidence)});
-        else if (!evidence.local) facts->own.open |= rest;  // A function whose address is taken has the standard convention.
+        else facts->own.open |= evidence.local ? rest & low(result.layout.integers) : rest;  // A function whose address is taken has the standard convention.
     }
     if (facts != nullptr) for (const IrInsn& insn : function->insns)
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kTailCall || (insn.op == MintOp::kBranchInd && !insn.targetsProven)) facts->own.open = ~u32{0};
@@ -664,7 +792,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             if (floatingBytes(kind) != 0) returned = {floatingResultRegister(result.layout)};
             else if (x87Bytes(kind) != 0) returned = {x86::x87Top()};
             else if (!noResult(kind) && !registers.empty()) returned = {registers.front(), second};
-            result.own = ownSignature(own, returned, result.layout, evidence, clang);
+            result.own = ownSignature(own, returned, kind, result.layout, evidence, clang);
         }
     }
     result.second = secondResult(*function);
@@ -692,16 +820,19 @@ std::optional<AbiModel> formatCall(const MemoryContract& contract, const std::st
 }
 
 void readOwnSignature(const SsaFunction& body, const std::string& convention, SignatureFacts* facts, const FormatCalls& formats) {
-    facts->result = resultEvidence(body, floatingResultRegister(argumentLayout(body.arch, body.windowsAbi, convention)));
+    const ArgumentLayout standard = argumentLayout(body.arch, body.windowsAbi, convention);
+    facts->result = resultEvidence(body, floatingResultRegister(standard), standard.number.valid());
     facts->result->second = facts->second;
     const ArgumentLayout layout = evidenceLayout(body.arch, body.windowsAbi, convention);
+    facts->packed = layout.packed;
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;
     options.convention = layout.convention;
     options.returned = [&](Address) {
         const u8 bytes = std::max(facts->result->floating, facts->result->floatingMoved);
         if (facts->result->x87 != 0) return ResultKind::kX87Double;
-        return bytes == 16 ? ResultKind::kVector : bytes == 4 ? ResultKind::kFloat : ResultKind::kUnknown;
+        if (facts->result->computed || (bytes == 0 && facts->result->moved)) return ResultKind::kNarrow;
+        return bytes == 16 ? ResultKind::kVector : bytes == 4 ? ResultKind::kFloat : bytes == 8 && layout.packed ? ResultKind::kDouble : ResultKind::kUnknown;
     };
     options.handed = true;
     options.formats = formats;
@@ -726,12 +857,14 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         if (position.vector) own.vectors |= u32{1} << n;
         else if (position.floating && position.width == 4) own.single |= u32{1} << n;
     }
-    own.keeps = own.read != 0 && own.read == kept;
+    own.keeps = (own.read != 0 || found->parts.read != 0) && own.read == kept && (found->parts.read == 0 || found->partsKept);
     // C has a named parameter in front of the others, whether the function looks at it or not.
     if (own.variadic && layout.integers != 0 && (own.read & low(layout.integers)) == 0) own.read |= 1;
     if (layout.packed) {
-        own.read |= found->packed << layout.integers;
+        own.parts = found->parts;
+        own.read |= registersOf(own.parts.read);
         own.passedBack |= found->passedBack >> found->parameters.size() << layout.integers;
+        facts->handedParts = found->handedParts;
     }
     for (const auto& item : found->pushed) {
         // The integer registers come first.
@@ -747,7 +880,7 @@ void readOwnSignature(const SsaFunction& body, const std::string& convention, Si
         return u32{32};
     };
     for (const auto& item : found->handed)
-        if (const u32 from = unit(item.from), to = unit(item.to); from < 32 && to < 32) facts->handed.push_back({item.target, from, to, item.over});
+        if (const u32 from = unit(item.from), to = unit(item.to); from < 32 && to < 32) facts->handed.push_back({item.target, from, to, item.over, item.whole, item.most});
 }
 
 }  // namespace mint

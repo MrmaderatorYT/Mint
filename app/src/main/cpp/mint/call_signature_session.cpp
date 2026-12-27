@@ -69,14 +69,18 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     if (known != signatureFacts_.end()) return known->second;
     SignatureFacts& result = signatureFacts_[target];
     Address entry = image_.canonicalAddress(target);
-    // On x86-32 only a file's own functions get arguments in registers.
-    result.own.foreign = image_.arch() == Arch::kX86_32;
     CallSignatureOptions options;
     options.convention = image_.defaultCallingConvention();
     options.prototypes = [this](Address address) { return prototypeAt(address); };
     options.typeLayouts = [this](const std::string& type, DataTypeLayout* layout) { return program_.types().resolve(type, layout); };
     options.unnamedOnStack = unnamedOnStack();
-    const ArgumentLayout evidence = evidenceLayout(image_.arch(), image_.format() == ImageFormat::kPe64, options.convention);
+    const bool windows = image_.format() == ImageFormat::kPe64;
+    const ArgumentLayout evidence = evidenceLayout(image_.arch(), windows, options.convention);
+    // Only the functions of the file itself get arguments in the registers that the compiler can choose.
+    if (evidence.local) {
+        result.own.foreign = true;
+        result.own.open = (u32{1} << argumentLayout(image_.arch(), windows, options.convention).integers) - 1;
+    }
     if (const UserPrototype declared = prototypeAt(target); declared.valid())
         result.returned = declaredSignature(declared, evidence, image_.arch(), options.typeLayouts).returned;
     if (const auto stub = image_.pltStubs().find(target); stub != image_.pltStubs().end()) {
@@ -90,6 +94,7 @@ SignatureFacts Session::signatureFacts(Address target, Lifter* lifter) {
     IrFunction ir;
     if (function == nullptr) return result;
     result.own.foreign = false;
+    result.own.open = 0;
     if (!liftBody(*function, lifter, &ir)) return result;
     if (function->undecodableSites != 0 && !stopAtUndecodable(&ir)) return result;
     ArgumentLayout layout = argumentLayout(ir.arch, ir.windowsAbi, options.convention);

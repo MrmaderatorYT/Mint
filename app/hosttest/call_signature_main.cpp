@@ -18,6 +18,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 
@@ -60,6 +61,8 @@ public:
     void to(Address target) { op(MintOp::kCall, {}, constant(target)); }
     /// The same with the registers it is known to take.
     void to(Address target, std::vector<Varnode> inputs) { to(target); code_[current_].back().callInputs = std::move(inputs); }
+    /// A call through a pointer.
+    void toComputed(std::vector<Varnode> inputs = {}) { op(MintOp::kCallInd, {}, elsewhere()); code_[current_].back().callInputs = std::move(inputs); }
     /// A call of an import whose address `held` has, as bindImports() leaves it.
     void through(Varnode held, Address slot) { to(slot); held_.push_back({current_, static_cast<u32>(code_[current_].size() - 1), held}); }
     /// The call written last can throw into `pad`, where the unwinder leaves the exception and the selector.
@@ -81,6 +84,29 @@ public:
         one(3);
     }
     void reads(Varnode from) { store(constant(0x40000100), from); }
+    /// `vmov low, high, d16`.
+    void halves(Varnode low, Varnode high) {
+        const Varnode number = elsewhere(8), first = temp(4), upper = temp(8), second = temp(4);
+        op(MintOp::kTrunc, first, number);
+        op(MintOp::kCopy, low, first);
+        op(MintOp::kShrU, upper, number, constant(32, 1));
+        op(MintOp::kTrunc, second, upper);
+        op(MintOp::kCopy, high, second);
+        one(5);
+    }
+    /// Words from `base` on, loaded by one instruction. With `moves` the base is behind them afterwards.
+    void together(const std::vector<Varnode>& targets, Varnode base, bool moves = false) {
+        const size_t before = size();
+        const Varnode at = temp();
+        std::vector<Varnode> found;
+        op(MintOp::kCopy, at, base);
+        for (size_t n = 0; n < targets.size(); ++n) op(MintOp::kLoad, found.emplace_back(temp()), n == 0 ? at : plus(at, static_cast<i64>(n * w_)));
+        for (size_t n = 0; n < targets.size(); ++n) op(MintOp::kCopy, targets[n], found[n]);
+        if (moves) op(MintOp::kCopy, base, plus(at, static_cast<i64>(targets.size() * w_)));
+        one(size() - before);
+    }
+    /// Room on the stack. What lies above it are arguments of this function.
+    void frame() { op(MintOp::kCopy, sp(), plus(sp(), -32)); one(2); }
     void select(Varnode target, Varnode condition, Varnode yes, Varnode no) { op(MintOp::kSelect, target, condition, yes); code_[current_].back().c = no; }
     void lanes(MintOp code, Varnode target, u8 lane, Varnode a, Varnode b = {}, Varnode c = {}) {
         op(code, target, a, b);
@@ -205,6 +231,37 @@ std::string inputs(const Shown& shown) {
     return out;
 }
 
+/// ARM passes up to sixteen numbers in q0 to q3. Four bytes are s<n>, eight are d<n>.
+Varnode s(unsigned n) { return Varnode::reg(arm32::kV0 + n * 4, 4); }
+Varnode d(unsigned n) { return Varnode::reg(arm32::kV0 + n * 8, 8); }
+Varnode q(unsigned n) { return Varnode::reg(arm32::kV0 + n * 16, 16); }
+std::string names(const VfpParts& parts) {
+    std::string out;
+    for (unsigned n = 0; n < 16; ++n) {
+        const unsigned width = parts.whole >> n & 1 ? 4 : parts.wide >> n & 1 ? 2 : 1;
+        if ((parts.read >> n & 1) && n % width == 0) out += (out.empty() ? "" : " ") + std::string(1, width == 4 ? 'q' : width == 2 ? 'd' : 's') + std::to_string(n / width);
+    }
+    return out.empty() ? "none" : out;
+}
+VfpParts numbers(const std::string& names) {
+    VfpParts out;
+    std::istringstream in(names);
+    for (std::string name; in >> name;) {
+        const unsigned width = name[0] == 'q' ? 4 : name[0] == 'd' ? 2 : 1;
+        const u16 all = static_cast<u16>(((1u << width) - 1) << std::stoi(name.substr(1)) * width);
+        out.read |= all;
+        if (width == 2) out.wide |= all;
+        if (width == 4) out.whole |= all;
+    }
+    return out;
+}
+/// A callee that reads these numbers and integer registers.
+CalleeSignature takes(const std::string& names, u32 integers = 0) {
+    CalleeSignature out = reads(integers);
+    out.parts = numbers(names);
+    for (unsigned n = 0; n < 16; ++n) if (out.parts.read >> n & 1) out.read |= u32{1} << (4 + n / 4);
+    return out;
+}
 /// What x86-32 compilers do with a function that only its own file calls.
 void localConventions() {
     const auto placed = [](const std::string& declaration, Arch arch = Arch::kX86_32) -> std::string {
@@ -245,6 +302,16 @@ void layouts() {
     same<std::string>(shape(argumentLayout(Arch::kRiscV64, false, "riscv64d")), "riscv64d 8+8x8", "RISC-V registers");
     same<std::string>(shape(argumentLayout(Arch::kX86_32, false, "")), "cdecl32 0+0x4", "x86-32 has no register for arguments");
     same<std::string>(shape(evidenceLayout(Arch::kX86_32, false, "")), "gcc-local32 3+3x4 local", "x86-32 registers are still looked at");
+    for (const Arch arch : {Arch::kArm32, Arch::kThumb}) {
+        same<std::string>(shape(evidenceLayout(arch, false, "")), "aapcs32-vfp 4+4x4 pairs packed local", "so are the floating-point registers of ARM");
+        same<std::string>(shape(evidenceLayout(arch, false, "aapcs32-vfp")), "aapcs32-vfp 4+4x4 pairs packed", "which a file can use for every function");
+    }
+    const auto number = [](Arch arch, const std::string& convention) { const Varnode found = floatingResultRegister(argumentLayout(arch, false, convention)); return found.valid() ? registerName(arch, found.offset, found.size) : "none"; };
+    same<std::string>(number(Arch::kArm32, ""), "q0", "where a function that the compiler treats so returns a number");
+    same<std::string>(number(Arch::kArm32, "aapcs32-vfp"), "q0", "the same as with floating-point registers");
+    same<std::string>(number(Arch::kX86_32, ""), "xmm0", "on 32-bit x86");
+    same<std::string>(number(Arch::kRiscV64, "riscv64"), "none", "RISC-V without them has no such choice");
+    check(!argumentLayout(Arch::kAArch64, false, "").number.valid() && !argumentLayout(Arch::kArm32, false, "aapcs32-vfp").number.valid(), "where every function returns it there is nothing to say");
     same<std::string>(shape(argumentLayout(Arch::kAArch64, false, "windows64")), "aapcs64 8+8x8", "a convention of another machine is not used");
     same<unsigned>(argumentLayout(Arch::kUnknown, false, "").word, 0, "an unknown machine has no layout");
     // Only half of a RISC-V bank survives a call.
@@ -507,6 +574,11 @@ void writtenForCalls() {
         same<std::string>(used("aarch64", [](Code& code) { code.op(MintOp::kAnd, code.argument(3), code.argument(0), code.constant(0xffffffffffffff00)); code.reads(code.argument(3)); }), "none", "masking the rest is the same");
         same<std::string>(used("aarch64", [](Code& code) { code.op(MintOp::kAnd, code.argument(3), code.argument(0), code.constant(0xff)); code.reads(code.argument(3)); }), "0", "masking the byte is a use");
         same<std::string>(used("aarch64", [](Code& code) { code.op(MintOp::kXor, code.argument(0), code.argument(0), code.argument(0)); }), "none", "clearing a register reads nothing");
+        for (const MintOp op : {MintOp::kXor, MintOp::kVectorCmpEq}) {
+            const Varnode first = Varnode::reg(arm64::kVn(0), 16), second = Varnode::reg(arm64::kVn(1), 16);
+            same<std::string>(used("aarch64", [&](Code& code) { code.lanes(op, first, 4, first, first); }), "none", "neither does filling one with zeros or ones");
+            same<std::string>(used("aarch64", [&](Code& code) { code.lanes(op, first, 4, first, second); }), "8", "mixing it with another one is a use");
+        }
         same<std::string>(used("aarch64", [](Code& code) { code.op(MintOp::kXor, code.argument(3), code.argument(0), code.argument(1)); code.reads(code.argument(3)); }), "0,1", "a difference reads both");
         // `movne r0, #1` keeps the old value where the condition fails. `csel` names it.
         const auto chosen = [](Code& code) { code.choose(code.argument(0), code.elsewhere(1), code.constant(1)); };
@@ -661,7 +733,9 @@ void shownSignatures() {
         same<std::string>(text(infer(real({0}), reads(0b10001), hard).last), "(uint32_t) more", "the callee reads what came in q0");
         check(!infer(real({0}), reads(0b10001), hard).last->complete, "so the list is not complete");
         same<std::string>(text(infer(real({0}), reads(0b1), hard).last), "(uint32_t)", "integers alone are shown as before");
-        same<std::string>(mask(infer(real({0}), {}, hard).facts.passed[0].registers), "1,2,3,4,5,6,7", "the registers are followed from function to function");
+        const auto passed = infer(real({0}), {}, hard).facts.passed;
+        check(passed.size() == 2, "the callee is asked for its parts of the floating-point registers, and for the other ones");
+        same<std::string>(mask(passed[0].registers) + " and " + mask(passed[1].registers), "4,5,6,7 and 1,2,3", "the registers are followed from function to function");
     }
     // x86-32: only a function of the same file gets registers.
     {
@@ -809,6 +883,50 @@ void unknownCallees() {
         even.reads(even.argument(3));
         even.to(kTarget); even.done();
         same<std::string>(last(even, {}), "(uint32_t, uint32_t)", "behind an even one there is none");
+        // A wide argument leaves out a register that holds a value of this function.
+        const auto between = [&](bool own, const CalleeSignature& callee) {
+            Code code("arm32");
+            if (own) code.put(code.argument(1)), code.reads(code.argument(1));
+            code.put({0, 2, 3});
+            code.to(kTarget); code.done();
+            return last(code, {{}, callee});
+        };
+        const std::string wide = "(uint32_t, uint64_t)", full = " and the stack";
+        same<std::string>(between(true, {}), wide + more + full, "that can be an argument, and the wide one two words");
+        same<std::string>(between(false, {}), wide + full, "a register that nobody has filled is none");
+        same<std::string>(between(true, reads(0b1101)), wide, "a callee that is known does not read it");
+        // One instruction takes both halves out of a number.
+        const auto halves = [&](bool first, bool second) {
+            Code code("arm32");
+            code.put({0});
+            code.halves(code.argument(1), code.argument(2));
+            if (first) code.reads(code.argument(1));
+            if (second) code.reads(code.argument(2));
+            code.to(kTarget); code.done();
+            return last(code, {});
+        };
+        same<std::string>(halves(false, false), "(uint32_t, uint32_t, uint32_t)", "both halves of a number are arguments");
+        same<std::string>(halves(false, true) + ", " + halves(true, false), "(uint32_t) more, (uint32_t) more", "a half beside one that is used is there because of the instruction");
+    }
+    // One instruction loads several values.
+    for (const std::string arch : {"arm32", "aarch64"}) {
+        const bool wide = arch == "aarch64";
+        const Varnode saved = Varnode::reg(wide ? arm64::kXn(19) : arm32::kRn(4), wide ? 8 : 4), base = Varnode::reg(wide ? arm64::kXn(20) : arm32::kRn(5), wide ? 8 : 4);
+        const std::string type = wide ? "uint64_t" : "uint32_t";
+        const auto loaded = [&](const std::function<void(Code&)>& body) {
+            Code code(arch);
+            code.frame();
+            body(code);
+            code.to(kTarget); code.done();
+            return last(code, {});
+        };
+        same<std::string>(loaded([&](Code& code) { code.together({saved, code.argument(0)}, base); }), "(" + type + ")", "a value beside one that is no argument on " + arch);
+        same<std::string>(loaded([&](Code& code) { code.together({code.argument(0), code.argument(1)}, base); code.reads(code.argument(1)); }), "(" + type + ") more",
+                          "or beside one that something else reads on " + arch);
+        same<std::string>(loaded([&](Code& code) { code.together({code.argument(0), code.argument(1)}, code.sp(), true); }), "(" + type + ", " + type + ")",
+                          "two that are taken from the stack on " + arch);
+        same<std::string>(loaded([&](Code& code) { code.together({code.argument(0), saved}, code.sp(), true); }) + loaded([&](Code& code) { code.together({code.argument(0)}, code.sp(), true); }) +
+                              loaded([&](Code& code) { code.together({code.argument(0), code.argument(1)}, base, true); }), "() more() more() more", "nobody has to want what a pop only skips on " + arch);
     }
     // Values that this function computes and that somebody else reads, too.
     {
@@ -1008,6 +1126,9 @@ void passedOn() {
     same<std::string>(mask(resolved(1).open), "2", "nobody looked at the last function");
     program[9].own.foreign = true;
     same<std::string>(mask(resolved(1).open), "none", "a function of another file cannot take registers of its own");
+    program[9].own.open = 0b110;
+    same<std::string>(mask(resolved(1).open), "2", "only those of the convention");
+    same<std::string>(mask(resolved(9).open), "none", "nothing is said about the function itself");
     program[9] = known(0b1); program[9].own.variadic = true;
     same<std::string>(mask(resolved(1).open), "2", "the unnamed arguments of the last one are not counted");
     program[9] = known(0b100); program[9].own.single = 0b100;
@@ -1071,6 +1192,43 @@ void passedOn() {
     program[1] = known(0b10); program[1].own.single = 0b10; program[1].passed = {{4, 0b1}};
     program[4] = known(0b1); program[4].own.single = 0b1; program[4].handed = {{3, 0, 0}};
     same<std::string>(width(), "1 vectors none", "or left where it was by the first function");
+    program.clear();
+    program[1] = known(0b1); program[1].own.single = 0b1; program[1].handed = {{2, 0, 1}};
+    program[2] = known(0); program[2].own.variadic = true;
+    same<std::string>(width(), "none vectors none", "an unnamed argument is at least a double");
+    program[2].own.read = 0b10; program[2].own.single = 0b10;
+    same<std::string>(width(), "0 vectors none", "a named one is what the callee reads");
+    program[1].handed = {{77, 0, 1, 0, true}};
+    same<std::string>(width(), "none vectors 0", "sixteen bytes that waited in the frame stay sixteen for a function nobody looked at");
+    program[2] = known(0); program[2].own.variadic = true; program[1].handed = {{2, 0, 1, 0, true}};
+    same<std::string>(width(), "none vectors 0", "and as an unnamed argument");
+    program[2] = known(0b10);
+    same<std::string>(width(), "none vectors none", "but the callee knows better");
+    program[2].own.single = 0b10; program[2].handed = {{77, 1, 1}};
+    same<std::string>(width(), "none vectors 0", "also when it hands the value on");
+    program[1].handed = {{77, 0, 1, 0, false, 4}};
+    same<std::string>(width(), "0 vectors none", "four bytes are a float, whoever gets them");
+    program[1].handed = {{2, 0, 1, 0, false, 4}};
+    same<std::string>(width(), "0 vectors none", "also through another function");
+    program[1].handed = {{2, 0, 1, 0, true, 8}};
+    same<std::string>(width(), "none vectors none", "and eight are a double");
+    program[1].handed = {{2, 0, 1, 8}}; program[2] = known(0); program[2].handed = {{3, 1, 0}}; program[3] = known(0b1);
+    same<std::string>(width(), "0 vectors none", "what covers its lower half stays there on the whole way");
+    // A parameter that is known only because another one lies behind it. The callee that reads it says how wide it is.
+    program.clear();
+    program[1] = known(0b10); program[1].passed = {{2, 0b1, 0, 0b1}};
+    program[2] = known(0b1); program[2].own.single = 0b1;
+    same<std::string>(width(), "0 vectors none", "four bytes behind a gap");
+    same<std::string>(mask(resolved(1).read), "0,1", "are a parameter");
+    program[2].own.single = 0;
+    same<std::string>(width(), "none vectors none", "eight bytes there");
+    program[2].own.single = 0b1; program[1].passed = {{2, 0b1, 0, 0b1}, {3, 0b1, 0, 0b1}}; program[3] = known(0b1);
+    same<std::string>(width(), "none vectors none", "one of two callees reads more");
+    program[1].passed = {{3, 0b1, 0, 0b1}, {2, 0b1, 0, 0b1}};
+    same<std::string>(width(), "none vectors none", "also when it is asked first");
+    program[1].passed = {{2, 0b1, 0, 0b1}};
+    program[1].own.read = 0b11; program[1].passed = {{2, 0b1, 0, 0b1}};
+    same<std::string>(width(), "none vectors none", "and what the function reads itself counts, too");
 }
 
 /// A declaration and a contract, as registers.
@@ -1087,6 +1245,14 @@ void knownPrototypes() {
     same<std::string>(registers("int32_t(char* a, ...)", Arch::kX86_64), "0 single none stack 0 ...", "the ellipsis is kept");
     same<std::string>(registers("int32_t(int32_t a, int32_t b)", Arch::kX86_32), "none single none stack 2", "x86-32 counts words");
     same<std::string>(registers("missing(missing a)", Arch::kAArch64), "nothing", "a type nobody knows");
+    const auto hard = [](const std::string& declaration) {
+        UserPrototype prototype;
+        check(parseUserPrototype(declaration, &prototype).ok(), "the declaration " + declaration + " is read");
+        const CalleeSignature own = declaredSignature(prototype, evidenceLayout(Arch::kArm32, false, "aapcs32-vfp"), Arch::kArm32, {}).own;
+        return mask(own.read) + " with " + names(own.parts);
+    };
+    same<std::string>(hard("@aapcs32-vfp float(int32_t a, float b, double c, float d)"), "0,4 with s0 s1 d1", "with floating-point registers each number has its place in them");
+    same<std::string>(hard("@aapcs32-vfp double(double a, double b, double c)"), "4,5 with d0 d1 d2", "two of them in one register");
 
     MemoryContract contract;
     contract.arguments = 2; contract.floating = 1; contract.floatingBytes = 4;
@@ -1095,6 +1261,19 @@ void knownPrototypes() {
     check(own.source == Known::kContract && own.read == 0x103 && own.single == 0x100 && own.stackWords == 0, "a contract counts registers of both kinds");
     own = contractSignature(contract, argumentLayout(Arch::kArm32, false, "")).own;
     check(own.source == Known::kNone, "floating point without registers for it is not counted");
+    {
+        const auto packed = argumentLayout(Arch::kArm32, false, "aapcs32-vfp");
+        own = contractSignature(contract, packed).own;
+        check(own.source == Known::kContract && own.read == 0x13 && names(own.parts) == "s0" && own.single == 0, "with floating-point registers a float is a part of one");
+        MemoryContract doubles;
+        doubles.floating = 3; doubles.floatingBytes = 8;
+        own = contractSignature(doubles, packed).own;
+        check(own.read == 0x30 && names(own.parts) == "d0 d1 d2", "three doubles lie in two");
+        doubles.floating = 8;
+        check(contractSignature(doubles, packed).own.source == Known::kContract, "all of them hold eight");
+        doubles.floating = 9;
+        check(contractSignature(doubles, packed).own.source == Known::kNone, "and no more");
+    }
     contract.floating = 0;
     own = contractSignature(contract, argumentLayout(Arch::kX86_32, false, "")).own;
     check(own.source == Known::kContract && own.read == 0 && own.stackWords == 2, "on x86-32 it counts words");
@@ -1109,11 +1288,11 @@ const char* name(ResultKind kind) {
     return names[static_cast<size_t>(kind)];
 }
 /// What a function without a declaration leaves for its caller, by what it calls returns.
-std::string returned(IrFunction ir, const std::map<Address, ResultKind>& callees = {}) {
+std::string returned(IrFunction ir, const std::map<Address, ResultKind>& callees = {}, bool x87 = false) {
     SsaFunction body;
     SignatureFacts facts;
     const std::string convention = ir.arch == Arch::kRiscV64 ? "riscv64d" : "";
-    expectResult(&ir, {floatingResultRegister(argumentLayout(ir.arch, ir.windowsAbi, convention))});
+    expectResult(&ir, {floatingResultRegister(argumentLayout(ir.arch, ir.windowsAbi, convention)), x87 ? x86::x87Top() : Varnode{}});
     check(simplifyIr(&ir).ok() && buildSsa(ir, &body).ok() && body.verify().empty(), "the SSA of a body is built");
     readOwnSignature(body, convention, &facts);
     if (!check(facts.result.has_value(), "the evidence for a result is found")) return "missing";
@@ -1122,7 +1301,7 @@ std::string returned(IrFunction ir, const std::map<Address, ResultKind>& callees
         return found == callees.end() ? ResultKind::kUnknown : found->second;
     }));
 }
-std::string returned(const Code& code, const std::map<Address, ResultKind>& callees = {}) { return returned(code.code(), callees); }
+std::string returned(const Code& code, const std::map<Address, ResultKind>& callees = {}, bool x87 = false) { return returned(code.code(), callees, x87); }
 void results() {
     using Kind = ResultKind;
     const auto a64 = [](const std::function<void(Code&)>& body, const std::map<Address, Kind>& callees = {}) {
@@ -1168,6 +1347,53 @@ void results() {
     same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(5)); }), "integer", "a constant nobody else wants is a result");
     same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(5)); code.store(code.elsewhere(), x0); }), "none", "one that is stored as well can be scratch data");
     same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.argument(3)); }), "integer", "nobody moves an argument there for nothing");
+    // Whether an instruction reads the register is what counts, and not whether the same number is used somewhere.
+    same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(5)); code.store(code.elsewhere(), code.constant(5)); }), "integer", "the same number in another place says nothing");
+    same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(16)); const Varnode left = code.temp(); code.op(MintOp::kSub, left, x0, code.elsewhere()); code.reads(left); }), "none", "an instruction needed the number in a register");
+    same<std::string>(beside("aarch64", [&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(16)); const Varnode part = Varnode::reg(x0.offset, 4), left = code.temp(4); code.op(MintOp::kSub, left, part, code.elsewhere(4)); code.reads(left); }), "none", "also half of it");
+    const auto rax = Varnode::reg(x86::kRax, 8);
+    same<std::string>(beside("x86_64", [&](Code& code) { code.op(MintOp::kCopy, rax, code.argument(3)); }), "integer", "an argument in the register that only results use");
+    same<std::string>(beside("x86_64", [&](Code& code) { code.op(MintOp::kCopy, rax, code.argument(3)); code.reads(code.load(rax)); }), "none", "an address that is moved there for a load");
+    same<std::string>(beside("aarch64", [&](Code& code) {
+        const u32 fill = code.reserve(), join = code.reserve();
+        code.op(MintOp::kCopy, x0, code.constant(16));
+        code.branch(code.elsewhere(1), fill, join);
+        code.enter(fill); code.op(MintOp::kLoad, x0, code.constant(0x40000200)); code.jump(join);
+        code.enter(join); code.reads(x0);
+    }), "none", "behind a join");
+    same<std::string>(beside("aarch64", [&](Code& code) {
+        const u32 calls = code.reserve(), join = code.reserve();
+        code.op(MintOp::kCopy, x0, code.constant(16));
+        code.branch(code.elsewhere(1), calls, join);
+        code.enter(calls); code.to(kTarget, {x0}); code.op(MintOp::kTrap);
+        code.enter(join);
+    }), "none", "or for a call");
+    same<std::string>(a64([&](Code& code) { code.op(MintOp::kCopy, x0, code.constant(16)); code.reads(x0); }), "integer", "with a value on every way it can be a result as well");
+    same<std::string>(a64([&](Code& code) { number(code, 8); code.op(MintOp::kCopy, x0, code.constant(16)); const Varnode left = code.temp(); code.op(MintOp::kSub, left, x0, code.elsewhere()); code.reads(left); }), "double", "but a number that is calculated comes first");
+    same<std::string>(a64([&](Code& code) { number(code, 8); code.op(MintOp::kCopy, x0, code.constant(16)); }), "integer", "and behind a word that nobody reads");
+    // `vld1.64 {d0, d1}, [r4]` also calculates where the upper half is. A store to the same place has done that, too.
+    const auto loaded = [&](bool again) {
+        return a64([&, again](Code& code) {
+            const Varnode at = code.constant(0x40000200), first = code.temp(16);
+            if (again) code.store(code.plus(at, 8), code.elsewhere());
+            const Varnode upper = code.load(code.plus(at, 8), 8);
+            code.lanes(MintOp::kVectorInsert, first, 8, v0, code.load(at, 8), code.constant(0, 1));
+            code.lanes(MintOp::kVectorInsert, v0, 8, first, upper, code.constant(1, 1));
+            code.one(5);
+        });
+    };
+    same<std::string>(loaded(false), "vector", "a vector that is loaded in halves");
+    same<std::string>(loaded(true), "vector", "also when the address of one half was used before");
+    // `ldr x0, [x1, #8]!` leaves the address in `x1`, where nobody reads it. The store in front of it has calculated it, too.
+    same<std::string>(a64([&](Code& code) {
+        number(code, 8);
+        const Varnode at = code.constant(0x40000200);
+        code.store(code.plus(at, 8), code.elsewhere());
+        const Varnode next = code.plus(at, 8);
+        code.op(MintOp::kLoad, x0, next);
+        code.op(MintOp::kCopy, code.argument(1), next);
+        code.one(3);
+    }), "integer", "an address that nobody reads is not what the instruction is for");
     const auto scratch = [](Code& code) { const Varnode first = code.reg(abi(code.width() == 8 ? "x86_64" : "x86_32").result); code.op(MintOp::kLoad, first, code.constant(0x40000200)); code.store(first, code.constant(1)); };
     same<std::string>(beside("x86_32", scratch), "none", "x86-32 has no argument in it");
     same<std::string>(beside("x86_32", scratch, [](Code& code) { code.reads(ia32(0)); }), "integer", "unless the function reads one there");
@@ -1210,6 +1436,13 @@ void results() {
     same<std::string>(call(Kind::kUnknown), "unknown", "or nobody knows");
     same<std::string>(a64([](Code& code) { code.to(kTarget); code.to(kSecond); }, {{kTarget, Kind::kInteger}, {kSecond, Kind::kNone}}), "none", "only the last one counts");
     same<std::string>(a64([](Code& code) { code.to(kTarget); code.store(code.elsewhere(), code.argument(0)); }, {{kTarget, Kind::kInteger}}), "integer", "also when its result is stored");
+    // Two ways back: one behind a call, the other with a value the function has read itself.
+    {
+        Code code("arm32");
+        code.to(kTarget);
+        code.done();
+        same<std::string>(returned(code, {{kTarget, Kind::kFloat}}) + " " + returned(code, {{kTarget, Kind::kDouble}}), "float double", "a function of the file can return a number in a register that the convention does not use");
+    }
     // Two ways back: one behind a call, the other with a value the function has read itself.
     const auto ways = [&](Kind kind, bool second) {
         return a64([&](Code& code) {
@@ -1278,6 +1511,49 @@ void results() {
     };
     same<std::string>(maybeCalled(false), "none", "a way that leaves the register alone has no number for the caller");
     same<std::string>(maybeCalled(true), "double", "but it can hold the first argument");
+    const auto constantNumber = [&](bool read) {
+        return a64([&](Code& code) {
+            code.op(MintOp::kCopy, v0, Varnode::constant(0x3ff0000000000000, 16));
+            if (read) { const Varnode sum = code.temp(8); code.op(MintOp::kFloatAdd, sum, d0, code.elsewhere()); code.reads(sum); }
+        });
+    };
+    same<std::string>(constantNumber(false), "double", "a constant that nobody reads is a result");
+    same<std::string>(constantNumber(true), "none", "one that a sum needs is not");
+    // `c ? a : b` leaves the first number where it came.
+    const auto chosen = [&](bool read) {
+        return a64([&](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); code.op(MintOp::kCopy, v0, Varnode::reg(arm64::kVn(1), 16)); if (read) code.reads(d0); code.jump(out);
+            code.enter(out);
+        });
+    };
+    same<std::string>(chosen(false) + " " + chosen(true), "double none", "a copy is the result unless the function reads it");
+    // A loop in which the number and a word are computed from each other, and one that counts.
+    const auto loop = [&](bool both) {
+        return a64([&](Code& code) {
+            const u32 head = code.reserve(), out = code.reserve();
+            const Varnode value = code.temp(8), wide = code.temp(8);
+            code.jump(head);
+            code.enter(head);
+            code.op(MintOp::kIntToFloat, wide, both ? x0 : code.elsewhere());
+            code.op(MintOp::kFloatAdd, value, both ? d0 : code.elsewhere(), wide);
+            code.op(MintOp::kZeroExt, v0, value);
+            code.op(MintOp::kFloatToInt, x0, d0);
+            code.branch(code.elsewhere(1), head, out);
+            code.enter(out);
+        });
+    };
+    same<std::string>(loop(true) + " " + loop(false), "double integer", "a word that the number needs is no result, one that needs the number is");
+    // `ldr d0, [x9], #8`. The same address was used before.
+    same<std::string>(a64([&](Code& code) {
+        const Varnode x9 = code.reg(arm64::kXn(9));
+        code.op(MintOp::kCopy, x9, code.elsewhere());
+        code.store(code.plus(x9, 8), code.elsewhere());
+        code.op(MintOp::kZeroExt, v0, code.load(x9, 8));
+        code.op(MintOp::kAdd, x9, x9, code.constant(8));
+        code.one(3);
+    }), "double", "an address that nobody reads any more is no reader");
     // How wide it is.
     const Varnode v1 = Varnode::reg(arm64::kVn(1), 16);
     const auto copied = [&](const std::function<void(Code&)>& body, Kind kind = Kind::kNone) {
@@ -1295,6 +1571,22 @@ void results() {
     same<std::string>(a64([&](Code& code) { code.reads(Varnode::reg(v1.offset, 4)); code.op(MintOp::kCopy, v0, v1); }), "float", "what else reads the register shows its width");
     const auto fixed = [&](u64 bits) { return a64([&](Code& code) { code.op(MintOp::kCopy, v0, Varnode::constant(bits, 16)); }); };
     same<std::string>(fixed(0x3f800000) + " " + fixed(0x3ff0000000000000) + " " + fixed(0), "float double double", "a constant shows how wide it is, but zero does not");
+    same<std::string>(fixed(0xffffffff3f800000), "double", "ones above a float say so only on RISC-V");
+    // A register is cleared as a whole, or by eight bytes, for a number of any width.
+    const auto cleared = [&](u8 bytes, const std::function<void(Code&)>& clear) {
+        return a64([&](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); clear(code); code.done();
+            code.enter(out); number(code, bytes);
+        });
+    };
+    const auto itself = [&](Code& code) { code.op(MintOp::kXor, v0, v0, v0); };
+    const auto extended = [&](Code& code) { code.op(MintOp::kZeroExt, v0, code.constant(0)); };
+    same<std::string>(cleared(4, itself) + " " + cleared(8, itself) + " " + cleared(4, extended) + " " + cleared(8, extended), "float double float double", "a cleared register does not say how wide the number is");
+    same<std::string>(cleared(4, [&](Code& code) { code.op(MintOp::kZeroExt, v0, code.constant(1)); }), "double", "eight bytes that are no zero do");
+    same<std::string>(cleared(4, [&](Code& code) { code.lanes(MintOp::kVectorCmpEq, v0, 4, v0, v0); }), "vector", "a register that is filled with ones is no number");
+    same<std::string>(cleared(8, [&](Code& code) { code.op(MintOp::kXor, v0, v1, Varnode::reg(arm64::kVn(2), 16)); }), "vector", "two registers that are mixed are a vector");
     const Varnode v8 = Varnode::reg(arm64::kVn(8), 16);
     const auto saved = [&](Kind kind, bool compared) {
         return a64([&](Code& code) {
@@ -1358,6 +1650,20 @@ void results() {
             return returned(code);
         };
         same<std::string>(boxed(~u64{0} << 32) + " " + boxed(1), "float double", "RISC-V fills the register with ones around a float");
+        // A sum that starts with this number.
+        const auto starting = [&](u64 start) {
+            Code code("riscv64");
+            const u32 other = code.reserve(), out = code.reserve();
+            const Varnode wide = code.temp(8);
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); code.op(MintOp::kCopy, fa0, code.constant(start)); code.done();
+            code.enter(out);
+            code.op(MintOp::kZeroExt, wide, code.elsewhere(4));
+            code.op(MintOp::kOr, fa0, wide, code.constant(~u64{0} << 32));
+            code.done();
+            return returned(code);
+        };
+        same<std::string>(starting(~u64{0} << 32) + " " + starting(0) + " " + starting(0xffffffff3f800000) + " " + starting(0x3ff0000000000000), "float float float double", "also around a constant");
     }
     // `push rax` makes room for a call, `pop rax` takes it away again.
     const auto aligned = [](const std::string& arch, Kind kind) {
@@ -1384,6 +1690,27 @@ void results() {
     same<std::string>(aligned("x86_32", Kind::kInteger), "none", "the same on x86-32");
     same<std::string>(aligned("x86_32", Kind::kX87Double), "x87 double", "but a number stays on the x87 stack");
     same<std::string>(aligned("x86_32", Kind::kUnknown), "unknown", "or can be there");
+    // One way ends behind a function that nobody knows, which can have left a number there.
+    const auto beside87 = [&](bool named, const std::function<void(Code&)>& other) {
+        Code code("x86_32");
+        const u32 way = code.reserve(), out = code.reserve();
+        code.branch(code.elsewhere(1), way, out);
+        code.enter(way); code.to(kTarget); code.done();
+        code.enter(out); other(code); code.done();
+        return returned(code, {{kSecond, Kind::kNone}}, named);
+    };
+    const auto drops = [](Code& code) { code.to(kSecond); code.op(MintOp::kCopy, x86::x87Top(), Varnode::reg(x86::kStN(1), x86::kStSize)); };
+    same<std::string>(beside87(false, [](Code&) {}) + " " + beside87(true, [](Code&) {}), "none none", "when another way leaves the stack as it was, there is none");
+    same<std::string>(beside87(true, drops), "none", "or drops what lies on it");
+    same<std::string>(beside87(true, [](Code& code) { code.to(kSecond); }), "unknown", "two calls say nothing about it");
+    {
+        Code code("x86_32");
+        const u32 way = code.reserve(), out = code.reserve();
+        code.branch(code.elsewhere(1), way, out);
+        code.enter(way); code.to(kSecond); code.done();
+        code.enter(out); code.reads(code.elsewhere());
+        same<std::string>(returned(code, {{kSecond, Kind::kNone}}), "none", "code that runs on into such a function has what the other ways have");
+    }
     {
         Code code("x86_32");
         code.op(MintOp::kCopy, ia32(0), code.constant(5));
@@ -1520,6 +1847,20 @@ void wideResults() {
     };
     same<std::string>(second("arm32", product(0, 1)), "written", "a product fills both");
     same<std::string>(second("arm32", product(1, 0)), "open", "its lower half is not the upper half of a result");
+    // `vmov r0, r1, d16`. The instruction is there for a number of eight bytes, or for one half of it.
+    same<std::string>(second("arm32", [](Code& code) { code.halves(code.argument(0), code.argument(1)); }), "written", "a number comes back in both");
+    same<std::string>(second("arm32", [](Code& code) {
+        code.halves(code.argument(0), code.argument(1));
+        code.op(MintOp::kAdd, code.argument(0), code.argument(0), code.constant(1));
+    }), "open", "a half that is only calculated with leaves the other one behind");
+    const Varnode r0 = Varnode::reg(arm32::kRn(0), 4), r1 = Varnode::reg(arm32::kRn(1), 4), r2 = Varnode::reg(arm32::kRn(2), 4), r4 = Varnode::reg(arm32::kRn(4), 4);
+    same<std::string>(second("arm32", [&](Code& code) { code.halves(r2, r1); code.op(MintOp::kCopy, r0, r2); }), "written", "the first half can take another way");
+    same<std::string>(second("arm32", [&](Code& code) { code.halves(r2, r1); code.reads(r2); code.op(MintOp::kCopy, r0, r4); }), "open", "but it has to arrive");
+    same<std::string>(second("arm32", [&](Code& code) { code.halves(r2, r1); code.op(MintOp::kAdd, r0, r2, code.constant(1)); }), "open", "as it was");
+    same<std::string>(second("arm32", [&](Code& code) { code.halves(r2, r1); code.put(r2); code.op(MintOp::kCopy, r0, r2); }), "open", "and not another value");
+    same<std::string>(second("arm32", [&](Code& code) { code.frame(); code.together({r0, r1}, code.sp(), true); }), "written", "one instruction loads both and frees the stack");
+    same<std::string>(second("arm32", [&](Code& code) { code.frame(); code.together({r0, r1, r4}, code.sp(), true); }), "open", "a pop can free it with registers that nobody wants");
+    same<std::string>(second("arm32", [&](Code& code) { code.together({r2, r1}, r4); code.op(MintOp::kAdd, r0, r2, code.constant(1)); }), "written", "nobody loads the second one for nothing");
 
     const Varnode rax = Varnode::reg(x86::kRax, 8), rdx = Varnode::reg(x86::kRdx, 8);
     same<std::string>(second("x86_64", [&](Code& code) { code.put(rax); }), "open absent", "x86-64 has the third argument in it, and that does not come back");
@@ -1612,6 +1953,11 @@ void keptRegisters() {
     same<std::string>(body([&](Code& code) { code.op(MintOp::kIntrinsic); }), "writes all, reads all, acts", "nobody knows what an instruction without a model does");
     same<std::string>(body([&](Code& code) { code.op(MintOp::kCallInd, {}, code.elsewhere()); }), "writes all, reads all, acts", "or an unknown function");
     same<std::string>(body([&](Code& code) { code.to(kTarget); code.put(xmm0); }), "writes xmm0, reads none, target", "a known one answers for itself");
+    for (const MintOp op : {MintOp::kXor, MintOp::kVectorCmpEq}) {
+        same<std::string>(body([&](Code& code) { code.lanes(op, xmm0, 4, xmm0, xmm0); }), "writes xmm0, reads none", "a register that is filled with itself is not read");
+        same<std::string>(body([&](Code& code) { code.lanes(op, xmm0, 4, xmm0, Varnode::reg(x86::kXmmN(1), 16)); }), "writes xmm0, reads xmm0 xmm1", "one that is mixed with another is");
+    }
+    same<std::string>(body([&](Code& code) { code.op(MintOp::kXor, rax, rcx, rdx); }), "writes rax, reads rcx rdx", "two others are");
     {
         Code code("windows64");
         code.op(MintOp::kBranch, {}, code.constant(kTarget));
@@ -1656,6 +2002,11 @@ void keptRegisters() {
     check(limits.needed == (bit(1) | bit(2)) && limits.stops && !limits.acts, "a check needs what it compares");
     check(limits.passed.size() == 1 && limits.passed[0].callee == kSecond && (limits.passed[0].registers & bit(0)) != 0, "and passes on what it does not touch");
     check((limit(true).passed.at(0).registers & bit(0)) == 0, "but not what it wrote itself");
+    {
+        Code code("aarch64");
+        code.op(MintOp::kXor, code.argument(3), code.argument(3), code.argument(3)); code.done();
+        check(registerEffects(code.code()).needed == 0, "a cleared argument is not needed");
+    }
     {
         Code code("aarch64");
         code.to(kTarget); code.to(kSecond); code.done();
@@ -1734,7 +2085,7 @@ void keptRegisters() {
     same<std::string>(shown.kept + ", " + shown.result + ", " + shown.passed, "rax xmm0, narrow, (uint64_t)", "a check leaves the result of its caller alone");
     const auto pair = [](Code& code) { code.put(ia32(0)); code.put(ia32(2)); code.to(kTarget); };
     shown = caller("x86_32", true, pair, 1);
-    same<std::string>(shown.kept + ", " + shown.result, "eax edx st0, wide", "and both halves of a wide one");
+    same<std::string>(shown.kept + ", " + shown.result, "eax edx xmm0 st0, wide", "and both halves of a wide one");
     shown = caller("windows64", false, value, 1);
     same<std::string>(shown.kept + ", " + shown.result, "none, none", "another function has a result of its own");
     const auto number = [&](Code& code) {
@@ -1752,6 +2103,8 @@ void keptRegisters() {
     same<std::string>(shown.kept, "r8, r8", "it can come through several calls");
     shown = caller("windows64", false, [&](Code& code) { code.put(rdx); code.to(kTarget); code.put(rdx); code.reads(rdx); });
     same<std::string>(shown.kept, "none", "one that is written again did not have to");
+    shown = caller("windows64", false, [&](Code& code) { code.put(rdx); code.to(kTarget); code.op(MintOp::kXor, rdx, rdx, rdx); code.reads(rdx); });
+    same<std::string>(shown.kept + ", " + shown.passed, "none, (uint64_t, uint64_t)", "neither did one that is cleared, so its value was written for the call");
     shown = caller("windows64", false, [&](Code& code) {
         const u32 loop = code.reserve(), out = code.reserve();
         code.put(rdx); code.jump(loop);
@@ -1815,16 +2168,15 @@ void keptRegisters() {
 }
 
 /// What the body of a function reads of its own arguments.
-struct Own { CalleeSignature signature; std::vector<SignatureFacts::Pushed> pushed; std::vector<SignatureFacts::Handed> handed; FunctionPrototypeEvidence evidence; };
-Own own(const Code& code, const std::string& convention = {}, const FormatCalls& formats = {}) {
-    IrFunction ir = code.code();
+struct Own { CalleeSignature signature; std::vector<SignatureFacts::Pushed> pushed; std::vector<SignatureFacts::Handed> handed; FunctionPrototypeEvidence evidence; std::vector<FunctionPrototypeEvidence::HandedPart> handedParts; };
+Own own(IrFunction ir, const std::string& convention = {}, const FormatCalls& formats = {}) {
     SsaFunction body;
     SignatureFacts facts;
     check(simplifyIr(&ir).ok() && buildSsa(ir, &body).ok() && body.verify().empty(), "the SSA of a body is built");
     // The last three registers of a library call can hold something.
     if (formats.arguments) for (const IrInsn& insn : ir.insns) if (insn.op == MintOp::kCall && insn.a.isConstant() && insn.a.offset == kTarget) facts.unnamed.push_back({insn.address, 0b11100000});
     readOwnSignature(body, convention, &facts, formats);
-    Own out{facts.own, facts.pushed, facts.handed, {}};
+    Own out{facts.own, facts.pushed, facts.handed, {}, facts.handedParts};
     InterproceduralPrototypeReport report;
     InterproceduralPrototypeOptions options;
     options.convention = evidenceLayout(body.arch, body.windowsAbi, convention).convention;
@@ -1832,6 +2184,7 @@ Own own(const Code& code, const std::string& convention = {}, const FormatCalls&
     if (!report.functions.empty()) out.evidence = report.functions[0];
     return out;
 }
+Own own(const Code& code, const std::string& convention = {}, const FormatCalls& formats = {}) { return own(code.code(), convention, formats); }
 void ownArguments() {
     {
         Code code("aarch64");
@@ -1878,7 +2231,7 @@ void ownArguments() {
     same<std::string>(back("aarch64", oneWay), "0,1,8 read none", "one way that leaves x0 alone is enough");
     const auto chosen = [](Code& code) { code.choose(code.argument(0), code.elsewhere(1), code.elsewhere()); };
     same<std::string>(back("aarch64", chosen), "1,8 read 0", "a select names its old value");
-    same<std::string>(back("arm32", chosen), "0,1 read none", "an ARM instruction with a condition does not");
+    same<std::string>(back("arm32", chosen), "0,1,4 read none", "an ARM instruction with a condition does not");
     same<std::string>(back("x86_64", [](Code&) {}), "2,6 read none", "x86-64 returns in rdx and xmm0, which are arguments too");
     const auto vfp = [](unsigned half) { return Varnode::reg(arm32::kV0 + half * 8, 8); };
     same<std::string>(back("arm32", [](Code&) {}, "aapcs32-vfp"), "0,1,4 read none", "so does q0 with floating-point registers");
@@ -2032,6 +2385,17 @@ void ownArguments() {
         };
         same<std::string>(added(0), "6,7 vectors none single none", "the first lane of a sum needs the first lanes");
         same<std::string>(added(1), "6,7 vectors 6,7 single none", "the second lane needs the others");
+        const auto blended = [&](unsigned lane, unsigned bytes = 4) {
+            return packed([lane, bytes](Code& code, Varnode a, Varnode b) {
+                const Varnode chosen = code.temp(16), out = code.temp(4);
+                code.lanes(MintOp::kVectorSelect, chosen, bytes, a, code.elsewhere(16), b);
+                code.lanes(MintOp::kVectorExtract, out, 4, chosen, code.constant(lane, 1));
+                return out;
+            });
+        };
+        same<std::string>(blended(0), "6,7 vectors none single 6,7", "a choice by a mask reads one lane of each");
+        same<std::string>(blended(3), "6,7 vectors 6,7 single none", "in the upper half, too");
+        same<std::string>(blended(0, 8), "6,7 vectors none single 6", "the whole lane of the mask decides about a part of it");
     }
     // What a call gets of a floating-point parameter. The call does not say how wide the number is.
     {
@@ -2043,7 +2407,7 @@ void ownArguments() {
             code.done();
             const Own found = own(code);
             std::string out = mask(found.signature.read) + " single " + mask(found.signature.single);
-            for (const auto& item : found.handed) out += ", " + std::to_string(item.from) + " in " + std::to_string(item.to) + (item.over != 0 ? " behind " + std::to_string(item.over) : "");
+            for (const auto& item : found.handed) out += ", " + std::to_string(item.from) + " in " + std::to_string(item.to) + (item.over != 0 ? " behind " + std::to_string(item.over) : "") + (item.most != 16 ? " of " + std::to_string(item.most) : "");
             return out;
         };
         same<std::string>(given([&](Code& code) { code.op(MintOp::kCopy, first, second); }), "7 single 7, 7 in 6, 7 in 7", "a parameter in another register");
@@ -2056,14 +2420,110 @@ void ownArguments() {
                 code.lanes(MintOp::kVectorInsert, first, bytes, first, number, code.constant(0, 1));
             });
         };
-        same<std::string>(written(4), "7 single 7, 6 in 6 behind 4, 7 in 6", "a number of four bytes leaves the rest of the register");
-        same<std::string>(written(8), "7 single 7, 6 in 6 behind 8, 7 in 6", "so does one of eight");
+        same<std::string>(written(4), "7 single 7, 6 in 6 behind 4, 7 in 6 of 4", "a number of four bytes leaves the rest of the register");
+        same<std::string>(written(8), "7 single 7, 6 in 6 behind 8, 7 in 6 of 8", "so does one of eight");
         same<std::string>(given([&](Code& code) {
             const u32 other = code.reserve(), out = code.reserve();
             code.branch(code.elsewhere(1), other, out);
             code.enter(other); code.put(first); code.jump(out);
             code.enter(out);
         }), "6 single 6, 6 in 6", "a parameter on one way");
+        same<std::string>(given([&](Code& code) { code.op(MintOp::kAnd, first, second, code.elsewhere(16)); }), "7 single 7, 7 in 6", "a number without its sign has as many bytes");
+        same<std::string>(given([&](Code& code) { code.op(MintOp::kXor, first, first, code.elsewhere(16)); }), "6 single 6, 6 in 6", "so has one with the other sign");
+        // A number that waits in the frame. Only compilers for AArch64 save as many bytes as it has.
+        const auto waits = [](const std::string& name, u8 size, bool given) {
+            Code code(name);
+            const u64 number = name == "x86_64" ? x86::kXmmN(0) : arm64::kVn(0);
+            code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(32));
+            const Varnode slot = code.local(16);
+            code.store(slot, Varnode::reg(number, size));
+            if (given) code.op(MintOp::kCopy, code.argument(0), slot);
+            code.to(kSecond, given ? std::vector<Varnode>{code.argument(0)} : std::vector<Varnode>{});
+            if (size == 16) code.op(MintOp::kLoad, Varnode::reg(number, 16), slot);
+            else code.op(MintOp::kZeroExt, Varnode::reg(number, 16), code.load(slot, size));
+            code.to(kTarget, {Varnode::reg(number, 16)});
+            code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(32));
+            code.done();
+            const Own found = own(code);
+            std::string out = mask(found.signature.read) + " single " + mask(found.signature.single) + " vectors " + mask(found.signature.vectors);
+            for (const auto& item : found.handed) if (item.target == kTarget) out += (item.whole ? ", whole" : ", handed on") + (item.most != 16 ? " of " + std::to_string(item.most) : "");
+            return out;
+        };
+        same<std::string>(waits("aarch64", 16, false), "8 single 8 vectors none, whole", "all sixteen bytes");
+        same<std::string>(waits("aarch64", 8, false), "8 single none vectors none, handed on of 8", "a double");
+        same<std::string>(waits("aarch64", 4, false), "8 single 8 vectors none, handed on of 4", "a float");
+        same<std::string>(waits("x86_64", 16, false), "6 single 6 vectors none, handed on", "x86 saves the whole register of any number");
+        same<std::string>(waits("x86_64", 16, true), "6 single none vectors 6", "somebody who has the address can read all of it");
+    }
+    // What is read of sixteen bytes in the frame.
+    {
+        const auto kept = [](const std::function<void(Code&, Varnode)>& body) {
+            Code code("x86_64");
+            code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(64));
+            const Varnode slot = code.local(32);
+            code.store(slot, Varnode::reg(x86::kXmmN(0), 16));
+            body(code, slot);
+            code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(64));
+            code.done();
+            const CalleeSignature found = own(code).signature;
+            return mask(found.read) + " single " + mask(found.single) + " vectors " + mask(found.vectors);
+        };
+        const auto lowest = [](Code& code, Varnode from, u8 size) { const Varnode out = code.temp(size); code.lanes(MintOp::kVectorExtract, out, size, from, code.constant(0, 1)); code.reads(out); };
+        same<std::string>(kept([](Code&, Varnode) {}), "6 single none vectors none", "a number of any width that nobody reads back");
+        same<std::string>(kept([](Code& code, Varnode slot) { code.reads(code.load(slot, 8)); }), "6 single none vectors none", "a double");
+        same<std::string>(kept([](Code& code, Varnode slot) { code.reads(code.load(code.plus(slot, 8), 8)); }), "6 single none vectors 6", "the upper half");
+        same<std::string>(kept([](Code& code, Varnode slot) { code.reads(code.load(slot, 16)); }), "6 single none vectors 6", "all of it");
+        same<std::string>(kept([&](Code& code, Varnode slot) { lowest(code, code.load(slot, 16), 4); }), "6 single 6 vectors none", "a float that comes back in its register");
+        same<std::string>(kept([&](Code& code, Varnode slot) {
+            code.to(kSecond, {code.argument(0)});
+            lowest(code, code.load(slot, 16), 4);
+        }), "0,6 single 6 vectors none", "also behind a call");
+        const auto given = [&](i64 offset) {
+            return kept([&, offset](Code& code, Varnode slot) {
+                code.op(MintOp::kCopy, code.argument(0), code.plus(slot, offset));
+                code.to(kSecond, {code.argument(0)});
+                lowest(code, code.load(slot, 16), 4);
+            });
+        };
+        same<std::string>(given(-16), "6 single 6 vectors none", "a callee that got the address of something in front of it leaves it alone");
+        same<std::string>(given(0), "6 single none vectors 6", "one that got its own address can read all of it");
+        same<std::string>(kept([](Code& code, Varnode slot) {
+            code.op(MintOp::kCopy, code.argument(0), slot);
+            code.to(kSecond, {code.argument(0)});
+        }), "6 single none vectors 6", "also when nobody else does");
+    }
+    // `stp q1, q0, [sp, #-32]!` and `ldp x8, x9, [sp, #16]`: a push that is read back in parts.
+    {
+        Code code("aarch64");
+        const Varnode below = code.temp();
+        code.op(MintOp::kSub, below, code.sp(), code.constant(32));
+        code.op(MintOp::kCopy, code.sp(), below);
+        code.store(below, Varnode::reg(arm64::kVn(1), 16));
+        code.store(code.plus(below, 16), Varnode::reg(arm64::kVn(0), 16));
+        code.one(5);
+        code.reads(code.load(code.local(16), 8)); code.reads(code.load(code.local(24), 8));
+        code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(32));
+        code.done();
+        const CalleeSignature found = own(code).signature;
+        same<std::string>(mask(found.read) + " vectors " + mask(found.vectors), "8 vectors 8", "both halves of the number are read, and nothing of its neighbour");
+    }
+    // A number that is left in its register is no result next to an integer one.
+    {
+        const auto leftover = [](const std::function<void(Code&)>& result) {
+            Code code("x86_64");
+            const Varnode number = Varnode::reg(x86::kXmmN(0), 16), low = code.temp(4);
+            code.op(MintOp::kAnd, number, number, code.elsewhere(16));
+            code.lanes(MintOp::kVectorExtract, low, 4, number, code.constant(0, 1));
+            code.reads(low);
+            result(code);
+            code.done();
+            const CalleeSignature found = own(code).signature;
+            return mask(found.read) + " single " + mask(found.single);
+        };
+        const Varnode rax = Varnode::reg(x86::kRax, 8), rbx = Varnode::reg(x86::kGpr(3), 8);
+        same<std::string>(leftover([&](Code& code) { code.put(rax); }), "6 single 6", "a float behind a function that computes an integer");
+        same<std::string>(leftover([&](Code& code) { code.op(MintOp::kCopy, rax, rbx); }), "6 single 6", "or moves one there");
+        same<std::string>(leftover([](Code&) {}), "6 single none", "without a result nobody knows");
     }
     // RISC-V passes an unnamed double in an integer register, and that one takes all of it.
     {
@@ -2078,6 +2538,25 @@ void ownArguments() {
         };
         same<std::string>(real(true), "8 single none", "the bits of a double in an integer register");
         same<std::string>(real(false), "8 single 8", "the call does not say how wide the number in its own register is");
+        const auto copied = [](unsigned looked) {
+            Code code("riscv64");
+            const auto fa = [](unsigned n) { return Varnode::reg(riscv::kF0 + (10 + n) * 8, 8); };
+            const Varnode upper = code.temp(), boxed = code.temp(1), low = code.temp(4), number = code.temp(4), wide = code.temp();
+            code.op(MintOp::kShrU, upper, fa(looked), code.constant(32));
+            code.op(MintOp::kEqual, boxed, upper, code.constant(0xffffffff));
+            code.op(MintOp::kTrunc, low, fa(1));
+            code.select(number, boxed, low, code.constant(0x7fc00000, 4));
+            code.op(MintOp::kZeroExt, wide, number);
+            code.op(MintOp::kOr, fa(0), wide, code.constant(0xffffffff00000000));
+            code.to(kTarget, {fa(0)});
+            code.done();
+            return own(code, "riscv64d");
+        };
+        const auto widths = [](const Own& own) { return mask(own.signature.read) + " single " + mask(own.signature.single); };
+        const Own found = copied(1);
+        same<std::string>(widths(found), "9 single 9", "fmv.s copies four bytes");
+        same<std::string>(widths(copied(2)), "9,10 single 9", "the upper half of another number is no look at this one");
+        check(found.handed.size() == 1 && found.handed[0].from == 9 && found.handed[0].to == 8 && found.handed[0].most == 4, "and the call gets no more");
     }
     // ARM without floating-point arguments: a double comes in two registers and is moved into the upper half of a vector register.
     {
@@ -2095,6 +2574,19 @@ void ownArguments() {
         code.done();
         same<std::string>(mask(own(code).signature.read), "0,1", "both halves of the double are parameters");
     }
+    // `movlhps xmm0, xmm1` joins two doubles.
+    {
+        Code code("x86_64");
+        const Varnode both = code.temp(16);
+        code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(24));
+        code.lanes(MintOp::kVectorInsert, both, 8, Varnode::reg(x86::kXmmN(0), 16), Varnode::reg(x86::kXmmN(1), 8), code.constant(1, 1));
+        code.store(code.local(0), both);
+        code.op(MintOp::kCopy, code.argument(0), code.sp());
+        code.to(kSecond, {code.argument(0)});
+        code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(24));
+        code.done();
+        same<std::string>(mask(own(code).signature.read), "6,7", "somebody who gets their address can read both");
+    }
     // With floating-point registers: whether something of the caller is used, not what it is.
     {
         const auto used = [](const std::function<void(Code&, Varnode, Varnode)>& body, const std::string& convention) {
@@ -2105,7 +2597,7 @@ void ownArguments() {
         };
         const auto second = [](Code& code, Varnode, Varnode d1) { code.reads(d1); };
         same<std::string>(used(second, "aapcs32-vfp"), "4", "d1 lies in q0");
-        same<std::string>(used(second, ""), "none", "in the base convention it holds nothing");
+        same<std::string>(used(second, ""), "4", "in the base convention only a function that its own file calls gets something there");
         same<std::string>(used([](Code& code, Varnode d0, Varnode) { code.put(d0); code.reads(d0); }, "aapcs32-vfp"), "none", "a register of its own is no argument");
         same<std::string>(used([](Code& code, Varnode d0, Varnode d1) { code.put(d0); code.reads(d1); }, "aapcs32-vfp"), "4", "the other half of a written register is");
     }
@@ -2205,6 +2697,103 @@ void ownArguments() {
         check(found.signature.variadic, "the save area is recognized");
         same<std::string>(mask(found.signature.read), "0", "only the named register is a parameter");
     }
+    // x86-64 and AArch64 save the registers of the numbers, too. One of them can also wait in the frame alone.
+    {
+        const auto list = [](const std::string& name, const std::function<void(Code&, const std::function<void(unsigned, i64)>&, const std::function<void(unsigned, i64)>&)>& body) {
+            Code code(name);
+            const u64 numbers = name == "aarch64" ? arm64::kVn(0) : x86::kXmmN(0);
+            code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(256));
+            const std::function<void(unsigned, i64)> word = [&](unsigned n, i64 at) { code.store(code.local(at), code.argument(n)); };
+            const std::function<void(unsigned, i64)> number = [&](unsigned n, i64 at) { code.store(code.local(at), Varnode::reg(numbers + n * 16, 16)); };
+            body(code, word, number);
+            code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(256));
+            code.done();
+            const CalleeSignature found = own(code).signature;
+            return mask(found.read) + (found.variadic ? " ..." : "");
+        };
+        same<std::string>(list("x86_64", [](Code& code, const auto& word, const auto& number) {
+            for (unsigned n = 1; n < 6; ++n) word(n, 8 * n);
+            for (unsigned n = 0; n < 8; ++n) number(n, 48 + 16 * n);
+            code.reads(code.local(0));
+        }), "0 ...", "the whole area of x86-64");
+        same<std::string>(list("x86_64", [](Code& code, const auto& word, const auto& number) {
+            word(5, 40); number(7, 160);
+            code.reads(code.local(0));
+        }), "0 ...", "the last register of each kind, as far apart as the area wants it");
+        same<std::string>(list("x86_64", [](Code&, const auto& word, const auto& number) { word(5, 40); number(7, 144); }), "5,13", "in other places they are parameters that wait");
+        same<std::string>(list("x86_64", [](Code&, const auto&, const auto& number) { number(7, 160); }), "13", "one alone does, too");
+        same<std::string>(list("x86_64", [](Code& code, const auto&, const auto& number) { number(6, 144); number(7, 160); code.reads(code.local(0)); }), "0 ...", "two neighbours are an area");
+        same<std::string>(list("x86_64", [](Code& code, const auto&, const auto& number) { number(6, 144); number(7, 160); code.reads(code.load(code.local(160), 16)); }), "12,13", "unless one of them is read back");
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto& number) {
+            for (unsigned n = 1; n < 8; ++n) word(n, 128 + 8 * n);
+            for (unsigned n = 0; n < 8; ++n) number(n, 16 * n);
+            code.reads(code.local(136));
+        }), "0 ...", "the whole area of AArch64");
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto& number) { word(7, 184); number(7, 112); code.reads(code.local(184)); }), "0 ...", "the last register of each kind has no fixed distance there");
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto& number) {
+            word(0, 8); word(1, 0);
+            for (unsigned n = 2; n < 8; ++n) word(n, 128 + 8 * n);
+            number(7, 112);
+            code.reads(code.local(144));
+        }), "0,1 ...", "the named ones wait in another place");
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto& number) { word(7, 184); number(7, 112); code.reads(code.load(code.local(184))); }), "7,15", "one that is read back only waited");
+        same<std::string>(list("aarch64", [](Code&, const auto&, const auto& number) { number(7, 112); }), "15", "and so did a number alone");
+        // Windows for ARM64 passes unnamed numbers as words, so it saves only those, right below the arguments on the stack.
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto&) { for (unsigned n = 1; n < 8; ++n) word(n, 192 + 8 * n); code.reads(code.local(200)); }), "0 ...", "the area of Windows for ARM64");
+        same<std::string>(list("aarch64", [](Code&, const auto& word, const auto&) { word(7, 248); }), "7", "one register there is none");
+        same<std::string>(list("aarch64", [](Code& code, const auto& word, const auto&) { word(6, 240); word(7, 248); code.reads(code.load(code.local(248))); }), "6,7", "neither are two of which the last is read back");
+    }
+    // Every function of Windows for x86-64 finds room for its four registers above the return address.
+    {
+        const auto home = [](std::initializer_list<unsigned> stored, const std::function<void(Code&)>& body) {
+            Code code("windows64");
+            for (unsigned n : stored) code.store(code.local(8 + 8 * n), code.argument(n));
+            body(code);
+            code.done();
+            const CalleeSignature found = own(code).signature;
+            return mask(found.read) + (found.variadic ? " ..." : "");
+        };
+        same<std::string>(home({0, 1, 2, 3}, [](Code&) {}), "0,1,2,3", "four that nobody reads again");
+        same<std::string>(home({0, 1, 2, 3}, [](Code& code) { for (unsigned n = 0; n < 4; ++n) code.reads(code.load(code.local(8 + 8 * n))); }), "0,1,2,3", "four parameters, as they are without optimization");
+        same<std::string>(home({0, 1, 2, 3}, [](Code& code) { code.reads(code.load(code.local(8))); code.reads(code.local(16)); }), "0 ...", "the address of the second one starts a list");
+        same<std::string>(home({1, 2, 3}, [](Code& code) { code.reads(code.argument(0)); }), "0 ...", "three without the first are only stored for a list");
+        same<std::string>(home({0, 1, 2, 3}, [](Code& code) { for (unsigned n = 0; n < 4; ++n) code.reads(code.load(code.local(8 + 8 * n))); code.reads(code.local(32)); }), "0,1,2,3", "the address of the last parameter is no list");
+        same<std::string>(home({0, 1, 2, 3}, [](Code& code) { code.reads(code.load(code.local(32))); code.reads(code.local(32)); code.reads(code.local(40)); }), "0 ...", "its address and the one behind it are");
+    }
+    // The flags of a subtraction from the stack pointer tell nobody the address.
+    {
+        const auto below = [](bool kept) {
+            Code code("x86_64");
+            const Varnode left = code.temp(), zero = Varnode::reg(x86::kFlagZf, 1);
+            code.push(code.argument(1));
+            code.op(MintOp::kSub, left, code.sp(), code.constant(32));
+            code.op(MintOp::kEqual, zero, left, code.constant(0));
+            code.op(MintOp::kCopy, code.sp(), left);
+            if (kept) code.reads(left);
+            code.to(kSecond);
+            code.reads(code.load(code.local(32)));
+            code.reads(zero);
+            code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(40));
+            code.done();
+            return mask(own(code).signature.read);
+        };
+        same<std::string>(below(false), "1", "a parameter that waits above it is still there");
+        same<std::string>(below(true), "none", "an address that is kept is another matter");
+    }
+    // 32-bit x86 moves what it got to another register for a function that nobody knows yet.
+    {
+        const auto moved = [](bool put) {
+            Code code("x86_32");
+            code.op(MintOp::kCopy, ia32(1), ia32(2));
+            if (put) code.put(ia32(2));
+            code.to(kTarget);
+            code.done();
+            const Shown shown = infer(code);
+            return inputs(shown) + " from " + mask(own(shown.ir).signature.read);
+        };
+        same<std::string>(moved(false), "ecx from 1", "nobody else reads it there");
+        same<std::string>(moved(true), "edx ecx from 1", "the same with a value of its own next to it");
+    }
     // C wants a name in front of the ellipsis, also where the body has no use for it.
     {
         Code code("riscv64");
@@ -2233,6 +2822,229 @@ void ownArguments() {
         };
         check(!framed(true), "the frame pointer is still the frame pointer");
         check(framed(false), "another value there hides what is read");
+    }
+}
+
+void numberRegisters() {
+    const std::string hard = "aapcs32-vfp";
+    // What a body reads of them, and how wide it is. In the base convention the same registers are looked at.
+    for (const std::string& convention : {hard, std::string{}}) {
+        const auto used = [&](const std::function<void(Code&)>& body) {
+            Code code("arm32");
+            body(code);
+            code.done();
+            const CalleeSignature found = own(code, convention).signature;
+            return names(found.parts) + (found.keeps ? " kept" : "");
+        };
+        const auto frame = [&](const std::function<void(Code&)>& body) {
+            return used([&](Code& code) {
+                code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(16));
+                body(code);
+                code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(16));
+            });
+        };
+        same<std::string>(used([](Code& code) { code.reads(s(1)); }), "s1", "four bytes are a float");
+        same<std::string>(used([](Code& code) { code.reads(d(1)); }), "d1", "eight are a double");
+        same<std::string>(used([](Code& code) { code.reads(q(1)); }), "q1", "a whole register is a vector");
+        same<std::string>(used([](Code& code) { code.reads(s(0)); code.reads(s(1)); code.reads(s(6)); }), "s0 s1 s6", "neighbours stay apart when they are read apart");
+        same<std::string>(used([](Code& code) { code.reads(s(2)); code.reads(d(1)); }), "d1", "the lower half of a double can be read alone, too");
+        same<std::string>(used([](Code& code) { const Varnode sum = code.temp(16); code.lanes(MintOp::kVectorAdd, sum, 4, q(0), q(2)); code.reads(sum); }), "q0 q2", "the lanes of a sum come together");
+        same<std::string>(used([](Code& code) {
+            const Varnode sum = code.temp(16), lane = code.temp(4);
+            code.lanes(MintOp::kVectorAdd, sum, 4, q(0), q(2));
+            code.lanes(MintOp::kVectorExtract, lane, 4, sum, code.constant(1, 1));
+            code.reads(lane);
+        }), "s1 s9", "but only the lane that is used");
+        same<std::string>(used([](Code& code) { const Varnode upper = code.temp(8), low = code.temp(4); code.op(MintOp::kShrU, upper, d(1), code.constant(32, 1)); code.op(MintOp::kTrunc, low, upper); code.reads(low); }), "s3", "the upper half of a register is another float");
+        same<std::string>(used([](Code& code) { const Varnode both = code.temp(8); code.op(MintOp::kCopy, both, d(0)); code.op(MintOp::kCopy, d(3), both); code.reads(s(7)); }), "s1", "a float that was moved with its neighbour");
+        same<std::string>(used([](Code& code) { const Varnode lane = code.temp(8); code.lanes(MintOp::kVectorExtract, lane, 8, q(1), code.constant(1, 1)); code.reads(lane); }), "d3", "the upper half of a vector register is a double");
+        same<std::string>(used([](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); code.op(MintOp::kCopy, d(0), d(1)); code.jump(out);
+            code.enter(out); code.reads(d(0));
+        }), "d0 d1", "one of two on each way");
+        same<std::string>(used([](Code& code) { code.op(MintOp::kCopy, s(1), code.elsewhere(4)); code.reads(d(0)); }), "s0", "one half of it is new");
+        same<std::string>(used([](Code& code) {
+            const u32 other = code.reserve(), out = code.reserve();
+            code.reads(s(0));
+            code.branch(code.elsewhere(1), other, out);
+            code.enter(other); code.put(s(2)); code.reads(s(2)); code.jump(out);
+            code.enter(out); code.put(s(0)); code.to(kTarget);
+        }), "s0", "a call can get another part from the caller on one way only, and the callee says whether it reads that");
+        const auto left = [&](bool direct) {
+            return used([direct](Code& code) {
+                const u32 other = code.reserve(), out = code.reserve();
+                code.branch(code.elsewhere(1), other, out);
+                code.enter(other); code.put(s(2)); code.jump(out);
+                code.enter(out); code.put(s(0));
+                if (direct) code.to(kTarget, {q(0)}); else code.toComputed({q(0)});
+            });
+        };
+        same<std::string>(left(true), "none", "also when it is known to get the register");
+        same<std::string>(left(false), "s2", "nobody says it for a call through a pointer");
+        same<std::string>(used([](Code& code) { code.put(d(0)); code.reads(d(0)); }), "none", "a number of its own is no argument");
+        same<std::string>(used([](Code& code) { code.reads(d(8)); }), "none", "the caller keeps d8 for itself");
+        same<std::string>(frame([](Code& code) { code.store(code.plus(code.sp(), 4), s(2)); code.reads(code.load(code.plus(code.sp(), 4), 4)); }), "s2 kept", "read back from the frame");
+        same<std::string>(frame([](Code& code) { code.store(code.plus(code.sp(), 4), s(2)); code.reads(code.load(code.plus(code.sp(), 4), 4)); code.reads(s(4)); }), "s2 s4", "unoptimized code puts all of them there");
+        same<std::string>(frame([](Code& code) { code.store(code.plus(code.sp(), 0), d(2)); code.reads(code.load(code.plus(code.sp(), 0), 8)); code.reads(code.argument(1)); }), "d2", "and the integers");
+        // setjmp() stores the registers that belong to the caller. Among them the others are no arguments.
+        same<std::string>(used([](Code& code) { for (unsigned n = 8; n < 16; ++n) code.store(code.plus(code.argument(0), n * 8), d(n)); }), "none", "registers that are saved for the caller");
+        same<std::string>(used([](Code& code) { for (unsigned n = 0; n < 16; ++n) code.store(code.plus(code.argument(0), n * 8), d(n)); }), "none", "also when it saves all that there are");
+        same<std::string>(used([](Code& code) {
+            for (unsigned n = 8; n < 16; ++n) code.store(code.plus(code.argument(0), n * 8), d(n));
+            const Varnode upper = code.temp(8);
+            code.op(MintOp::kShrU, upper, d(1), code.constant(32, 1));
+            code.store(code.argument(0), upper);
+        }), "s3", "but a value that is computed from one is not saved");
+    }
+    // A number that comes back is an argument as well.
+    const auto back = [&](const std::function<void(Code&)>& body) {
+        Code code("arm32");
+        body(code);
+        code.done();
+        return names(own(code, hard).signature.parts);
+    };
+    same<std::string>(back([](Code& code) { code.op(MintOp::kCopy, s(0), s(1)); }), "s1", "one that is moved to the place of the result");
+    same<std::string>(back([](Code& code) { code.op(MintOp::kCopy, d(0), d(1)); }), "d1", "with its width");
+    // What a call gets of them, in registers that the body names.
+    const auto handed = [&](const std::function<void(Code&)>& body) {
+        Code code("arm32");
+        body(code);
+        code.to(kTarget); code.done();
+        std::string out;
+        for (const auto& item : own(code, hard).handedParts) if (item.target == kTarget) out += (out.empty() ? "" : ", ") + std::to_string(item.from) + " in " + std::to_string(item.to);
+        return out.empty() ? "nothing" : out;
+    };
+    same<std::string>(handed([](Code&) {}), "nothing", "the others are passed as they are");
+    same<std::string>(handed([](Code& code) { code.reads(s(0)); }), "0 in 0, 1 in 1, 2 in 2, 3 in 3", "nothing has moved");
+    same<std::string>(handed([](Code& code) { code.op(MintOp::kCopy, s(0), s(1)); }), "1 in 0, 1 in 1, 2 in 2, 3 in 3", "a moved float, and its neighbours in the same register");
+    same<std::string>(handed([](Code& code) { code.op(MintOp::kCopy, q(0), q(1)); code.put(q(1)); }), "4 in 0, 5 in 1, 6 in 2, 7 in 3", "a whole register");
+    same<std::string>(handed([](Code& code) { const Varnode lane = code.temp(8); code.lanes(MintOp::kVectorExtract, lane, 8, q(1), code.constant(1, 1)); code.op(MintOp::kCopy, d(0), lane); code.put(q(1)); }), "2 in 2, 3 in 3, 6 in 0, 7 in 1", "its upper half");
+    same<std::string>(handed([](Code& code) { const Varnode kept = code.temp(4); code.op(MintOp::kCopy, kept, s(0)); code.op(MintOp::kCopy, s(0), s(1)); code.op(MintOp::kCopy, s(1), kept); }), "0 in 1, 1 in 0, 2 in 2, 3 in 3", "two that change places");
+    same<std::string>(handed([](Code& code) { code.put(q(0)); }), "nothing", "a value of its own");
+    same<std::string>(handed([](Code& code) {
+        const u32 other = code.reserve(), out = code.reserve();
+        code.branch(code.elsewhere(1), other, out);
+        code.enter(other); code.op(MintOp::kCopy, d(0), d(2)); code.jump(out);
+        code.enter(out); code.op(MintOp::kUndefined, q(1));
+    }), "0 in 0, 1 in 1, 2 in 2, 3 in 3, 4 in 0, 5 in 1", "one way moves a number there, the other leaves the old one");
+    same<std::string>(handed([](Code& code) {
+        const u32 other = code.reserve(), out = code.reserve();
+        code.branch(code.elsewhere(1), other, out);
+        code.enter(other); code.op(MintOp::kCopy, d(0), d(2)); code.jump(out);
+        code.enter(out); code.reads(s(0)); code.op(MintOp::kUndefined, q(1));
+    }), "0 in 0, 1 in 1, 2 in 2, 3 in 3, 4 in 0, 5 in 1", "also when the function reads it behind both");
+    same<std::string>(handed([](Code& code) {
+        const u32 other = code.reserve(), out = code.reserve();
+        code.branch(code.elsewhere(1), other, out);
+        code.enter(other); code.op(MintOp::kCopy, q(1), q(0)); code.jump(out);
+        code.enter(out);
+    }), "0 in 0, 0 in 4, 1 in 1, 1 in 5, 2 in 2, 2 in 6, 3 in 3, 3 in 7", "one way moves it to a register that nothing else names");
+    same<std::string>(handed([](Code& code) {
+        code.op(MintOp::kSub, code.sp(), code.sp(), code.constant(16));
+        code.store(code.plus(code.sp(), 8), d(1));
+        code.to(kSecond);
+        const Varnode again = code.load(code.plus(code.sp(), 8), 8);
+        code.put(q(0));
+        code.op(MintOp::kCopy, d(0), again);
+        code.op(MintOp::kAdd, code.sp(), code.sp(), code.constant(16));
+    }), "2 in 0, 3 in 1", "one that waited in the frame");
+    {
+        Code code("arm32");
+        code.reads(s(0));
+        code.toComputed(); code.done();
+        check(own(code, hard).handedParts.empty(), "a call through a pointer names nobody who could be asked");
+        same<std::string>(mask(infer(code).facts.own.open) + " " + mask(infer(code, {}, hard).facts.own.open), "0,1,2,3 0,1,2,3,4,5,6,7", "it gets numbers in registers only where the file says so");
+    }
+    // Answers for a chain of functions, part by part.
+    std::map<Address, SignatureFacts> program;
+    const auto facts = [&](Address address) { const auto found = program.find(address); return found == program.end() ? SignatureFacts{} : found->second; };
+    const auto known = [](const std::string& names) { SignatureFacts out; out.own = takes(names); out.packed = true; return out; };
+    const auto first = [&] { const CalleeSignature found = resolveCalleeSignature(1, facts); return names(found.parts) + " in " + mask(found.read) + " open " + mask(found.open); };
+    program[1] = known("s0"); program[1].passed = {{2, 0b110000}};
+    program[2] = known("s1 d3");
+    same<std::string>(first(), "s0 s1 d3 in 4,5 open none", "registers that are passed as they are");
+    program[1].passed = {{2, 0b010000}};
+    same<std::string>(first(), "s0 s1 in 4 open none", "only the first of them");
+    program[1].passed = {}; program[1].handedParts = {{2, 4, 6}, {2, 5, 7}};
+    same<std::string>(first(), "s0 d2 in 4,5 open none", "a double that was moved");
+    program[1].handedParts = {{2, 5, 7}};
+    same<std::string>(first(), "s0 d2 in 4,5 open none", "half of a double stands for all of it");
+    program[1].handedParts = {{2, 8, 1}};
+    same<std::string>(first(), "s0 s8 in 4,6 open none", "a float");
+    program[2] = known("q0");
+    same<std::string>(first(), "s0 q2 in 4,6 open none", "a quarter of a vector");
+    program[1].handedParts = {{2, 9, 1}};
+    same<std::string>(first(), "s0 q2 in 4,6 open none", "whichever it is");
+    program[1].handedParts = {{2, 0, 1}, {2, 1, 0}}; program[2] = known("s0"); program[2].handedParts = {{1, 0, 2}, {1, 1, 0}};
+    same<std::string>(first(), "s0 s1 in 4 open none", "a circle of functions ends");
+    program[2] = SignatureFacts{}; program[1].handedParts = {{2, 5, 0}}; program[1].passed = {{2, 0b1000000}};
+    same<std::string>(first(), "s0 in 4 open 5,6", "a function nobody looked at can read them");
+    program[2].own.foreign = true;
+    same<std::string>(first(), "s0 in 4 open none", "one of another file has no registers of its own");
+    program.clear();
+    for (Address n = 1; n < 200; ++n) { program[n] = known(""); program[n].handedParts = {{n + 1, 3, 3}}; }
+    same<std::string>(first(), "none in none open 4", "a chain without end stays open");
+    // As parameters. C counts them in the order in which the convention gives them their places, so one that nobody reads is shown too.
+    const auto shown = [&](const std::string& names, const std::string& convention, u32 integers = 0) {
+        Code code("arm32");
+        code.put({0});
+        code.to(kTarget); code.done();
+        return text(infer(code, takes(names, integers | 1), convention).last);
+    };
+    same<std::string>(shown("s0", hard), "(uint32_t, float)", "a float");
+    same<std::string>(shown("d0", hard), "(uint32_t, double)", "a double");
+    same<std::string>(shown("q0", hard), "(uint32_t, __uint128_t)", "a vector");
+    same<std::string>(shown("s0 s1 d1", hard), "(uint32_t, float, float, double)", "each at its place");
+    same<std::string>(shown("s0 d1", hard), "(uint32_t, float, double)", "a double leaves a place for a float free");
+    same<std::string>(shown("d0 s2 d2 s3", hard), "(uint32_t, double, float, float, double)", "which later ones fill");
+    same<std::string>(shown("s1", hard), "(uint32_t, float, float)", "a float that nobody reads in front of it");
+    same<std::string>(shown("d2", hard), "(uint32_t, double, double, double)", "or two of the same width");
+    same<std::string>(shown("s0 q1", hard), "(uint32_t, float, __uint128_t)", "a vector has a place of its own");
+    same<std::string>(shown("s4 s5 s6 s7", hard), "(uint32_t, float, float, float, float, float, float, float, float)", "a declared function can have parameters it does not read");
+    // The compiler itself passes nothing that nobody reads. So a free place in front says that a value is wider.
+    same<std::string>(shown("s0 s4 s5 s6 s7", ""), "(uint32_t, float, __uint128_t)", "four floats would lie next to the first one");
+    same<std::string>(shown("s0 s5", ""), "(uint32_t, float, __uint128_t)", "one lane of a vector");
+    same<std::string>(shown("d0 d3", ""), "(uint32_t, double, __uint128_t)", "or its upper half");
+    same<std::string>(shown("s0 s1 s2 s3", ""), "(uint32_t, float, float, float, float)", "without a free place they can be four floats");
+    same<std::string>(shown("s1", ""), "(uint32_t, double)", "the upper half of a double, as its sign needs it");
+    same<std::string>(shown("s0 s3", ""), "(uint32_t, float, double)", "behind a float");
+    same<std::string>(shown("s0 s2", ""), "(uint32_t, float, double)", "or its lower half");
+    same<std::string>(shown("s0 d1 s1", ""), "(uint32_t, float, float, double)", "a later float fills the place");
+    same<std::string>(shown("s7", ""), "(uint32_t, float, float, float, float, float, float, float, float)", "nothing explains this one, so it is shown as in a declared function");
+    // The header. A number that stays where it came is one when the function returns it.
+    const auto header = [](ResultKind kind, const std::string& convention, const std::string& names = {}) {
+        Code code("arm32");
+        code.done();
+        IrFunction ir = code.code();
+        CalleeSignature own = takes(names);
+        own.passedBack = 0b10001;
+        CallSignatureOptions options;
+        options.convention = convention;
+        options.callees = [&](Address target) { return target == kEntry ? own : CalleeSignature{}; };
+        options.results = [&](Address) { return kind; };
+        const CallSignatures all = inferCallSignatures(&ir, options);
+        return text(all.own ? &*all.own : nullptr);
+    };
+    for (const std::string& convention : {hard, std::string{}}) {
+        same<std::string>(header(ResultKind::kFloat, convention), "(float)", "a float that comes back");
+        same<std::string>(header(ResultKind::kDouble, convention), "(double)", "a double");
+        same<std::string>(header(ResultKind::kVector, convention), "(__uint128_t)", "a vector");
+        same<std::string>(header(ResultKind::kDouble, convention, "s2"), "(double, float)", "in front of another number");
+        same<std::string>(header(ResultKind::kInteger, convention), "(uint32_t)", "an integer comes back in its own register");
+        same<std::string>(header(ResultKind::kNone, convention), "()", "a function without a result hands nothing back");
+    }
+    {
+        Code code("arm32");
+        code.put({0}); code.put(d(0)); code.put(s(2));
+        code.to(kTarget); code.done();
+        same<std::string>(inputs(infer(code, takes("d0 s2", 1), hard)), "r0 q0", "the call gets the register that both lie in");
+        same<std::string>(inputs(infer(code, takes("d0 s2", 1))), "r0 q0", "in the convention of the compiler, too");
+        same<std::string>(infer(code, takes("d0 s2", 1)).last->prototype.callingConvention, hard, "which is named");
+        same<std::string>(infer(code, reads(1)).last->prototype.callingConvention, "aapcs32", "where a callee uses it");
+        same<std::string>(text(infer(code, reads(1)).last), "(uint32_t)", "a callee without numbers gets none");
+        same<std::string>(text(infer(code, variadic(takes("d0", 1))).last), "(uint32_t |) perhaps more", "neither does one with a list of arguments");
     }
 }
 
@@ -2503,6 +3315,7 @@ int main() {
     passedOn();
     knownPrototypes();
     ownArguments();
+    numberRegisters();
     formatTexts();
     formatCalls();
     formattedParameters();

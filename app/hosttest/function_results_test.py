@@ -35,7 +35,8 @@ TARGETS = {
 # Registers of the first words and of the first floating-point values, as the header names them.
 EXECUTED = {"aarch64": ("a_x0 a_x1 a_x2 a_x3", "a_q"), "x86_64": ("a_rdi a_rsi a_rdx a_rcx", "a_xmm"), "pe64": ("a_rcx a_rdx a_r8 a_r9", "a_xmm")}
 # Result and parameters: "p", "D", "F" and "V" point at words, doubles, floats and vectors, "w", "d", "f" and "v"
-# are one of them. "pointer" is a word that points into the first argument, and "never" does not come back.
+# are one of them. "pointer" is a word that points into the first argument, "long" has eight bytes on every machine, and
+# "never" does not come back.
 FUNCTIONS = {
     "clear": ("void", "p"), "work": ("word", "w"), "half": ("double", "d"), "half_single": ("float", "f"),
     "same_after_call": ("pointer", "pw"), "second_after_call": ("word", "pw"), "next_after_call": ("pointer", "p"),
@@ -46,10 +47,11 @@ FUNCTIONS = {
     "handed_on": ("word", "w"), "handed_over": ("void", "w"), "reserved": ("void", "pw"), "finished": ("void", "pw"),
     "stopped": ("never", "pw"), "only_stopped": ("never", "pw"), "value_or_stop": ("word", "pw"),
     "sum": ("word", "pw"), "larger": ("word", "ww"), "constant_result": ("word", "p"), "from_real": ("word", "d"), "seeded": ("word", "pw"),
-    "add_to": ("void", "pw"), "fill": ("void", "pw"), "store_real": ("void", "Dd"), "scale": ("void", "Dd"),
+    "add_to": ("void", "pw"), "fill": ("void", "pw"), "long_filled": ("long", "w"), "store_real": ("void", "Dd"), "scale": ("void", "Dd"),
     "real_after_call": ("double", "pd"), "real_loaded": ("double", "D"), "single_loaded": ("float", "F"),
     "real_constant": ("double", "p"), "real_of_call": ("double", "d"), "real_of_jump": ("double", "d"),
-    "single_of_call": ("float", "f"), "larger_real": ("double", "dd"), "widened": ("double", "f"),
+    "single_of_call": ("float", "f"), "larger_real": ("double", "dd"), "picked": ("double", "dd"), "stepped": ("double", "dw"),
+    "widened": ("double", "f"),
     "narrowed": ("float", "d"), "real_checked": ("double", "pd"), "single_chosen": ("float", "ff"), "real_chosen": ("double", "dd"),
     "vector_loaded": ("vector", "V"), "vector_added": ("vector", "vv"), "vector_of_call": ("vector", "vv"), "vector_chosen": ("vector", "vv"),
     "vector_copied": ("void", "V"),
@@ -72,7 +74,7 @@ HEADER = re.compile(r"(?m)^(\w+) (\w+)\((.*)\) \{$")
 
 def accepted(target, level, name):
     """What the header may show for a function. A result that is only possible is shown: `void` would hide it."""
-    truth = {"pointer": "word"}.get(FUNCTIONS[name][0], FUNCTIONS[name][0])
+    truth = {"pointer": "word", "long": "word"}.get(FUNCTIONS[name][0], FUNCTIONS[name][0])
     if truth == "never":
         return {"void"}
     if truth == "word":
@@ -87,12 +89,12 @@ def accepted(target, level, name):
             used = False  # Only the number that guards the frame is left in the register.
         return {"void", "word"} if used else {"void"}
     if target in SOFT:
-        return {"word"}  # The convention passes such values in integer registers.
+        # The convention passes such values in integer registers. Without optimization this one lies in `s0` as well, where
+        # a function that only its own file calls returns it.
+        return {"word", truth} if level == "O0" and name == "single_of_call" else {"word"}
     if target in STACK87 and name == "real_constant":
         return {"float", "double"}  # The constant fits in four bytes, and the code is the same for both.
-    # Floating-point arithmetic of RISC-V has no model.
-    computed = ("half", "half_single", "real_after_call", "real_of_call", "real_of_jump", "real_checked", "single_of_call", "single_chosen", "real_chosen")
-    return {truth, "word"} if target in RISCV and name in computed else {truth}
+    return {truth}
 
 
 def build(clang, fixture, target, level, directory):
@@ -250,7 +252,7 @@ def execute(compiler, fixture, image, reports, directory, unnamed=("", ())):
         objects.append((name, source.with_suffix(".o")))
         declarations += f"extern {header[1]} rec_{name}({header[3]});\n"
         truth, kinds = FUNCTIONS[name]
-        bits = {"word": "(uintptr_t)({})", "double": "op_f64_bits({})", "float": "op_f32_bits({})", "vector": "wide({})", "pointer": "(uintptr_t)({}) - (uintptr_t)memory[{}]"}
+        bits = {"word": "(uintptr_t)({})", "long": "(uint64_t)({})", "double": "op_f64_bits({})", "float": "op_f32_bits({})", "vector": "wide({})", "pointer": "(uintptr_t)({}) - (uintptr_t)memory[{}]"}
         take = {"word": "{}", "pointer": "{} - (uintptr_t)memory[1]"}.get(truth, bits.get(truth, ""))
         if truth == "vector":
             take = "{}"
@@ -303,6 +305,9 @@ def main():
                 truth, shown, listed = FUNCTIONS[name][0], shown_result(report), listed_result(body)
                 if shown not in accepted(target, level, name):
                     problems.append(f"{target} {level} {name}: shown as {shown}, is {truth}")
+                # Two registers of a 32-bit machine.
+                if (truth == "long" or (truth == "double" and target in SOFT)) and HEADER.search(report)[1] != "uint64_t":
+                    problems.append(f"{target} {level} {name}: shown as {HEADER.search(report)[1]}, is a value of eight bytes")
                 # AArch64 images of Windows have no such list.
                 if listed != shown and target != "pe64_arm":
                     problems.append(f"{target} {level} {name}: prototypes say {listed}, the header {shown}")

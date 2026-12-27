@@ -125,7 +125,8 @@ them itself and says how:
 ```
 
 The types in the cast are only the storage of the arguments: a word, a `float`, a `double` or a whole vector
-register. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
+register. Code for x86-64 saves a `float` like a `double`, so one that only goes on to an unknown function shows as
+`double`. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
 than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
 replace all of this with your own prototype.
 
@@ -175,7 +176,8 @@ RISC-V. `prototypes` gives the same answer as the header. Declare the prototype 
 
 The header names the parameters that the calls of the function show, with the same types. `This function can have more
 parameters than are shown.` stands above it when something else can be one too. A parameter that the function never
-uses is missing in its header, although a call can show it. The name that you give to a register or a stack word at the
+uses is missing in its header, although a call can show it. `...` at the end stands for a list of arguments, as `printf`
+has one. The name that you give to a register or a stack word at the
 entry of the function appears in the header.
 
 A callback, a handler or an entry of a table has no caller in the file. Mint lists it as a candidate when some code

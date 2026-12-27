@@ -5,11 +5,11 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-26`. Nothing
+Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31, BLK-42 and BLK-47.
-BLK-09 to BLK-30, BLK-32 to BLK-41, BLK-43 to BLK-46 and BLK-48 to BLK-73
+Open findings on this revision: BLK-07, BLK-31 and BLK-42.
+BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-85
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -35,7 +35,8 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-47 | ARM libraries: `float` and `double` arguments of some functions are missing. The text says `This function can have more parameters than are shown.` | Declare the prototype, or look at `d0` to `d7` in the listing. |
+| BLK-86 | AArch64 files with a symbol table: a function ends with a call of `__CortexA53843419_…`, a patch of the linker. | Open the listing. The patch jumps back to the place behind the call. |
+| BLK-87 | A call can show a leftover of the call in front as an argument that the function never reads. The call in front then seems to return something, although the header of its function says `void`. | Trust the header of the function. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -105,6 +106,16 @@ open. Compiled code does not read this half.
 | BLK-49 | Windows x64 and ARM64: a small function that only a table names could be shown as the end of another function. | It is a function of its own. |
 | BLK-72 | macOS programs: the table of a `switch` could be listed as a function, `macho_function_…`. | It is not listed when a `switch` uses it. |
 | BLK-73 | x86-64 programs without symbols: a function that only its address leads to could be missing when it clears a register, for example with `xor r14d, r14d`. | It is listed as a candidate. |
+| BLK-47, BLK-74, BLK-76 | 32-bit ARM and x86 libraries: a function that only its own file calls could miss `float` and `double` arguments, or arguments that it only hands on. Its result was `uint32_t` or `void` instead of a number. | The header and the calls show them. |
+| BLK-75 | x86: a register that the program sets to zero was shown as `x ^ x`. | It is `0`. |
+| BLK-77, BLK-78 | RISC-V: a `float` parameter was shown as `double`, and the result of a function that calculates with numbers could be missing. | They are right. |
+| BLK-79 | A vector, or a `long double` on Android, could be shown as `double` or be missing. So was a `float` that a function only hands on. | They have their own width. On x86-64 a number is still a `double` when the function only saves it or hands it to an unknown function. |
+| BLK-80 | A function with many parameters could end with `...` instead of naming them. Windows on ARM64: `...` was missing. | `...` stands only for a list of arguments, as `printf` has it. |
+| BLK-81 | A function without a result, or with a number as its result, could show a constant that it only stores. | This is rarer, but a function that returns nothing can still show a word; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
+| BLK-82 | A call of an unknown function could return a `double` that nobody uses, for example a call of `operator delete`. | It has the type of what the caller reads. |
+| BLK-83 | A call could leave out a `float` or `double` argument without saying so, when the called function only passes it on to an unknown one. | The number has a line of its own in front of the call, and the text says that the call can have more arguments. |
+| BLK-84 | 32-bit ARM: some functions that return a `double` or a `long long` showed `uint32_t`, and the upper half was missing without a note. | The result has eight bytes. |
+| BLK-85 | AArch64 and ARM: a call through a pointer did not show its first argument when one instruction had loaded both. | It is shown. |
 
 ## Gaps, not defects
 
