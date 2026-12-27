@@ -8,7 +8,7 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-31, BLK-42, BLK-97 and BLK-98.
+Open findings on this revision: BLK-31, BLK-42 and BLK-97 to BLK-99.
 BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-96
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
@@ -27,6 +27,7 @@ open. Compiled code does not read this half.
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
 | BLK-97, BLK-98 | The header of a function leaves a parameter out, or says `(void)`, while its Pseudo-C reads a register such as `in_rdi`. The calls of this function miss the argument, too. It happens when the function computes a value from the parameter and two different calls need it. In x86-64, RISC-V and newer AArch64 programs it also happens when only an atomic operation reads the parameter, as in the counter of a `std::shared_ptr`. | Give the function a declaration, for example `int32_t(int32_t a, int32_t b)`. The header, the text and all calls then show the parameters. |
+| BLK-99 | Pseudo-C of a function ends at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | Read the line `transfer target`: it is the pointer that the program calls. The arguments are in the listing. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
