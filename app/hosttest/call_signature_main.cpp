@@ -262,6 +262,88 @@ CalleeSignature takes(const std::string& names, u32 integers = 0) {
     for (unsigned n = 0; n < 16; ++n) if (out.parts.read >> n & 1) out.read |= u32{1} << (4 + n / 4);
     return out;
 }
+/// What a call leaves in a register that the next callee does not read is no argument of that one, and nobody asks the
+/// first call for a result there (BLK-87).
+void leftovers() {
+    using Kind = ResultKind;
+    // The registers that the last call takes. `earlier`: what kEarlier returns. kWord returns a word.
+    constexpr Address kWord = kEarlier + 0x40;
+    const auto taken = [](const Code& code, const CalleeSignature& callee, Kind earlier) {
+        Shown shown;
+        shown.ir = code.code();
+        CallSignatureOptions options;
+        options.callees = [&](Address target) { return target == kTarget ? callee : CalleeSignature{}; };
+        options.results = [&](Address target) { return target == kEarlier ? earlier : target == kWord ? Kind::kInteger : Kind::kNone; };
+        inferCallSignatures(&shown.ir, options);
+        for (const IrInsn& insn : shown.ir.insns) if (insn.op == MintOp::kCall) shown.call = &insn;
+        return inputs(shown);
+    };
+    const auto behind = [](const std::string& name, std::initializer_list<unsigned> written) {
+        Code code(name);
+        code.to(kEarlier);
+        code.put(written);
+        code.to(kTarget); code.done();
+        return code;
+    };
+    const auto opens = [](CalleeSignature callee, u32 registers) { callee.open = registers; return callee; };
+    const Code second = behind("arm32", {0, 2}), first = behind("aarch64", {1});
+    same<std::string>(taken(second, reads(0b101), Kind::kInteger), "r0 r2", "a result of one word leaves the second register behind");
+    same<std::string>(taken(second, reads(0b101), Kind::kNone), "r0 r2", "and so does a call without one");
+    same<std::string>(taken(second, reads(0b101), Kind::kWide), "r0 r1 r2", "a result of two words lies in both");
+    same<std::string>(taken(second, reads(0b111), Kind::kInteger), "r0 r1 r2", "what the callee reads is an argument");
+    same<std::string>(taken(second, opens(reads(0b101), 0b10), Kind::kInteger), "r0 r1 r2", "and so is what other code can read");
+    same<std::string>(taken(second, {}, Kind::kInteger), "r0 r1 r2", "nobody knows what an unknown callee reads");
+    same<std::string>(taken(first, reads(0b10), Kind::kNone), "x1", "nothing comes back");
+    same<std::string>(taken(first, reads(0b10), Kind::kDouble), "x1", "a number comes back elsewhere");
+    same<std::string>(taken(first, reads(0b10), Kind::kInteger), "x0 x1", "a result can be handed on");
+    same<std::string>(taken(first, reads(0b10), Kind::kUnknown), "x0 x1", "and an unknown call can have one");
+    {
+        Code code("aarch64");
+        code.to(kEarlier);
+        code.put(Varnode::reg(arm64::kVn(1), 8));
+        code.to(kTarget); code.done();
+        same<std::string>(taken(code, reads(1u << 9), Kind::kInteger), "q1", "an integer leaves the number register behind");
+        same<std::string>(taken(code, reads(1u << 9), Kind::kDouble), "q0 q1", "a number does not");
+    }
+    // It is enough that the register holds such a value on one way: a compiler sets an argument on all of them.
+    const auto loop = [](unsigned kept, std::initializer_list<unsigned> written) {
+        Code code("aarch64");
+        const u32 body = code.reserve(), out = code.reserve();
+        code.put({kept}); code.jump(body);
+        code.enter(body); code.put(written); code.to(kTarget); code.branch(code.elsewhere(1), body, out);
+        code.enter(out); code.done();
+        return code;
+    };
+    same<std::string>(taken(loop(2, {0, 3}), reads(0b1001), Kind::kUnknown), "x0 x3", "a value from in front of a loop that the call in it destroys");
+    same<std::string>(taken(loop(2, {0, 1, 3}), reads(0b1101), Kind::kUnknown), "x0 x1 x2 x3", "is an argument when the callee reads it");
+    const auto joined = [](bool both) {
+        Code code("aarch64");
+        const u32 one = code.reserve(), two = code.reserve(), join = code.reserve();
+        code.branch(code.elsewhere(1), one, two);
+        code.enter(one); code.put({0}); code.jump(join);
+        code.enter(two); code.to(kEarlier); if (both) code.put({0}); code.jump(join);
+        code.enter(join); code.put({1}); code.to(kTarget); code.done();
+        return code;
+    };
+    same<std::string>(taken(joined(false), reads(0b10), Kind::kNone), "x1", "the first register, written on the other way only");
+    same<std::string>(taken(joined(false), reads(0b10), Kind::kInteger), "x0 x1", "a result on one way and a value on the other");
+    same<std::string>(taken(joined(true), reads(0b10), Kind::kNone), "x0 x1", "written on both ways");
+    {
+        Code code("aarch64");
+        code.to(kEarlier); code.to(kWord); code.put({1}); code.to(kTarget); code.done();
+        same<std::string>(taken(code, reads(0b10), Kind::kNone), "x0 x1", "what an earlier call left there is gone when the last one returns a word");
+    }
+    {
+        Code code("aarch64");
+        const u32 one = code.reserve(), two = code.reserve(), join = code.reserve();
+        code.branch(code.elsewhere(1), one, two);
+        code.enter(one); code.to(kWord); code.jump(join);
+        code.enter(two); code.to(kEarlier); code.put({0}); code.jump(join);
+        code.enter(join); code.put({1}); code.to(kTarget); code.done();
+        same<std::string>(taken(code, reads(0b10), Kind::kNone), "x0 x1", "and when a value is written behind it");
+    }
+}
+
 /// What x86-32 compilers do with a function that only its own file calls.
 void localConventions() {
     const auto placed = [](const std::string& declaration, Arch arch = Arch::kX86_32) -> std::string {
@@ -1397,6 +1479,26 @@ void results() {
     const auto scratch = [](Code& code) { const Varnode first = code.reg(abi(code.width() == 8 ? "x86_64" : "x86_32").result); code.op(MintOp::kLoad, first, code.constant(0x40000200)); code.store(first, code.constant(1)); };
     same<std::string>(beside("x86_32", scratch), "none", "x86-32 has no argument in it");
     same<std::string>(beside("x86_32", scratch, [](Code& code) { code.reads(ia32(0)); }), "integer", "unless the function reads one there");
+    // The last call returned a number, and nobody needs it any more. In the register of a word it left nothing.
+    const auto behindNumber = [&](const std::string& arch, Kind kind) {
+        Code code(arch);
+        const u32 other = code.reserve(), out = code.reserve();
+        const Varnode word = code.reg(abi(arch).result);
+        code.to(kTarget);
+        const Varnode numbers = arch == "aarch64" ? v0 : Varnode::reg(x86::kXmmN(0), 16);
+        if (arch == "x86_32") code.op(MintOp::kCopy, x86::x87Top(), Varnode::reg(x86::kStN(1), x86::kStSize));
+        else { code.op(MintOp::kZeroExt, numbers, code.load(code.constant(0x40000300), 8)); code.one(2); code.store(code.constant(0x40000308), Varnode::reg(numbers.offset, 8)); }
+        code.branch(code.elsewhere(1), other, out);
+        code.enter(other); code.op(MintOp::kLoad, word, code.constant(0x40000200)); code.store(word, code.constant(1)); code.jump(out);
+        code.enter(out); code.done();
+        return returned(code, {{kTarget, kind}});
+    };
+    for (const std::string arch : {"aarch64", "x86_64"}) {
+        for (const Kind kind : {Kind::kFloat, Kind::kDouble, Kind::kVector}) same<std::string>(behindNumber(arch, kind), "none", "a number leaves nothing in the register of a word on " + arch);
+        same<std::string>(behindNumber(arch, Kind::kInteger), "integer", "a word does on " + arch);
+        same<std::string>(behindNumber(arch, Kind::kUnknown), "integer", "and a function that nobody knows can on " + arch);
+    }
+    for (const Kind kind : {Kind::kX87Float, Kind::kX87Double, Kind::kX87Extended}) same<std::string>(behindNumber("x86_32", kind), "none", "nor does one on the x87 stack");
     {
         Code code("aarch64");
         const u32 never = code.reserve(), out = code.reserve();
@@ -1958,6 +2060,34 @@ void keptRegisters() {
         same<std::string>(body([&](Code& code) { code.lanes(op, xmm0, 4, xmm0, Varnode::reg(x86::kXmmN(1), 16)); }), "writes xmm0, reads xmm0 xmm1", "one that is mixed with another is");
     }
     same<std::string>(body([&](Code& code) { code.op(MintOp::kXor, rax, rcx, rdx); }), "writes rax, reads rcx rdx", "two others are");
+    // `xor ecx, ecx` names the lower half only, and fills all of the register.
+    const auto halves = [&](MintOp op, const Varnode& left, const Varnode& right) {
+        return body([&](Code& code) {
+            const Varnode low = code.temp(4);
+            code.op(op, low, Varnode::reg(left.offset, 4), Varnode::reg(right.offset, 4));
+            code.op(MintOp::kZeroExt, rcx, low);
+            code.one(2);
+        });
+    };
+    same<std::string>(halves(MintOp::kXor, rcx, rcx), "writes rcx, reads none", "nor is one that is filled by its lower half");
+    same<std::string>(halves(MintOp::kXor, rcx, rdx), "writes rcx, reads rcx rdx", "two halves are read");
+    same<std::string>(halves(MintOp::kXor, rdx, rdx), "writes rcx, reads none", "whichever register gets the zero");
+    same<std::string>(halves(MintOp::kAdd, rcx, rcx), "writes rcx, reads rcx", "and so is one that is added to itself");
+    same<std::string>(body([&](Code& code) {
+        const Varnode one = code.temp(4), other = code.temp(4), low = code.temp(4);
+        code.op(MintOp::kTrunc, code.temp(4), rdx);
+        code.op(MintOp::kTrunc, one, rcx); code.op(MintOp::kTrunc, other, rcx);
+        code.op(MintOp::kXor, low, one, other);
+        code.op(MintOp::kZeroExt, rcx, low);
+        code.one(4);
+    }), "writes rcx, reads rdx", "a half that the instruction in front takes is another matter");
+    for (const bool left : {true, false}) same<std::string>(body([&](Code& code) {
+        const Varnode one = code.temp(4), other = code.temp(4), low = code.temp(4), five = Varnode::constant(5, 4);
+        code.op(MintOp::kTrunc, one, rcx); code.op(MintOp::kTrunc, other, rcx);
+        code.op(MintOp::kXor, low, left ? five : one, left ? other : five);
+        code.op(MintOp::kZeroExt, rcx, low);
+        code.one(4);
+    }), "writes rcx, reads rcx", "taken twice, but only one of the halves is used");
     {
         Code code("windows64");
         code.op(MintOp::kBranch, {}, code.constant(kTarget));
@@ -3312,6 +3442,7 @@ int main() {
     shownSignatures();
     unnamedArguments();
     unknownCallees();
+    leftovers();
     passedOn();
     knownPrototypes();
     ownArguments();

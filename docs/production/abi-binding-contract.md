@@ -109,6 +109,9 @@ Registers are filled in order, so a register below a proven one is an argument a
 there with different instructions; the argument is then the joined value. A register that an earlier call
 overwrote on some path is no argument at the end of the list, and nothing is assumed to be passed behind it.
 
+A compiler does not set an argument that the code of the callee never reads. When a call leaves something in that
+register on one of the ways, and that is no result of it, the text says `op_undefined()` for this argument.
+
 The call is written through a cast with this signature. Its types are storage: words, `float`, `double` and, for a
 callee that uses more than eight bytes of a vector register, `__uint128_t`. When a function only hands a
 floating-point value on, the width comes from the function that gets it. When nobody knows that one, it is a `double`:
@@ -235,7 +238,7 @@ and the first rule that applies decides:
 | Such a value in the floating-point result register | `float`, `double` or all 16 bytes. A copy of a whole register is as wide as what else reads that value, or as the result of the call it comes from. A zero has any width. |
 | A number there from which the function only computes the value in the integer register, as a loop does that counts | The word. |
 | A copy of another register in the integer register, for example `mov x0, x19` | A word. |
-| On some path nothing: the last call there returns nothing, the register holds the number that guards the stack frame, or nobody wrote it | `void`. That nobody wrote it counts where the register cannot hold an argument: always on x86-64, elsewhere in a function that uses no argument register and has no unknown part. |
+| On some path nothing: the last call there returns nothing, or a number in another register, the register holds the number that guards the stack frame, or nobody wrote it | `void`. That nobody wrote it counts where the register cannot hold an argument: always on x86-64, elsewhere in a function that uses no argument register and has no unknown part. |
 | A value the function also stores, or uses as an address or a condition, or a constant or a copy that one of its instructions needs in this register | A word, because `void` would hide a result. It can be scratch data. |
 | The result of the last call, or of the function it jumps to | What that function returns. It is followed through at most 64 functions, and a call that leads back to the function itself says nothing. Imports answer with their declaration or library contract. A function nobody knows returns a word or a number: when the function reads the number, the word is none. |
 | On every path only what the caller had there | `void`. |
@@ -246,10 +249,13 @@ A function of the image that has a convention of its own on 32-bit x86 or ARM re
 whatever the convention of the file says. There the first two rules look at both registers.
 
 What a call of an unknown function leaves in a register is as wide as the bits that somebody reads. Clearing a register
-with itself (`xorps xmm0, xmm0`) or filling it (`pcmpeqd xmm0, xmm0`) reads nothing, and neither does moving the whole
-register for a number in its lower half. A function that is known to get a `float` reads four bytes. A call whose result
-nobody reads has the result type of the header of its callee. `unknown_results` checks this with 1,044 functions for eight
-targets at four levels.
+with itself (`xorps xmm0, xmm0` or `xor edi, edi`) or filling it (`pcmpeqd xmm0, xmm0`) reads nothing, and neither does
+moving the whole register for a number in its lower half. A function that is known to get a `float` reads four bytes. A
+call whose result no instruction reads has the result type of the header of its callee, also when the next call could get
+what lies in the register. `unknown_results` checks this with 1,204 functions for eight targets at four levels.
+
+A function is asked for its result before the arguments of the calls in it are known, and its own text knows them. In 29
+of 41,266 calls in the 14 sample libraries the call therefore still shows another result type than the header.
 
 A library contract knows whether the C declaration returns nothing, a word, eight bytes, a `float` or a `double`.
 `library_contracts` compares that with the headers of the NDK and of the macOS SDK.

@@ -27,14 +27,25 @@ public:
         return mask;
     }
     /// What the instruction reads. A register that it only fills is not read.
-    u64 read(const IrInsn& insn) const {
-        if (fillsRegister(insn.op) && insn.a == insn.b) return 0;
+    u64 read(const IrFunction& function, u32 index) const {
+        const IrInsn& insn = function.insns[index];
+        if ((fillsRegister(insn.op) && insn.a == insn.b) || filled(function, index)) return 0;
         u64 mask = 0;
         for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) mask |= touched(insn.source(slot));
         return mask;
     }
 
 private:
+    /// It takes the lower half of a register for `xor edi, edi`, which takes it twice and fills the register.
+    static bool filled(const IrFunction& function, u32 index) {
+        const auto half = [&](u32 n) { return n < function.insns.size() && function.insns[n].op == MintOp::kTrunc && function.insns[n].address == function.insns[index].address; };
+        if (!half(index)) return false;
+        const u32 first = index != 0 && half(index - 1) ? index - 1 : index;
+        if (!half(first + 1) || first + 2 >= function.insns.size()) return false;
+        const IrInsn &one = function.insns[first], &other = function.insns[first + 1], &fills = function.insns[first + 2];
+        return fillsRegister(fills.op) && one.a == other.a && fills.a == one.dest && fills.b == other.dest;
+    }
+
     std::vector<Varnode> units_;
 };
 
@@ -132,7 +143,7 @@ RegisterEffects registerEffects(const IrFunction& function) {
         for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount; ++n) {
             const IrInsn& insn = function.insns[n];
             out.written |= units.touched(insn.dest);
-            out.read |= units.read(insn);
+            out.read |= units.read(function, n);
             if (insn.op == MintOp::kCall && insn.a.isConstant()) out.callees.push_back(insn.a.offset);
             else if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kIntrinsic) unknown();
             else if (hasSideEffect(insn.op) && !isTerminator(insn.op)) out.acts = true;
@@ -154,7 +165,7 @@ RegisterEffects registerEffects(const IrFunction& function) {
         for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount && left != 0; ++n) {
             const IrInsn& insn = function.insns[n];
             if (note) {
-                out.needed |= units.read(insn) & left;
+                out.needed |= units.read(function, n) & left;
                 if (insn.op == MintOp::kCall && insn.a.isConstant()) out.passed.push_back({insn.a.offset, left});
             }
             const bool open = insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kIntrinsic;
@@ -226,7 +237,7 @@ void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returne
             live.read &= ~lost;
             live.returned &= ~lost;
             if (insn.op == MintOp::kReturn) live.returned |= results;
-            live.read |= units.read(insn);
+            live.read |= units.read(*function, n - 1);
         }
         const bool changed = live.read != entry[at].read || live.returned != entry[at].returned;
         entry[at] = live;

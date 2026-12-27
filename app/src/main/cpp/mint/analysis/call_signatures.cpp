@@ -657,15 +657,17 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         }
         return (moved(*parameters, evidence, layout) >> n & 1) != 0;
     };
+    const auto resultOf = [&](const IrInsn& insn) {
+        const auto known = insn.op == MintOp::kCall && insn.a.isConstant() ? result.returned.find(insn.a.offset) : result.returned.end();
+        return known == result.returned.end() ? ResultKind::kUnknown : known->second;
+    };
     // What the last call in front of an instruction returns. Not known where several ways lead there.
     const auto returnedBefore = [&](u32 blockId, u32 index) {
         for (size_t steps = 0; steps < 64; ++steps) {
             const IrBlock& block = function->blocks[blockId];
             while (index-- > block.firstInsn) {
                 const IrInsn& insn = function->insns[index];
-                if (insn.op != MintOp::kCall && insn.op != MintOp::kCallInd) continue;
-                const auto known = insn.op == MintOp::kCall && insn.a.isConstant() ? result.returned.find(insn.a.offset) : result.returned.end();
-                return known == result.returned.end() ? ResultKind::kUnknown : known->second;
+                if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd) return resultOf(insn);
             }
             if (block.predecessors.size() != 1) break;
             blockId = block.predecessors.front();
@@ -678,6 +680,26 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
         if (!registers.empty() && unit == registers.front()) return integerResult(kind) || kind == ResultKind::kUnknown;
         if (unit == secondResultRegister(function->arch, function->windowsAbi)) return kind == ResultKind::kWide;
         return unit == floatingResultRegister(result.layout) && floatingBytes(kind) != 0;
+    };
+    // On some way to an instruction `unit` holds what a call left there, and that is no result of it.
+    const auto leftOver = [&](const Varnode& unit, u32 blockId, u32 index) {
+        std::vector<std::pair<u32, u32>> pending{{blockId, index}};
+        std::set<u32> seen;
+        for (size_t steps = 0; !pending.empty() && steps < 64; ++steps) {
+            auto [id, at] = pending.back();
+            pending.pop_back();
+            const IrBlock& block = function->blocks[id];
+            bool found = false;
+            while (!found && at-- > block.firstInsn) {
+                const IrInsn& insn = function->insns[at];
+                const bool call = insn.op == MintOp::kCall || insn.op == MintOp::kCallInd;
+                if (call && !holdsResult(unit, resultOf(insn))) return true;
+                found = call || insn.dest.overlaps(unit);
+            }
+            if (!found) for (const u32 before : block.predecessors)
+                if (seen.insert(before).second) pending.push_back({before, function->blocks[before].firstInsn + function->blocks[before].insnCount});
+        }
+        return false;
     };
 
     // One machine call can stand in several copies of its block. It is shown the same in all of them.
@@ -698,8 +720,13 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             const u32 written = proven[insn.address] & (registers ? ~u32{0} : callee.read);
             const bool cut = call.hidden || (layout.packed && !callee.variadic && ((written | callee.read) & ~registersOf(callee.parts.read)) >> layout.integers);
             auto entries = shownRegisters(declared ? written & ~callee.read : written, callee, layout);
-            // What an earlier call left there is not a value of this function.
-            const auto lost = [&](const Entry& entry) { return !entry.pair && (call.site.destroyed >> entry.unit & 1) && !(call.site.written >> entry.unit & 1); };
+            // What an earlier call left there is not a value of this function. When the callee does not read the register,
+            // it is enough that one way leads there like that: a compiler sets an argument on all of them, or on none.
+            const u32 unread = callee.source == CalleeSignature::Source::kCode ? ~(callee.read | callee.open) : 0;
+            u32 left = call.site.destroyed & (~call.site.written | unread);
+            for (u32 n = 0; n < layout.units.size(); ++n)
+                if ((call.site.returned & unread) >> n & 1 && leftOver(layout.units[n], call.block, call.site.instruction)) left |= u32{1} << n;
+            const auto lost = [&](const Entry& entry) { return !entry.pair && (left >> entry.unit & 1); };
             // At the end of the list it is no argument either, whatever the callee seems to read.
             bool dropped = false;
             for (const bool floating : {true, false}) for (bool more = callee.source != CalleeSignature::Source::kContract && !declared; more;) {
@@ -721,8 +748,7 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
             signature.named = prototype.parameters.size();
             prototype.variadic = callee.variadic;
             const bool words = addParameters(entries, callee, layout, declared, &signature, [&](u32 unit) {
-                if ((call.site.destroyed >> unit & 1) && !(call.site.written >> unit & 1)) return;
-                bound |= u32{1} << unit;
+                if (!(left >> unit & 1)) bound |= u32{1} << unit;
             });
             if (words && !declared && callee.stackWords != 0) {
                 const u64 stack = function->arch == Arch::kAArch64 ? arm64::kSp : layout.pairs ? arm32::kSp :

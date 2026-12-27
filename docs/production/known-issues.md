@@ -432,7 +432,7 @@ contract, in [jumps inside a function](abi-binding-contract.md#jumps-inside-a-fu
 
 - **In the libraries.** Of the 14 sample libraries only the OpenMP runtime for AArch64 has such pieces, two of them.
   `KMPAffinity::pick_api` ended at its piece, and `__kmpc_atomic_fixed2_neqv` had 123 of its 163 lines. Both are
-  complete now, and no other text changed.
+  complete now. One other text changed: `__kmp_env_initialize` calls `pick_api` and shows it without a result.
 - **Names from 0.9.** 0.9 ended the function at the jump. The names that it gave to the variables of such a function
   are still found.
 - **Limits.** The names are those of `lld` and, for the Cortex-A53, of GNU `ld`. The latter come from its sources: no
@@ -440,6 +440,20 @@ contract, in [jumps inside a function](abi-binding-contract.md#jumps-inside-a-fu
 
 Regressions: `moved_code` links the same source with and without these pieces, for AArch64 and Thumb, and compares the
 texts, also under the names of GNU `ld` and without symbols. `release09_names` has a project with a moved load.
+
+**BLK-87 and BLK-88 are fixed in the development tree.** Both are about registers that hold nothing for the reader. The
+rules are in the ABI contract, in [calls](abi-binding-contract.md#calls-to-a-function-without-a-declaration) and
+[results](abi-binding-contract.md#result-of-a-function-without-a-declaration).
+
+- **Random functions.** 48 sets with 122,880 functions show no such argument or result any more. 12 of these sets had 72
+  before. BLK-88 was found in the other 36, in 2 of 92,160 functions.
+- **In the libraries.** Of the 14 sample libraries three change: 47 functions, 90 lines less, almost all of them
+  `void` functions that a call showed with a result. Compared with the debug information of 3,361 functions of Lua and
+  googletest, no header got worse.
+- **Limits.** 29 of 41,266 calls still show another result type than the header of their function, 39 before.
+
+Regressions: `call_signatures` has the cases one by one, `unknown_results` compares the calls of a function with its
+header.
 
 ## Reproduced findings
 
@@ -529,6 +543,7 @@ texts, also under the names of GNU `ld` and without symbols. `release09_names` h
 | BLK-85 | P3 · Arguments loaded with something else, ABI-03 | One instruction can load the address of a function and its first argument, `ldp x8, x0, [x19]` on AArch64 or `ldrd r6, r0, [r4]` on ARM. The call then said only that it can have more arguments. On ARM two arguments behind the missing one could look like one of eight bytes in `r2` and `r3`. Found while testing BLK-82. | The call shows the argument. |
 | BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. For one of the Cortex-A8 (erratum 657417) it leads a Thumb jump that lies across the end of a page through a jump of its own. In a file with a symbol table such a piece has a name, `__CortexA53843419_…` or `__CortexA8657417_…`, and Mint took it for a function. The real one ended with a call of it or at `__builtin_trap()`. What is behind was missing, and a loop was shown as one pass. Without symbols the text was right. Found while testing BLK-81: two such pieces are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the piece, as it does without symbols. |
 | BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
+| BLK-88 | P3 · Parameters that are only handed on, ABI-03 | On x86-64 compilers clear a register with `xor edi, edi`. Mint counted that as reading the register, although the result is always zero. When a function hands its first parameter on to a function that leaves `edi` alone, and clears the register behind that call, the parameter was missing: the header said `f(void)`, and the call inside showed `in_rdi`. Found by random functions while testing BLK-87: 2 of 92,160. No function of the 14 sample libraries has this. | Clearing a register with itself reads nothing, whichever part of it the instruction names. |
 
 ## Qualification gaps
 

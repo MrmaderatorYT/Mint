@@ -93,7 +93,7 @@ def check(tool, clang, fixture, name, level, directory):
         sites = re.findall(r"\(\((\w[\w ]*)\(\*\)\([^()]*\)\)(?:__\w+Thunk_)?(\w+)_of\w*\)\(", text)
         for result, kind in sites:
             # Nothing can be said about a result that nobody reads, or that is only handed on.
-            if kind in ("nothing", "numbers", "words", "text", "length") or function.startswith("hands_") or result in (WORDS if kind == "word" else (numbers[kind],)):
+            if kind in ("nothing", "empty", "any", "numbers", "words", "text", "length") or function.startswith("hands_") or result in (WORDS if kind == "word" else (numbers[kind],)):
                 continue
             fail(f"the result of {kind}_of is {result}")
         # Eight bytes in two registers are shown where somebody reads both of them.
@@ -101,9 +101,12 @@ def check(tool, clang, fixture, name, level, directory):
             fail("nobody wants the upper half of the result")
         if function == "finds" and level != "O0" and not re.search(r"(?m)^\s+\w+" + (" = op_fmul64" if name == "riscv64" else "_xmm0 = "), text):
             fail("the number beside the answer has no line")
-        for result, callee in re.findall(r"\(\((\w[\w ]*)\(\*\)\([^()]*\)\)(?:__\w+Thunk_)?(hands_[a-z]+)\w*\)\(", text):
-            if result != headers.get(callee):
+        for result, callee in re.findall(r"\(\((\w[\w ]*)\(\*\)\([^()]*\)\)(?:__\w+Thunk_)?(\w+)\)\(", text):
+            if result != headers.get(callee, result):
                 fail(f"{callee} returns {result}, and its header says {headers.get(callee)}")
+        # On x86 no function takes an argument from the register that holds a result.
+        if function.startswith("leaves_") and not name.startswith("x86") and not re.search(r"(?m)^\s+\w+ = \(\([\w ]+\(\*\)\([^()]*\)\)(?:__\w+Thunk_)?(?:finds|any)_", text):
+            fail("a result that the next call can get has no line")
         if function == "notes" and level != "O0" and name in ("arm", "thumb", "x86") and (LONGER in text or not re.search(r"(?m)^\w+ notes\(float a_\w+\) \{$", text)):
             fail("a function that hands nothing on has one parameter")
         if level != "O0" and re.search(r"= \(\([\w ]+\(\*\)\([^()]*\)\)(?:__\w+Thunk_)?length_of", text):

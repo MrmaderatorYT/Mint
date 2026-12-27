@@ -1022,13 +1022,17 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
         if (id >= function.values.size() || handedExceptions.count(id) != 0) return false;
         const auto& value = function.values[id];
         if (value.def != SsaDef::kInsn || value.defIndex >= function.insns.size()) return false;
-        const auto op = function.insns[value.defIndex].op;
+        const SsaInsn& insn = function.insns[value.defIndex];
+        const auto op = insn.op;
         if (op == MintOp::kCall || op == MintOp::kCallInd) {
+            // Neither an instruction nor an argument reads it, and the callee is known to return nothing there.
+            if (const ResultKind kind = calledResult(function, insn, options); value.storage == returnRegister(function.arch) &&
+                source.values[id].uses == 0 && kind != ResultKind::kUnknown && !integerResult(kind)) return true;
             auto known = resultsOfCalls.find(value.defIndex);
             if (known == resultsOfCalls.end()) {
                 const auto number = floatingCalls.find(value.defIndex);
                 known = resultsOfCalls.emplace(value.defIndex, number != floatingCalls.end() ? std::vector<Varnode>{number->second.storage}
-                                                                                             : callResults(function, function.insns[value.defIndex], options)).first;
+                                                                                             : callResults(function, insn, options)).first;
                 if (wideCalls.count(value.defIndex)) known->second.push_back(secondResult);
             }
             return std::find(known->second.begin(), known->second.end(), value.storage) == known->second.end();

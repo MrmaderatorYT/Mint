@@ -599,7 +599,8 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
     bool nothing = evidence.absent, some = evidence.written || (evidence.second.written && !evidence.second.absent), unknown = evidence.open || hidden, circle = false;
     for (const auto* exits : {&evidence.calls, &evidence.tails}) for (const auto& exit : *exits) {
         const std::optional<ResultKind> kind = ask(exit);
-        nothing |= kind == ResultKind::kNone;
+        // The number that such a callee returns is in a register of its own, so this one holds nothing.
+        nothing |= kind == ResultKind::kNone || (kind && (floatingBytes(*kind) != 0 || x87Bytes(*kind) != 0));
         some |= kind && integerResult(*kind);
         unknown |= kind == ResultKind::kUnknown;
         circle |= !kind;

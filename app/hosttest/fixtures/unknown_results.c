@@ -32,6 +32,16 @@ EXPORTED void chooses_real(double* to, int n) { double value = n > 3 ? real_of(n
 EXPORTED int hands_word(float* to, int n) { int found = word_of(n); to[0] = (float)n; return found; }
 EXPORTED int checks_word(double* to, int n) { int found = word_of(n); to[0] = n / 3.0; if (to[1] > 2.0) nothing_of(n); return found; }
 
+// What a function without a result leaves in the register of the first argument is no value, whoever is called next.
+extern void empty_of(void);
+extern int any_of(void);
+static KEPT void clears(int* to) { to[0] = 0; to[3] = 5; }
+EXPORTED void runs(int* to) { clears(to); empty_of(); }
+// A result can be meant for the next function, though, so it keeps its line.
+EXPORTED KEPT int finds_word(int* to) { to[1] = 6; return to[2]; }
+EXPORTED void leaves_word(int* to) { finds_word(to); empty_of(); }
+EXPORTED void leaves_any(int* to) { to[4] = 8; any_of(); empty_of(); }
+
 // Numbers that are calculated between calls of a function without a result.
 EXPORTED void scales(double* to, int n) {
     for (int k = 0; k < n; ++k) {

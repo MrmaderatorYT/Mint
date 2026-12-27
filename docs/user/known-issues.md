@@ -8,8 +8,8 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31, BLK-42 and BLK-87.
-BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-86
+Open findings on this revision: BLK-07, BLK-31 and BLK-42.
+BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-88
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
@@ -35,7 +35,6 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-87 | A call can show a leftover of the call in front as an argument that the function never reads. The call in front then seems to return something, although the header of its function says `void`. | Trust the header of the function. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -116,6 +115,8 @@ open. Compiled code does not read this half.
 | BLK-84 | 32-bit ARM: some functions that return a `double` or a `long long` showed `uint32_t`, and the upper half was missing without a note. | The result has eight bytes. |
 | BLK-85 | AArch64 and ARM: a call through a pointer did not show its first argument when one instruction had loaded both. | It is shown. |
 | BLK-86 | AArch64 and Thumb files with a symbol table: a function could end with a call of `__CortexA53843419_…` or `__CortexA8657417_…`, pieces that the linker moves because of a fault of the processor. A loop could be missing. | The text goes on through the piece. |
+| BLK-87 | A call could show a leftover of the call in front as an argument that the function never reads. The call in front then seemed to return something, although the header of its function says `void`. | The argument is `op_undefined()`, and the call in front is `void`. |
+| BLK-88 | x86-64: a parameter that a function only hands on could be missing from its header. The call inside showed `in_rdi`. | It is shown. |
 
 ## Gaps, not defects
 
