@@ -1,5 +1,6 @@
 // Methods of a DEX file: how each instruction is read, listed and lifted, and what its operations compute.
 // The code units are written by hand, and the expected numbers follow the rules of Java.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -315,6 +316,9 @@ void flow() {
     Code other = packed;
     other[14] = 0x0200;
     for (const Code& code : {cut, other}) has(text(code, "damaged switch"), "(packed-switch)", "damaged switch");
+    other = sparse;
+    other[10] = 0x0100;
+    has(text(other, "damaged switch"), "(sparse-switch)", "damaged switch");
     Code outside = packed;
     outside[18] = 100;
     has(text(outside, "switch that leaves"), "(packed-switch)", "switch that leaves");
@@ -332,6 +336,14 @@ void flow() {
     // The code can end without a return. Then nobody knows what comes next.
     const IrFunction open = lifted({0x1012, 0x0018, 1, 2}, "open end");
     check(open.blocks.back().successors.empty() && open.machineInsnCount == 1, "code that is cut ends there");
+    // The same in front of data, although a branch leads to the code behind it.
+    const auto exits = [](const IrFunction& of, u32 unit) {
+        for (const IrBlock& block : of.blocks) if (block.start == dexCodeAddress(3, unit) && block.insnCount != 0) return block.successors.size();
+        return size_t{99};
+    };
+    const IrFunction gap = lifted({0x0038, 7, 0x1112, 0x0300, 1, 0, 0, 0x000e}, "data behind code");
+    check(exits(gap, 0) == 2 && exits(gap, 2) == 0, "code does not go on into data");
+    check(exits(lifted({0x0038, 2, 0x000e}, "one place"), 0) == 1, "a test with one place for both ways has one way");
 
     // A handler of exceptions is not reached by a branch. The rest of the method stays.
     const std::string handled = text({0x1071, 5, 0, 0x000a, 0x000f, 0x000d, 0xf012, 0x000f}, "handler");
@@ -353,6 +365,7 @@ void results() {
     has(number, "return 0x5;", "return");
     has(text({0x0018, 1, 2, 3, 4, 0x0010}, "return-wide"), "return 0x4000300020001;", "return-wide");
     has(text({0x0011}, "return-object"), "return in_v0;", "return-object");
+    has(text({0x000f}, "return"), "(uint32_t)in_v0;", "return");  // An `int` is the lower half of its register.
     has(text({0x0014, 0x0001, 0x8000, 0x000f}, "a negative number"), "return 0x80000001;", "a negative number");
     // What a call leaves is the result only where the code says so.
     const std::string last = text({0x0071, 7, 0, 0x000e}, "a call at the end");
@@ -361,10 +374,32 @@ void results() {
     const std::string passed = text({0x0071, 7, 0, 0x010a, 0x0113, 9, 0x0071, 8, 0, 0x000a, 0x000f}, "two calls");
     hasNot(passed, "void LTest___run", "two calls");
     check(passed.find("method_7") < passed.find("method_8"), "calls keep their order");
+    const std::string sum = text({0x0071, 7, 0, 0x010a, 0x0071, 8, 0, 0x000a, 0x0090, 0x0001, 0x000f}, "a sum of two results");
+    has(sum, "(uint32_t)v0_result + (uint32_t)v8_result;", "a sum of two results");
+    hasNot(sum, "in_result", "a sum of two results");
     // The registers of a method are its own: a call and an instruction without a model leave them alone.
     const std::string kept = text({0x5012, 0x0071, 7, 0, 0x011a, 3, 0x1159, 4, 0x000f}, "kept register");
     has(kept, "return 0x5;", "kept register");
     has(kept, "(const-string)", "kept register");
+    // So does what only reads its register: stores, locks, the check of a type and the filling of an array.
+    const auto five = [&](unsigned op, u16 unit) {
+        Code code{0x5012, static_cast<u16>(op)};
+        code.resize(1 + lengthOf(op), unit);
+        code.push_back(0x000f);
+        return text(code, "opcode " + std::to_string(op)).find("return 0x5;") != std::string::npos;
+    };
+    for (unsigned op = 0x1c; op < 0x6e; ++op) {
+        if (op > 0x26 && op < 0x44) continue;
+        const bool reads = (op >= 0x1d && op <= 0x1f) || (op >= 0x24 && op <= 0x26) || (op >= 0x4b && op <= 0x51) || (op >= 0x59 && op <= 0x5f) || op >= 0x67;
+        check(five(op, 1) == reads, "opcode " + std::to_string(op) + (reads ? " leaves its register alone" : " writes its register"));
+    }
+    // The rest of a division of numbers with a point has no operation in the IR.
+    for (const auto& [op, name] : {std::pair<u16, const char*>{0xaa, "(rem-float)"}, {0xaf, "(rem-double)"}, {0xca, "(rem-float/2addr)"}, {0xcf, "(rem-double/2addr)"}}) {
+        Code code{op};
+        if (op < 0xb0) code.push_back(0x0201);
+        code.push_back(0x000f);
+        has(text(code, name), name, name);
+    }
     has(text({0x001a, 3, 0x0011}, "a text"), "op_undefined()", "a text");
     const std::string array = text({0x1024, 3, 1, 0x000c, 0x0011}, "filled-new-array");
     has(array, "op_undefined()", "filled-new-array");
@@ -455,6 +490,7 @@ std::vector<u8> dexFile(const std::vector<std::string>& texts, const std::vector
     }
     std::vector<u32> at;
     for (const Code& units : code) {
+        if (units.empty()) { at.push_back(0); continue; }  // An abstract method.
         file.align();
         at.push_back(file.size());
         file.put(8, 2); file.put(0, 2); file.put(0, 2); file.put(0, 2); file.put(0, 4); file.put(units.size(), 4);
@@ -472,12 +508,14 @@ std::vector<u8> dexFile(const std::vector<std::string>& texts, const std::vector
 }
 
 void listing() {
-    const std::vector<std::string> names{"first", "second", "empty"};
+    const std::vector<std::string> names{"first", "second", "empty", "choice"};
     // Strings 0 and 1 are the class and `V`, then come the names of the methods.
     const std::vector<std::string> texts{"a \"text\"\nin two lines", "Привіт", "\xed\xa0\xbd\xed\xb0\x88\x01"};
-    const Code first{0x001a, 5, 0x0038, 6, 0x1071, 1, 0, 0x0128, 0x000e, 0x0018, 1};
-    const Code second{0x001a, 6, 0x0013, 0x0100, 0x001b, 99, 0, 0x0070, 2, 0, 0x001a, 7, 0x000e};
-    const std::vector<u8> bytes = dexFile(texts, names, {first, second});
+    const Code first{0x001a, 6, 0x0038, 6, 0x1071, 1, 0, 0x0128, 0x000e, 0x0018, 1};
+    const Code second{0x001a, 7, 0x0013, 0x0100, 0x001b, 99, 0, 0x0070, 2, 0, 0x001a, 8, 0x000e};
+    // A switch, and a handler that no branch leads to.
+    const Code choice{0x002b, 6, 0, 0x000e, 0x000d, 0x000e, 0x0100, 1, 5, 0, 3, 0};
+    const std::vector<u8> bytes = dexFile(texts, names, {first, second, {}, choice});
     std::string path = (std::filesystem::temp_directory_path() / "mint-dalvik-XXXXXX").string();
     const int file = mkstemp(path.data());
     check(file >= 0 && write(file, bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size()), "the file is written");
@@ -486,7 +524,7 @@ void listing() {
     const Status opened = session.openPath(path), analyzed = session.analyze();
     unlink(path.c_str());
     check(opened.ok() && analyzed.ok(), "the file is opened: " + opened.message());
-    check(session.dex().methods().size() == 3 && session.dex().methods()[0].code == first, "the code is found");
+    check(session.dex().methods().size() == 4 && session.dex().methods()[0].code == first, "the code is found");
 
     const auto shown = [](const std::vector<Session::ListingRow>& rows) {
         std::string all;
@@ -500,7 +538,7 @@ void listing() {
         return all;
     };
     same(shown(session.programListing(0xd0000000, 100)),
-         "d0000000+4 f0 const-string v0, string@5 ; \"a \\\"text\\\"\\nin two lines\"\n"
+         "d0000000+4 f0 const-string v0, string@6 ; \"a \\\"text\\\"\\nin two lines\"\n"
          "d0000004+4 f2 if-eqz v0, 0xd0000010 -> d0000010\n"
          "d0000008+6 f3 invoke-static {v0}, method@1 ; LTest;->second -> d0100000\n"
          "d000000e+2 f1 goto 0xd0000010 -> d0000010\n"
@@ -508,12 +546,18 @@ void listing() {
          "d0000012+2 f8 .short 0x18\n"
          "d0000014+2 f0 move v0, v0\n", "listing");
     same(shown(session.programListing(0xd0100000, 100)),
-         "d0100000+4 f0 const-string v0, string@6 ; \"Привіт\"\n"
+         "d0100000+4 f0 const-string v0, string@7 ; \"Привіт\"\n"
          "d0100004+4 f0 const/16 v0, #256\n"
          "d0100008+6 f0 const-string/jumbo v0, string@99\n"
          "d010000e+6 f3 invoke-direct {}, method@2 ; LTest;->empty\n"
-         "d0100014+4 f0 const-string v0, string@7 ; \"\\U0001f408\\u0001\"\n"
+         "d0100014+4 f0 const-string v0, string@8 ; \"\\U0001f408\\u0001\"\n"
          "d0100018+2 f6 return-void\n", "listing of the second method");
+    same(shown(session.programListing(0xd0300000, 100)),
+         "d0300000+6 f10 packed-switch v0, 0xd030000c -> d030000c\n"
+         "d0300006+2 f6 return-void\n"
+         "d0300008+2 f0 move-exception v0\n"
+         "d030000a+2 f6 return-void\n"
+         "d030000c+12 f0 packed-switch-data, 6 units\n", "listing of a switch");
     // The app asks for one page after the other.
     std::string pages;
     for (Address at = 0xd0000000; at < 0xd0100000;) {
@@ -525,11 +569,16 @@ void listing() {
     same(pages, shown(session.programListing(0xd0000000, 100)), "pages of the listing");
     // An address inside of an instruction shows that one.
     same(shown(session.programListing(0xd000000a, 1)), "d0000008+6 f3 invoke-static {v0}, method@1 ; LTest;->second -> d0100000\n", "inside of an instruction");
-    check(session.programListing(0xd0200000, 10).empty() && session.programListing(0xd0300000, 10).empty() && session.programListing(0x1000, 10).empty(),
+    check(session.programListing(0xd0200000, 10).empty() && session.programListing(0xd0400000, 10).empty() && session.programListing(0x1000, 10).empty(),
           "a method without code and addresses outside have no rows");
     const DecompileReport report = session.decompileReportFor(0xd0000000);
     has(report.cSource, "LTest___second", "a call in a file");
     has(report.cSource, "(const-string)", "a call in a file");
+    const auto handlers = [](const DecompileReport& of) {
+        return of.status == DecompileStatus::kPartial &&
+            std::any_of(of.diagnostics.begin(), of.diagnostics.end(), [](const auto& note) { return note.reason == "Exception handlers are not shown"; });
+    };
+    check(handlers(session.decompileReportFor(0xd0300000)) && !handlers(session.decompileReportFor(0xd0100000)), "a method with a handler says that it is not shown");
 }
 
 }  // namespace

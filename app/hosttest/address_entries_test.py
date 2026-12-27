@@ -6,7 +6,8 @@ test counts the functions that are found, missed and invented, and knows the few
 stay a candidate, its details have to say what names it, and its code has to be complete. The recovered code runs and does
 what the source says. The labels of the computed gotos are shown, too, and only a list that something limits is called a
 proof (BLK-27). A saved project, a patch that takes the address away and a patch that brings it back have to give the list
-that a new analysis gives. The images are only read.
+that a new analysis gives. For ARM the linker adds an unwind table that names every function, too. It only counts when
+nothing else names one (BLK-46). The images are only read.
 """
 
 import argparse
@@ -25,8 +26,8 @@ EXPORTED = ("use", "perform", "expire", "dispatch", "interpret", "repeat", "note
 CALLED = ("by_call", "by_chain_call", "by_last_call")
 # What names the others: an instruction or a word of the data that the loader corrects. Only a label calls the last ones.
 BY_CODE = ("by_argument", "by_store", "by_return", "by_choice_a", "by_choice_b", "by_field", "by_compare", "by_chain",
-           "by_chain_argument", "by_chain_store", "by_tail", "by_switch")
-BY_DATA = ("by_table_a", "by_table_b", "by_jump_a", "by_jump_b", "by_jump_c")
+           "by_chain_argument", "by_chain_store", "by_tail", "by_switch", "by_count", "by_condition")
+BY_DATA = ("by_table_a", "by_table_b", "by_table_end", "by_table_count", "by_table_condition", "by_jump_a", "by_jump_b", "by_jump_c")
 BY_LABEL = ("by_label_call", "by_label_end", "by_label_switch", "by_label_behind")
 EVIDENCE = {**dict.fromkeys(BY_CODE, ("address", "Named by: 0x")), **dict.fromkeys(BY_DATA, ("relocation", "Named by: 0x"))}
 # The functions with a computed goto and the number of their labels.
@@ -34,7 +35,7 @@ GOTOS = {"interpret": 7, "repeat": 4}
 # Missed functions. Unoptimized 32-bit x86 keeps the base of the image in the frame, where a call could change it, and it
 # rounds the stack pointer. So neither the addresses nor the tables of the computed gotos are known.
 LIMITS = {("x86_32", "O0"): {"by_argument", "by_choice_a", "by_choice_b", "by_compare", "by_chain", "by_chain_call", "by_chain_argument",
-                             "by_chain_store", "by_tail", "by_switch"}}
+                             "by_chain_store", "by_tail", "by_switch", "by_count", "by_condition"}}
 # Without optimization every way to the one jump has its own index.
 UNPROVED = {(target, "O0") for target in NAMED}
 # Where the recovered code runs: the registers it is written for, and the one with the argument.
@@ -93,6 +94,8 @@ def compared(tool, image, truth, expected, directory):
             problems.append(f"{name} has to be a candidate by {origin}: {functions[truth[name]]}")
         if evidence not in details[name]:
             problems.append(f"{name}: the details do not say what names it\n{details[name]}")
+        elif name in BY_CODE and int(re.search(r"Named by: (0x[0-9a-f]+)", details[name])[1], 16) < min(truth.values()):
+            problems.append(f"{name}: the details name a table and not the instruction")
         if "Incomplete flow: no" not in details[name] and not (expected and name == "by_label_switch"):
             problems.append(f"{name}: a part of its code is not known")
     problems += [f"{name} is called: {functions[truth[name]]}" for name in known if name not in missed and functions[truth[name]] != ("call-target", "proven")]
@@ -152,7 +155,7 @@ def saved(tool, image, target, truth, details, directory):
             problems.append(f"{step} shows the computed gotos in another way")
     if "mode=restored" not in run(tool, image, "--project", project, "summary"):
         problems.append("the saved analysis is not used")
-    # Without the instruction that completes the address nothing leads to the function.
+    # Without the instruction that completes the address nothing leads to the function, except the unwind table of ARM.
     site = re.search(r"Named by: (0x[0-9a-f]+)", details["by_store"])[1]
     code = re.match(r"0x[0-9a-f]+\t((?:[0-9a-f]{2} )+)", run(tool, image, "listing", site))[1].split()
     nothing = NOP[target].split()
@@ -163,8 +166,8 @@ def saved(tool, image, target, truth, details, directory):
         return re.split(r"(?m)^recovery: .*\n", run(tool, file, "--project", own, "--allow-edits", "--script", script))[:-1]
 
     without = steps(image, project, f"edit {site} patch {' '.join(nothing)}", "functions", f"export-patched {patched}", "undo", "functions")
-    if truth["by_store"] in listed(without[1]):
-        problems.append(f"by_store is still there without the instruction at {site}")
+    if (truth["by_store"] in listed(without[1])) != (target in ("arm", "thumb")):
+        problems.append(f"by_store is {'missing' if target in ('arm', 'thumb') else 'still there'} without the instruction at {site}")
     if without[1] != run(tool, patched, "functions"):
         problems.append("the patch and the patched file have different lists")
     if without[4] != whole:

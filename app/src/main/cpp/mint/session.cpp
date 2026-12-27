@@ -326,7 +326,7 @@ std::string Session::commentFor(const InsnRecord& record) const {
         const Function* owner = analyzer_.functionContaining(record.address);
         if (owner == nullptr) return {};
         const Address slot = analyzer_.importSlot(image_, owner->entry, record);
-        const Address target = slot != kNoAddress ? slot : owner->leavesFor(record.address);
+        const Address target = slot != kNoAddress ? slot : leavesFor(owner->entry, record.address);
         return target == kNoAddress ? std::string{} : nameAt(target);
     }
     std::string name = nameAt(record.target);
@@ -508,7 +508,7 @@ DecompileReport Session::renderReport(Address address) {
         [this](Address target) { return calleeNameAt(target); },
         [this](Address data) { return stringAt(data); },
         [this](Address base) { return offsetTableText(base); },
-        [this](Address target) { return prototypeAt(target); },
+        [this](Address target) { return declarationAt(target); },
         [this](const std::string& type,DataTypeLayout* layout) {return program_.types().resolve(type,layout);},
         [this](Address entry) {return program_.locals(entry);},
         memoryFunctions,
@@ -537,15 +537,16 @@ DecompileReport Session::renderReport(Address address) {
         }
     }
     std::set<Address> imports;
+    const Address linked = image_.linkedFunction(function->entry);
     if (const auto found = analyzer_.indirectFlowReports().find(function->entry);
         found != analyzer_.indirectFlowReports().end()) {
         for (const auto& site : found->second.sites) {
             if (site.importSlot != kNoAddress) { imports.insert(site.importSlot); continue; }
-            if (site.complete || site.reason.empty()) continue;
+            if (site.complete || site.reason.empty() || (site.pointerExit && linked != kNoAddress)) continue;
             // Without the target of a call the text is still whole. Behind a branch there can be more code.
-            const bool cut = !found->second.converged && !site.call;
+            const bool call = site.call || site.pointerExit, cut = !found->second.converged && !call;
             result.report.note(cut ? DecompileStatus::kBudgetExhausted : DecompileStatus::kPartial,
-                (site.call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
+                (call ? "Indirect call target unproven: " : "Indirect branch target unproven: ") + site.reason,
                 site.address, "discovery", cut ? DecompileAction::kUseListingOrIr : DecompileAction::kInspectCfg);
         }
     }
@@ -567,6 +568,8 @@ DecompileReport Session::renderReport(Address address) {
         }
         size_t at = 0; while ((at = list.find("*/", at)) != std::string::npos) { list.replace(at, 2, "* /"); at += 3; }
         result.cSource = "/* Imports the loader binds: " + list + ". It decides what these calls reach. */\n" + result.cSource;
+    } else if (linked != kNoAddress) {
+        result.cSource = "/* The loader binds this stub to " + insideComment(nameAt(linked)) + ". Another library can replace that function. */\n" + result.cSource;
     }
     if (const auto& decided = function->cfg.decidedJumps(); !decided.empty())
         result.cSource = "/* Jumps whose condition never changes: " + decidedJumpsText(decided, 32) +
@@ -582,9 +585,11 @@ DecompileReport Session::renderReport(Address address) {
         while((at=safe.find("*/",at))!=std::string::npos){safe.replace(at,2,"* /");at+=3;}
         result.cSource="/* DWARF source: "+safe+" */\n"+result.cSource;
     }
-    if(!program_.types().definitions().empty()) {
-        std::string header;const auto status=program_.types().cHeader(&header);
-        if(status.ok())result.cSource=header+'\n'+result.cSource;
+    if(const auto& types=program_.types();!types.empty()) {
+        if(typeHeader_.types!=types.content()) {
+            typeHeader_={types.content(),{}};typeHeader_.valid=types.cHeader(&typeHeader_.text).ok();
+        }
+        if(typeHeader_.valid)result.cSource=typeHeader_.text+'\n'+result.cSource;
         else result.cSource="/* C type export unavailable; consult the Data Type Manager. */\n"+result.cSource;
     }
     notifyPluginEvent(MINT_EVENT_AFTER_DECOMPILE,address,"pseudo-C available");
@@ -613,7 +618,8 @@ void Session::lowerExits(IrFunction* ir) const {
                        TailCallContract contract;
                        return caller.valid() && buildTailCallContract(ir->arch, ir->byteOrder, caller, prototypeAt(target),
                                                                       layouts, &contract).ok();
-                   }, [this](Address target) { return removedArguments(target); });
+                   }, [this](Address target) { return removedArguments(target); },
+                   [&](Address site) { return analyzer_.leavesThroughPointer(ir->entry, site); });
     unbindJumps(ir);
 }
 
@@ -624,7 +630,8 @@ Address Session::importSlotAt(Address function, Address site) const {
 
 Address Session::leavesFor(Address function, Address site) const {
     const Function* body = analyzer_.functionAt(function);
-    return body == nullptr ? kNoAddress : body->leavesFor(site);
+    const Address known = body == nullptr ? kNoAddress : body->leavesFor(site);
+    return known == kNoAddress && analyzer_.leavesThroughPointer(function, site) ? image_.linkedFunction(function) : known;
 }
 
 Arch Session::architectureAt(Address address) const {
@@ -1608,12 +1615,9 @@ std::string Session::stringsText(Address functionAddress) {
 
     out = "/* strings in this image */\n";
     std::string lastSection;
-    for (const MemorySegment& segment : image_.memory().segments()) {
-        // Code segments are skipped rather than filtered afterwards: printable runs
-        // inside instruction bytes are coincidences, and listing them would bury the
-        // real strings in noise.
-        if (segment.executable() || segment.data.empty()) continue;
-
+    // Code is skipped rather than filtered afterwards: printable runs inside instruction
+    // bytes are coincidences, and listing them would bury the real strings in noise.
+    for (const MemorySegment& segment : image_.dataSegments()) {
         forEachText(image_.memory(), segment, [&](Address at, const std::string& literal) {
             ++total;
             if (shown >= kLimit) return;
@@ -1650,7 +1654,7 @@ std::string Session::offsetTableText(Address base) const {
     // only looks like a table.
     constexpr unsigned kMaxEntries = 64;
     const MemoryMap& memory = image_.memory();
-    if (base == 0 || !memory.isMapped(base) || memory.isExecutable(base)) return {};
+    if (base == 0 || !image_.holdsData(base)) return {};
 
     std::string out;
     char line[64];
@@ -1671,9 +1675,8 @@ std::string Session::offsetTableText(Address base) const {
 }
 
 bool Session::canHoldText(Address address) const {
-    const MemoryMap& memory = image_.memory();
-    // Text in an executable segment is almost always a coincidence in code bytes.
-    if (address == 0 || !memory.isMapped(address) || memory.isExecutable(address)) return false;
+    // Text in code is almost always a coincidence.
+    if (address == 0 || !image_.holdsData(address)) return false;
     // Only the loader reads the tables of the file. A number that is also an address in one stays a number.
     const std::vector<ContainerRegion>& tables = image_.metadataRegions();
     return std::none_of(tables.begin(), tables.end(), [&](const ContainerRegion& region) { return address >= region.start && address < region.end; });

@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     unsigned runs = 0, failures = 0;
     std::map<std::string, std::set<u64>> seen;
     std::map<std::string, Open> left;
-    std::set<std::string> reported;
+    std::set<std::string> reported, called;
     std::ifstream table(argv[2]);
     for (std::string line; std::getline(table, line);) {
         std::istringstream fields(line);
@@ -122,6 +122,13 @@ int main(int argc, char** argv) {
             if (item.switchCases.size() == cases) jump = &item;
         }
         if (!jump && body.function->indirectJumps == 0) continue;  // The compiler made a call of it.
+        if (!jump && std::any_of(body.function->instructions.begin(), body.function->instructions.end(),
+                                 [&](Address at) { return session.analyzer().leavesThroughPointer(body.function->entry, at); })) {
+            if (called.insert(name).second) std::cout << "call\t" << name << '\n';
+            if (body.function->incomplete || body.text.find("Unresolved indirect transfer") != std::string::npos || body.text.find(")call)(") == std::string::npos)
+                fail("the call through a table of functions is not in the text");
+            continue;
+        }
         const bool proven = jump && !body.function->incomplete;
         // Nothing may be claimed about a table without a proof.
         if (!proven) left.insert({name, {!body.function->incomplete || body.text.find("proven table indices") != std::string::npos, jump != nullptr, labels, 0}});

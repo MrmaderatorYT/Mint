@@ -7,6 +7,30 @@
 
 namespace mint {
 
+struct SsaFunction;
+
+/// A list of blocks for every block. All of them share one array.
+class BlockLists {
+public:
+    struct List {
+        const u32 *from = nullptr, *to = nullptr;
+        const u32* begin() const { return from; }
+        const u32* end() const { return to; }
+        size_t size() const { return static_cast<size_t>(to - from); }
+        bool empty() const { return from == to; }
+        u32 operator[](size_t n) const { return from[n]; }
+    };
+    BlockLists() = default;
+    /// Puts `items[n]` into the list of `owners[n]`, one after the other.
+    BlockLists(size_t count, const std::vector<u32>& owners, const std::vector<u32>& items);
+    List operator[](size_t block) const { return {items_.data() + start_[block], items_.data() + start_[block + 1]}; }
+    size_t size() const { return start_.empty() ? 0 : start_.size() - 1; }
+    bool empty() const { return size() == 0; }
+
+private:
+    std::vector<u32> start_, items_;
+};
+
 /// Dominator tree and dominance frontiers for one lifted function.
 ///
 /// Everything downstream needs this: SSA places its phi nodes on the frontier, loop
@@ -29,23 +53,24 @@ struct Dominance {
     std::vector<u32> idom;
     /// Dominator-tree children, so a caller can walk the tree without inverting
     /// idom itself.
-    std::vector<std::vector<u32>> children;
+    BlockLists children;
+    /// Numbers of the blocks in a walk through that tree. The ones that a block dominates, itself
+    /// among them, have those from its `first` up to its `end`.
+    std::vector<u32> first, end;
     /// Dominance frontier per block: the blocks this one dominates a predecessor of
     /// but does not itself dominate.
-    std::vector<std::vector<u32>> frontier;
+    BlockLists frontier;
     /// Predecessors, recomputed from the successor lists rather than read from the
     /// block records. The lifter is not required to fill them in, and a dominator
     /// computation that silently believed an empty predecessor list would report
     /// every block as unreachable.
-    std::vector<std::vector<u32>> predecessors;
+    BlockLists predecessors;
 
     bool reachable(u32 block) const {
         return block < rpoIndex.size() && rpoIndex[block] != kUnreachable;
     }
 
-    /// True when `a` dominates `b`, by walking up from `b`. Fine for the occasional
-    /// query; a caller testing this in a loop over all pairs wants depth numbers
-    /// instead.
+    /// True when `a` dominates `b`.
     bool dominates(u32 a, u32 b) const;
 };
 
@@ -54,5 +79,7 @@ struct Dominance {
 Dominance computeDominance(const std::vector<std::vector<u32>>& successors);
 
 Dominance computeDominance(const IrFunction& function);
+/// With the edges into the landing pads, behind the others of their block.
+Dominance computeDominance(const SsaFunction& function);
 
 }  // namespace mint

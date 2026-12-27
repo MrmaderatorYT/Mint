@@ -20,8 +20,8 @@ u64 stackPointer(Arch arch) {
 
 class Search {
 public:
-    Search(const IrFunction& function, const std::vector<Varnode>& registers)
-        : f_(function), all_((u64{1} << registers.size()) - 1) {
+    Search(const IrFunction& function, const std::vector<Varnode>& registers, std::function<u64(Address)> leaves = {})
+        : f_(function), all_((u64{1} << registers.size()) - 1), leaves_(std::move(leaves)) {
         for (size_t n = 0; n < registers.size(); ++n) {
             const Varnode& unit = registers[n];
             if (table_.size() < unit.offset + unit.size) table_.resize(unit.offset + unit.size);
@@ -48,7 +48,7 @@ public:
             State state = states[block.id];
             for (u32 index = block.firstInsn; index < block.firstInsn + block.insnCount; ++index) {
                 if (isCall(f_.insns[index].op)) {
-                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index]});
+                    calls.push_back({index, 0, 0, static_cast<u32>(state.untouched), static_cast<u32>(state.waited), static_cast<u32>(state.destroyed), static_cast<u32>(state.returned), used_[index], {}});
                     writtenFor(block, index, &calls.back());
                 }
                 state = after(state, index);
@@ -66,6 +66,16 @@ public:
         SecondResult out;
         bool firstPassed = false, passed = false;
         const std::vector<Write> firsts = lastWrites(kFirst, &firstPassed);
+        returned_.resize(f_.insns.size());
+        for (const Write& first : firsts) {
+            returned_[first.index] = 1;
+            // `vmov r2, r1, d16` and `mov r0, r2`: the first half can take another way.
+            const Varnode& from = f_.insns[first.index].a;
+            u32 at = first.index;
+            if (f_.insns[at].op != MintOp::kCopy || !from.isRegister()) continue;
+            while (at > f_.blocks[first.block].firstInsn && !f_.insns[at].dest.overlaps(from)) --at;
+            if (f_.insns[at].dest == from) returned_[at] = 1;
+        }
         const bool argument = std::any_of(firsts.begin(), firsts.end(), [&](const Write& write) { return f_.insns[write.index].op == MintOp::kLoad && ownStackArgument(write.index); });
         for (const Write& write : lastWrites(kSecond, &passed)) {
             const IrInsn& insn = f_.insns[write.index];
@@ -103,7 +113,7 @@ private:
         const IrInsn& insn = f_.insns[index];
         switch (insn.op) {
             case MintOp::kAnd: return insn.b.isConstant() && (insn.b.offset & 0xff) == 0;
-            case MintOp::kXor: return insn.a == insn.b;
+            case MintOp::kXor: case MintOp::kVectorCmpEq: return insn.a == insn.b;
             case MintOp::kVectorInsert: return true;
             case MintOp::kSelect: return f_.arch == Arch::kArm32 || f_.arch == Arch::kThumb;
             case MintOp::kStore: return x86() && index != 0 && f_.insns[index - 1].address == insn.address && f_.insns[index - 1].dest == Varnode::reg(x86::kRsp, insn.a.size);
@@ -177,22 +187,35 @@ private:
         }
     }
 
-    /// The registers that hold their entry value, and those that hold what a call left, on some path.
+    /// The registers that hold their entry value, those that still do behind other calls, and those that hold what a
+    /// call left, on some path.
     struct State {
-        u64 untouched = 0, destroyed = 0, returned = 0;
+        u64 untouched = 0, waited = 0, destroyed = 0, returned = 0;
         bool add(const State& other) {
             const State old = *this;
-            untouched |= other.untouched; destroyed |= other.destroyed; returned |= other.returned;
-            return untouched != old.untouched || destroyed != old.destroyed || returned != old.returned;
+            untouched |= other.untouched; waited |= other.waited; destroyed |= other.destroyed; returned |= other.returned;
+            return untouched != old.untouched || waited != old.waited || destroyed != old.destroyed || returned != old.returned;
         }
     };
-    State after(State state, u32 index) const {
+    State after(State state, u32 index) {
+        const IrInsn& insn = f_.insns[index];
         // Nobody knows what an instruction without a model writes.
-        if (ends_[index] && !isCall(f_.insns[index].op)) return {};
-        if (ends_[index]) return {0, all_ & ~results_, all_ & results_};
-        return {state.untouched & ~writes_[index], state.destroyed & ~writes_[index], state.returned & ~writes_[index]};
+        if (ends_[index] && !isCall(insn.op)) return {};
+        if (ends_[index]) {
+            const u64 kept = listed(insn.kept), lost = all_ & ~kept;
+            u64 waited = state.untouched | state.waited;
+            if (waited != 0) waited &= kept | (insn.op == MintOp::kCall && insn.a.isConstant() ? leftAlone(insn.a.offset) : 0);
+            return {0, waited, (state.destroyed & kept) | (lost & ~results_), (state.returned & kept) | (lost & results_)};
+        }
+        return {state.untouched & ~writes_[index], state.waited & ~writes_[index], state.destroyed & ~writes_[index], state.returned & ~writes_[index]};
     }
-    std::vector<State> statesBefore() const {
+    u64 leftAlone(Address callee) {
+        if (!leaves_) return 0;
+        const auto [known, added] = left_.try_emplace(callee);
+        if (added) known->second = listed(leaves_(callee));
+        return known->second;
+    }
+    std::vector<State> statesBefore() {
         std::vector<State> in(blocks_.size());
         if (in.empty()) return in;
         in[0].untouched = all_;
@@ -248,11 +271,29 @@ private:
     }
 
     /// The machine instruction only puts values that were there into registers, like `vmov r0, r1, d16` and `ldm sp, {r0, r1}`.
-    bool onlyMoves(const IrBlock& block, u32 index) const {
+    /// The operations of the same machine instruction.
+    std::pair<std::vector<IrInsn>::const_iterator, std::vector<IrInsn>::const_iterator> instruction(const IrBlock& block, u32 index) const {
         u32 first = index, end = index + 1;
         while (first > block.firstInsn && f_.insns[first - 1].address == f_.insns[index].address) --first;
         while (end < block.firstInsn + block.insnCount && f_.insns[end].address == f_.insns[index].address) ++end;
-        return std::all_of(f_.insns.begin() + first, f_.insns.begin() + end, [](const IrInsn& insn) {
+        return {f_.insns.begin() + first, f_.insns.begin() + end};
+    }
+    /// The value comes from memory. An address that the instruction updates does not.
+    bool loaded(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        const Varnode& from = f_.insns[index].a;
+        return f_.insns[index].op == MintOp::kLoad ||
+               (f_.insns[index].op == MintOp::kCopy && std::any_of(first, end, [&](const IrInsn& insn) { return insn.op == MintOp::kLoad && insn.dest == from; }));
+    }
+    /// The instruction loads two listed registers and nothing else.
+    bool loadsPair(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        const auto listed = [&](const IrInsn& insn) { return insn.op == MintOp::kCopy && (units(insn.dest) & all_) != 0; };
+        return std::count_if(first, end, [](const IrInsn& insn) { return insn.op == MintOp::kLoad; }) == 2 && std::count_if(first, end, listed) == 2;
+    }
+    bool onlyMoves(const IrBlock& block, u32 index) const {
+        const auto [first, end] = instruction(block, index);
+        return std::all_of(first, end, [](const IrInsn& insn) {
             return insn.op == MintOp::kCopy || insn.op == MintOp::kTrunc || insn.op == MintOp::kVectorExtract || (insn.op == MintOp::kShrU && insn.b.isConstant()) ||
                    insn.op == MintOp::kLoad || (insn.op == MintOp::kAdd && insn.b.isConstant() && !insn.dest.isRegister());
         });
@@ -271,8 +312,13 @@ private:
             if (near.op == MintOp::kStore || near.op == MintOp::kVectorStore || (near.op == MintOp::kLoad && ownStackArgument(at))) return true;
             // x86 and Thumb have to name a register when only the condition is wanted.
             if (near.dest.size == 1 && f_.arch != Arch::kAArch64 && (writes_[at] & ~unused_[at])) return true;
-            // Two arguments, or the halves of one.
-            const bool both = (writes_[at] & all_) != 0 && ((near.op == MintOp::kLoad && insn.op == MintOp::kLoad) || (near.op == MintOp::kCopy && insn.op == MintOp::kCopy && onlyMoves(block, index)));
+            // `ldrd r0, r1, [sp], #8` also frees the stack. A `pop` can do that with registers that nobody wants.
+            if (near.dest.isRegister() && near.dest.offset == stackPointer(f_.arch) && loadsPair(block, index)) return false;
+            // Nobody loads two values to use one. The halves of a number can only move together: when something else
+            // reads the other one, the instruction may be there for that.
+            const u64 unit = writes_[at] & all_;
+            const bool idle = (unit != 0 && (unit & ~unused_[at]) == 0) || (at < returned_.size() && returned_[at]);
+            const bool both = (loaded(block, index) && loaded(block, at)) || (idle && near.op == MintOp::kCopy && insn.op == MintOp::kCopy && onlyMoves(block, index));
             return near.dest.isRegister() && !status(near.dest) && !near.dest.overlaps(insn.dest) && !both;
         };
         for (u32 at = index; at-- > block.firstInsn && f_.insns[at].address == insn.address;) if (other(at)) return false;
@@ -373,6 +419,12 @@ private:
         }
         return found;
     }
+    /// The listed registers of a mask like IrInsn::kept.
+    u64 listed(u64 kept) const {
+        u64 mask = 0;
+        for (size_t n = 0; kept != 0 && n < std::min<size_t>(destroyed_.size(), 64); ++n) if (kept >> n & 1) mask |= units(destroyed_[n]) & all_;
+        return mask;
+    }
     /// The bit of a listed register in IrInsn::kept.
     u64 keptBit(u64 unit) const {
         for (size_t n = 0; n < std::min<size_t>(destroyed_.size(), 64); ++n) if (units(destroyed_[n]) & unit) return u64{1} << n;
@@ -443,7 +495,11 @@ private:
                     const u64 unit = writes_[at] & open;
                     if (!unit) continue;
                     open &= ~unit;
-                    if (!(unused_[at] & unit) || !(onlyResult(block, at) || exceptionObject(block, at)) || !(same || reachesOnly(b, at, unit, call))) continue;
+                    if (!(unused_[at] & unit) || !(onlyResult(block, at) || exceptionObject(block, at))) continue;
+                    if (!same && !reachesOnly(b, at, unit, call)) {
+                        result->shared.push_back({at, static_cast<u32>(unit)});
+                        continue;
+                    }
                     result->written |= static_cast<u32>(unit);
                     if (copies(at)) result->copied |= static_cast<u32>(unit);
                 }
@@ -464,6 +520,8 @@ private:
     static constexpr u64 kPlain = (u64{1} << kFirstResult) - 1;  // Without the second bits.
     const IrFunction& f_;
     const u64 all_;
+    const std::function<u64(Address)> leaves_;
+    std::map<Address, u64> left_;
     u64 results_ = 0, flags_ = ~u64{0};
     Varnode exception_ = Varnode::invalid();  // The register the unwinder hands the exception over in.
     std::vector<Varnode> destroyed_;
@@ -471,6 +529,7 @@ private:
     u64 result_[32] = {};    // Entry of the list -> its second bit.
     std::vector<u32> used_;  // Per call: the result registers somebody reads.
     std::vector<u64> reads_, passes_, writes_, unused_;
+    std::vector<u8> returned_;  // Per instruction, for second(): the first register of the result comes from it.
     std::vector<bool> ends_;  // A call or an instruction without a model: no value survives.
     std::set<u32> pads_;      // Landing pads.
     std::vector<Block> blocks_;
@@ -482,9 +541,9 @@ private:
 
 }  // namespace
 
-std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers) {
+std::vector<CallRegisters> callRegisters(const IrFunction& function, const std::vector<Varnode>& registers, std::function<u64(Address)> leaves) {
     if (registers.empty() || registers.size() > 32) return {};
-    return Search(function, registers).run();
+    return Search(function, registers, std::move(leaves)).run();
 }
 
 SecondResult secondResult(const IrFunction& function) {

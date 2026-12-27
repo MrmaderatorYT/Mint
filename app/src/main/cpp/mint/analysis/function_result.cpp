@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <unordered_set>
 
 #include "mint/analysis/abi_model.h"
 #include "mint/analysis/kept_registers.h"
@@ -21,8 +22,8 @@ bool isCall(MintOp op) { return op == MintOp::kCall || op == MintOp::kCallInd; }
 
 class Evidence {
 public:
-    Evidence(const SsaFunction& function, const Varnode& integer, const Varnode& floating)
-        : f_(function), integer_(integer), floating_(floating),
+    Evidence(const SsaFunction& function, const Varnode& integer, const Varnode& floating, bool local)
+        : f_(function), integer_(integer), floating_(floating), local_(local),
           integerBit_(keptRegisterBit(function.arch, function.windowsAbi, integer)),
           floatingBit_(keptRegisterBit(function.arch, function.windowsAbi, floating)),
           x86_(function.arch == Arch::kX86_64 || function.arch == Arch::kX86_32) {}
@@ -42,22 +43,29 @@ public:
             const u32 last = block.firstInsn + block.insnCount - 1;
             if (runsOn(f_.insns[last].op)) out_.tails.push_back({last, block.end});
         }
-        std::vector<Range> way;
-        out_.separate = floating_.valid();
-        if (out_.separate) {
+        const std::vector<u32> integers = lastWrites(integer_);
+        out_.separate = floating_.valid() && !local_;
+        out_.local = local_;
+        if (floating_.valid()) {
+            std::vector<Range> way;
             const std::vector<u32> writers = lastWrites(floating_, &way);
+            findCounted(writers, integers);
+            for (const Range& range : way) for (u32 n = range.first; n < range.end; ++n)
+                if ((f_.insns[n].op == MintOp::kStore || f_.insns[n].op == MintOp::kVectorStore) && !f_.insns[n].dead) stored_.insert(scalarFrom(f_.insns[n].use[1]));
             std::vector<SsaId> behind;
-            for (u32 index : writers) if (index != kFromCaller && floating(index, way))
+            for (u32 index : writers) if (index != kFromCaller && floating(index))
                 for (SsaId id : f_.insns[f_.values[source(f_.insns[index].dest)].defIndex].use) behind.push_back(id);
-            // A path that leaves the register alone has no result there either.
-            if (std::count(writers.begin(), writers.end(), kFromCaller) && !entryRead(floating_)) out_.floatingCalls.clear();
+            // A path that leaves the register alone has no result there either. Then a copy that the function reads itself is none.
+            if (std::count(writers.begin(), writers.end(), kFromCaller) && !entryRead(floating_)) {
+                out_.floatingCalls.clear();
+                out_.floatingMoved = movedUnread_;
+            }
             out_.floatingCalls.insert(out_.floatingCalls.end(), saved_.begin(), saved_.end());
             // The address such a value was loaded from is no second result.
             read(std::move(behind));
         }
-        const std::vector<u32> writers = lastWrites(integer_, &way);
-        out_.returns = !writers.empty();
-        for (u32 index : writers) integer(index);
+        out_.returns = !integers.empty();
+        for (u32 index : integers) integer(index);
         // Code that is not known can use an argument, too.
         out_.absent = guarded_ || (callers_ && !carriesArgument() && !(out_.open && f_.arch != Arch::kX86_64));
         if (x86_ && !f_.windowsAbi) x87();
@@ -104,33 +112,43 @@ private:
         std::vector<SsaId> roots;
         for (const SsaInsn& insn : f_.insns) {
             if (insn.dead || !live(insn.block)) continue;
-            const bool store = insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore;
-            if (store || insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad)
-                if (u64 at = 0; constantAddress(insn.use[0], &at)) places_.push_back(at);
             if (insn.dest != kNoValue && !hasSideEffect(insn.op)) continue;
             roots.insert(roots.end(), std::begin(insn.use), std::end(insn.use));
             roots.insert(roots.end(), insn.callInputs.begin(), insn.callInputs.end());
-            if (store) constantUsed(insn.use[1]);
-            for (SsaId id : insn.callInputs) constantUsed(id);
         }
         read(std::move(roots));
     }
+    /// `xorps xmm0, xmm0` or `pcmpeqd xmm0, xmm0`: the result is the same, whatever the register held.
+    bool fills(const SsaInsn& insn) const { return fillsRegister(insn.op) && source(insn.use[0]) == source(insn.use[1]); }
     /// The function reads these values, and what they are computed from.
-    void read(std::vector<SsaId> pending) {
+    void read(std::vector<SsaId> pending) { follow(std::move(pending), &read_); }
+    /// Marks values, and what they are computed from.
+    void follow(std::vector<SsaId> pending, std::vector<u8>* seen) const {
         while (!pending.empty()) {
             const SsaId id = pending.back();
             pending.pop_back();
-            if (id >= read_.size() || read_[id]) continue;
-            read_[id] = 1;
+            if (id >= seen->size() || (*seen)[id]) continue;
+            (*seen)[id] = 1;
             const SsaValue& value = f_.values[id];
             if (value.def == SsaDef::kPhi && value.defIndex < f_.phis.size())
-                for (SsaId argument : f_.phis[value.defIndex].args) {
-                    pending.push_back(argument);
-                    if (value.storage == integer_ || value.storage == floating_) constantUsed(argument);
-                }
-            if (value.def == SsaDef::kInsn && value.defIndex < f_.insns.size() && f_.insns[value.defIndex].dest == id)
+                pending.insert(pending.end(), f_.phis[value.defIndex].args.begin(), f_.phis[value.defIndex].args.end());
+            if (value.def == SsaDef::kInsn && value.defIndex < f_.insns.size() && f_.insns[value.defIndex].dest == id && !fills(f_.insns[value.defIndex]))
                 for (SsaId operand : f_.insns[value.defIndex].use) pending.push_back(operand);
         }
+    }
+
+    /// An integer for the caller can be computed from the last number, as in a loop that counts. The number is no result
+    /// then, unless it is computed from that integer, too.
+    void findCounted(const std::vector<u32>& numbers, const std::vector<u32>& integers) {
+        const auto value = [&](u32 index) { return index == kFromCaller || isCall(f_.insns[index].op) ? kNoValue : f_.insns[index].dest; };
+        std::vector<SsaId> pending;
+        std::vector<u8> behind(f_.values.size());
+        for (u32 index : numbers) pending.push_back(value(index));
+        follow(std::move(pending), &behind);
+        pending.clear();
+        for (u32 index : integers) if (const SsaId id = value(index); id < behind.size() && !behind[source(id)]) pending.push_back(id);
+        counted_.assign(f_.values.size(), 0);
+        follow(std::move(pending), &counted_);
     }
 
     /// A constant, or the sum of two: `lui a0, 16` and the rest in the load.
@@ -151,48 +169,64 @@ private:
         if (f_.values[id].storage.size == 4) *address &= 0xffffffff;
         return true;
     }
-    void constantUsed(SsaId id) {
-        id = source(id);
-        if (id < f_.values.size() && f_.values[id].def == SsaDef::kConstant) used_.push_back(f_.values[id].storage);
-    }
-    /// The function also stores or passes this constant, or joins it with a value it reads. So it can
-    /// have used the register for that. The same holds for the upper half of an address, `lui a0, 16`.
-    bool usedConstant(const Varnode& value) const {
-        const auto near = [&](u64 place) { return place - value.offset + 0x1000 < 0x2000; };
-        return (value.offset != 0 && std::any_of(places_.begin(), places_.end(), near)) || std::any_of(used_.begin(), used_.end(), [&](const Varnode& other) {
-            const u8 size = std::min(value.size, other.size);
-            const u64 mask = size >= 8 ? ~u64{0} : (u64{1} << (size * 8)) - 1;
-            return (value.offset & mask) == (other.offset & mask);
-        });
-    }
-
     bool writes(const SsaInsn& insn, const Varnode& unit) const {
         // A check stands between the result and the return. It has no result itself.
-        if (insn.op == MintOp::kCall && insn.checks && (!unit.valid() || (insn.kept & (unit == integer_ ? integerBit_ : floatingBit_)) != 0)) return false;
+        if (insn.op == MintOp::kCall && insn.checks && (!unit.valid() || leavesAlone(insn, unit))) return false;
         // Every convention lets a call destroy its result registers, and nobody knows what an intrinsic writes.
         if (isCall(insn.op) || insn.op == MintOp::kIntrinsic) return true;
         return insn.dest < f_.values.size() && f_.values[insn.dest].storage == unit;
     }
-    /// The last instructions that wrote `unit` in front of each return, and kFromCaller if there is none on a
-    /// path. `way` gets what runs between them and the returns.
-    std::vector<u32> lastWrites(const Varnode& unit, std::vector<Range>* way) const {
-        std::vector<u32> found;
-        way->clear();
-        std::vector<u8> seen(f_.blocks.size());
-        std::vector<std::pair<u32, u32>> pending;  // Block, and the instruction to look in front of.
+    bool leavesAlone(const SsaInsn& insn, const Varnode& unit) const { return (insn.kept & (unit == integer_ ? integerBit_ : floatingBit_)) != 0; }
+    using Point = std::pair<u32, u32>;  // A block, and an instruction in it or its end.
+    std::vector<Point> returns() const {
+        std::vector<Point> found;
         for (u32 at = 0; at < f_.blocks.size(); ++at) {
             if (!live(at)) continue;
             const SsaBlock& block = f_.blocks[at];
             for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount && n < f_.insns.size(); ++n)
-                if (f_.insns[n].op == MintOp::kReturn && !f_.insns[n].dead) pending.push_back({at, n});
+                if (f_.insns[n].op == MintOp::kReturn && !f_.insns[n].dead) found.push_back({at, n});
         }
+        return found;
+    }
+    /// The last instructions that wrote `unit` in front of each return, and kFromCaller if there is none on a
+    /// path. `way` gets what runs between them and the returns.
+    std::vector<u32> lastWrites(const Varnode& unit, std::vector<Range>* way = nullptr) const {
+        std::vector<u32> found = writesBefore(returns(), unit, false, way);
+        // A result can wait in its register while a function runs that leaves that alone. The call wrote nothing then.
+        std::vector<Point> calls;
+        for (u32 index : found) if (index != kFromCaller && passesBy(f_.insns[index], unit)) calls.push_back({f_.insns[index].block, index});
+        if (calls.empty()) return found;
+        const std::vector<u32> waiting = writesBefore(calls, unit, true);
+        if (!std::all_of(waiting.begin(), waiting.end(), [&](u32 index) { return index != kFromCaller && forCaller(f_.insns[index], index, unit); })) return found;
+        for (const Point& call : calls) found.erase(std::find(found.begin(), found.end(), call.second));
+        found.insert(found.end(), waiting.begin(), waiting.end());
+        std::sort(found.begin(), found.end());
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        return found;
+    }
+    bool passesBy(const SsaInsn& insn, const Varnode& unit) const { return insn.op == MintOp::kCall && unit.valid() && leavesAlone(insn, unit); }
+    /// What the instruction leaves in the register of a result was not put there for a function that is called behind it.
+    bool forCaller(const SsaInsn& insn, u32 index, const Varnode& unit) const {
+        if (isCall(insn.op) || insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) return false;
+        const SsaValue& value = f_.values[source(insn.dest)];
+        const bool wide = f_.arch == Arch::kX86_64;
+        // `al` counts the vector registers with arguments, also for a function that takes none. Nothing else is passed in `rax`.
+        if (value.def == SsaDef::kConstant) return !insn.read && !(wide && value.storage.offset <= 8);
+        if (wide && unit == integer_) return true;
+        const bool here = value.def == SsaDef::kInsn && f_.insns[value.defIndex].address == insn.address;
+        return here ? !readElsewhere(index) : !insn.read;
+    }
+    /// The same for the way to other places. `through`: over the calls that leave the register alone.
+    std::vector<u32> writesBefore(std::vector<Point> pending, const Varnode& unit, bool through, std::vector<Range>* way = nullptr) const {
+        std::vector<u32> found;
+        std::vector<u8> seen(f_.blocks.size());
         while (!pending.empty()) {
             const auto [at, end] = pending.back();
             pending.pop_back();
             const SsaBlock& block = f_.blocks[at];
             u32 n = end;
-            while (n > block.firstInsn && !writes(f_.insns[n - 1], unit)) --n;
-            way->push_back({n, end});
+            while (n > block.firstInsn && (!writes(f_.insns[n - 1], unit) || (through && passesBy(f_.insns[n - 1], unit)))) --n;
+            if (way != nullptr) way->push_back({n, end});
             if (n > block.firstInsn) {
                 found.push_back(n - 1);
                 continue;
@@ -209,18 +243,21 @@ private:
         return found;
     }
 
-    /// The machine instruction of `index` defines something the rest of the function reads. An x86 division
-    /// leaves the quotient in `rax` also when only the remainder is wanted.
-    bool readElsewhere(u32 index) const {
+    /// The machine instruction of `index` leaves something in a register that the rest of the function reads. An x86
+    /// division leaves the quotient in `rax` also when only the remainder is wanted.
+    bool readElsewhere(u32 index) const { return readElsewhere(index, read_); }
+    bool readElsewhere(u32 index, const std::vector<u8>& marks) const {
         const Address address = f_.insns[index].address;
         u32 first = index, end = index + 1;
         while (first > 0 && f_.insns[first - 1].address == address && f_.insns[first - 1].block == f_.insns[index].block) --first;
         while (end < f_.insns.size() && f_.insns[end].address == address && f_.insns[end].block == f_.insns[index].block) ++end;
         SsaId stack = kNoValue;
         for (u32 n = first; n < end; ++n) if (isStackPointer(f_.insns[n].dest)) stack = source(f_.insns[n].dest);
+        // What is no register, or is read by nobody, can still be the same value as an address in another instruction.
+        const auto marked = [&](SsaId id) { return id < marks.size() && marks[id] != 0; };
         for (u32 n = first; n < end; ++n) {
             const SsaId id = f_.insns[n].dest;
-            if (id < f_.values.size() && source(id) != stack && (read(id) || read(source(id)))) return true;
+            if (f_.insns[n].read && f_.values[id].storage.isRegister() && source(id) != stack && (marked(id) || marked(source(id)))) return true;
         }
         return false;
     }
@@ -228,17 +265,31 @@ private:
         return x86_ && id < f_.values.size() && f_.values[id].storage.isRegister() && f_.values[id].storage.offset == x86::kRsp;
     }
 
+    /// The function reads a number that the call left in a register of its own.
+    bool leavesNumber(const SsaInsn& call) {
+        if (wanted_.empty()) wanted_ = readBits(f_, {});
+        return std::any_of(call.clobbers.begin(), call.clobbers.end(), [&](SsaId id) {
+            const Varnode& storage = f_.values[id].storage;
+            return (storage == floating_ || (x86_ && storage == x86::x87Top())) && wanted_[id] != 0;
+        });
+    }
+
     void integer(u32 index) {
         if (index == kFromCaller) { callers_ = true; return; }
         const SsaInsn& insn = f_.insns[index];
-        if (isCall(insn.op)) { out_.calls.push_back(exit(index)); return; }
+        if (isCall(insn.op)) {
+            out_.calls.push_back(exit(index));
+            out_.calls.back().number = leavesNumber(insn);
+            return;
+        }
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) { out_.written = true; return; }
         const SsaId id = source(insn.dest);
         const SsaValue& value = f_.values[id];
         if (value.def == SsaDef::kConstant) {
-            (usedConstant(value.storage) ? out_.written : out_.computed) = true;
+            // An instruction that needs the number in a register finds it there, too.
+            (insn.read ? out_.written : out_.computed) = true;
         } else if (value.def != SsaDef::kInsn || f_.insns[value.defIndex].address != insn.address) {
-            out_.moved = true;
+            (insn.read ? out_.written : out_.moved) = true;
         } else if (restoresCaller(index, id)) {
             callers_ = true;
         } else if (guardsFrame(id)) {
@@ -323,38 +374,39 @@ private:
         });
     }
 
-    /// `id` is a scalar out of the register that the call at `index` left.
-    bool comesFrom(SsaId id, u32 index) const {
+    /// The instruction that left the register of a floating-point result `id` is a scalar out of.
+    u32 scalarFrom(SsaId id) const {
         for (unsigned step = 0; step < 8; ++step) {
             id = source(id);
-            if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return false;
-            const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
-            if (f_.values[id].defIndex == index) return f_.values[id].storage == floating_;
-            if (insn.op != MintOp::kTrunc && insn.op != MintOp::kVectorExtract) return false;
-            id = insn.use[0];
+            if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return kFromCaller;
+            const u32 index = f_.values[id].defIndex;
+            if (f_.insns[index].op != MintOp::kTrunc && f_.insns[index].op != MintOp::kVectorExtract) return f_.values[id].storage == floating_ ? index : kFromCaller;
+            id = f_.insns[index].use[0];
         }
-        return false;
+        return kFromCaller;
     }
     /// True when the instruction computes such a result.
-    bool floating(u32 index, const std::vector<Range>& way) {
+    bool floating(u32 index) {
         const SsaInsn& insn = f_.insns[index];
         if (isCall(insn.op)) {
             // `p->x = g()` leaves the value in the register too. Nearly always that is all it does.
-            for (const Range& range : way) for (u32 n = range.first; n < range.end; ++n) {
-                const SsaInsn& store = f_.insns[n];
-                if ((store.op == MintOp::kStore || store.op == MintOp::kVectorStore) && !store.dead && comesFrom(store.use[1], index)) return false;
-            }
+            if (stored_.count(index) != 0) return false;
             out_.floatingCalls.push_back(exit(index));
             return false;
         }
         if (insn.op == MintOp::kIntrinsic || insn.op == MintOp::kUndefined) return false;
         const SsaValue& value = f_.values[source(insn.dest)];
         const bool here = value.def == SsaDef::kInsn && f_.insns[value.defIndex].address == insn.address;
-        if (value.def == SsaDef::kConstant ? usedConstant(value.storage) : here && readElsewhere(index)) return false;
+        if (value.def == SsaDef::kConstant ? insn.read : here && readElsewhere(index)) return false;
+        if (here && readElsewhere(index, counted_)) {
+            out_.floatingCounted = true;
+            return false;
+        }
         std::vector<SsaId> seen;
         const u8 bytes = scalar(insn.dest, &seen);
         u8& found = here || value.def == SsaDef::kConstant ? out_.floating : out_.floatingMoved;
         found = std::max(found, bytes != 0 ? bytes : f_.values[insn.dest].storage.size);
+        if (!insn.read) movedUnread_ = std::max(movedUnread_, found);
         return value.def == SsaDef::kInsn;
     }
     /// The part of a whole register that other instructions read.
@@ -372,7 +424,11 @@ private:
         seen->push_back(id);
         const SsaValue& value = f_.values[id];
         if (value.def == SsaDef::kEntry) return readPart(id);
-        if (value.def == SsaDef::kConstant) return value.storage.offset == 0 ? kAnyWidth : value.storage.offset >> 32 ? 8 : 4;
+        if (value.def == SsaDef::kConstant) {
+            const u64 bits = value.storage.offset, high = bits >> 32;
+            const bool boxed = (f_.arch == Arch::kRiscV64 || f_.arch == Arch::kRiscV32) && high == 0xffffffff;
+            return bits == 0 ? kAnyWidth : high != 0 && !boxed ? 8 : 4;
+        }
         if (value.def == SsaDef::kPhi) {
             u8 width = kAnyWidth;
             for (SsaId argument : f_.phis[value.defIndex].args) {
@@ -397,6 +453,8 @@ private:
             operand = source(operand);
             return operand < f_.values.size() && f_.values[operand].def == SsaDef::kConstant && f_.values[operand].storage.offset == expected;
         };
+        // A zero can be written wider than the number is.
+        if ((insn.op == MintOp::kXor && fills(insn)) || (insn.op == MintOp::kZeroExt && constant(insn.use[0], 0))) return kAnyWidth;
         if (insn.op == MintOp::kZeroExt) return part(insn.use[0]);
         if (insn.op == MintOp::kVectorInsert) {
             // Two words can be the halves of one double, as `vmov d0, r0, r1` writes them.
@@ -418,15 +476,20 @@ private:
             if (live(f_.insns[returned.instruction].block)) pending.push_back(returned.value);
         }
         // Where nothing names the register, the last call can have left a number in it.
-        std::vector<Range> way;
-        if (!named) for (u32 index : lastWrites({}, &way)) if (index != kFromCaller) out_.x87Calls.push_back(exit(index));
+        if (!named) for (u32 index : lastWrites({})) {
+            if (index != kFromCaller) out_.x87Calls.push_back(exit(index));
+            else out_.x87Absent = true;
+        }
         while (!pending.empty()) {
             const SsaId id = source(pending.back());
             pending.pop_back();
             if (id >= f_.values.size() || std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
             seen.push_back(id);
             const SsaValue& value = f_.values[id];
-            if (value.def == SsaDef::kEntry) continue;
+            if (value.def == SsaDef::kEntry) {
+                out_.x87Absent = true;
+                continue;
+            }
             if (value.def == SsaDef::kPhi) {
                 pending.insert(pending.end(), f_.phis[value.defIndex].args.begin(), f_.phis[value.defIndex].args.end());
                 continue;
@@ -434,9 +497,11 @@ private:
             // A lower register of the stack that nobody filled moved up here.
             const bool below = value.storage.isRegister() && value.storage.offset != x86::kSt0;
             const SsaInsn* insn = value.def == SsaDef::kInsn ? &f_.insns[value.defIndex] : nullptr;
-            if (insn != nullptr && insn->dest != id) {
-                if (!below) out_.x87Calls.push_back(exit(value.defIndex));
-            } else if (!below || insn->op != MintOp::kUndefined) {
+            if (below && insn != nullptr && (insn->dest != id || insn->op == MintOp::kUndefined)) {
+                out_.x87Absent = true;
+            } else if (insn != nullptr && insn->dest != id) {
+                out_.x87Calls.push_back(exit(value.defIndex));
+            } else {
                 std::vector<SsaId> visited;
                 out_.x87 = std::max(out_.x87, x87Width(id, &visited));
             }
@@ -493,15 +558,18 @@ private:
 
     const SsaFunction& f_;
     const Varnode integer_, floating_;
+    const bool local_;                    // See ResultEvidence.
     const u64 integerBit_, floatingBit_;  // In the masks of kept registers.
     const bool x86_;
     ResultEvidence out_;
     bool callers_ = false;            // A path leaves what the caller had in the integer register.
     bool guarded_ = false;            // A path leaves the guard of the stack frame there.
     std::vector<u8> live_, read_;     // By block and by value.
+    std::vector<u8> counted_;         // What an integer for the caller is computed from.
+    std::vector<unsigned __int128> wanted_;  // The same as `read_`, by the bits of each value.
     std::vector<ResultEvidence::Exit> saved_;  // Calls that a moved floating-point value comes from.
-    std::vector<Varnode> used_;       // Constants the function itself can have read from a register.
-    std::vector<u64> places_;         // Constant addresses it loads from or stores to.
+    std::unordered_set<u32> stored_;           // Calls whose floating-point result is stored behind them.
+    u8 movedUnread_ = 0;              // `floatingMoved`, of values that the function itself does not read.
     std::vector<MemoryAddress> addresses_;
 };
 
@@ -533,14 +601,16 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
     for (const auto* exits : {&evidence.x87Calls, &evidence.tails}) for (const auto& exit : *exits) {
         const ResultKind kind = callee(exit.target).value_or(ResultKind::kNone);
         x87 = std::max(x87, x87Bytes(kind));
-        hidden |= kind == ResultKind::kUnknown && !evidence.separate && exits == &evidence.x87Calls;
+        hidden |= kind == ResultKind::kUnknown && !evidence.separate && !evidence.x87Absent && exits == &evidence.x87Calls;
     }
     if (x87 != 0) return x87 == 4 ? ResultKind::kX87Float : x87 == x86::kStSize ? ResultKind::kX87Extended : ResultKind::kX87Double;
     if (evidence.computed) return integerKind(evidence, callee);
     // Without such a register the value of a callee is in an integer one.
     const auto ask = [&](const ResultEvidence::Exit& exit) {
         const std::optional<ResultKind> kind = callee(exit.target);
-        return kind && floatingBytes(*kind) != 0 && !evidence.separate ? ResultKind::kUnknown : kind;
+        // A function that nobody knows returns a number or a word, not both.
+        if (kind == ResultKind::kUnknown && exit.number) return std::optional(ResultKind::kNone);
+        return kind && floatingBytes(*kind) != 0 && !evidence.separate && !evidence.local ? std::optional(ResultKind::kUnknown) : kind;
     };
     u8 floating = evidence.floatingMoved;
     bool left = false;
@@ -559,7 +629,8 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
     bool nothing = evidence.absent, some = evidence.written || (evidence.second.written && !evidence.second.absent), unknown = evidence.open || hidden, circle = false;
     for (const auto* exits : {&evidence.calls, &evidence.tails}) for (const auto& exit : *exits) {
         const std::optional<ResultKind> kind = ask(exit);
-        nothing |= kind == ResultKind::kNone;
+        // The number that such a callee returns is in a register of its own, so this one holds nothing.
+        nothing |= kind == ResultKind::kNone || (kind && (floatingBytes(*kind) != 0 || x87Bytes(*kind) != 0));
         some |= kind && integerResult(*kind);
         unknown |= kind == ResultKind::kUnknown;
         circle |= !kind;
@@ -573,7 +644,7 @@ std::optional<ResultKind> combined(const ResultEvidence& evidence, const Answer&
 
 }  // namespace
 
-ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating) {
+ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating, bool local) {
     const std::vector<Varnode> registers = abiResultRegisters(function.arch);
     ResultEvidence none;
     none.returns = true;
@@ -582,7 +653,7 @@ ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floati
         none.computed = !function.returnValues.empty();
         return none;
     }
-    return Evidence(function, registers.front(), floating).collect();
+    return Evidence(function, registers.front(), floating, local).collect();
 }
 
 ResultKind resultKind(const ResultEvidence& evidence, const std::function<ResultKind(Address)>& callee) {

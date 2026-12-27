@@ -92,26 +92,31 @@ parameter the body ignores is not found.
 ## Calls to a function without a declaration
 
 Roadmap: ABI-03. Source: `analysis/call_signatures.cpp`, `ir/call_arguments.cpp`, `ssa/path_conditions.cpp`.
-Suites: `call_signatures`, `call_arguments`.
+Suites: `call_signatures`, `call_arguments`, `jump_arguments`, `number_registers`.
 
 A machine call does not name its arguments, and an argument register can hold a leftover. Pseudo-C shows an
 argument only when one of these proves it:
 
 | Proof | Rule |
 | --- | --- |
-| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
+| The callee uses it | Its code needs the register or loads the stack word. A register it only passes on is followed through at most 64 functions, and so are the stack words that it leaves to a function it jumps to. A register it can leave alone where its result lies counts when the caller reads that result. A push alone is only room on the stack; it counts when the word is still there behind a call and is loaded again. |
 | A library contract counts it | The contract says how many arguments there are and which of them are floating-point. |
-| The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. |
-| It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. |
+| The callee takes it off the stack | On 32-bit x86 for Windows a callee such as a WinAPI function removes its arguments itself. Once the number of bytes is proven, see [callees that remove their arguments](#transfers-that-leave-a-function), each word of them is an argument. A function that jumps to such a callee has these arguments, too. |
+| A literal format names it | The last named argument of the call is a text with conversions, see below. |
+| It was written for this call | Nothing but the call can read the value, and compilers do not compute what nobody uses. A copy left by the register allocator counts only if the callee reads it. The second half of a product, an updated address or a flag does not count. An instruction that loads several values counts for each of them. A `pop` does not, because it can load a register only to free the stack; one that loads two argument registers and nothing else does. |
 
 Registers are filled in order, so a register below a proven one is an argument as well. Paths may put the value
 there with different instructions; the argument is then the joined value. A register that an earlier call
 overwrote on some path is no argument at the end of the list, and nothing is assumed to be passed behind it.
 
+A compiler does not set an argument that the code of the callee never reads. When a call leaves something in that
+register on one of the ways, and that is no result of it, the text says `op_undefined()` for this argument.
+
 The call is written through a cast with this signature. Its types are storage: words, `float`, `double` and, for a
 callee that uses more than eight bytes of a vector register, `__uint128_t`. When a function only hands a
-floating-point value on, the width comes from the function that gets it. The order of integer and floating-point
-arguments is not known. The report says where each signature comes from:
+floating-point value on, the width comes from the function that gets it. When nobody knows that one, it is a `double`:
+code for x86-64 saves the whole register of any number around a call. The order of integer and floating-point arguments
+is not known. The report says where each signature comes from:
 
 | Reason | Meaning |
 | --- | --- |
@@ -122,35 +127,88 @@ arguments is not known. The report says where each signature comes from:
 | `Indirect call signature is unknown` | The same for a call through a pointer. |
 | `A call can have more arguments than are shown` | Something else can be an argument too, but it is not proven or has no place in the list. |
 
-A call of a variadic function shows the named arguments and what was written for it. The conversions of a literal
-format say how many unnamed arguments there are; the last reason appears only when some are missing.
+When nobody knows the callee, the last reason also stands at a call that leaves out a value which can be meant for it.
+The next argument register then holds one of these:
+
+- a parameter of the caller that never left its register;
+- the result of the call in front. What the callee in front returns decides this, where that is known;
+- a value that something else reads as well.
+
+A register that an earlier call overwrote, one that came with the function and holds none of its parameters, and the
+one with the address of the callee do not count. Where every argument register is shown, a word on the stack that was
+written for the call counts. On 32-bit x86 that is each of them.
+
+A known function can hand a register on to one that nobody knows. A `float` or `double` that was put there for its call,
+and that no argument shows, has a line of its own in front of the call, and the last reason stands there, too.
+
+It can also leave the arguments on its stack to one that nobody knows. That happens when it ends with a jump. The last
+reason then stands at its calls where the word behind the shown ones was written for the call, or where the caller got that
+word itself and leaves it there. A chain of jumps is followed, at most 32 words are counted, and what a jump through a
+pointer leads to counts as unknown.
+
+A call of a variadic function shows the named arguments and what was written for it. When the last named argument is a
+literal format, its conversions say which others there are, how wide each of them is and which are texts. The call then
+shows exactly these, whatever else a register holds. They have the places that the platform gives to unnamed arguments:
+RISC-V passes them in integer registers, also a `double`, and Apple's AArch64 passes all of them on the stack.
+
+- The ways to the call can have different formats when all of them ask for the same arguments.
+- A text without a conversion is a format only for a library function, such as `printf`, `snprintf` or
+  `__android_log_print`. `sscanf` and its relatives get addresses.
+- Numbered arguments such as `%1$d`, a `long double`, and conversions that not every library reads the same way are not
+  taken apart. Neither is a text of more than 1,000 characters. Then, and when the value of one argument is not known,
+  the call shows what was written for it, and the last reason says that some are missing.
+- A parameter of the caller that goes on behind a format is a parameter in its header, also when it never left its
+  register.
+
+An argument on the stack is the value that the last store in front of the call wrote into its word. Where the ways to
+the call store different values, or where something else can have written there, the call reads the stack:
+`*(uint32_t*)((uintptr_t)v2_3 + 0)`.
 
 On 32-bit x86 the compiler chooses the registers of a function that only its own file calls. Mint knows two such
 conventions, `clang-local32` and `gcc-local32`, and applies them only to functions of the image. A prototype can
 name them too: `@clang-local32 uint32_t(uint32_t a, uint32_t b)`.
 
+On 32-bit ARM Clang gives such a function its numbers in `s0` to `s15`, as the hard-float convention does, also when the
+file has the soft-float one. Mint applies `aapcs32-vfp` to a function of the image whose code reads one of these
+registers before it writes there. One register, `q0` to `q3`, holds up to four numbers. So Mint follows each four bytes
+on their own, through copies, the frame and other functions. Two or four of them are one number when an instruction uses
+them together. A `float` takes the first place that is free, so one that seems to lie behind a free place is a part of a
+wider number.
+
 Only announced, never shown:
 
-- floating-point arguments on hard-float ARM, where one register holds several;
 - a floating-point parameter that comes back in its own register, because its width is unknown;
-- unnamed arguments whose value has another reader, or that lie on the stack.
+- without a literal format, unnamed arguments whose value has another reader or that lie on the stack;
+- at a call of a function nobody knows, every value that was not written for this call alone.
 
 A parameter that is only handed back is missed without a note when the caller itself only returns the result or
 passes it straight on.
 
-`call_arguments` compiles 34 callees and 34 callers for 9 targets at four levels, and looks at each file also without
+`call_arguments` compiles 46 callees and 47 callers for 9 targets at four levels, and looks at each file also without
 its symbols. The shape of each call and of each header is compared with the source. On AArch64 and x86-64 the recovered
 callers also run against the original callees, and then against the recovered ones, so a lost, moved or invented
-argument changes a result, and so does a header that differs from its calls. On 2026-12-23 the signatures were also
+argument changes a result, and so does a header that differs from its calls. Fifteen more callers call functions that nobody
+knows, five of them as their last step. Their texts have to announce every argument that they leave out. On 2026-12-23 the signatures were also
 compared with the debug data of 27 builds of Lua and googletest for six instruction sets. Of 82 651 calls with a fixed
 argument list, 82 299 show exactly the declared arguments, 350 show fewer and 2 show one more. The missing ones are
 parameters that the callee never uses, or belong to callees whose body is not known. The eight ARM and Thumb builds
-were compared again on 2026-12-25: 67 of 32,470 calls show fewer arguments and none shows more.
+were compared again on 2026-12-27: 43 of 32,490 calls show fewer arguments and none shows more. The 43 leave out
+parameters that the callee never uses.
+
+`jump_arguments` compiles 44 functions for ten targets at four levels. Most of them end with a jump to a function of the
+file or of another library, or call one that does. Each header and each call has to show the arguments of the source or say
+that there can be more, and no text may compute a stack address that it does not read. With declarations for the imports
+every header has to be complete, except behind a jump through a pointer and for unnamed arguments.
+
+`number_registers` compiles three sets of 2,560 random functions that hand numbers to each other, for eight targets at
+four levels. Each argument, each result and each value at a call has to have the register, the width and the value that
+the source and the convention say. A call has to have the result type of the header of its callee, and no text may read a
+register that the program does not read.
 
 ## Header of a function without a declaration
 
 Roadmap: ABI-03, DECOMP-01. Source: `analysis/call_signatures.cpp`, `decompile/c_emitter.cpp`. Suites:
-`call_arguments`, `call_signatures`, `local_variables`.
+`call_arguments`, `call_signatures`, `jump_arguments`, `argument_lists`, `local_variables`.
 
 The header names the parameters that the calls of the function show. Both come from the same signature.
 
@@ -158,22 +216,33 @@ The header names the parameters that the calls of the function show. Both come f
   register or the stack word at entry is used instead, and so is the integer type of the stack word. The type of a
   whole register is what its uses say, for example a pointer. Everything else has the type of its storage.
 - When something else can be a parameter too, the text says `This function can have more parameters than are shown.`
-  Hard-float ARM is one such case. Another one is a function that keeps the address of its stack arguments. Code of GCC
-  that aligns the stack pointer, such as every 32-bit `main`, keeps that address only to find the old stack pointer
-  again. That does not count.
+  One such case is a function that keeps the address of its stack arguments. Code of GCC that aligns the stack pointer,
+  such as every 32-bit `main`, keeps that address only to find the old stack pointer again. That does not count.
+  Another case is a function that ends with a jump to one that nobody knows. The pieces of a linkage table that lead to
+  another library are such functions.
+- When only calls can read a value, one of them does, because a compiler does not compute what nobody uses. In
+  `return c ? f(a + b) : g(a + b);` the function reads `a` and `b`, although neither call alone proves it. This does not
+  hold when all these calls are known and none of them takes the register.
+- An atomic instruction reads its address and its values, whether or not anything reads what it returns.
 - A stack argument is an expression of its parameter as long as every access to these bytes is known. Otherwise the
   body writes it to memory first and reads it there.
-- A variadic function has its named parameters and an ellipsis.
+- A variadic function has its named parameters and an ellipsis. Mint recognises it by the registers of the unnamed
+  arguments, which it stores where `va_arg` looks for them: the integer ones right in front of the arguments on the
+  stack, or the last two vector registers side by side. A place that the function reads again itself is mostly a
+  parameter that waits there. On Windows for x64 every function can keep its parameters in the four places that the
+  caller reserves for them. There it also has to keep or hand on an address in them, or leave the first one unused.
 
 Limits. A parameter that the function never uses is known only to its callers, and the header leaves it out, unless the
 function itself takes its arguments off the stack (`ret 12` on 32-bit x86 means three words). The same
 holds for one that the code never touches because it is already where the result goes, as in a function that is a single
-`ret`.
+`ret`. On 32-bit ARM two words in `r2` and `r3` behind an `r1` that nobody reads look like one of eight bytes. AArch64
+code that is compiled without vector registers, as in a kernel, saves only integer registers for unnamed arguments. Such
+a list has no ellipsis, only the remark that there can be more parameters.
 
 ## Result of a function without a declaration
 
 Roadmap: ABI-03. Source: `analysis/function_result.cpp`, `analysis/kept_registers.cpp`. Suites: `function_results`,
-`call_signatures`, `library_contracts`.
+`number_registers`, `unknown_results`, `call_signatures`, `library_contracts`.
 
 A machine return does not say whether there is a result. The header of the pseudo-C, `return` and the `prototypes`
 report use one answer. It comes from the last instruction that wrote a result register on each path to a return,
@@ -182,14 +251,27 @@ and the first rule that applies decides:
 | What the paths leave behind | Shown result |
 | --- | --- |
 | A value the function computes for the integer register and does not use itself | A word. |
-| Such a value in the floating-point result register | `float`, `double` or all 16 bytes. A copy of a whole register is as wide as what else reads that value, or as the result of the call it comes from. |
+| Such a value in the floating-point result register | `float`, `double` or all 16 bytes. A copy of a whole register is as wide as what else reads that value, or as the result of the call it comes from. A zero has any width. |
+| A number there from which the function only computes the value in the integer register, as a loop does that counts | The word. |
 | A copy of another register in the integer register, for example `mov x0, x19` | A word. |
-| On some path nothing: the last call there returns nothing, the register holds the number that guards the stack frame, or nobody wrote it | `void`. That nobody wrote it counts where the register cannot hold an argument: always on x86-64, elsewhere in a function that uses no argument register and has no unknown part. |
-| A value the function also stores, or uses as an address or a condition | A word, because `void` would hide a result. It can be scratch data. |
-| The result of the last call, or of the function it jumps to | What that function returns. It is followed through at most 64 functions, and a call that leads back to the function itself says nothing. Imports answer with their declaration or library contract. |
+| On some path nothing: the last call there returns nothing, or a number in another register, the register holds the number that guards the stack frame, or nobody wrote it | `void`. That nobody wrote it counts where the register cannot hold an argument: always on x86-64, elsewhere in a function that uses no argument register and has no unknown part. |
+| A value the function also stores, or uses as an address or a condition, or a constant or a copy that one of its instructions needs in this register | A word, because `void` would hide a result. It can be scratch data. |
+| The result of the last call, or of the function it jumps to | What that function returns. It is followed through at most 64 functions, and a call that leads back to the function itself says nothing. Imports answer with their declaration or library contract. A function nobody knows returns a word or a number: when the function reads the number, the word is none. |
 | On every path only what the caller had there | `void`. |
 | Nothing, because no path leads back to the caller | `void`. A path that ends with such a call says nothing about the result of the other paths. |
 | Anything else, code that is not known included | A word. |
+
+A function of the image that has a convention of its own on 32-bit x86 or ARM returns a number in `xmm0` or `s0`,
+whatever the convention of the file says. There the first two rules look at both registers.
+
+What a call of an unknown function leaves in a register is as wide as the bits that somebody reads. Clearing a register
+with itself (`xorps xmm0, xmm0` or `xor edi, edi`) or filling it (`pcmpeqd xmm0, xmm0`) reads nothing, and neither does
+moving the whole register for a number in its lower half. A function that is known to get a `float` reads four bytes. A
+call whose result no instruction reads has the result type of the header of its callee, also when the next call could get
+what lies in the register. `unknown_results` checks this with 1,204 functions for eight targets at four levels.
+
+A function is asked for its result before the arguments of the calls in it are known, and its own text knows them. In 25
+of 41,266 calls in the 14 sample libraries the call therefore still shows another result type than the header.
 
 A library contract knows whether the C declaration returns nothing, a word, eight bytes, a `float` or a `double`.
 `library_contracts` compares that with the headers of the NDK and of the macOS SDK.
@@ -200,34 +282,47 @@ one. Two things prove it:
 - On every way back the function writes the second register, nobody but the caller can read what it wrote, and the value
   is not one that the machine leaves there by itself. A copy of the first register, the upper half of a product, an
   argument written for a later call and a register that a call behind the write can read do not count. What the last call
-  leaves in both registers counts when that call returns such a value.
+  leaves in both registers counts when that call returns such a value. An instruction that loads both words or moves both
+  halves of a number counts as well when it also frees the frame (`ldrd r0, r1, [sp], #8`), or when the first half
+  reaches its register by a copy.
 - A caller reads the second register behind the call, and nothing else can have put a value there.
 
 The call is then one value whose halves go into the two registers, and `return` joins them again.
 
 **Registers that a call leaves alone.** A convention lets a call destroy its scratch registers, but code can rely on
-more when it knows the callee: the Windows compilers call the stack check behind the instruction that sets the result,
-and a compiler keeps values in registers that a function of the same file does not touch. For a direct call of a
-function of the image Mint reads which scratch registers its code and the code of everything it calls write. A value
-that is read behind the call survives there when nothing writes its register. A register that can hold both an argument
-and a part of the result, on 32-bit ARM `r0` and `r1`, survives only a pure check: a callee that stores nothing and
-either comes back or ends the program. When the check hands that register on to the code that ends the program, and that
-code needs it, the value was an argument of the check and is no result. A body that runs on behind its last block goes
-on in the function that begins there. One that ends with a call or with an instruction without a model does not, because
-nothing comes back from those. Mint assumes nothing for a call through the linkage table, an import, an indirect call, a
-call with a landing pad, an incomplete callee or one that leads to more than 64 functions.
+more when it knows the callee. The Windows compilers call the stack check behind the instruction that sets the result.
+GCC leaves values in registers that a function of the same file does not write, at `-O2` on its own (`-fipa-ra`); clang
+does it when it is asked to (`-mllvm -enable-ipra`). For a direct call of a function of the image Mint reads which
+scratch registers its code and the code of everything it calls write. A value that is read behind the call survives there
+when nothing writes its register.
+
+- **Where the callee returns something.** Whoever reads that register behind the call reads the result.
+- **A result that waits.** A callee without a result that neither writes nor reads the register lets a value in it wait
+  for the return of the caller. Behind a pure check every value does. That is a callee which stores nothing and either
+  comes back or ends the program. When the check hands the register on to the code that ends the program, and that code
+  needs it, the value was an argument of the check and is no result. Behind any other callee every value in `rax` waits
+  on x86-64, except for a constant up to 8, which counts the vector registers for a list of arguments. Elsewhere the
+  register can hold an argument of the callee as well, so a value that something else reads too is no result.
+- **An argument that waits.** A parameter can stay in its register while other functions run. It is one when the code of
+  a function that is called behind them reads it.
+- **Exceptions.** The unwinder restores none of these registers. A call keeps nothing that its landing pad reads.
+
+A body that runs on behind its last block goes on in the function that begins there. One that ends with a call or with an
+instruction without a model does not, because nothing comes back from those. Mint assumes nothing for a call through the
+linkage table, an import, an indirect call, an incomplete callee or one that leads to more than 64 functions.
 
 `function_results` compiles 53 functions for 12 targets at four levels, and 13 functions with a stack check for the
 three Windows targets. It compares the header and the `prototypes` line with the source. On AArch64, x86-64 and
-Windows x64 the recovered functions also run beside the original ones.
+Windows x64 the recovered functions also run beside the original ones. `function_results_kept`, `call_arguments_kept` and
+`number_registers_kept` compile the same sources in such a way that callers rely on the registers of their callees.
 
 Limits:
 
 - A `void` function shows a value when every way back leaves something in its result register, for example a number it
   stored or used as an address.
 - On AArch64, ARM and RISC-V a function that returns its first argument without touching the register looks like `void`
-  when it uses no argument.
-- A floating-point result that RISC-V code computes shows a word.
+  when it uses no argument. So does `return handler ? handler(v) : v;`, which is the same code as `if (handler) handler(v);`.
+- A function that itself uses the number its last call returned can show it as its result, also when it is `void`.
 - An x87 register always holds 80 bits. On 32-bit x86 such a result shows `double`, or `float` when the function only
   returns a constant that fits. On x86-64 it can only be a `long double`.
 - Helpers of a compiler that take their arguments in x87 registers, such as `_ftol` and `_CIpow`, show no argument.
@@ -235,7 +330,13 @@ Limits:
   an instruction fills which also moves the stack pointer (Thumb `ldrd r0, r1, [sp], #8`), shows a word, unless a caller
   reads it. What a division helper such as `__aeabi_ldivmod` leaves in `r2` and `r3` is `op_undefined()`.
 - A result that is only copied from one whole register into another, and that nothing else reads, shows `double`.
-- A body with unknown parts, for example a jump through a pointer at its end, shows a word instead of `void`.
+- A body with unknown parts shows a word instead of `void`. So does one whose every way back is a call of a function that
+  nobody knows, for example through a pointer.
+- An argument that waited while another function ran is missing in a call of an unknown function, whose signature is
+  unverified in any case. In a call with a list of arguments it is missing with the remark that there can be more.
+- On 32-bit ARM a call leaves the whole of a register from `q0` to `q3` alone or nothing of it. A number that waits
+  there beside one that the callee writes is `op_undefined()`.
+- Files that GCC compiled were not tried. The rules are tested with clang and its option.
 
 ## Effect on output
 
@@ -277,8 +378,9 @@ Roadmap: ABI-05. Suites: `prototype_edit`, `interprocedural_prototypes`, `invali
 
 ## Jumps inside a function
 
-Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` and `decided_branch.cpp`. Suites:
-`switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`, `open_tables`, `conditional_code`.
+Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp`, `address_entries.cpp` and
+`decided_branch.cpp`. Suites: `switch_matrix`, `address_entries`, `computed_transfers`, `decided_branches`, `open_tables`,
+`open_switches`, `conditional_code`.
 
 - **Proven targets.** The list of targets is a proof when every way to the jump gives an address out of a finite set, or
   when something limits the index of its table: a comparison in front of it, a mask, the remainder in `byte % 7`, or a
@@ -298,13 +400,22 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   `__builtin_trap()`, and the function stays incomplete. A label lies between the ends that a symbol or unwind data gives
   the function. Without them it has to lie in front of the next function, and the code has to have made a frame, because
   a function without one can also jump through a table of other functions.
-- **Tables of distances without a limit.** ARM and Thumb code keeps the table of a `switch` right behind its jump, as
-  distances: `tbb [pc, r0]`, `tbh`, `add pc, r1, r0`. When the compiler knows every value of the index, nothing limits it.
-  Mint reads the table up to the first label that it names, the next address that the function names, code that something
-  else leads to, or an entry that leads out of the function. It takes at least two labels and at most 256 entries, and a
-  table of bytes or half words has to end exactly where code starts, because small numbers find a label too easily. An
-  entry for a value that has no case leads to the end of the function or to its constants, and is left out. This is no
-  proof either, so the cases are marked in the same way.
+- **Tables of distances without a limit.** When the compiler knows every value of the index, nothing in front of the jump
+  tests it, as in the `match` of Rust or with `__builtin_unreachable()` as the default in C. Then the cases go on up to
+  the end of the table. This is no proof either, so they are marked in the same way. A table needs at least two labels and
+  has at most 256 entries. An entry that leads out of the function ends it. One that leads to the end of the function or
+  to its constants stands for a value without a case and is left out.
+  - ARM and Thumb code keeps the table right behind its jump: `tbb [pc, r0]`, `tbh`, `add pc, r1, r0`. It ends at the first
+    label that it names, at the next address that the function names, or at code that something else leads to. A table of
+    bytes or half words has to end exactly where code starts, because small numbers find a label too easily.
+  - Everywhere else the table lies in read-only data or behind the function:
+    `lea rcx, [rip + table]; movsxd rax, [rcx + rdi*4]; add rax, rcx; jmp rax`. It ends at the next address that anything
+    names: an instruction of the program, a word that the loader corrects, a symbol, the end of a section or a segment, or
+    a directory of a PE file. A table of bytes or half words has to go on up to that address. Empty bytes that only fill
+    the space in front of it are left out.
+- **Numbers that are addresses.** In a file that the loader can move, a number in the code is an address only when it is
+  counted from the program counter, or on 32-bit x86 from the global offset table, or when it comes from a word that the
+  loader corrects. A number such as `0x808` ends no table there. In a file with a fixed place every number can be one.
 - **Conditions that never change.** Obfuscated code jumps over bytes that are no code, as in `xor ecx, ecx; je 1f`. A
   jump gets one way when the up to eleven instructions right in front of it set everything that its condition needs. A
   jump that was not taken in front of it counts too, so `jz 1f; jnz 1f` always ends up at the label. The other way is not
@@ -313,8 +424,9 @@ Sources: `analysis/indirect_flow.cpp`, `guarded_switch.cpp`, `label_tables.cpp` 
   such as an even `x * (x + 1)` decide nothing, and neither does an earlier jump with two ways. The decision belongs to
   the instruction: if one function jumps in between, the jump has two ways in every function that contains it.
 
-Not solved: tables of distances in read-only data without a limit, because nothing shows where they end (BLK-44). A
-condition that never changes is not looked for inside a Thumb `it` block.
+Not solved: a table without a limit whose address no instruction shows. Microsoft's compiler for x64 counts such a table
+from the start of the image, and a 32-bit x86 file can lack the address of its global offset table. The jump stays
+unresolved then. A condition that never changes is not looked for inside a Thumb `it` block.
 
 ## Instructions under a condition
 
@@ -363,6 +475,26 @@ path that makes it, also when the callee never returns.
   target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then
   makes it a direct jump, and the rules for tail branches apply. A target that is only likely changes nothing.
   Suite: `linker_thunks`.
+- **Calls through a pointer at the end.** A compiler makes a jump of the last call of a function:
+  `jmp [rax + 0x28]` for `return object->method();`. `recoverIndirectFlow` follows the target back on every way. It has to
+  come from where programs keep the address of a function: a register or a stack word that the caller has filled, the
+  result of a call, a word behind a pointer, a variable, or a table with an index. Whatever the function has put into a
+  word of its own frame counts, and so does what a callee can have put there. `CodeAnalyzer::isPointerExit` asks the rest.
+  The stack pointer and the return address have to be as at the entry. Where the file says what a variable or a table
+  holds, that has to be the entry of a function, and a table has to name at least one. No label of this function may have
+  its address in use, unless a jump is known to go there. `lowerTailExits` then writes an indirect call and a return. The
+  target stays unproven, and the call has the remarks of every call through a pointer. A jump with several known targets
+  is a call, too, when all of them are entries of functions. Every other jump stays an unresolved transfer. Suites:
+  `pointer_exits`, `indirect_flow`, `call_arguments`.
+- **Stubs of own functions.** A library that is linked without `-Bsymbolic` calls its own exported functions through its
+  linkage table, so another library can replace them. `ElfImage::linkedFunction` names the function that the loader binds
+  otherwise. The stub shows a call of it with its arguments, and the text says that it can be replaced. The memory model
+  assumes nothing about such a call. Suite: `pointer_exits`.
+- **Pieces that a linker moves.** For a fault of the Cortex-A53 a linker moves a load or a store out of its function, for
+  one of the Cortex-A8 `lld` leads a Thumb jump through another one. The symbol table has a function for each piece:
+  `__CortexA53843419_…`, `__CortexA8657417_…`, with GNU `ld` `e843419@…` and `__erratum_835769_veneer_…`.
+  `ElfSymbol::moved` marks these, and they start no function. So the piece belongs to the function that jumps there. Only
+  one that is called is a function of its own. Suite: `moved_code`.
 - **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`. `addCalleeCleanup` moves the
   stack pointer up behind each call to such a function; behind a protected call that is in the next block, because a
   landing pad starts with the frame of the call. The number of bytes comes from the first of these that knows it:
@@ -408,25 +540,43 @@ Tests: `compiler_idioms` (seven targets, a patched `ret n`, undo, reopen), `call
 
 ## Functions that only their address leads to
 
-Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suite: `address_entries`.
+Source: `analysis/address_entries.cpp`, `analysis/code_analyzer_entries.cpp`. Suites: `address_entries`, `leaving_jumps`,
+`elf32`, `analysis_memory`.
 
 A callback, a handler or an entry of a table has no caller in the image. When no symbol, unwind entry or debug record
-names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in two
-places: values that known code computes and stores, passes, returns or compares (origin `address`), and words that the
-loader corrects (origin `relocation`). An address becomes a function when all of this holds:
+names it either, its address is the only trace. After the ordinary discovery Mint looks for such addresses in three
+places: values that known code computes and stores, passes, returns or compares (origin `address`), words that the
+loader corrects (origin `relocation`), and entries of the ARM unwind table that do not unwind (origin `address`, see
+below). An address becomes a function when all of this holds:
 
 1. In an image that the loader can move, the value follows the image: it comes from the program counter or from a
    corrected word. A plain number counts only in an image with a fixed address. The address behind a call, which many
    machines keep in a register, does not count.
-2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range.
-3. The code there decodes to its end, does not run into the start or the middle of another function and ends with a
-   return, a tail jump, a call that does not return or an endless loop.
+2. It lies in a code section, in bytes that no better-founded function owns, and not inside an unwind range. The first
+   four bytes are not all empty.
+3. The code there decodes to its end, does not run into the start or the middle of another function or into the next
+   section, and ends with a return, a tail jump, a call that does not return or an endless loop.
 4. Nothing in the code contradicts an entry by a call: it uses no register that no caller fills, reads no condition
-   that nobody set and returns only from the frame it made.
+   that nobody set and returns only from the frame it made. A register that got a value on some of the ways to a place
+   does not count there, because a condition that is tested twice can choose the way. Neither does `xor r14d, r14d`, which
+   only names the register to clear it.
 
 What such a function calls is followed in the same way, so the search repeats until nothing is added. A function found
 like this stays a candidate: `functions` marks it, and its details name the instruction or the word that led to it. A
 patch that removes the address removes the function.
+
+Three kinds of files need more than that:
+
+- **ELF.** A corrected word makes a function at once, and that keeps the code of its neighbours apart. When nothing calls
+  the function, the rules above decide whether it stays. They look at its code up to the first calls only: what stands
+  behind a call that does not return can belong to something else. The code may run on into the code that another word
+  names, because that one can be a label. So a word that names constants, a label or the empty place behind the last
+  function rarely makes a function.
+- **PE.** A function without a frame has no unwind entry. When a word of the data names it and another function ends with
+  a jump to it, the other one has its code, too. It is still a function of its own, unless code runs into it, or unless
+  the function that has its code jumps through a table that Mint could not read. Then the word can name a label.
+- **Mach-O.** To Apple's linker the table of a `switch` between two functions looks like a function, so the list of
+  function starts has it. Mint shows no function there when a jump uses the table.
 
 Not found:
 
@@ -435,6 +585,25 @@ Not found:
   with a jump to such bytes, unless they are a piece that the linker put there and that jumps on;
 - on 32-bit x86 without optimization, addresses that are counted from an image base kept on the stack, when a call
   stands between the two.
+
+### The unwind table of 32-bit ARM
+
+Source: `analysis/unwind_roots.cpp`. Suites: `unwind_starts`, `elf32`.
+
+`.ARM.exidx` lists where functions start, in order, also in a file without symbols. Linkers join neighbours that unwind
+alike, so a function can have no entry, and no entry tells where its function ends.
+
+- An entry that says how to unwind starts a function (origin `unwind`), and the function is proven.
+- An entry that does not unwind stands at a function, at data or where the code of a file ends. So it only names an
+  address, and the rules above decide. The last entry is left out then, because every linker ends the table that way.
+- No function goes on behind the next entry, so an address there is no label of its computed `goto`.
+- The table does not tell ARM from Thumb. A symbol, a call or a pointer to the function does. For the other functions the
+  nearest ones on both sides do, because neighbours come from the same file. Where these differ, the first words of the
+  code decide: nearly every ARM instruction has the condition `always` in its four highest bits.
+- A pointer to Thumb code has its lowest bit set. This alone decides for the start of the program, for initializers and
+  for addresses that code names. A word of the data without that bit names ARM code or a label in Thumb code. When the
+  last named function in front of it is Thumb code and the table does not have the address, the first words decide.
+- A table that is not sorted, leads out of the file or has an unknown form is not used at all, and a warning says so.
 
 ## Storage of declared types
 
@@ -451,10 +620,10 @@ Undefined bits hold noise. It covers `-O0` and `-O2` of every convention below.
 | `sysv64` | scalars, INTEGER/SSE eightbytes including arrays, MEMORY class, hidden result | `rdi`...`r9`, `xmm0`-`xmm7`, result in `rax` or `xmm0` |
 | `windows64` | scalars, 1/2/4/8-byte aggregates, by-reference aggregates, shadow space | `rcx`, `rdx`, `r8`, `r9`, `xmm0`-`xmm3`, result in `rax` or `xmm0` |
 | `cdecl32`, `stdcall32` | scalars and aggregates on the stack, hidden result, `float` and `double` in the top x87 register | stack words the callee loads or takes off the stack, result in `eax` or on the x87 stack |
-| `clang-local32`, `gcc-local32` | scalars in `ecx`, `edx` or `eax`, `edx`, `ecx` and in `xmm0`-`xmm2` | the same, for functions of the image |
+| `clang-local32`, `gcc-local32` | scalars in `ecx`, `edx` or `eax`, `edx`, `ecx` and in `xmm0`-`xmm2` | the same, for functions of the image, result in `eax` or `xmm0` |
 | `aapcs32` | scalars, aligned pairs, aggregates split between registers and stack | `r0`-`r3`, result in `r0` |
-| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, result in `r0` or `d0`; arguments in `s0`-`s15` are only announced |
-| `riscv32`, `riscv64`, `f` and `d` variants | scalars, mixed aggregates, NaN boxing, split pairs | `a0`-`a7`, result in `a0` or `fa0` |
+| `aapcs32-vfp` | as above, with `f32`, `f64` and aggregates of up to four of them in `s0`-`s15` | `r0`-`r3`, `s0`-`s15`, result in `r0` or `q0`; also for functions of the image in an `aapcs32` file |
+| `riscv32`, `riscv64`, `f` and `d` variants | scalars, mixed aggregates, NaN boxing, split pairs | `a0`-`a7`, `fa0`-`fa7`, result in `a0` or `fa0` |
 
 An ELF header that declares its float convention (RISC-V flags, ARM EABI5 hard float) selects the
 convention for declarations that name none. Types use natural alignment, so a 32-bit x86 Linux structure

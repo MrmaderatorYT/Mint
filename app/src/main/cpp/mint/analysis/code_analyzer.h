@@ -2,6 +2,7 @@
 
 #include <string>
 #include <atomic>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "mint/base/status.h"
 #include "mint/base/types.h"
 #include "mint/disasm/disassembler.h"
+#include "mint/ir/lifter.h"
 #include "mint/loader/elf_image.h"
 
 namespace mint {
@@ -152,6 +154,8 @@ public:
     Address importSlot(const ElfImage& image, Address functionEntry, const InsnRecord& record) const;
     /// True when the call or jump at `site` ends the running process. See endsOwnProcess().
     bool endsProcess(Address functionEntry, Address site) const;
+    /// True when the jump at `site` calls a function through a pointer and ends the function. See IndirectFlowSite::pointerExit.
+    bool leavesThroughPointer(Address functionEntry, Address site) const;
 
     struct Stats {
         size_t instructions = 0;
@@ -187,7 +191,7 @@ private:
     void collectRoots(const ElfImage& image, const Options& options,
                       std::vector<Root>* roots);
     void seedRoot(Address addr, FunctionOrigin origin, std::string name,
-                  std::vector<Root>* roots);
+                  std::vector<Root>* roots, Arch mode = Arch::kUnknown);
 
     /// Depth-first walk of one function's body. Appends newly found call targets
     /// to `pending`.
@@ -240,6 +244,8 @@ private:
     const AddressRange* extentAround(Address address) const;
     /// True inside such a function but not at its start: a label of it, unless a call or a symbol says otherwise.
     bool insideExtent(Address address) const;
+    /// The mode of the code that a word of the data names.
+    Arch wordArchitecture(const ElfImage& image, Address pointer) const;
     size_t decodeLimit(Address address, size_t requested) const;
     /// A jump cannot change the mode without leaving the function, so its body is decoded in the mode of
     /// its entry, whatever the symbols around say. Without `functionArch` the mode of an earlier look counts.
@@ -259,7 +265,9 @@ private:
     static void describeJump(const IndirectFlowSite& site, ResolvedIndirectJump* jump);
     bool recoverBranchTargets(const ElfImage& image, Address functionEntry,
                               const InsnRecord& record, std::vector<Address>* targets);
-    const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool call) const;
+    /// What is known about the targets of a transfer. With `calls` they are entries of functions, otherwise labels. See
+    /// IndirectFlowSite::calls().
+    const IndirectFlowSite* provenIndirectSite(Address functionEntry, Address site, bool calls) const;
     /// True for a function with a transfer that proveIndirectFlow() has an answer for.
     bool hasComputedFlow(const ElfImage& image, const Function& function) const;
     /// Without `overPaths` only the instructions right before each transfer are looked at.
@@ -267,6 +275,10 @@ private:
     /// The proof over all paths of the function. Null, or what makes it impossible. `weakened` is set
     /// when a jump that the graph has targets for is no longer proved.
     const char* proveOverPaths(const ElfImage& image, const Function& function, IndirectFlowReport* report, bool* weakened) const;
+    /// Makes `lifter_` ready for the proofs in code of this kind. To open a lifter takes longer than most of them.
+    bool openLifter(Arch arch) const { return (lifter_.ready() && lifter_.arch() == arch) || lifter_.open(arch).ok(); }
+    /// Everything that proveOverPaths() reads for a function without computed jumps, apart from the bytes of the image.
+    std::vector<u64> proofInputs(const ElfImage& image, const Function& function) const;
     /// The code that can hold a label of a function. `certain` when a symbol or unwind data says where it
     /// ends. Otherwise it ends at the next function.
     struct Labels { AddressRange code; bool certain = false; Arch arch = Arch::kUnknown; unsigned alignment = 1; };
@@ -274,15 +286,27 @@ private:
     bool isLabel(const Labels& labels, Address address) const;
     /// True when the code at `address` only runs into `constants` of the function or out of its end, or is none.
     bool runsOut(const ElfImage& image, const Labels& labels, Address address, const std::vector<AddressRange>& constants) const;
-    /// The cases of a jump whose table holds distances and lies right behind it, as ARM and Thumb code has them.
+    /// See writtenAddresses(). Made when a table without a limit is found first.
+    const std::vector<Address>& writtenBy(const ElfImage& image) const;
+    /// The cases of a jump whose table holds distances. It lies right behind the jump, as ARM and Thumb code has them, or
+    /// `inData`. There it ends where the code of the program names something else: the next table often belongs to the
+    /// next function, whose code is as near.
     bool readDistances(const ElfImage& image, const Labels& labels, const SsaFunction& ssa, const std::vector<SsaRegisterRead>& registers,
-                       const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, GuardedSwitch* output) const;
+                       const SsaInsn& jump, TargetTables* tables, const std::vector<Address>& named, bool inData, GuardedSwitch* output) const;
     /// Gives the open jumps of the function the labels that their tables name. No proof stands behind that
-    /// list, so the function stays open. The addresses of the jumps that got one.
-    std::vector<Address> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
-                                    const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
-    /// Keeps the entries that do not rest on an address or on the sweep, for labelsOf().
+    /// list, so the function stays open. The addresses of the jumps that got one, and whether their table has distances.
+    std::map<Address, bool> nameLabels(const ElfImage& image, const Labels& labels, const IrFunction& ir, const SsaFunction& ssa,
+                                       const std::vector<SsaRegisterRead>& registers, IndirectFlowReport* report) const;
+    /// Keeps the entries, and those that do not rest on an address or on the sweep for labelsOf().
     void rememberEntries(const std::vector<Function>& functions);
+    /// Decides about IndirectFlowSite::pointerExit. The frame has to be gone, and nothing may speak for a label of this
+    /// function: neither what the pointer holds when the program starts nor a label that no jump is known to lead to. A
+    /// table with an index has to consist of functions.
+    bool isPointerExit(const ElfImage& image, const Function& function, const IrFunction& ir, const SsaFunction& ssa, Address jump,
+                       const IndirectFlowSources& from) const;
+    /// True when a function starts at `address`. An entry that rests on nothing but its address can be a label when it lies
+    /// in the code of the function that `labels` are of.
+    bool isStart(const Labels& labels, Address address) const;
 
     /// The run of an instruction in a finished body: what its block runs right before it.
     std::vector<InsnRecord> runBefore(const Function& function, const InsnRecord& record) const;
@@ -377,7 +401,8 @@ private:
     bool sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const;
     void adoptState(CodeAnalyzer&& state);
 
-    Disassembler disassembler_;
+    mutable Disassembler disassembler_;
+    mutable Lifter lifter_;  ///< See openLifter().
     CodeMap code_;
     std::vector<Function> functions_;
 
@@ -414,11 +439,19 @@ private:
     std::unordered_map<Address, Arch> instructionArchitectures_;
     std::map<Address, IndirectFlowReport> indirectFlowReports_;
     std::map<Address, AddressEvidence> addressEvidence_;
-    /// Targets of relocations that a computed goto of a function takes. They are no entries.
+    /// Targets of relocations that a computed goto of a function takes, and tables that a file lists as functions. They are no
+    /// entries.
     std::set<Address> labels_;
     /// Validated extents of functions from unwind tables and from symbols, in order. See insideExtent().
     std::vector<AddressRange> unwindExtents_, symbolExtents_;
-    std::vector<Address> foundedEntries_;  ///< See rememberEntries(). In order.
+    std::vector<Address> foundedEntries_, everyEntry_;  ///< See rememberEntries(). In order.
+    /// The addresses that the instructions of `code_` name, or null as long as no table needs them. See writtenBy().
+    mutable std::shared_ptr<const std::vector<Address>> written_;
+    const CodeAnalyzer* whole_ = nullptr;  ///< The analysis of the whole program, when this one settles a single function for it.
+    /// What the unwind table of an ARM program names, for finding its functions. An entry that unwinds starts one. The
+    /// others can also stand where the code of a file ends. See ArmUnwindEntry.
+    std::vector<Address> unwindStarts_;
+    std::vector<ArmUnwindEntry> unwindMarks_;
     /// Per-entry LSDA evidence, keyed by function entry. Captured with the unwind
     /// frames in `collectRoots`, so no path re-parses `.eh_frame` for it.
     std::map<Address, ExceptionEvidence> exceptionEvidence_;
@@ -431,6 +464,14 @@ private:
     bool hasState_ = false;
     bool discardedSwitchProposals_ = false;
     bool answersFromRuns_ = true;  ///< See answerFromRun().
+    /// What the rounds of analyze() have found out. They come to the same code again and again, and the bytes of the
+    /// image stay the same meanwhile.
+    struct Rounds {
+        struct Proof { std::vector<u64> inputs; IndirectFlowReport report; };
+        DecodeMemo decoded;
+        std::unordered_map<Address, Proof> proofs;  ///< By the entry of the function.
+    };
+    std::shared_ptr<Rounds> rounds_;
     BranchJudge* branchJudge() { return decidesBranches_ ? &branchJudge_ : nullptr; }
     BranchJudge branchJudge_;
     bool decidesBranches_ = true;

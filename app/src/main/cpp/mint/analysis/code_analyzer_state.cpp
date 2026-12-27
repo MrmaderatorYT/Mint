@@ -1,4 +1,5 @@
 #include "mint/analysis/code_analyzer.h"
+#include "mint/analysis/address_entries.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
 
@@ -124,7 +125,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
     code_ = CodeMap{}; decidedBranches_.clear();
     functions_.clear(); knownEntries_.clear(); analyzed_.clear();
     functionBoundaries_.clear(); sortedFunctionBoundaries_.clear();
-    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear();
+    unwindExtents_.clear(); symbolExtents_.clear(); foundedEntries_.clear(); everyEntry_.clear(); unwindStarts_.clear(); unwindMarks_.clear(); written_.reset();
     functionByEntry_.clear(); functionByInstruction_.clear(); callers_.clear();
     warnings_.clear(); stats_ = Stats{}; hasState_ = false;
     discardedSwitchProposals_ = false;
@@ -211,6 +212,8 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     unwindExtents_ = std::move(state.unwindExtents_);
     symbolExtents_ = std::move(state.symbolExtents_);
     foundedEntries_ = std::move(state.foundedEntries_);
+    everyEntry_ = std::move(state.everyEntry_);
+    written_ = std::move(state.written_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
     noReturn_ = std::move(state.noReturn_);
@@ -304,6 +307,9 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     prepared.rememberEntries(state.functions);
     std::unordered_map<Address, Root> automatic;
     for (const Root& root : roots) automatic.emplace(root.address, root);
+    // The code around these decided about their mode, so it is taken as it was saved.
+    std::unordered_set<Address> unwound;
+    for (Address pointer : prepared.unwindStarts_) unwound.insert(image.canonicalAddress(pointer));
     size_t memberships = 0, relations = 0, resolvedRecords = 0;
     std::vector<u8> owners(state.instructions.size(), 0);
     previous = 0;
@@ -331,7 +337,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (function.origin != root->second.origin || function.name != expected || function.decodeArch != root->second.decodeArch)
                 return invalidState("function provenance/name/mode differs from roots");
         } else if (function.origin != FunctionOrigin::kCallTarget && function.origin != FunctionOrigin::kLinearSweep &&
-                   !prepared.knownByAddressOnly(function)) {
+                   !prepared.knownByAddressOnly(function) && !(function.origin == FunctionOrigin::kUnwind && unwound.count(function.entry) != 0)) {
             return invalidState("function has unsupported provenance");
         }
         const auto modeHint = prepared.branchModeHints_.find(function.entry);
@@ -478,6 +484,10 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             if (!leaves(record)) follow(record.target, true);
             else if (!prepared.excluded(record.target)) callees.insert(record.target);
         };
+        const auto callThroughPointer = [&](Address address) {
+            if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
+                for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
+        };
         std::unordered_set<Address> owned(function.instructions.begin(), function.instructions.end());
         while (!pending.empty()) {
             const Address address = pending.back(); pending.pop_back();
@@ -496,9 +506,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     break;
                 case FlowKind::kCall: case FlowKind::kIndirectCall:
                     if (record.hasKnownTarget() && !prepared.excluded(record.target)) callees.insert(record.target);
-                    if (record.flow == FlowKind::kIndirectCall)
-                        if (const auto* site = prepared.provenIndirectSite(function.entry, address, true))
-                            for (const auto& target : site->targets) if (!prepared.excluded(target.address)) callees.insert(target.address);
+                    if (record.flow == FlowKind::kIndirectCall) callThroughPointer(address);
                     if (!prepared.callEndsPath(image, function.entry, record)) follow(record.next());
                     break;
                 case FlowKind::kCondIndirectJump:
@@ -506,7 +514,11 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
                     [[fallthrough]];
                 case FlowKind::kIndirectJump: {
                     const auto jump = resolved.find(address);
-                    if (jump == resolved.end()) { incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress; break; }
+                    if (jump == resolved.end()) {
+                        callThroughPointer(address);
+                        incomplete |= prepared.importSlot(image, function.entry, record) == kNoAddress && !prepared.leavesThroughPointer(function.entry, address);
+                        break;
+                    }
                     if (const auto* site = prepared.provenIndirectSite(function.entry, address, false))
                         incomplete |= site->candidate;
                     for (Address target : jump->second->targets) follow(target);
@@ -554,7 +566,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         if (!prepared.knownByAddressOnly(function)) continue;
         const auto evidence = prepared.addressEvidence_.find(function.entry);
         if (evidence == prepared.addressEvidence_.end() || evidence->second.origin != function.origin ||
-            image.architectureAt(evidence->second.pointer) != function.decodeArch)
+            image.calledArchitecture(evidence->second.pointer) != function.decodeArch)
             return invalidState("nothing names the address of a function that is known by it");
     }
     status = disassembler_.open(image.arch());
@@ -676,6 +688,12 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     for (const Function& old : functions_) {
         if (!affected.count(old.entry)) continue;
         if (old.incomplete || old.instructions.empty()) return fallback("affected function has unresolved/incomplete flow");
+        // The bytes can have told the mode of a function that only the unwind table names.
+        if (old.origin == FunctionOrigin::kUnwind && image.calledArchitecture(ArmModes{}.pointerTo(image, old.entry)) != old.decodeArch)
+            return fallback("the patched bytes tell another mode");
+        // A stub of a PE file has the name of the function that it leads to.
+        if (const std::string import = image.format() == ImageFormat::kPe64 ? image.importName(old.entry) : std::string{}; !import.empty() && import != old.name)
+            return fallback("a patched stub leads to another import");
         std::vector<Root> pending;
         prepared.descend(image, options, Root{old.entry, old.origin, old.name, old.decodeArch}, &pending);
         if (cancelled(options)) return Status::error(ErrorCode::kCancelled, "incremental analysis cancelled");
@@ -789,6 +807,8 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (labels != labels_ || !std::equal(addressEvidence_.begin(), addressEvidence_.end(), prepared.addressEvidence_.begin(), prepared.addressEvidence_.end(),
                     [](const auto& a, const auto& b) { return a.first == b.first && a.second.pointer == b.second.pointer && a.second.origin == b.second.origin; }))
         return fallback("the addresses that name functions changed");
+    // A table without a limit ends where the code names something else.
+    if (written_ != nullptr && prepared.writtenBy(image) != *written_) return fallback("the addresses that end a table changed");
     // The inherited list is already canonical, but publishing is the contract, not
     // the copy: this keeps an incremental result ordered the same way.
     prepared.publishWarnings();

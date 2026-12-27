@@ -30,7 +30,7 @@ FUNCTIONS = {
         "patched_xor")},
     **{name: ("uint64_t(uint64_t a, uint64_t b)", "wide") for name in (
         "bit_counts_wide", "byte_order", "wide_add", "wide_shift", "divide_wide", "bit_set", "wide_multiply", "rotate_phi", "entry_loop", "below_entry",
-        "long_products", "long_signed_products")},
+        "long_products", "long_signed_products", "long_halves", "long_narrows", "long_parts")},
     "wide_compare": ("uint32_t(uint64_t a, uint64_t b)", "wide"),
     "divide_constant": ("int64_t(int64_t a, int64_t b)", "wide"),
     "clamp": ("int32_t(int32_t a, int32_t b)", "word"),
@@ -107,6 +107,11 @@ IMAGE_BASE = 0x10000000000
 SMALL_FIRST = {"mutual_even", "mutual_odd"}
 
 
+# A caller leaves values in the registers that a function of its file does not write. GCC does so at -O2 on its own, clang
+# has to be asked to, and cannot do it for 32-bit x86.
+KEPT = ("-mllvm", "-enable-ipra")
+
+
 def run(*command, **options):
     result = subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=60, check=False, **options)
     if result.returncode:
@@ -115,7 +120,7 @@ def run(*command, **options):
 
 
 def mapped_image(binary):
-    """C that maps the segments of an ELF64 file, or the sections of a PE32+ one, as plain data at their linked address."""
+    """C that maps the segments of an ELF file, or the sections of a PE32+ one, as plain data at their linked address."""
     data = binary.read_bytes()
     parts = []  # Address and size in memory, offset and size in the file.
     if data[:2] == b"MZ":
@@ -125,6 +130,12 @@ def mapped_image(binary):
         for index in range(count):
             memory, address, length, start = struct.unpack_from("<IIII", data, header + 32 + optional + index * 40)
             parts.append((base + address, memory, start, min(length, memory)))
+    elif data[4] == 1:
+        offset, size, count = struct.unpack_from("<I", data, 28)[0], *struct.unpack_from("<HH", data, 42)
+        for index in range(count):
+            kind, start, address, _, length, memory = struct.unpack_from("<IIIIII", data, offset + index * size)
+            if kind == 1:
+                parts.append((address, memory, start, length))
     else:
         offset, size, count = struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)
         for index in range(count):

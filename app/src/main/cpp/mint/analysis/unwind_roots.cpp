@@ -451,4 +451,52 @@ std::vector<UnwindFunctionRoot> collectUnwindRoots(
     return roots;
 }
 
+std::vector<ArmUnwindEntry> collectArmUnwindEntries(
+    const ElfImage& image, size_t maxEntries, std::vector<std::string>* warnings) {
+    if (image.armUnwindTableSize() == 0) return {};
+    const auto refused = [&](const char* reason) {
+        if (warnings != nullptr) warnings->push_back(std::string(".ARM.exidx: ") + reason);
+        return std::vector<ArmUnwindEntry>();
+    };
+    constexpr u64 kEntrySize = 8;
+    const MemoryMap& memory = image.memory();
+    const ByteView table = memory.viewAt(image.armUnwindTableAddress(), image.armUnwindTableSize());
+    if (table.size() != image.armUnwindTableSize()) return refused("table is not fully file-backed");
+    if (table.size() / kEntrySize > maxEntries) return refused("too many entries");
+    // Both words are distances of 31 bits from where they stand.
+    const auto target = [&](u64 at, u32 word) {
+        return (image.armUnwindTableAddress() + at + (((word & 0x7fffffffu) ^ 0x40000000u) - u64{0x40000000u})) & 0xffffffffu;
+    };
+    std::vector<ArmUnwindEntry> entries;
+    for (u64 at = 0; at < table.size(); at += kEntrySize) {
+        u32 function = 0, unwinding = 0;
+        if (!table.read(at, &function) || !table.read(at + 4, &unwinding)) return refused("truncated entry");
+        if (function >> 31 != 0) return refused("invalid distance to a function");
+        const bool unwinds = unwinding != 1;
+        if (unwinds && (unwinding >> 31 != 0 ? (unwinding >> 24) != 0x80 : memory.viewAt(target(at + 4, unwinding), 4).size() != 4))
+            return refused("invalid unwind instructions");
+        const Address start = target(at, function);
+        if (!entries.empty() && start < entries.back().start) return refused("entries are not sorted");
+        entries.push_back({start, image.armUnwindTableAddress() + at, unwinds});
+    }
+    if (!entries.empty() && !entries.back().unwinds) entries.pop_back();
+    return entries;
+}
+
+Address ArmModes::pointerTo(const ElfImage& image, Address start) const {
+    if (start % 4 != 0) return start | 1;
+    const auto next = modes_.upper_bound(start);
+    const Arch behind = next == modes_.end() ? Arch::kUnknown : next->second;
+    const Arch before = next == modes_.begin() ? Arch::kUnknown : std::prev(next)->second;
+    if (before == behind ? before != Arch::kUnknown : before == Arch::kUnknown || behind == Arch::kUnknown)
+        return start | ((before == Arch::kUnknown ? behind : before) == Arch::kThumb ? 1 : 0);
+    // Nearly every ARM instruction has the condition "always" in its highest bits. The first words count: what is behind
+    // a short function can be data.
+    int always = 0;
+    u64 word = 0;
+    for (Address at = start; at < start + 64 && always < 2 && always > -2 && image.memory().readUnsigned(at, 4, &word); at += 4)
+        always += word >> 28 == 0xe ? 1 : -1;
+    return start | (always > 0 ? 0 : 1);
+}
+
 }  // namespace mint

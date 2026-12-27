@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.ccs.mint.core.MintSession;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -94,6 +95,8 @@ public final class WorkspacePerformanceProbe {
                 }
             } else if ("native".equals(mode)) {
                 result.put("native", measureNativePhases(fixture, source));
+            } else if ("texts".equals(mode)) {
+                result.put("texts", measureTexts(fixture, uri, arguments.getString("mint_perf_entries").split(",")));
             } else {
                 assertEquals("Unknown benchmark mode", "cancel", mode);
                 int progress = Integer.parseInt(arguments.getString("mint_perf_cancel_progress"));
@@ -133,6 +136,37 @@ public final class WorkspacePerformanceProbe {
             }
         }
         return result;
+    }
+
+    /** One text after the other, as somebody opens the functions, and the first one again after a comment. */
+    private JSONObject measureTexts(Context fixture, Uri uri, String[] entries) throws Exception {
+        JSONObject result = new JSONObject();
+        try (Workspace workspace = new Workspace(); PssSampler memory = new PssSampler()) {
+            instrumentation.runOnMainSync(() -> workspace.model.open(fixture, uri, null));
+            WorkspaceViewModel.State state = workspace.awaitTerminal();
+            assertEquals(state.message, WorkspaceViewModel.Phase.READY, state.phase);
+            JSONArray times = new JSONArray();
+            int usable = 0;
+            for (String entry : entries) if (measureText(workspace, Long.parseUnsignedLong(entry, 16), times)) usable++;
+            long first = Long.parseUnsignedLong(entries[0], 16);
+            workspace.model.worker().submit(() -> workspace.model.session().edit(first, "comment", "measured"))
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            JSONArray again = new JSONArray();
+            measureText(workspace, first, again);
+            result.put("decompile_ns", times);
+            result.put("usable", usable);
+            result.put("after_comment_ns", again.getLong(0));
+            memory.record(result);
+        }
+        return result;
+    }
+
+    private static boolean measureText(Workspace workspace, long address, JSONArray times) throws Exception {
+        long started = SystemClock.elapsedRealtimeNanos();
+        MintSession.DecompileView view = workspace.model.worker().submit(
+                () -> workspace.model.session().decompileResult(address)).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        times.put(SystemClock.elapsedRealtimeNanos() - started);
+        return view.status.isUsable();
     }
 
     private JSONObject measureOpen(Workspace workspace, Runnable open, long address) throws Exception {

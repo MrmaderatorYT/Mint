@@ -16,6 +16,7 @@ struct UserPrototype {
     // Empty chooses the target's default; explicit @windows64 etc are persisted.
     std::string callingConvention;
     ByteOrder byteOrder=ByteOrder::kLittle; // Target binding, not declaration text.
+    bool unnamedOnStack=false; // The platform passes no unnamed argument in a register, as Apple does on AArch64.
     bool valid() const { return !returnType.empty(); }
 };
 // Type-only declaration, optionally prefixed by @calling-convention. Layout and

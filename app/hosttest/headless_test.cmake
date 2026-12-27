@@ -70,15 +70,24 @@ if(NOT error_exit STREQUAL "1" OR NOT error_report MATCHES "^/\\* Decompilation 
 endif()
 message(STATUS "Headless scripts, cold reopen, JSON, spaced export path and source/overwrite guards passed")
 
-# An ordinary register-indirect jump has no proven static destination.
-string(ASCII 255 224 computed_jump)
+# A jump to a computed address has no proven static destination: xor rax, rcx; jmp rax.
+string(ASCII 72 49 200 255 224 computed_jump)
 set(computed_input "${test_directory}/computed-jump.bin")
 file(WRITE "${computed_input}" "${computed_jump}")
 execute_process(COMMAND "${TOOL}" "${computed_input}" --raw x86-64 0x4000 0x4000 decompile 0x4000
     RESULT_VARIABLE computed_exit OUTPUT_VARIABLE computed_report ERROR_VARIABLE computed_error)
 if(NOT computed_exit STREQUAL "0" OR NOT computed_report MATCHES
-   "Unresolved indirect transfer \\(0x4000\\) \\[analysis=cfg [^]]*action=inspect-cfg\\]")
+   "Unresolved indirect transfer \\(0x4003\\) \\[analysis=cfg [^]]*action=inspect-cfg\\]")
     message(FATAL_ERROR "Headless fallback reason, address, stage or action is missing: ${computed_report}\n${computed_error}")
+endif()
+# One through a pointer that the caller has passed is a call that ends the function: jmp rdx.
+string(ASCII 255 226 pointer_jump)
+file(WRITE "${computed_input}" "${pointer_jump}")
+execute_process(COMMAND "${TOOL}" "${computed_input}" --raw x86-64 0x4000 0x4000 decompile 0x4000
+    RESULT_VARIABLE pointer_exit OUTPUT_VARIABLE pointer_report ERROR_VARIABLE pointer_error)
+if(NOT pointer_exit STREQUAL "0" OR NOT pointer_report MATCHES "Indirect call target unproven: [^\n]*\\(0x4000\\)" OR
+   NOT pointer_report MATCHES "call\\)\\(a_rdx\\)" OR pointer_report MATCHES "Unresolved indirect transfer")
+    message(FATAL_ERROR "A call through a pointer at the end of a function is missing: ${pointer_report}\n${pointer_error}")
 endif()
 
 # Derived-cache recovery. argv dispatches exactly one command per invocation, so a

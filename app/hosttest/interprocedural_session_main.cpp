@@ -125,6 +125,38 @@ void anotherProject(){
     require(session.attachProject(files.project).ok(),"change back");
     require(has(session.decompiledCFor(0x1000),"1 read-only calls"),"the leaf reads again");
 }
+// One text follows the arguments through a bounded number of functions. Those that a kept answer rests on
+// count as well, so the text does not depend on what was shown before.
+void boundOfOneText(){
+    constexpr unsigned kChains=40,kLength=60,kWords=4; // 2,400 functions. The first of a chain is called, and each calls the next one.
+    constexpr Address kBase=0x1000,kCallers=kBase+kChains*kLength*kWords*4,kRoot=kCallers+kChains*kWords*4;
+    std::vector<u32> code;
+    const auto here=[&]{return kBase+code.size()*4;};
+    const auto call=[&](Address target){code.push_back(0x94000000|(((target-here())/4)&0x3ffffff));};
+    const auto chain=[&](unsigned n){return kBase+Address{n}*kLength*kWords*4;};
+    const auto passOn=[&](Address target){code.push_back(0xa9bf7bfd);call(target);code.push_back(0xa8c17bfd);code.push_back(0xd65f03c0);}; // stp x29, x30, [sp, #-16]!; bl; ldp; ret
+    for(unsigned n=0;n<kChains;++n)for(unsigned k=0;k<kLength;++k) {
+        if(k+1<kLength){passOn(here()+kWords*4);continue;}
+        for(u32 word:{0x8b010000u,0xd65f03c0u,0xd503201fu,0xd503201fu})code.push_back(word); // add x0, x0, x1; ret
+    }
+    for(unsigned n=0;n<kChains;++n)passOn(chain(n));
+    require(here()==kRoot,"the root lies behind the callers");
+    code.push_back(0xa9bf7bfd);for(unsigned n=0;n<kChains;++n){call(chain(n));call(kCallers+Address{n}*kWords*4);}code.push_back(0xa8c17bfd);code.push_back(0xd65f03c0);
+    Files files;
+    {std::ofstream out(files.binary,std::ios::binary);for(auto word:code)for(unsigned n=0;n<4;++n)out.put(static_cast<char>(word>>(n*8)));require(out.good(),"write the chains");}
+    const auto start=[&](Session& session){require(session.openRawPath(files.binary,Arch::kAArch64,kBase,kRoot).ok()&&session.analyze().ok(),"analyze the chains");
+        require(session.analyzer().functions().size()==kChains*kLength+kChains+1,"every function is found");};
+    Session first;start(first);
+    const auto root=first.decompiledCFor(kRoot);
+    require(has(root,"(uint64_t, uint64_t))sub_1000)")&&has(root,"(void))"),"the root knows the arguments of some callees and those of others not: "+root);
+    Session other;start(other);
+    for(const unsigned n:{0u,kChains/2,kChains-5,kChains-1}) {
+        const auto caller=kCallers+Address{n}*kWords*4;const auto text=other.decompiledCFor(caller);
+        require(has(text,"(uint64_t, uint64_t))"),"one chain is within the bound: "+text);
+        require(first.decompiledCFor(caller)==text,"no text depends on that of the root");
+    }
+    require(other.decompiledCFor(kRoot)==root,"the text of the root does not depend on the texts before it");
+}
 }
 int main(){
     Files files;writeLeaf(files);
@@ -136,6 +168,7 @@ int main(){
     Session reopened;require(reopened.openRawPath(files.binary,Arch::kAArch64,0x1000,0x1000).ok()&&reopened.attachProject(files.project).ok()&&reopened.analyze().ok(),"persistent reopen");
     require(reopened.decompiledCFor(0x1000).find("1 read-only calls")!=std::string::npos,"effect summaries rebuild after reopen rather than serializing trusted purity");
     anotherProject();
+    boundOfOneText();
     hiddenRegisterPaths();
     recursiveFreshness(false);
     recursiveFreshness(true);

@@ -5,6 +5,7 @@
 #include <deque>
 #include <numeric>
 #include <set>
+#include <tuple>
 
 #include "mint/ir/registers.h"
 
@@ -35,7 +36,13 @@ struct Place {
     i64 distance = 0;
     Terms terms;
     bool operator==(const Place& other) const { return base == other.base && distance == other.distance && terms == other.terms; }
+    bool operator<(const Place& other) const { return std::tie(distance, base, terms) < std::tie(other.distance, other.base, other.terms); }
 };
+/// The places behind the calls of one function start with the same callees, so a look at the length saves most of the work.
+struct ShortFirst {
+    bool operator()(const Terms& a, const Terms& b) const { return a.size() != b.size() ? a.size() < b.size() : a < b; }
+};
+using Words = std::map<Place, u8>;  // What a block has put on the stack, see Unknown::structure.
 
 /// What a register holds: a place, the word that was read there, or what the caller had in a register.
 struct Content {
@@ -69,21 +76,27 @@ public:
         for (const u64 name : kSaved) entry[name] = {Content::Kind::kCaller, {kNoAddress, static_cast<i64>(name), {}}};
         in_[0] = std::move(entry);
         reached_[0] = 1;
+        const auto tooMuch = [&] {
+            if (steps_ > kMaxWork) out_.whole_ = out_.fits_ = false;
+            return !out_.whole_;
+        };
         std::deque<u32> work{0};
         while (!work.empty()) {
             const IrBlock& block = f_.blocks[work.front()];
             work.pop_front();
             const Contents end = pass(block);
-            if (steps_ > kMaxWork) { out_.fits_ = false; return; }
+            if (tooMuch()) return;
             for (const u32 next : block.successors) if (join(next, end)) work.push_back(next);
             // The unwinder decides what a landing pad starts with.
             for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) if (join(edge.target, {})) work.push_back(edge.target);
         }
-        for (const IrBlock& block : f_.blocks) if (reached_[block.id]) { mode_ = Mode::kSaves; pass(block); }
+        mode_ = Mode::kSaves;
+        for (const IrBlock& block : f_.blocks) if (reached_[block.id]) pass(block);
         mode_ = Mode::kRelations;
         for (const IrBlock& block : f_.blocks) {
             if (!reached_[block.id]) continue;
             const Contents end = pass(block);
+            if (tooMuch()) return;
             const auto top = end.find(x86::kRsp);
             if (top == end.end()) continue;
             for (const u32 next : block.successors)
@@ -113,8 +126,7 @@ private:
     /// Goes through a block. What it says about the callees is written down in the last mode only.
     Contents pass(const IrBlock& block) {
         Contents registers = in_[block.id], temps;
-        std::vector<Place> written;
-        std::vector<std::pair<Place, u8>> words;  // What this block has put on the stack, see Unknown::structure.
+        Words words;
         Address stored = kNoAddress, lowered = kNoAddress, moved = kNoAddress;
         bool saves = false;
         const auto finish = [&] {
@@ -134,7 +146,7 @@ private:
             const Content* content = read(node);
             return content != nullptr && content->kind == Content::Kind::kPlace ? &content->place : nullptr;
         };
-        for (u32 at = block.firstInsn; at < block.firstInsn + block.insnCount; ++at) {
+        for (u32 at = block.firstInsn; at < block.firstInsn + block.insnCount && steps_ <= kMaxWork; ++at) {
             const IrInsn& insn = f_.insns[at];
             ++steps_;
             if (moved != kNoAddress && moved != insn.address) finish();
@@ -148,13 +160,9 @@ private:
                 const Place* to = place(insn.a);
                 const auto top = registers.find(x86::kRsp);
                 if (to != nullptr && top != registers.end() && *to == top->second.place) stored = insn.address;
-                if (to != nullptr) written.push_back(*to);
                 const Content* value = read(insn.b);
                 if (value != nullptr && value->kind == Content::Kind::kPlace) depends(value->place);
-                if (to != nullptr) {
-                    words.erase(std::remove_if(words.begin(), words.end(), [&](const auto& word) { return word.first == *to; }), words.end());
-                    words.push_back({*to, static_cast<u8>(value == nullptr ? !insn.b.isConstant() : value->kind == Content::Kind::kPlace ? 2 : value->kind == Content::Kind::kWord)});
-                }
+                if (to != nullptr) words[*to] = static_cast<u8>(value == nullptr ? !insn.b.isConstant() : value->kind == Content::Kind::kPlace ? 2 : value->kind == Content::Kind::kWord);
                 saves = value != nullptr && value->kind == Content::Kind::kCaller;
                 if (mode_ == Mode::kSaves && to != nullptr && saves) {
                     const auto [save, added] = saves_.emplace(static_cast<u64>(value->place.distance), *to);
@@ -187,7 +195,7 @@ private:
                     value.place = *from;
                     known = true;
                     // What this block has put there itself is there, wherever that is.
-                    if (std::find(written.begin(), written.end(), *from) == written.end() && used(block, at)) depends(*from);
+                    if (words.count(*from) == 0 && used(block, at)) depends(*from);
                 }
             }
             if (!insn.dest.isTemp() && !insn.dest.isRegister()) continue;
@@ -220,7 +228,7 @@ private:
         if (mode_ == Mode::kRelations && !place.terms.empty()) reads_.insert(place.terms.front().second > 0 ? place.terms : combined({}, place.terms, -1));
     }
 
-    void call(const IrBlock& block, u32 at, const std::vector<std::pair<Place, u8>>& words, Contents* registers) {
+    void call(const IrBlock& block, u32 at, const Words& words, Contents* registers) {
         const IrInsn& insn = f_.insns[at];
         for (const u64 name : {x86::kRax, x86::kRcx, x86::kRdx})
             if (const auto held = registers->find(name); held != registers->end() && held->second.kind == Content::Kind::kPlace) depends(held->second.place);
@@ -237,13 +245,14 @@ private:
             out_.unknown_[number].likely = likely(block, at, static_cast<u32>(std::max<i64>(pushed, 0)));
         }
         if (known == known_.end() && mode_ == Mode::kRelations) {
-            const auto first = std::find_if(words.begin(), words.end(), [&](const auto& word) { return top != registers->end() && word.first == top->second.place; });
+            const auto first = top == registers->end() ? words.end() : words.find(top->second.place);
             u8& structure = out_.unknown_[number].structure;  // It is one at every call.
             structure = std::min(structure, first == words.end() ? u8{1} : first->second);
         }
         if (top == registers->end()) return;
         if (known != known_.end()) top->second.place.distance += known->second;
         else top->second.place.terms = combined(top->second.place.terms, {{number, 1}}, 1);
+        steps_ += top->second.place.terms.size();
         setFloor(registers);
         if (mode_ == Mode::kRelations) above(*registers);
     }
@@ -339,8 +348,8 @@ private:
     std::vector<u64> ambiguous_;
     std::map<Address, u32> known_;  // By call: the bytes that a known callee takes.
     std::set<u32> likely_;
-    std::map<Terms, StackBalance::Range> sums_;
-    std::set<Terms> reads_;
+    std::map<Terms, StackBalance::Range, ShortFirst> sums_;
+    std::set<Terms, ShortFirst> reads_;
 };
 
 bool StackRemoval::narrow(const StackRemoval& other) {
@@ -367,9 +376,9 @@ void StackBalance::limit(Address target, const StackRemoval& removal) {
 
 bool StackBalance::narrow() {
     std::deque<u32> all;
-    for (u32 n = 0; n < unknown_.size(); ++n) { all.push_back(n); unknown_[n].read = false; }
+    for (u32 n = 0; n < unknown_.size(); ++n) { all.push_back(n); unknown_[n].read = !whole_; }
     const bool fits = fits_ && settle(std::move(all));
-    std::set<Terms> known;
+    std::set<Terms, ShortFirst> known;
     if (fits) {
         for (Unknown& unknown : unknown_) unknown.proven = unknown.removal.exact();
         // A sum that is known settles a place, although nobody knows the parts.

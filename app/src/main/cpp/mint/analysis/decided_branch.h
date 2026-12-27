@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <set>
@@ -33,6 +34,9 @@ std::vector<Address> restingOn(const DecidedBranches& branches, Address target);
 /// Only values count that these set themselves, and what an earlier jump that was not taken says. So
 /// `jz 1f; jnz 1f` always ends up at the label. A condition that depends on memory or a call, or that only
 /// arithmetic decides, such as an even `x * (x + 1)`, stays open.
+///
+/// An answer is remembered together with the instructions that were looked at for it. So the bytes of the code must
+/// stay the same until forget().
 class BranchJudge {
 public:
     /// Gives the instruction that runs right before another one. Null when there is none, or when
@@ -40,9 +44,24 @@ public:
     using Previous = std::function<const InsnRecord*(const InsnRecord&)>;
 
     bool decide(const MemoryMap& memory, Arch arch, const InsnRecord& jump, const Previous& previous, DecidedBranch* result);
+    void forget() { known_.clear(); }
 
 private:
+    /// The jump and the instructions in front of it, going up. Each of them is asked for once.
+    class Way;
+    static constexpr size_t kLongestWay = 16;
+    struct Answer {
+        Arch arch = Arch::kUnknown;
+        bool decided = false, taken = false;
+        u8 first = 0;   ///< The place of DecidedBranch::first on the way.
+        u8 looked = 0;  ///< How many places of the way were looked at.
+        /// The sizes of the instructions there, which also say where each of them is. 0: the way starts behind this place.
+        std::array<u8, kLongestWay> sizes{};
+    };
+    Answer judge(const MemoryMap& memory, Arch arch, Way* way);
+
     Lifter lifter_;
+    std::unordered_map<Address, Answer> known_;  ///< By the address of the jump.
 };
 
 /// Decides the conditional jumps that a walk through code meets, and takes that back when the walk

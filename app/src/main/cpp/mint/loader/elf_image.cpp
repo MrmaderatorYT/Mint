@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 #include <utility>
 
 #include "mint/base/log.h"
@@ -50,6 +51,13 @@ std::string hexAddress(Address value) {
     char buffer[32];
     snprintf(buffer, sizeof(buffer), "%llx", static_cast<unsigned long long>(value));
     return std::string(buffer);
+}
+
+/// The names that `lld` and GNU `ld` give to an instruction which they move because of a fault of the Cortex-A53.
+bool namesMovedCode(const std::string& name) {
+    for (const char* start : {"__CortexA53843419_", "e843419@", "__erratum_835769_veneer_"})
+        if (name.compare(0, std::strlen(start), start) == 0) return true;
+    return false;
 }
 
 }  // namespace
@@ -135,6 +143,7 @@ Status ElfImage::load(ByteView file) {
                             "no loadable segments; nothing to analyse");
     }
 
+    collectDataInCode();
     loaded_ = true;
     MINT_LOGI("loaded ELF: %s, entry 0x%llx, %zu sections, %zu symbols, %zu relocs%s",
               archName(arch_), static_cast<unsigned long long>(entry_),
@@ -255,6 +264,58 @@ Status ElfImage::parseHeader(ByteView file) {
     elfFlags_ = header.flags;
     entry_ = header.entry;
     return Status::success();
+}
+
+void ElfImage::collectDataInCode() {
+    std::vector<std::pair<Address, Address>> code, data;
+    for (const ElfSection& section : sections_) {
+        const MemorySegment* segment = memory_.segmentAt(section.addr);
+        if (!section.allocated() || section.data.empty() || segment == nullptr || !segment->executable()) continue;
+        const u64 offset = section.addr - segment->start;
+        if (offset >= segment->data.size()) continue;
+        const Address end = section.addr + std::min<u64>(section.data.size(), segment->data.size() - offset);
+        (section.executable() ? code : data).emplace_back(section.addr, end);
+    }
+    std::sort(code.begin(), code.end());
+    std::sort(data.begin(), data.end());
+    // The loader does not read this table. What it calls is code, whatever the table says.
+    std::set<Address> called;
+    for (const auto* list : {&initializers_, &finalizers_}) for (const Address at : *list) called.insert(canonicalAddress(at));
+    if (entry_ != 0) called.insert(canonicalAddress(entry_));
+    Address codeEnd = 0;  // Of the sections with code that start in front of the current one.
+    size_t next = 0;
+    for (auto [start, end] : data) {
+        for (; next < code.size() && code[next].first < end; ++next) codeEnd = std::max(codeEnd, code[next].second);
+        // A file that calls the same bytes code and data says nothing about them.
+        if (codeEnd > start) continue;
+        if (const auto first = called.lower_bound(start); first != called.end() && *first < end) continue;
+        if (!dataInCode_.empty() && start <= dataInCode_.back().second) dataInCode_.back().second = std::max(dataInCode_.back().second, end);
+        else dataInCode_.emplace_back(start, end);
+    }
+}
+
+bool ElfImage::holdsData(Address address) const {
+    const MemorySegment* segment = memory_.segmentAt(address);
+    if (segment == nullptr || !segment->executable()) return segment != nullptr;
+    const auto next = std::upper_bound(dataInCode_.begin(), dataInCode_.end(), address, [](Address at, const auto& range) { return at < range.first; });
+    return next != dataInCode_.begin() && address < std::prev(next)->second;
+}
+
+std::vector<MemorySegment> ElfImage::dataSegments() const {
+    std::vector<MemorySegment> result;
+    for (const MemorySegment& segment : memory_.segments()) {
+        if (!segment.executable()) result.push_back(segment);
+        else for (const auto& [first, last] : dataInCode_) {
+            const Address start = std::max(first, segment.start), end = std::min(last, segment.end());
+            if (start >= end) continue;
+            MemorySegment part = segment;
+            part.start = start;
+            part.size = end - start;
+            part.data = segment.data.subview(start - segment.start, part.size);
+            result.push_back(std::move(part));
+        }
+    }
+    return result;
 }
 
 std::string ElfImage::defaultCallingConvention() const {
@@ -625,7 +686,38 @@ bool ElfImage::loaderFills(Address slot) const {
 bool ElfImage::importedCallee(Address target, ImportBinding* out) const {
     Address slot = 0;
     u64 length = 0;
-    return stubSlot(canonicalAddress(target), &slot, &length) && importBehind(slot, out);
+    target = canonicalAddress(target);
+    if (const Address behind = linkerThunkTarget(target); behind != 0) target = behind;
+    return stubSlot(target, &slot, &length) && importBehind(slot, out);
+}
+
+Address ElfImage::linkedFunction(Address stub) const {
+    const auto name = pltStubs_.find(stub);
+    const ElfSymbol* symbol = name == pltStubs_.end() ? nullptr : findSymbol(name->second);
+    return symbol == nullptr || symbol->undefined || symbol->value == 0 ? kNoAddress : canonicalAddress(symbol->value);
+}
+
+Address ElfImage::linkerThunkTarget(Address at) const {
+    u8 code[16] = {};
+    if ((arch_ != Arch::kArm32 && arch_ != Arch::kThumb) || !memory_.isExecutable(at) || !memory_.read(at, code, 12)) return 0;
+    const auto half = [&](unsigned n) { return u32{code[n]} | u32{code[n + 1]} << 8; };
+    const auto word = [&](unsigned n) { return half(n) | half(n + 2) << 16; };
+    u32 target = 0;
+    if ((half(0) & 0xfbf0) == 0xf240 && (half(2) & 0x8f00) == 0x0c00 && (half(4) & 0xfbf0) == 0xf2c0 && (half(6) & 0x8f00) == 0x0c00) {
+        // movw ip, #low ; movt ip, #high ; [add ip, pc] ; bx ip
+        const auto immediate = [&](unsigned n) { return (half(n) & 15) << 12 | (half(n) >> 10 & 1) << 11 | (half(n + 2) >> 12 & 7) << 8 | (half(n + 2) & 0xff); };
+        target = immediate(4) << 16 | immediate(0);
+        if (half(8) == 0x44fc && half(10) == 0x4760) target += static_cast<u32>(at) + 12;
+        else if (half(8) != 0x4760) return 0;
+    } else if ((at & 3) == 0 && (word(0) & 0xfff0f000) == 0xe300c000 && (word(4) & 0xfff0f000) == 0xe340c000) {
+        const auto immediate = [&](unsigned n) { return (word(n) >> 4 & 0xf000) | (word(n) & 0xfff); };
+        target = immediate(4) << 16 | immediate(0);
+        if (word(8) == 0xe08cc00f && memory_.read(at + 12, code + 12, 4) && word(12) == 0xe12fff1c) target += static_cast<u32>(at) + 16;
+        else if (word(8) != 0xe12fff1c) return 0;
+    } else if ((at & 3) == 0 && word(0) == 0x46c04778) {
+        return at + 4;  // bx pc ; nop
+    }
+    return target & ~u32{1};
 }
 
 std::string ElfImage::importName(Address address) const {
@@ -791,6 +883,7 @@ void ElfImage::readSymbolTable(ByteView table, ByteView strings, bool fromDynsym
         if (!strings.empty()) {
             strings.cString(entry.name, &symbol.name, 1024);
         }
+        symbol.moved = namesMovedCode(symbol.name);
 
         // Index 0 is the reserved null symbol; STT_FILE and STT_SECTION carry no
         // code or data of their own. Keeping them would pad the function list
@@ -1455,6 +1548,11 @@ std::string ElfImage::dynamicSymbolName(u32 index) const {
     return symbols_[dynsymBegin_ + index].name;
 }
 
+Address ElfImage::offsetTable() const {
+    const ElfSection* section = pltGotAddr_ == 0 ? findSection(".got.plt") : nullptr;
+    return section != nullptr ? section->addr : pltGotAddr_;
+}
+
 const ElfSection* ElfImage::findSection(const std::string& name) const {
     for (const ElfSection& section : sections_) {
         if (section.name == name) return &section;
@@ -1468,12 +1566,16 @@ const ElfSymbol* ElfImage::findSymbol(const std::string& name) const {
     return &symbols_[it->second];
 }
 
+const ElfSymbol* ElfImage::symbolAt(Address address) const {
+    const auto found = exactSymbolByAddress_.find(address);
+    return found == exactSymbolByAddress_.end() ? nullptr : &symbols_[found->second];
+}
+
 std::string ElfImage::describeAddress(Address addr) const {
     auto stub = pltStubs_.find(addr);
     if (stub != pltStubs_.end()) return stub->second + "@plt";
 
-    const auto exact = exactSymbolByAddress_.find(addr);
-    if (exact != exactSymbolByAddress_.end()) return symbols_[exact->second].name;
+    if (const ElfSymbol* exact = symbolAt(addr)) return exact->name;
     ImportBinding import;
     if (importBehind(addr, &import)) return relocationAt(addr)->symbolName;
 

@@ -65,10 +65,11 @@ Output decompile(Arch arch, const std::vector<u8>& bytes, const std::string& lab
 /// The skipped side of a conditional transfer continues; the taken side stops.
 void conditionalTransfers() {
     const struct { const char* name; Arch arch; std::vector<u8> bytes; } cases[] = {
-        // cmp r0, #0; <transfer>; mov r0, #1; bx lr
-        {"arm bxeq r1", Arch::kArm32, words({0xe3500000, 0x012fff11, 0xe3a00001, 0xe12fff1e})},
+        // eor r1, r1, r2; cmp r0, #0; <transfer>; mov r0, #1; bx lr
+        {"arm bxeq r1", Arch::kArm32, words({0xe0211002, 0xe3500000, 0x012fff11, 0xe3a00001, 0xe12fff1e})},
+        {"arm moveq pc, r1", Arch::kArm32, words({0xe0211002, 0xe3500000, 0x01a0f001, 0xe3a00001, 0xe12fff1e})},
+        // cmp r0, #3; <transfer>; mov r0, #1; bx lr
         {"arm ldrls pc", Arch::kArm32, words({0xe3500003, 0x979ff100, 0xe3a00001, 0xe12fff1e})},
-        {"arm moveq pc, r1", Arch::kArm32, words({0xe3500000, 0x01a0f001, 0xe3a00001, 0xe12fff1e})},
     };
     for (const auto& item : cases) {
         const std::string label = item.name;
@@ -78,6 +79,13 @@ void conditionalTransfers() {
         check(test != std::string::npos && stop != std::string::npos && test < stop && has(out.c, "return 0x1"),
               label + ": the taken path stops, the skipped path goes on", out.c);
         check(out.c.find("if (op_undefined()") == std::string::npos, label + ": the real condition is kept", out.c);
+    }
+    // The caller has passed the pointer, so the jump is a call that ends the function: nothing of it is missing. Who has
+    // not made a call of it yet still sees a transfer.
+    for (const u32 transfer : {0x012fff11u, 0x01a0f001u}) {
+        const auto out = decompile(Arch::kArm32, words({0xe3500000, transfer, 0xe3a00001, 0xe12fff1e}), "arm call through a pointer");
+        check(!out.incomplete && out.status == DecompileStatus::kPartial && has(out.c, "Unresolved indirect transfer") && has(out.c, "return 0x1"),
+              "arm call through a pointer: the function is whole", out.c);
     }
     const struct { const char* name; std::vector<u8> bytes; } returns[] = {
         {"arm bxeq lr", words({0xe3500000, 0x012fff1e, 0xe3a00001, 0xe12fff1e})},
@@ -117,12 +125,14 @@ void unmodelledConditions() {
     check(!has(out.c, "0x11") && has(out.c, "__builtin_trap();"), "x86 iretq: never falls through", out.c);
 }
 
+enum class Elsewhere { kNothing, kUnknownJump, kCallThroughPointer };
 // adr x9, A; adr x10, B; cmp x0, #0; csel x9, x9, x10, eq; br x9; A; B
-std::vector<u8> selection(bool openElsewhere, bool otherFunction, bool countdown = false) {
+std::vector<u8> selection(Elsewhere elsewhere, bool otherFunction, bool countdown = false) {
     std::vector<u8> bytes(0x34);
     const auto put = [&](size_t at, u32 value) { std::memcpy(bytes.data() + at, &value, 4); };
     for (size_t at = 0; at < 0x10; at += 4) put(at, 0xd503201f);  // nop
-    if (openElsewhere) {
+    if (elsewhere == Elsewhere::kUnknownJump) put(0, 0xca030042);  // eor x2, x2, x3
+    if (elsewhere != Elsewhere::kNothing) {
         put(4, 0xb5000061);  // cbnz x1, 1010
         put(8, 0xd61f0040);  // br x2
     }
@@ -146,21 +156,24 @@ std::vector<u8> selection(bool openElsewhere, bool otherFunction, bool countdown
 void provenTargetSets() {
     for (bool restore : {false, true}) {
         const std::string mode = restore ? " after restore" : "";
-        auto out = decompile(Arch::kAArch64, selection(false, false), "closed target set" + mode, restore);
+        auto out = decompile(Arch::kAArch64, selection(Elsewhere::kNothing, false), "closed target set" + mode, restore);
         check(!out.incomplete && has(out.c, "case 0x1024ULL") && has(out.c, "case 0x102cULL"),
               "closed target set" + mode + ": both targets are cases", out.c);
         check(has(out.c, "__builtin_unreachable();") && !has(out.c, "__builtin_trap();") &&
               !has(out.c, "Unresolved indirect transfer") && out.status == DecompileStatus::kComplete,
               "closed target set" + mode + ": the invented default is unreachable", out.c);
         // The numbers of a loop that counts down never settle by themselves. That must not cost the jump its proof.
-        out = decompile(Arch::kAArch64, selection(false, false, true), "loop that counts down" + mode, restore);
+        out = decompile(Arch::kAArch64, selection(Elsewhere::kNothing, false, true), "loop that counts down" + mode, restore);
         check(!out.incomplete && out.status == DecompileStatus::kComplete && has(out.c, "case 0x1024ULL") && has(out.c, "case 0x102cULL") &&
               has(out.c, "__builtin_unreachable();") && !has(out.c, "__builtin_trap();"),
               "loop that counts down" + mode + ": the target set is still proved", out.c);
-        out = decompile(Arch::kAArch64, selection(true, false), "open function" + mode, restore);
+        out = decompile(Arch::kAArch64, selection(Elsewhere::kUnknownJump, false), "open function" + mode, restore);
         check(out.incomplete && !has(out.c, "__builtin_unreachable();") && count(out.c, "__builtin_trap();") == 2,
               "open function" + mode + ": neither transfer claims a proved set", out.c);
-        out = decompile(Arch::kAArch64, selection(false, true), "target in another function" + mode, restore);
+        out = decompile(Arch::kAArch64, selection(Elsewhere::kCallThroughPointer, false), "call through a pointer" + mode, restore);
+        check(!out.incomplete && has(out.c, "__builtin_unreachable();") && has(out.c, "case 0x1024ULL") && has(out.c, "case 0x102cULL"),
+              "call through a pointer" + mode + ": it leaves the other set proved", out.c);
+        out = decompile(Arch::kAArch64, selection(Elsewhere::kNothing, true), "target in another function" + mode, restore);
         check(has(out.c, "case 0x1024ULL") && has(out.c, "case 0x102cULL") && has(out.c, "return 0x22"),
               "target in another function" + mode + ": the shared body stays a case", out.c);
     }

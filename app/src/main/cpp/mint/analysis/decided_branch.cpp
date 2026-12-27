@@ -421,28 +421,73 @@ size_t itBlockLength(const MemoryMap& memory, const InsnRecord& record) {
 
 }  // namespace
 
-bool BranchJudge::decide(const MemoryMap& memory, Arch arch, const InsnRecord& jump, const Previous& previous, DecidedBranch* result) {
-    if (static_cast<u8>(arch) >= static_cast<u8>(Arch::kPluginFirst)) return false;
-    if ((!lifter_.ready() || lifter_.arch() != arch) && !lifter_.open(arch).ok()) return false;
+class BranchJudge::Way {
+public:
+    Way(const InsnRecord& jump, const Previous& previous) : previous_(previous) { records_[0] = &jump; }
+
+    const InsnRecord* at(size_t place) {
+        for (; looked_ <= place; ++looked_)
+            if (const InsnRecord* behind = records_[looked_ - 1]; behind != nullptr) records_[looked_] = previous_(*behind);
+        return records_[place];
+    }
+    void note(Answer* answer) const {
+        answer->looked = static_cast<u8>(looked_);
+        for (size_t n = 0; n < looked_; ++n) answer->sizes[n] = size(n);
+    }
+    bool fits(const Answer& answer) {
+        for (size_t n = 0; n < answer.looked; ++n) {
+            at(n);
+            if (size(n) != answer.sizes[n]) return false;
+        }
+        return true;
+    }
+
+private:
+    u8 size(size_t place) const { return records_[place] == nullptr ? u8{0} : records_[place]->size; }
+
+    const Previous& previous_;
+    std::array<const InsnRecord*, kLongestWay> records_{};
+    size_t looked_ = 1;
+};
+
+BranchJudge::Answer BranchJudge::judge(const MemoryMap& memory, Arch arch, Way* way) {
+    static_assert(kLongestWay == kMostInstructions + kItBlock);
+    Answer result;
+    result.arch = arch;
+    if ((!lifter_.ready() || lifter_.arch() != arch) && !lifter_.open(arch).ok()) return result;
     // An IT instruction further up can make this one conditional, which its own bytes do not say.
-    const auto conditional = [&](const InsnRecord& record) {
-        const InsnRecord* at = &record;
-        for (size_t n = 0; arch == Arch::kThumb && at != nullptr && n <= kItBlock; ++n, at = previous(*at))
+    const auto conditional = [&](size_t place) {
+        for (size_t n = 0; arch == Arch::kThumb && n <= kItBlock; ++n) {
+            const InsnRecord* at = way->at(place + n);
+            if (at == nullptr) break;
             if (const size_t length = itBlockLength(memory, *at); length != 0 && n <= length) return true;
+        }
         return false;
     };
     StraightCode code(arch);
-    const InsnRecord* at = &jump;
-    for (size_t n = 0; at != nullptr && n < kMostInstructions; ++n, at = previous(*at)) {
-        if (conditional(*at) || !code.prepend(&lifter_, memory, *at)) return false;
+    for (size_t n = 0; n < kMostInstructions && way->at(n) != nullptr; ++n) {
+        if (conditional(n) || !code.prepend(&lifter_, memory, *way->at(n))) break;
         if (n != 0 && !code.matters()) continue;
         const StraightCode::Answer answer = code.answer();
-        if (answer == StraightCode::Answer::kNever) return false;
+        if (answer == StraightCode::Answer::kNever) break;
         if (answer == StraightCode::Answer::kOpen) continue;
-        *result = {jump, at->address, answer == StraightCode::Answer::kTaken};
-        return true;
+        result.decided = true;
+        result.taken = answer == StraightCode::Answer::kTaken;
+        result.first = static_cast<u8>(n);
+        break;
     }
-    return false;
+    way->note(&result);
+    return result;
+}
+
+bool BranchJudge::decide(const MemoryMap& memory, Arch arch, const InsnRecord& jump, const Previous& previous, DecidedBranch* result) {
+    if (static_cast<u8>(arch) >= static_cast<u8>(Arch::kPluginFirst)) return false;
+    Way way(jump, previous);
+    Answer& answer = known_[jump.address];
+    if (answer.arch != arch || !way.fits(answer)) answer = judge(memory, arch, &way);
+    if (!answer.decided) return false;
+    *result = {jump, way.at(answer.first)->address, answer.taken};
+    return true;
 }
 
 std::vector<Address> restingOn(const DecidedBranches& branches, Address target) {

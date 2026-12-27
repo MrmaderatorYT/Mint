@@ -77,7 +77,6 @@ Status Session::setAnalysisOption(const std::string& name, bool enabled) {
 }
 
 void Session::invalidateArtifacts(const std::string& kind, Address address, size_t patchLength) {
-    dropDerivedBodies();
     auto edit=invalidation::classify(kind);
     std::vector<Address> functions;
     if(address!=kNoAddress) {
@@ -116,6 +115,8 @@ void Session::invalidateArtifacts(const std::string& kind, Address address, size
         const auto artifact=static_cast<invalidation::Artifact>(i);
         const auto extent=invalidation::extentOf(edit,artifact);
         if(extent==invalidation::Extent::kNone) continue;
+        // These are found again when a text needs them, so nothing old is ever left.
+        if(artifact==invalidation::Artifact::kCalleeFacts) {dropDerivedBodies();continue;}
         artifactStale_[i]=true;
         artifactCause_[i]=invalidation::row(edit).name;
         artifactStaleAt_[i]=program_.revision();
@@ -157,6 +158,7 @@ void Session::invalidateAllArtifacts(const std::string& cause) {
         artifactStaleAt_[i]=program_.revision();
     }
     renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();dropDerivedBodies();
+    markArtifactCurrent(invalidation::Artifact::kCalleeFacts);
 }
 
 void Session::markAnalysisArtifactsCurrent() {
@@ -188,6 +190,10 @@ std::string Session::derivedStatusText() const {
     out<<"renders ir="<<artifactBuilds(invalidation::Artifact::kIr)
        <<" pseudo-c="<<artifactBuilds(invalidation::Artifact::kPseudoC)
        <<" cfg="<<artifactBuilds(invalidation::Artifact::kCfg)<<'\n';
+    const auto effects=memoryBodies_.known?memoryBodies_.known->effectStatistics():CalleeCache::Statistics{};
+    const auto types=memoryBodies_.known?memoryBodies_.known->typeStatistics():CalleeCache::Statistics{};
+    out<<"callees bodies="<<memoryBodies_.functions.size()<<" signatures="<<signatureFacts_.size()<<" effects="<<effects.solved<<'+'<<effects.reused
+       <<" types="<<types.solved<<'+'<<types.reused<<'\n';
     for(size_t i=0;i<invalidation::kArtifactCount;++i) {
         const auto artifact=static_cast<invalidation::Artifact>(i);
         const auto state=artifactState(artifact);

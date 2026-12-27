@@ -77,6 +77,13 @@ struct MemoryCallResult {
     u8 argument=0;i64 offset=0;  // kArgument: that argument plus a displacement.
     bool sized=false;u64 size=0; // kFresh: constant byte size of the object.
 };
+// Bytes that the caller left on the stack for a callee, written by one store on every way. `offset` counts from the
+// stack pointer at the call.
+struct MemoryHandedWord {
+    i64 offset=0;u8 width=0;
+    std::vector<SsaId> values; // What the ways store there, each value once.
+    SsaId value() const {return values.size()==1?values[0]:kNoValue;}
+};
 struct MemoryCallEffect {
     u32 instruction=0;
     Address target=kNoAddress;
@@ -93,6 +100,7 @@ struct MemoryCallEffect {
     bool assumed=false;                             // Rests on an assumption, not on a body alone.
     u32 captured=0;                                 // Argument positions whose pointer outlives the call.
     MemoryCallResult result;
+    std::vector<MemoryHandedWord> handed;           // In the order of their offsets. Every path wrote them.
     // The write set is a fact. A reachable effect says only what stays untouched.
     bool complete() const {return state==MemorySummaryState::kClean||state==MemorySummaryState::kWrites;}
 };
@@ -230,7 +238,17 @@ Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
 // The analysis of a callee body the model went through, with the function it belongs to.
 struct MemoryBody {
     std::shared_ptr<const SsaFunction> function;
-    MemoryAnalysis memory;
+    std::shared_ptr<const MemoryAnalysis> memory;
+};
+// What was found out about callees, kept for further questions about the same program. It saves
+// time and changes nothing: a result is kept with everything it depends on, and with the work it
+// took, which counts against the bounds as if it was done again. It keeps no function alive.
+struct CalleeCache {
+    struct Effects;struct Types;
+    std::shared_ptr<Effects> effects; // Of the convention model,
+    std::shared_ptr<Types> types;     // of the types behind it.
+    struct Statistics {size_t functions=0,results=0,values=0;u64 solved=0,reused=0;};
+    Statistics effectStatistics() const,typeStatistics() const;
 };
 struct MemoryAnalysisOptions {
     MemoryFunctionResolver functions;
@@ -255,6 +273,8 @@ struct MemoryAnalysisOptions {
     bool saves=true;       // No pointer reaches the slots where registers are put aside.
     // Receives every callee body whose summary is final and keeps the convention, by entry.
     std::map<Address,MemoryBody>* bodies=nullptr;
+    // Belongs to one program. All that `functions` leads to and all options above it have to stay the same.
+    CalleeCache* cache=nullptr;
 };
 Status analyzeMemory(const SsaFunction& function, MemoryAnalysis* result,
                      const MemoryAnalysisOptions& options);

@@ -29,16 +29,39 @@ bool Session::liftBody(const Function& function,Lifter* lifter,IrFunction* outpu
     cleanUpBehindCalls(&ir);
     ImportBinding import;
     lowerTailExits(&ir,[&](Address address){return known(address)!=nullptr||image_.importBehind(address,&import);},[](Address){return false;},
-                   [this](Address address){return removedArguments(address);});
+                   [this](Address address){return removedArguments(address);},
+                   [&](Address site){return analyzer_.leavesThroughPointer(function.entry,site);});
     unbindJumps(&ir);
     normalizeRegisterAccesses(&ir);
     return ir.insns.size()<=100000;
 }
-std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifter* lifter) const {
-    const auto* function=analyzer_.functionAt(target);IrFunction ir;
+std::shared_ptr<const IrFunction> Session::liftedBody(const Function& function,Lifter* lifter) {
+    // Enough for the callees of one text. What a question changes in the code is its own copy.
+    constexpr size_t kMaxInstructions=12000;
+    auto& kept=liftedBodies_;const u64 now=++kept.clock;
+    if(const auto found=kept.functions.find(function.entry);found!=kept.functions.end()){found->second.used=now;return found->second.code;}
+    auto code=std::make_shared<IrFunction>();
+    if(!liftBody(function,lifter,code.get()))return {};
+    const size_t size=code->insns.size();if(size>kMaxInstructions)return code;
+    if(kept.instructions+size>kMaxInstructions) {
+        std::vector<std::pair<u64,Address>> old;for(const auto& item:kept.functions)old.push_back({item.second.used,item.first});
+        std::sort(old.begin(),old.end());
+        for(const auto& item:old) {
+            if(kept.instructions+size<=kMaxInstructions/4*3)break;
+            const auto found=kept.functions.find(item.second);kept.instructions-=found->second.code->insns.size();kept.functions.erase(found);
+        }
+    }
+    kept.functions[function.entry]={code,now};kept.instructions+=size;return code;
+}
+std::shared_ptr<const SsaFunction> Session::buildMemoryBody(Address target,Lifter* lifter) {
+    const auto* function=analyzer_.functionAt(target);
+    // A stub of the linkage table has no effects of its own. What an import does is known from its contract, and
+    // another library can replace a function of this file.
+    if(!function || function->incomplete || image_.pltStubs().count(target)!=0)return {};
+    const auto code=liftedBody(*function,lifter);if(!code)return {};
     // Constants written to a part of a register become constants again, as they do
     // in the function that is shown.
-    if(!function || function->incomplete || !liftBody(*function,lifter,&ir) || !simplifyIr(&ir).ok())return {};
+    IrFunction ir=*code;if(!simplifyIr(&ir).ok())return {};
     auto ssa=std::make_shared<SsaFunction>();
     if(!buildSsa(ir,ssa.get()).ok() || !ssa->verify().empty())return {};
     return ssa;
@@ -91,13 +114,16 @@ MemoryFunctionResolver Session::decompilerMemoryFunctions() {
     };
 }
 MemoryContractResolver Session::importContracts() const {
-    return [contracts=libraryContracts(image_)](Address address,bool slot) {
+    if(!contracts_)contracts_=[contracts=libraryContracts(image_)](Address address,bool slot) {
         auto found=contracts(address,slot);
         return found||slot ? found : contracts(address,true);
     };
+    return contracts_;
 }
 MemoryAnalysisOptions Session::decompilerMemoryModel(const MemoryFunctionResolver& functions) {
     MemoryAnalysisOptions options;
+    if(!memoryBodies_.known)memoryBodies_.known=std::make_shared<CalleeCache>();
+    options.cache=memoryBodies_.known.get();
     options.functions=functions;options.contracts=importContracts();options.convention=true;options.registerArguments=image_.format()==ImageFormat::kPe64?2:0;
     options.importSlot=[this](u64 address){ImportBinding import;return image_.importBehind(address,&import);};
     options.fixedWord=[this](u64 address,u8 size,u64* value){return fixedWord(image_,address,size,value);};

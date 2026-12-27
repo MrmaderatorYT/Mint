@@ -11,6 +11,9 @@ A number that is also an address in a table of the loader, such as the names of 
 
 Texts of 16-bit characters, texts with other letters and very long ones have a source of their own (BLK-26, BLK-59 and
 BLK-60). Beside them stands data that only looks like a text, and that stays a number.
+
+Older linkers and Mach-O put the constants into the segment with the code (BLK-66). The same source linked in both ways
+has to give the same functions and the same texts.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -307,6 +310,50 @@ def formats(target, folder):
     return 0, [f"{target} formats: {name}\n{texts[name]}" for name in problems]
 
 
+BESIDE = r'''
+const char *volatile last;
+__attribute__((noinline)) unsigned put(const char *format, const char *word, unsigned n) { last = word; return format[n & 3]; }
+static const char *const names[] = {"alpha-one", "beta-two", "gamma-three", "delta-four"};
+/* The loader fills a table with the addresses of these numbers. Two of them are instructions of AArch64. */
+extern const unsigned weights[4];
+const unsigned weights[4] = {0x52800020, 0xd65f03c0, 3, 4};
+const unsigned *const table[] = {weights, weights + 1, weights + 2};
+__attribute__((noinline)) unsigned show(unsigned n) { return put("%s: %u\n", names[n & 3], weights[n & 3]) + 1; }
+const char *name(unsigned n) { return n < 4 ? names[n] : "no such name"; }
+unsigned first(unsigned a) { return show(a) + show(a + 1) + *table[a & 1]; }
+'''
+BESIDE_TEXTS = {"alpha-one", "beta-two", "gamma-three", "delta-four", "no such name", "%s: %u\\n"}
+
+
+def beside(target, folder):
+    """Constants in the segment with the code: what the section table calls data is searched for texts and never decoded."""
+    source, images = folder / f"{target}-beside.c", {}
+    source.write_text(BESIDE, encoding="utf-8")
+    if target.startswith("macho"):
+        architecture, compiled = target.split("_", 1)[1], source.with_suffix(".o")
+        run(CLANG, f"--target={architecture}-apple-macos12", "-O2", "-ffreestanding", "-w", "-c", source, "-o", compiled)
+        images["one segment"] = folder / f"{target}-beside.dylib"
+        run(Path(CLANG).parent / "ld64.lld", "-dylib", "-arch", architecture, "-platform_version", "macos", "12", "12", "-undefined", "dynamic_lookup", "-o", images["one segment"], compiled)
+    else:
+        for layout, options in {"two segments": [], "one segment": ["-Wl,--no-rosegment"]}.items():
+            images[layout] = folder / f"{target}-beside-{len(images)}.so"
+            run(CLANG, *TARGETS[target], *options, "-O2", "-ffreestanding", "-nostdlib", "-fuse-ld=lld", "-w", source, "-o", images[layout])
+    problems = []
+    for layout, image in images.items():
+        symbols = dict(reversed(line.split()[:2]) for line in run(TOOL, image, "functions").splitlines() if line.startswith("0x"))
+        prefix = "_" if target.startswith("macho") else ""
+        if set(symbols) != {prefix + name for name in ("put", "show", "name", "first")}:
+            problems.append(f"{layout}: the functions are {sorted(symbols)}")
+            continue
+        listed = set(re.findall(r'(?m)^  [0-9a-f]+  "(.*)"$', run(TOOL, image, "strings")))
+        if not BESIDE_TEXTS <= listed:
+            problems.append(f"{layout}: the list has no {sorted(BESIDE_TEXTS - listed)}")
+        for name, text in (("show", '"%s: %u\\n"'), ("name", '"no such name"')):
+            shown = run(TOOL, image, "decompile", symbols[prefix + name])
+            problems += [f"{layout}: {name} has no {text}\n{shown}"] * (text not in body(shown))
+    return 0, [f"{target} constants beside code: {problem}" for problem in problems]
+
+
 def main():
     rows = [FILLER % n for n in range(64)]
     with tempfile.TemporaryDirectory(prefix="mint-strings-") as temporary:
@@ -318,6 +365,7 @@ def main():
                     for target in (*TARGETS, *WINDOWS) for level in ("O0", "O1", "O2", "Os")]
             jobs += [pool.submit(tables, target, folder) for target in ("aarch64", "x86_64", "arm", "thumb", "x86_32")]
             jobs += [pool.submit(formats, target, folder) for target in ("aarch64", "x86_64", "arm")]
+            jobs += [pool.submit(beside, target, folder) for target in ("aarch64", "riscv64", "x86_64", "arm", "thumb", "x86_32", "macho_arm64", "macho_x86_64")]
             jobs += [pool.submit(kinds, target, level, folder) for target in (*TARGETS, *WINDOWS) for level in ("O0", "O1", "O2", "Os")]
             results = [job.result() for job in jobs]
     problems = [problem for _, found in results for problem in found]

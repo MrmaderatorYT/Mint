@@ -333,7 +333,7 @@ void RiscVLifter::lift() {
         case 0x1b: {
             const bool narrow = opcode == 0x1b;
             if (narrow && width_ != 8) return fail();
-            if (!b_.asRelease09() && bitmanip(opcode, destination, fn, source, second, extended, word)) return;
+            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size);
             auto right = imm(immediate, size);
@@ -360,7 +360,7 @@ void RiscVLifter::lift() {
         case 0x3b: {
             const bool narrow = opcode == 0x3b;
             if (narrow && width_ != 8) return fail();
-            if (!b_.asRelease09() && bitmanip(opcode, destination, fn, source, second, extended, word)) return;
+            if (bitmanip(opcode, destination, fn, source, second, extended, word)) return;
             const u8 size = narrow ? 4 : width_;
             const auto left = reg(source, size), right = reg(second, size);
             MintOp operation = MintOp::kInvalid;

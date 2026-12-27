@@ -168,6 +168,68 @@ void cancelledEvidence() {
     require(session.artifactBuilds(invalidation::Artifact::kPseudoC) == 0, "a stopped request is not stored");
     okay(session.reanalyze(), "analyze again");
     require(root(session) == expected, "the next request uses the callee bodies", root(session));
+    // What was found out while somebody asked to stop can lack something. A script ends that request.
+    const auto known = [&] { return !has(session.derivedStatusText(), "callees bodies=0 signatures=0 effects=0+0 types=0+0"); };
+    std::string output;
+    okay(session.runScript("", false, &output), "a script that nobody stops");
+    require(known(), "it forgets nothing about the callees");
+    session.requestCancel();
+    okay(session.runScript("", false, &output), "a script after a stop request");
+    require(!known(), "it forgets what was found out about the callees");
+    okay(session.editAnnotation(kRoot, "comment", "again"), "ask for a new text");
+    require(has(root(session), "again") && root(reference) == expected, "the text is a new one");
+    okay(againstFresh(session, files), "the text after a stop request matches full analysis");
+}
+
+// A 32-bit Windows program that calls functions of other files. What such a call does to memory follows from
+// the name behind its slot, and how many arguments it takes off the stack from the functions that call it.
+constexpr Address kBase = 0x400000, kCaller = kBase + 0x1000, kStub = kBase + 0x1040, kFirst = kBase + 0x1060, kSecond = kBase + 0x1080;
+struct WindowsFiles {
+    std::filesystem::path directory;
+    std::string binary, project;
+    WindowsFiles() {
+        auto name = (std::filesystem::temp_directory_path() / "mint-memory-dependency-XXXXXX").string();
+        if (!mkdtemp(name.data())) std::abort();
+        directory = name; binary = (directory / "input.exe").string(); project = (directory / "work.mint").string();
+        std::vector<u8> bytes(0x600, 0);
+        const auto put = [&](size_t at, u32 value, unsigned size = 4) { for (unsigned n = 0; n < size; ++n) bytes.at(at + n) = static_cast<u8>(value >> (n * 8)); };
+        const auto text = [&](size_t at, const std::string& value) { std::copy(value.begin(), value.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at)); };
+        const auto code = [&](Address at, std::initializer_list<int> values) { size_t to = at - kBase - 0x1000 + 0x200; for (int value : values) bytes.at(to++) = static_cast<u8>(value); };
+        text(0, "MZ"); put(0x3c, 0x80); text(0x80, "PE"); put(0x84, 0x14c, 2); put(0x86, 2, 2); put(0x94, 224, 2); put(0x96, 0x102, 2);
+        put(0x98, 0x10b, 2); put(0xa8, 0x1000); put(0xb4, kBase); put(0xb8, 0x1000); put(0xbc, 0x200); put(0xd0, 0x3000); put(0xd4, 0x200); put(0xf4, 16);
+        put(0x100, 0x2000); put(0x104, 60);  // The imports.
+        text(0x178, ".text"); put(0x180, 0x200); put(0x184, 0x1000); put(0x188, 0x200); put(0x18c, 0x200); put(0x19c, 0x60000020);
+        text(0x1a0, ".rdata"); put(0x1a8, 0x200); put(0x1ac, 0x2000); put(0x1b0, 0x200); put(0x1b4, 0x400); put(0x1c4, 0x40000040);
+        put(0x40c, 0x2080); put(0x410, 0x2040);  // ucrtbase.dll: strlen and free.
+        put(0x420, 0x2090); put(0x424, 0x2050);  // other.dll: take.
+        put(0x440, 0x20a0); put(0x444, 0x20b0); put(0x450, 0x20c0);
+        text(0x480, "ucrtbase.dll"); text(0x490, "other.dll"); text(0x4a2, "strlen"); text(0x4b2, "free"); text(0x4c2, "take");
+        // push ebx; mov ebx, [esp+8]; mov dword ptr [ebx], 7; push ebx; call stub; add esp, 4; add eax, [ebx]; mov ebx, eax; call first; call second; mov eax, ebx; pop ebx; ret
+        code(kCaller, {0x53, 0x8b, 0x5c, 0x24, 0x08, 0xc7, 0x03, 7, 0, 0, 0, 0x53, 0xe8, 0x2f, 0, 0, 0, 0x83, 0xc4, 0x04, 0x03, 0x03, 0x8b, 0xd8, 0xe8, 0x43, 0, 0, 0, 0xe8, 0x5e, 0, 0, 0, 0x8b, 0xc3, 0x5b, 0xc3});
+        code(kStub, {0xff, 0x25, 0x40, 0x20, 0x40, 0x00});  // jmp [strlen]
+        code(kFirst, {0x6a, 1, 0x6a, 2, 0xff, 0x15, 0x50, 0x20, 0x40, 0x00, 0x90, 0x90, 0x90, 0xc3});  // push 1; push 2; call [take]; nop; nop; nop; ret
+        // push ebp; mov ebp, esp; push 5; push 3; push 4; call [take]; mov eax, [esp]; leave; ret
+        code(kSecond, {0x55, 0x8b, 0xec, 0x6a, 5, 0x6a, 3, 0x6a, 4, 0xff, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8b, 0x04, 0x24, 0xc9, 0xc3});
+        std::ofstream(binary, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    ~WindowsFiles() { std::error_code ignored; std::filesystem::remove_all(directory, ignored); }
+};
+void importedFunctions() {
+    struct Patch { const char* name; Address shown, at; const char* bytes; };
+    for (const Patch& patch : {Patch{"a stub leads to another import", kCaller, kStub + 2, "44 20 40 00"},
+                               Patch{"a caller takes the arguments of an import off the stack", kSecond, kFirst + 10, "83 c4 08"}}) {
+        WindowsFiles files; Session session;
+        okay(session.openPath(files.binary), "open the Windows program");
+        okay(session.attachProject(files.project), "attach project"); okay(session.analyze(), "analyze it");
+        const auto before = session.decompiledCFor(patch.shown);
+        require(has(before, patch.shown == kCaller ? "strlen)(a_stack0)" : "take)(0x4, 0x3)"), "the call has the arguments of the import", before);
+        okay(session.editAnnotation(patch.at, "patch", patch.bytes), patch.name);
+        const auto after = session.decompiledCFor(patch.shown);
+        require(has(after, patch.shown == kCaller ? "free)(a_stack0)" : "take)()"), std::string(patch.name) + ": the caller is rendered again", after);
+        okay(testing::matchesFreshAnalysis(session, files.project, [&](Session& fresh) { return fresh.openPath(files.binary); }), std::string(patch.name) + ": matches full analysis");
+        okay(session.undoEdit(false), std::string(patch.name) + ": undo");
+        require(session.decompiledCFor(patch.shown) == before, std::string(patch.name) + ": undo restores the first evidence", session.decompiledCFor(patch.shown));
+    }
 }
 
 // The oracle must be able to fail: with invalidation off the stale text is served.
@@ -184,7 +246,7 @@ void oracleDetectsStaleReuse() {
 }
 }  // namespace
 int main() {
-    everyDependency(); typeRevision(); options(); unrelatedEdit(); cancelledEvidence(); oracleDetectsStaleReuse();
+    everyDependency(); typeRevision(); options(); unrelatedEdit(); cancelledEvidence(); importedFunctions(); oracleDetectsStaleReuse();
     std::cout << checks << " memory dependency checks, " << failures << " failures\n";
     return failures ? 1 : 0;
 }

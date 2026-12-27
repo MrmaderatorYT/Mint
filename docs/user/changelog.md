@@ -62,6 +62,12 @@ and no published build of it.
   of the import, in PE files, in Mach-O and in ELF files built with `-fno-plt`.
 - Callbacks, handlers and entries of function pointer tables are listed as candidates when nothing else names
   them. In ELF files without unwind tables the labels of a computed `goto` are no functions any more.
+- x86-64 programs without symbols show more functions. One that only its address leads to was missing when it clears a
+  register such as `r14d`. In stripped Lua without unwind data Mint finds 665 of 691 functions, before 650.
+- Windows x64 and ARM64: a small function that only a table names is a function of its own, also when another one ends
+  with a jump to it.
+- ARM libraries without symbols show more functions, because Mint reads their unwind table.
+- In files with both ARM and Thumb code, a function without a name is read in its own mode.
 - x86: reads through `fs:` and `gs:` include the base of the segment. Before, the stack guard looked like a read
   from address `0x28`. One unusual operand no longer stops the Pseudo-C of a whole function.
 - Functions that jump into the middle of an instruction keep all their paths.
@@ -70,10 +76,20 @@ and no published build of it.
   condition that never changes has one way, so the bytes that it skips are not read as code.
 - Interpreter loops with a computed `goto` are shown to the end. The labels of the table are the cases of a `switch`,
   marked as possible targets when nothing proves the list. The interpreter of Lua grew from some 100 lines to 9,000 and more.
+- A `switch` whose compiler knew that no other value can come, as in the `match` of Rust, shows its cases on all
+  architectures. They are marked as possible targets, too. Before, only ARM and Thumb code had them. In x64 code by
+  Microsoft's compiler they are still missing.
+- macOS programs: the table of a `switch` is no longer listed as a function.
 - The line `OLLVM findings` no longer stands above ordinary code. Mint describes what it sees instead: a choice that
   nearly every way leads back to, a condition that never changes, a loop without an end.
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
   `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
+- Where a linker moved an instruction or a jump because of a fault of the Cortex-A53 or Cortex-A8, Pseudo-C goes on.
+  Before, a function ended there when the file had a symbol table.
+- A call no longer shows what the call in front of it left in a register as an argument, and a call of a `void` function
+  no longer seems to return something.
+- Values that stay in a register while another function of the same file runs are shown, as GCC compiles them at `-O2`.
+  Before, they could be `op_undefined()`.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
 - 32-bit ARM: strings are shown as strings. In Lua 609 lines show one, before 6. A `switch` with a table of distances,
   as `tbb` uses it, and the `switch` of GCC have their cases. Neighbours with the same condition are one `if`.
@@ -85,12 +101,33 @@ and no published build of it.
   on 32-bit x86 and without registers that are only saved. A name given to a stack parameter appears in the header.
 - 32-bit Windows: calls of functions that remove their own arguments, such as the WinAPI, show these arguments, and the
   stack variables behind the call are right. So are those of functions with a large local array or with `alloca`.
+- A function that ends with a jump to another one keeps the arguments on the stack that it leaves to it, in its header and
+  at its calls. 32-bit Windows programs call functions of other DLLs like this, and the calls had no arguments. Where nobody
+  knows how many there are, the text says so.
+- A function whose last step is a call of a virtual method or a callback shows this call with its arguments and returns
+  its result. Compilers write a jump there, and Pseudo-C stopped at it. A `switch` beside such a call is proven again.
+- The pieces of code through which a library calls its own functions show the name and the arguments of the function.
+- Parameters that only an atomic operation reads, or whose value two calls share, are in the header and at the calls.
+- 32-bit x86: Pseudo-C no longer computes the stack pointer for a call whose arguments it shows.
 - x86: string instructions such as `rep movs`, `leave`, flags, bit strings, BMI and more vector instructions are shown
   as code. Before, Pseudo-C stopped there.
 - x86-64: a 32-bit `cmpxchg` leaves the upper half of the register alone that it does not write.
 - A choice between two equal values, or one whose condition was already tested, is not shown any more.
 - 32-bit x86: floating-point code for the x87 is shown as calculations with 80 bits. Before, it had no model.
   Position-independent code keeps its jump tables also when their address waits on the stack.
+- 32-bit x86: a call shows its arguments as values. Before, it showed the places on the stack where they lie.
+- Calls of `printf` and similar functions show every argument that the format names, with the strings among them. A
+  function that hands on its own parameter behind a format has it in its header.
+- A call of a function that Mint does not know says when it can have more arguments than are shown, for example when a
+  parameter of the calling function goes on in its register.
+- Mach-O and older ELF libraries: strings and tables in the segment with the code are data, no longer functions.
+- Strings with a colour for the terminal are shown as strings.
+- 32-bit ARM and x86 libraries: functions that only their own file calls show their `float` and `double` arguments and
+  results. RISC-V functions that calculate with numbers show the result, and a `float` is no longer a `double` there.
+- Vectors and the `long double` of Android have their full width in headers and calls. `...` in a header stands only for
+  a list of arguments.
+- A call of an unknown function no longer returns a `double` that nobody uses. On x86, registers that the program sets
+  to zero are zero in Pseudo-C, no longer `x ^ x`.
 - 64-bit results on 32-bit targets, and 128-bit results elsewhere, are one value. Before, the upper half was
   `op_undefined()`.
 - A function that ends in a call that never returns on one path still shows the result of its other paths.

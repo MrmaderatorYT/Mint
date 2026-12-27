@@ -16,10 +16,12 @@ namespace mint {
 /// it is still reported as leaving the body. A proved kTailCall for which
 /// `keepsTailCall` holds has a stronger contract and is left alone. `removedArguments`
 /// gives the bytes that a callee takes off the stack, or -1 when nobody knows them.
+/// A computed jump becomes a call through its pointer when `throughPointer` holds for its site.
 /// Returns the number rewritten.
 unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>& isEntry,
                         const std::function<bool(Address)>& keepsTailCall,
-                        const std::function<i64(Address)>& removedArguments = {});
+                        const std::function<i64(Address)>& removedArguments = {},
+                        const std::function<bool(Address)>& throughPointer = {});
 
 /// Those of the jumps at `sites`, in ascending order, in front of which the frame is gone. Such a jump can
 /// be a tail call. Any other one stays inside the function.

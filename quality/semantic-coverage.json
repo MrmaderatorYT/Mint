@@ -170,6 +170,10 @@
    "kind": "model",
    "proof": "compares the layouts recovered from compiled functions of eight targets at four levels with the declared structures"
   },
+  "callee_cache": {
+   "kind": "model",
+   "proof": "asks for the memory effects and layouts of random programs with and without kept answers, compares every field, and finds the amount of work at which a bound ends each question"
+  },
   "library_contracts": {
    "kind": "model",
    "proof": "the same function under the name, library and version a contract needs, and under wrong ones"
@@ -189,6 +193,10 @@
   "call_arguments": {
    "kind": "recovered-c",
    "proof": "compares the arguments shown for undeclared callees with the source on nine targets and runs the recovered callers on two"
+  },
+  "format_calls": {
+   "kind": "recovered-c",
+   "proof": "calls with a literal format on eleven targets: the text shows each argument that the format names, and the recovered functions print the same as their source"
   },
   "call_signatures": {
    "kind": "model",
@@ -241,6 +249,14 @@
   "removed_arguments": {
    "kind": "recovered-c",
    "proof": "builds one source ten ways for 32-bit Windows and three ways for Linux, compares the arguments of every call with the declarations and runs the recovered functions beside the source"
+  },
+  "jump_arguments": {
+   "kind": "model",
+   "proof": "builds functions that end with a jump for ten targets and compares their headers and calls with the source, with known, declared and unknown functions behind the jump"
+  },
+  "pointer_exits": {
+   "kind": "model",
+   "proof": "builds functions that end with a call through a pointer for ten targets and compares the calls, their arguments and results with the source. Jumps to labels have to stay jumps"
   },
   "stack_room": {
    "kind": "recovered-c",
@@ -320,6 +336,7 @@
     "riscv_calling_conventions",
     "aapcs_aggregate_storage",
     "call_arguments",
+    "jump_arguments",
     "function_results",
     "import_slots"
    ],
@@ -363,7 +380,8 @@
    "title": "calls with no known target",
    "tests": [
     "semantic_differential",
-    "floating_atomic_semantics"
+    "floating_atomic_semantics",
+    "pointer_exits"
    ],
    "functions": [
     "unknown_call"
@@ -434,6 +452,8 @@
   ],
   "app/src/main/cpp/mint/analysis/call_signatures.cpp": [
    "call_arguments",
+   "jump_arguments",
+   "format_calls",
    "call_signatures",
    "function_results"
   ],
@@ -452,7 +472,8 @@
    "overlapping_code",
    "address_entries",
    "no_return",
-   "leaving_jumps"
+   "leaving_jumps",
+   "pointer_exits"
   ],
   "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp": [
    "switch_matrix",
@@ -483,6 +504,7 @@
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp": [
    "semantic_differential",
    "indirect_flow",
+   "pointer_exits",
    "computed_transfers",
    "computed_chains_generated_c",
    "import_slots"
@@ -492,6 +514,8 @@
    "semantic_differential_fp",
    "interprocedural_prototypes",
    "call_arguments",
+   "jump_arguments",
+   "format_calls",
    "function_results"
   ],
   "app/src/main/cpp/mint/analysis/jump_table_recovery.cpp": [
@@ -528,6 +552,7 @@
    "semantic_differential_fp",
    "stage_boundary_generated_c",
    "call_arguments",
+   "format_calls",
    "function_results",
    "import_slots"
   ],
@@ -588,7 +613,8 @@
    "interprocedural_type_evidence",
    "layout_propagation_rules",
    "layout_propagation_oracle",
-   "compiled_layouts"
+   "compiled_layouts",
+   "callee_cache"
   ],
   "app/src/main/cpp/mint/ir/ir_simplify.cpp": [
    "optimization_soundness_c",
@@ -645,7 +671,8 @@
   "app/src/main/cpp/mint/ir/memory_effects.cpp": [
    "memory_trace",
    "memory_effect_oracle",
-   "memory_effect_rules"
+   "memory_effect_rules",
+   "callee_cache"
   ],
   "app/src/main/cpp/mint/ir/memory_model.cpp": [
    "memory_trace",
@@ -677,7 +704,8 @@
    "compiler_idioms",
    "computed_transfers",
    "import_slots",
-   "leaving_jumps"
+   "leaving_jumps",
+   "pointer_exits"
   ],
   "app/src/main/cpp/mint/ir/type_recovery.cpp": [
    "type_memory_generated_c",

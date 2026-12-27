@@ -221,7 +221,7 @@ struct Loops {
 };
 struct Node {
     const SsaFunction* body=nullptr;std::shared_ptr<const SsaFunction> owner;
-    const MemoryAnalysis* memory=nullptr;MemoryAnalysis ownMemory;
+    const MemoryAnalysis* memory=nullptr;std::shared_ptr<const MemoryAnalysis> ownMemory;
     std::array<SsaId,kPositions> parameters;
     std::shared_ptr<const PointerBases> bases; // Not for the strict analysis.
     std::map<SsaId,std::pair<SsaId,i64>> back; // Results that are an argument without a value, and how far behind it.
@@ -233,17 +233,76 @@ struct Node {
     std::vector<std::vector<u32>> edges;       // Where the path goes on after a block, also when a call throws.
     Dominance dominance;
     Loops loops;
-    mutable std::map<std::array<u32,3>,std::vector<u8>> ways; // What `Recovery::after` found.
     std::array<bool,kPositions+1> allowed;
-    bool declared=false,ready=false,solved=true,complete=false;
-    Summary summary;
+    bool declared=false,ready=false;
+    struct Way {std::vector<u8> seen;size_t work=0;u64 run=0;};
+    mutable std::map<std::array<u32,3>,Way> ways; // What `Recovery::after` found.
 };
+// A function in the question of one root.
+struct Member {
+    std::shared_ptr<const Node> node;u64 number=0; // Equal numbers mean the same node.
+    bool solved=true,complete=false;
+    std::shared_ptr<const Summary> summary;u64 version=0; // Equal versions mean the same summary.
+};
+bool identical(const Fields& a,const Fields& b) {
+    return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](const auto& x,const auto& y) {
+        const auto same=[](const TypeEvidenceOrigin& p,const TypeEvidenceOrigin& q){return p.function==q.function&&p.instruction==q.instruction;};
+        const Observation &p=x.second,&q=y.second;
+        return x.first==y.first&&p.kind==q.kind&&p.mixed==q.mixed&&p.stored==q.stored&&p.bulk==q.bulk&&p.places==q.places&&
+            std::equal(p.origins.begin(),p.origins.end(),q.origins.begin(),q.origins.end(),same);
+    });
+}
+bool identical(const Summary& a,const Summary& b) {
+    return std::equal(a.begin(),a.end(),b.begin(),[](const Shape& x,const Shape& y){return x.open==y.open&&x.conflict==y.conflict&&identical(x.fields,y.fields)&&identical(x.moves,y.moves);});
+}
+using Version=std::pair<std::shared_ptr<const Summary>,u64>;
+constexpr size_t kKeptSolutions=8,kKeptVersions=32; // Of one callee.
+}
+
+struct CalleeCache::Types {
+    // What a group of callees that call each other shows, or a callee by itself.
+    struct Solution {
+        std::vector<u64> inputs; // The nodes, and the summary of each callee outside of the group.
+        std::vector<Version> members;size_t work=0;u64 used=0;
+    };
+    struct Callee {
+        std::weak_ptr<const MemoryAnalysis> memory;std::shared_ptr<const Node> node;u64 number=0;size_t work=0;
+        std::vector<Solution> solutions; // With this callee as the first of its group.
+    };
+    // One that was looked at by itself. Without a node the model does not apply to it.
+    struct Caller {std::weak_ptr<const SsaFunction> function;std::shared_ptr<const Node> node;size_t work=0;bool known=false;};
+    struct Versions {std::weak_ptr<const SsaFunction> function;std::vector<Version> known;};
+    std::map<const MemoryAnalysis*,Callee> callees;
+    std::map<const SsaFunction*,Caller> callers;
+    std::map<const SsaFunction*,Versions> versions;
+    u64 number=0,run=0,solved=0,reused=0;
+    // Another object can lie where a forgotten one was.
+    template<typename T> static bool names(const std::weak_ptr<const T>& a,const std::shared_ptr<const T>& b){return !a.owner_before(b)&&!b.owner_before(a);}
+    void trim() {
+        ++run;
+        for(auto it=callees.begin();it!=callees.end();)it=it->second.memory.expired()?callees.erase(it):std::next(it);
+        for(auto it=callers.begin();it!=callers.end();)it=it->second.function.expired()?callers.erase(it):std::next(it);
+        for(auto it=versions.begin();it!=versions.end();)it=it->second.function.expired()?versions.erase(it):std::next(it);
+    }
+};
+CalleeCache::Statistics CalleeCache::typeStatistics() const {
+    Statistics result;if(!types)return result;
+    result.functions=types->callees.size()+types->callers.size();result.solved=types->solved;result.reused=types->reused;
+    for(const auto& item:types->callees)result.results+=item.second.solutions.size();
+    return result;
+}
+
+namespace {
 class Recovery {
 public:
-    Recovery(const SsaFunction& root,const MemoryAnalysis* memory,const MemoryFunctionResolver& functions,const InterproceduralTypeOptions& options)
-        :root_(root),memory_(memory),functions_(functions),options_(options),model_(memory&&memory->convention&&memory->matches(root)){}
+    Recovery(const SsaFunction& root,const TypeRecovery& types,const MemoryAnalysis* memory,const MemoryFunctionResolver& functions,const InterproceduralTypeOptions& options)
+        :root_(root),types_(types),memory_(memory),functions_(functions),options_(options),model_(memory&&memory->convention&&memory->matches(root)),
+        kept_(options.model.cache&&options.model.cache->types?options.model.cache->types:std::make_shared<CalleeCache::Types>()),known_(*kept_) {
+        if(options.model.cache)options.model.cache->types=kept_;
+        known_.trim();
+    }
     bool limited=false;
-    std::map<Address,Node> nodes;
+    std::map<Address,Member> nodes;
     bool model() const {return model_;}
     bool tick(size_t count=1){work_+=count;if(work_<=std::min<size_t>(options_.maxWork,2000000))return true;limited=true;return false;}
     int parameter(const Node& node,SsaId base) const {
@@ -326,7 +385,12 @@ public:
     // Blocks that a path reaches from `block` without going into `made` or `first`. Nothing says
     // where the rounds of a loop with two entrances begin, so its way back does not count.
     const std::vector<u8>& after(const Node& node,u32 block,u32 made,u32 first) {
-        auto& seen=node.ways[{block,made,first}];if(!seen.empty())return seen;
+        const auto known=node.ways.try_emplace({block,made,first}).first;auto& way=known->second;auto& seen=way.seen;
+        if(!seen.empty()) {
+            if(way.run!=known_.run){way.run=known_.run;tick(way.work);} // Found for another root.
+            return seen;
+        }
+        const size_t start=work_;
         const auto& order=node.dominance;seen.assign(node.body->blocks.size(),0);std::vector<u32> queue{block};
         while(!queue.empty()&&tick()) {
             const u32 from=queue.back();queue.pop_back();
@@ -335,6 +399,8 @@ public:
                 seen[next]=1;queue.push_back(next);
             }
         }
+        way.run=known_.run;way.work=work_-start;
+        if(limited){cut_=std::move(seen);node.ways.erase(known);return cut_;}
         return seen;
     }
     // True when a path runs through both blocks while the pointer keeps its value: it is the same
@@ -369,20 +435,21 @@ public:
     }
     void start() {
         if(!model_){discover(root_.entry,0);return;}
-        auto& root=nodes[root_.entry];root.body=&root_;root.memory=memory_;
-        std::vector<Address> queue{root_.entry};
-        for(size_t n=0;n<queue.size()&&!limited;++n) {
-            auto& node=nodes.at(queue[n]);prepare(node,queue[n]);
-            for(const auto& call:node.calls)if(options_.bodies&&!nodes.count(call.target))if(const auto body=options_.bodies->find(call.target);body!=options_.bodies->end()) {
-                auto& callee=nodes[call.target];callee.owner=body->second.function;callee.body=callee.owner.get();callee.memory=&body->second.memory;queue.push_back(call.target);
-            }
+        nodes[root_.entry];std::vector<Address> queue{root_.entry};
+        for(size_t n=0;n<queue.size();++n) {
+            auto& member=nodes.at(queue[n]);
+            if(n)load(&member,queue[n],options_.bodies->at(queue[n]));
+            else {const auto root=std::make_shared<Node>();root->body=&root_;root->memory=memory_;prepare(*root,queue[n]);member.node=root;}
+            if(limited)return;
+            member.solved=!member.node->ready;
+            for(const auto& call:member.node->calls)if(options_.bodies&&options_.bodies->count(call.target)&&nodes.try_emplace(call.target).second)queue.push_back(call.target);
         }
     }
     void solve() {
         std::map<Address,size_t> index,low;std::set<Address> active;std::vector<Address> stack;size_t next=0;
         std::function<void(Address)> visit=[&](Address target) {
             index[target]=low[target]=next++;stack.push_back(target);active.insert(target);
-            for(const auto& call:nodes.at(target).calls) {
+            for(const auto& call:nodes.at(target).node->calls) {
                 const auto found=nodes.find(call.target);if(found==nodes.end()||found->second.solved)continue;
                 if(!index.count(call.target)){visit(call.target);low[target]=std::min(low[target],low[call.target]);}
                 else if(active.count(call.target))low[target]=std::min(low[target],index[call.target]);
@@ -426,18 +493,13 @@ public:
         std::vector<TypeCallEvidence> sites;
         for(const auto entry:callers) {
             if(std::none_of(open.begin(),open.end(),[](bool value){return value;}))return true;
-            Node other;const Node* caller=&root;
+            std::shared_ptr<const SsaFunction> owner;std::shared_ptr<const Node> other;const Node* caller=&root;
             if(entry!=root_.entry) {
-                try{other.owner=functions_(entry);}catch(...){}
-                other.body=other.owner.get();
-                if(!other.body||other.body->entry!=entry||other.body->byteOrder!=root_.byteOrder||other.body->windowsAbi!=root_.windowsAbi||!tick(other.body->values.size()))return !limited;
-                auto options=options_.model;options.bodies=nullptr;options.convention=true;
-                // By itself, unless the stack pointer after a call depends on the callee.
-                if(root_.arch!=Arch::kX86_32)options.functions={};
-                if(!analyzeMemory(*other.body,&other.ownMemory,options).ok()||!other.ownMemory.convention)return true;
-                other.memory=&other.ownMemory;prepare(other,entry,true);if(limited)return false;
-                if(!other.ready)return true;
-                caller=&other;
+                try{owner=functions_(entry);}catch(...){}
+                if(!owner||owner->entry!=entry||owner->byteOrder!=root_.byteOrder||owner->windowsAbi!=root_.windowsAbi||!tick(owner->values.size()))return !limited;
+                other=byItself(entry,owner);if(limited)return false;
+                if(!other||!other->ready)return true;
+                caller=other.get();
             }
             if(caller->memory->calls.size()>=4096)return true; // The list of calls is cut there.
             bool found=false;
@@ -470,17 +532,18 @@ public:
         return true;
     }
 private:
-    const SsaFunction& root_;const MemoryAnalysis* memory_;const MemoryFunctionResolver& functions_;const InterproceduralTypeOptions& options_;
+    const SsaFunction& root_;const TypeRecovery& types_;const MemoryAnalysis* memory_;const MemoryFunctionResolver& functions_;const InterproceduralTypeOptions& options_;
     const bool model_;
+    const std::shared_ptr<CalleeCache::Types> kept_;CalleeCache::Types& known_;
     size_t work_=0,values_=0,instructions_=0;
-    std::vector<u8> used_;
+    std::vector<u8> used_,cut_;
     bool open(Shape& shape){if(model_){shape.open=true;return true;}limited=true;return false;}
     // Bodies for the strict analysis. It has no list of them, and it exports nothing when one is
     // missing because of a bound: the cut could hide the edge that closes a recursion.
     void discover(Address entry,size_t depth) {
         if(nodes.count(entry))return;
         if(nodes.size()>=std::min<size_t>(options_.maxFunctions,64)||depth>=std::min<size_t>(options_.maxDepth,16)||!tick()){limited=true;return;}
-        auto& node=nodes[entry];
+        const auto own=std::make_shared<Node>();auto& node=*own;auto& member=nodes[entry];member.node=own;
         try {node.owner=entry==root_.entry?std::shared_ptr<const SsaFunction>(&root_,[](const SsaFunction*){}):functions_(entry);}catch(...){return;}
         node.body=node.owner.get();
         if(!node.body||node.body->entry!=entry||node.body->arch!=Arch::kAArch64||node.body->byteOrder!=root_.byteOrder)return;
@@ -497,15 +560,16 @@ private:
         // the reused memory/binding analyses' own hard bounds.
         if(!tick(f.values.size()+f.insns.size()+f.phis.size())||!f.verify().empty())return;
         if(entry==root_.entry&&memory_&&memory_->matches(f))node.memory=memory_;
-        else {if(!analyzeMemory(f,&node.ownMemory).ok())return;node.memory=&node.ownMemory;}
+        else {const auto memory=std::make_shared<MemoryAnalysis>();if(!analyzeMemory(f,memory.get()).ok())return;node.ownMemory=memory;node.memory=memory.get();}
         prepare(node,entry);if(limited)return;
+        member.solved=!node.ready;
         for(const auto& call:std::vector<MemoryCallInputs>(node.calls))discover(call.target,depth+1);
     }
     // Whether the root looks at a value itself, returns it or hands it to a function that looks at
     // it. A phi that nobody needs is no use: every register that a call could read has one.
     bool used(SsaId id) {
         if(used_.empty()) {
-            const Node& root=nodes.at(root_.entry);used_.assign(root_.values.size(),0);std::vector<SsaId> queue;
+            const Node& root=*nodes.at(root_.entry).node;used_.assign(root_.values.size(),0);std::vector<SsaId> queue;
             const auto use=[&](SsaId value){if(value<used_.size()&&!used_[value]){used_[value]=1;queue.push_back(value);}};
             for(const auto& insn:root_.insns)if(!insn.dead)for(const SsaId value:insn.use)use(value);
             for(const auto& item:root.results)use(item.second);
@@ -520,6 +584,32 @@ private:
             }
         }
         return used_[id]!=0;
+    }
+    // What a callee shows by itself, and the work for that.
+    void load(Member* member,Address entry,const MemoryBody& body) {
+        auto& callee=known_.callees[body.memory.get()];
+        if(callee.node&&known_.names(callee.memory,body.memory))tick(callee.work);
+        else {
+            const size_t start=work_;const auto node=std::make_shared<Node>();node->body=body.function.get();node->memory=body.memory.get();
+            callee={};prepare(*node,entry);if(limited)return;
+            callee.memory=body.memory;callee.node=node;callee.number=++known_.number;callee.work=work_-start;
+        }
+        member->node=callee.node;member->number=callee.number;
+    }
+    // A caller without its callees, unless the stack pointer after a call depends on them. Null where the model does not apply.
+    std::shared_ptr<const Node> byItself(Address entry,const std::shared_ptr<const SsaFunction>& body) {
+        const bool alone=root_.arch!=Arch::kX86_32;
+        auto& caller=known_.callers[body.get()];
+        if(alone&&caller.known&&known_.names(caller.function,body)){tick(caller.work);return caller.node;}
+        const size_t start=work_;caller={};
+        auto options=options_.model;options.bodies=nullptr;options.convention=true;if(alone)options.functions={};
+        std::shared_ptr<Node> node;const auto memory=std::make_shared<MemoryAnalysis>();
+        if(analyzeMemory(*body,memory.get(),options).ok()&&memory->convention) {
+            node=std::make_shared<Node>();node->body=body.get();node->ownMemory=memory;node->memory=memory.get();
+            prepare(*node,entry,true);
+        }
+        if(alone&&!limited)caller={body,node,work_-start,true};
+        return node;
     }
     // Accesses, calls and declarations of one body.
     void prepare(Node& node,Address entry,bool accessesOnly=false) {
@@ -544,13 +634,15 @@ private:
             }
         }
         if(!tick(f.insns.size()))return;
-        TypeRecovery types;if(!recoverTypes(f,&types,node.memory).ok())return;
+        TypeRecovery own;const bool known=model_&&entry==root_.entry;
+        if(!known&&!recoverTypes(f,&own,node.memory).ok())return;
+        const TypeRecovery& types=known?types_:own;
         if(options_.prototypes&&!declare(node,entry))return;
         for(const auto& block:f.blocks) {
             node.edges.push_back(block.successors);
             for(const auto& edge:block.exceptionSuccessors)node.edges.back().push_back(edge.target);
         }
-        node.dominance=computeDominance(node.edges);const auto& dominance=node.dominance;node.loops=Loops(dominance);
+        node.dominance=computeDominance(f);const auto& dominance=node.dominance;node.loops=Loops(dominance);
         const Moves moves(f,node.calls);
         for(const auto& access:node.memory->accesses) {
             if(!tick())return;
@@ -572,7 +664,6 @@ private:
             if(!insert(node.local[at.base],at.offset,access.width,observation,move))return;
         }
         node.ready=true;if(accessesOnly)return;
-        node.solved=false;
         for(const auto& insn:f.insns)if(!insn.dead&&dominance.reachable(insn.block)) {
             // Code outside of the body can return in its place.
             const bool leaves=insn.op==MintOp::kBranchInd?!insn.targetsProven:(insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch)&&!memory::internalBranch(f,insn);
@@ -690,7 +781,54 @@ private:
         for(const auto& item:node.results){Shape next;way.blocks={item.first};if(pointee(node,shapes,item.second,way,&next))join(std::move(next));}
         return common;
     }
+    // Everything that decides what the group shows. Empty with a member that nobody keeps.
+    std::vector<u64> inputs(const std::vector<Address>& component) const {
+        std::vector<u64> result;
+        // Those of the group itself show nothing yet.
+        const auto add=[&](Address target){const auto found=nodes.find(target);result.push_back(found==nodes.end()?0:found->second.version);};
+        for(auto entry:component) {
+            const auto& member=nodes.at(entry);if(!member.number)return {};
+            result.push_back(member.number);
+            for(const auto& call:member.node->calls)add(call.target);
+            for(auto target:member.node->tails)add(target);
+        }
+        return result;
+    }
+    void name(Member* member) {
+        const auto& function=options_.bodies->at(member->node->body->entry).function;auto& versions=known_.versions[function.get()];
+        if(!known_.names(versions.function,function))versions={function,{}};
+        auto& known=versions.known;
+        const auto same=std::find_if(known.begin(),known.end(),[&](const Version& item){return identical(*item.first,*member->summary);});
+        if(same!=known.end()){member->summary=same->first;member->version=same->second;return;}
+        member->version=++known_.number;
+        if(known.size()>=kKeptVersions)known.erase(known.begin());
+        known.push_back({member->summary,member->version});
+    }
     void solveComponent(const std::vector<Address>& component) {
+        auto inputs=this->inputs(component);
+        if(inputs.empty()){iterate(component);return;}
+        auto& solutions=known_.callees.at(nodes.at(component[0]).node->memory).solutions;
+        const auto known=std::find_if(solutions.begin(),solutions.end(),[&](const auto& item){return item.inputs==inputs;});
+        if(known!=solutions.end()) {
+            known->used=known_.run;++known_.reused;tick(known->work);
+            for(size_t n=0;n<component.size();++n) {
+                auto& member=nodes.at(component[n]);member.solved=member.complete=true;
+                member.summary=known->members[n].first;member.version=known->members[n].second;
+            }
+            return;
+        }
+        const size_t start=work_;++known_.solved;iterate(component);
+        CalleeCache::Types::Solution solution;
+        for(auto entry:component) {
+            auto& member=nodes.at(entry);member.node->ways.clear();if(limited)continue;
+            name(&member);solution.members.push_back({member.summary,member.version});
+        }
+        if(limited)return;
+        solution.inputs=std::move(inputs);solution.work=work_-start;solution.used=known_.run;
+        if(solutions.size()>=kKeptSolutions)solutions.erase(std::min_element(solutions.begin(),solutions.end(),[](const auto& a,const auto& b){return a.used<b.used;}));
+        solutions.push_back(std::move(solution));
+    }
+    void iterate(const std::vector<Address>& component) {
         // Bottom is an empty set of observations, never an assertion that a
         // pointer has no other fields. Origins are finite source sites (not
         // recursive call paths), so cycles deduplicate. A contradiction stays:
@@ -698,9 +836,9 @@ private:
         std::map<Address,Summary> current;for(auto entry:component)current[entry]={};
         const auto known=[&](Address target)->const Summary* {
             if(const auto internal=current.find(target);internal!=current.end())return &internal->second;
-            const auto external=nodes.find(target);return external!=nodes.end()&&external->second.complete?&external->second.summary:nullptr;
+            const auto external=nodes.find(target);return external!=nodes.end()&&external->second.complete?external->second.summary.get():nullptr;
         };
-        const auto& alone=nodes.at(component[0]);
+        const auto& alone=*nodes.at(component[0]).node;
         const bool once=component.size()==1&&std::none_of(alone.calls.begin(),alone.calls.end(),[&](const MemoryCallInputs& call){return call.target==component[0];});
         // What still grows when every field had time to reach every argument has no end. Then only
         // this object loses its fields.
@@ -709,7 +847,7 @@ private:
         for(size_t round=0;round<rounds;++round) {
             auto next=current;bool changed=false;
             for(auto entry:component) {
-                const auto& node=nodes.at(entry);auto& summary=next[entry];
+                const auto& node=*nodes.at(entry).node;auto& summary=next[entry];
                 Shapes shapes=node.local;if(!observe(node,known,&shapes))break;
                 for(auto base:node.returned)if(const auto shape=shapes.find(base);shape!=shapes.end())settle(node,base,shape->second);
                 for(unsigned n=0;n<kPositions;++n) {
@@ -729,8 +867,8 @@ private:
         }
         if(!converged)limited=true;
         for(auto entry:component) {
-            auto& node=nodes.at(entry);node.solved=true;node.complete=converged;
-            if(converged)node.summary=std::move(current.at(entry));
+            auto& member=nodes.at(entry);member.solved=true;member.complete=converged;
+            if(converged)member.summary=std::make_shared<const Summary>(std::move(current.at(entry)));
         }
     }
 };
@@ -739,7 +877,7 @@ private:
 Status recoverInterproceduralTypes(const SsaFunction& function,TypeRecovery* output,
     const MemoryAnalysis* memory,const MemoryFunctionResolver& functions,const InterproceduralTypeOptions& options) {
     auto status=recoverTypes(function,output,memory);if(!status.ok())return status;
-    Recovery recovery(function,memory,functions,options);
+    Recovery recovery(function,*output,memory,functions,options);
     if(!recovery.model()&&(function.arch!=Arch::kAArch64||!functions))return Status::success();
     const auto limit=[&]{output->interproceduralLimited=true;return Status::success();};
     recovery.start();
@@ -749,11 +887,11 @@ Status recoverInterproceduralTypes(const SsaFunction& function,TypeRecovery* out
     recovery.solve();
     if(recovery.limited)return limit();
     const auto found=recovery.nodes.find(function.entry);
-    if(found==recovery.nodes.end()||!found->second.ready||!found->second.complete)return Status::success();
-    const Node& root=found->second;const MemoryAnalysis& facts=*root.memory;
+    if(found==recovery.nodes.end()||!found->second.node->ready||!found->second.complete)return Status::success();
+    const Node& root=*found->second.node;const MemoryAnalysis& facts=*root.memory;
     Shapes shapes=root.local,given;std::vector<TypeCallEvidence> evidence;
     const auto known=[&](Address target)->const Summary* {
-        const auto node=recovery.nodes.find(target);return node!=recovery.nodes.end()&&node->second.complete?&node->second.summary:nullptr;
+        const auto node=recovery.nodes.find(target);return node!=recovery.nodes.end()&&node->second.complete?node->second.summary.get():nullptr;
     };
     if(!recovery.observe(root,known,&shapes,&evidence)||!recovery.collectCallers(root,&given,&evidence))return limit();
     TypeRecovery prepared=*output;
@@ -797,6 +935,8 @@ Status recoverInterproceduralTypes(const SsaFunction& function,TypeRecovery* out
         }
         prepared.structs.push_back(std::move(layout));
     }
+    // A search for paths that ended at the bound looks like one that found none.
+    if(recovery.limited)return limit();
     // No field lies outside of an allocation.
     for(auto layout=prepared.structs.begin();layout!=prepared.structs.end();) {
         const auto size=sizes.find(layout->base);

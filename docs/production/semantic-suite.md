@@ -55,6 +55,10 @@ interpreter returns unknown for a floating-point result unless the caller assert
 environment. FPCR, FPSR, MXCSR and x87 control accesses stay explicit and end that assumption. RISC-V `frm`
 and `fflags` and the ARM FPSCR condition flags are modelled registers.
 
+A RISC-V instruction asks `frm` how to round. In the text of a function that does not write `frm` this is round to
+nearest, also behind a call. C says (C11, 7.6) that a function is called with the default modes and leaves the modes of
+its caller alone, unless its documentation says otherwise. A function that writes `frm` keeps the question behind it.
+
 ## The registers of the x87
 
 Sources: `ir/lifter_x87.cpp`, `interp/float80.cpp`, `reduceX87` in `ssa/ssa_reduce.cpp`. Suites: `x86_instructions`,

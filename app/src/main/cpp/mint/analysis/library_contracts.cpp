@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstring>
 #include <map>
 #include <sstream>
 #include <unordered_map>
@@ -497,6 +498,55 @@ std::vector<LibraryContractRow> libraryContractRows() {
 
 std::vector<std::string> librariesWithoutRuntimeExports() {
     return {std::begin(kWithoutRuntimeExports), std::end(kWithoutRuntimeExports)};
+}
+
+bool FormatArguments::operator==(const FormatArguments& other) const {
+    return texts == other.texts && std::equal(parameters.begin(), parameters.end(), other.parameters.begin(), other.parameters.end(),
+                                              [](const UserParameter& a, const UserParameter& b) { return a.type == b.type; });
+}
+
+bool scansText(const std::string& function) { return function.find("scanf") != std::string::npos; }
+
+std::optional<FormatArguments> formatArguments(const std::string& text, u8 word, bool windows, bool scans) {
+    if (text.size() < 2 || text[0] != '"' || text.back() != '"') return std::nullopt;
+    FormatArguments found;
+    const auto add = [&](const char* type) { found.parameters.push_back({type, {}, false, true}); };
+    const char* const address = word == 4 ? "uint32_t" : "uint64_t";
+    const size_t end = text.size() - 1;
+    const auto one = [&](size_t at, const char* of) { return at < end && std::strchr(of, text[at]) != nullptr; };
+    for (size_t at = 1; at < end; ++at) {
+        if (text[at] != '%' || one(++at, "%")) continue;
+        const char* integer = "uint32_t";
+        bool precise = false, skipped = false;
+        for (; one(at, "-+ #'0123456789.*"); ++at) {
+            if (text[at] != '*') continue;
+            if (scans) skipped = true; else add("uint32_t");
+        }
+        if (one(at, "$")) return std::nullopt;  // The conversions choose their arguments themselves.
+        if (text.compare(at, 3, "I64") == 0) { integer = "uint64_t"; at += 3; }
+        else if (text.compare(at, 3, "I32") == 0) at += 3;
+        for (; one(at, "hljztLq"); ++at) {
+            if (one(at, "jqL") || (one(at, "l") && at > 1 && text[at - 1] == 'l')) integer = "uint64_t";
+            else if (one(at, "zt") || (one(at, "l") && !windows)) integer = address;
+            precise |= text[at] == 'L';
+        }
+        if (scans && one(at, "[")) {
+            at += one(at + 1, "^") ? 2 : 1;  // A bracket right behind it belongs to the set.
+            for (++at; at < end && text[at] != ']'; ++at) {}
+            if (at >= end) return std::nullopt;
+        } else if (one(at, "aAeEfFgG")) {
+            if (!scans && precise) return std::nullopt;
+            integer = "double";
+        } else if (one(at, "cC")) integer = "uint32_t";
+        else if (one(at, "sSpn")) {
+            integer = address;
+            if (!scans && text[at] == 's' && text[at - 1] != 'l') found.texts.push_back(found.parameters.size());
+        }
+        else if (!scans && one(at, "m")) continue;  // The text of the last error.
+        else if (!one(at, "bBdiouxX")) return std::nullopt;
+        if (!skipped) add(scans ? address : integer);
+    }
+    return found;
 }
 
 }  // namespace mint

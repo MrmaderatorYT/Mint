@@ -65,6 +65,7 @@
         <item>code that no branch leads to, such as an exception handler, is not shown</item>
         <item>/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */</item>
         <item>/* Imports the loader binds: %s. It decides what these calls reach. */</item>
+        <item>/* The loader binds this stub to %s. Another library can replace that function. */</item>
         <item>/* Jumps whose condition never changes: %s. The code right before them decides that, and their other way is not followed. */</item>
         <item>/* User comment: %s</item>
         <item>/* DWARF source: %s */</item>
@@ -89,6 +90,14 @@
         <item>Indirect call target unproven: %t</item>
         <item>Indirect branch target unproven: %t</item>
         <item>unknown path, mutable memory, unsupported operation or invalid target</item>
+        <item>the function has no valid IR</item>
+        <item>the function has too many values or computed transfers for a proof over all its paths</item>
+        <item>the function has no valid SSA form</item>
+        <item>the program has more code with computed transfers than one pass proves over all paths</item>
+        <item>nothing limits the index of the table; its %s labels in this function are possible targets, not a proven list</item>
+        <item>target conflicts with authoritative data, instruction ownership or decode mode</item>
+        <item>the table proof does not hold once its case bodies are in the CFG</item>
+        <item>the targets did not settle within the bounds of the analysis</item>
         <item>finite-set work limit reached</item>
         <item>unmodeled side effects may invalidate reaching SSA registers</item>
         <item>unresolved control flow may introduce unknown reaching predecessors</item>
@@ -101,6 +110,11 @@
         <item>Instruction semantics are unmodeled: %s</item>
         <item>Machine value is undefined or unmodeled</item>
         <item>A call can have more arguments than are shown</item>
+        <item>Call argument %s could not be bound to a value at its ABI storage</item>
+        <item>Nothing shows how many bytes this callee takes off the stack, so what is read from the stack behind the call can be wrong</item>
+        <item>Function is incomplete and discovery reached its instruction limit</item>
+        <item>Stopped: callee memory and type evidence was not collected</item>
+        <item>The function sets another rounding of the x87 here, and calculations are shown with the usual one</item>
         <item>Conflicting inferred type layouts were suppressed</item>
         <item>Interprocedural type evidence did not finish within its bounds</item>
         <item>Some values have no statement that computes them</item>
@@ -221,6 +235,7 @@
         <item>the code that no jump leads to, such as a handler of an exception, is not shown</item>
         <item>/* This function has no table of exceptions. That does not prove that it throws none. */</item>
         <item>/* The system fills in the addresses of these functions when it loads the program: %s. */</item>
+        <item>/* This short code only calls %s. The system fills in the address when it loads the program, so another library can replace that function. */</item>
         <item>/* Jumps whose condition never changes: %s. The code right before them decides that, so the other way is not shown. */</item>
         <item>/* Your comment: %s</item>
         <item>/* Source code: %s */</item>
@@ -245,6 +260,14 @@
         <item>it is not proven which function is called: %s</item>
         <item>it is not proven where the jump leads: %s</item>
         <item>the address depends on data that only a running program has</item>
+        <item>the code of the function could not be translated for the check</item>
+        <item>the function is too large, or has too many jumps to computed addresses, to check all its paths</item>
+        <item>the code of the function could not be translated for the check</item>
+        <item>the program has too much code with jumps to computed addresses to check all paths</item>
+        <item>nothing limits the index of the table, so its places in this function (%s) are possible targets, not a proven list</item>
+        <item>the target lies in data, inside another instruction or in code of another mode</item>
+        <item>the code of the cases contradicts what was proven about the table</item>
+        <item>the targets kept changing until the analysis reached its limit</item>
         <item>there are too many possibilities</item>
         <item>Mint does not know all effects of the code before it</item>
         <item>not all ways to this place are known</item>
@@ -257,6 +280,11 @@
         <item>Mint does not know what this instruction does: %s</item>
         <item>the value is undefined, or Mint does not know it</item>
         <item>a call can have more arguments than are shown</item>
+        <item>argument %s of a call is not known, because no value was found in its place</item>
+        <item>it is not known how many bytes the called function takes off the stack, so what is read from the stack after the call can be wrong</item>
+        <item>the function was not read to its end, because the limit of instructions was reached</item>
+        <item>stopped: the called functions were not examined</item>
+        <item>the function changes how the x87 rounds numbers here, but the code shows the usual rounding</item>
         <item>contradicting assumptions about structures were left out</item>
         <item>the types of other functions were not looked at completely</item>
         <item>some values have no line that computes them</item>

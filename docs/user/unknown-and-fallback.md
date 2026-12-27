@@ -54,6 +54,21 @@ at its entry value on every path. Otherwise it stays `Branch leaves the recovere
 function`. After a call that cannot return, the listing ends with
 `__builtin_unreachable(); /* the callee does not return */`.
 
+### A call through a pointer at the end
+
+Compilers make a jump of the last call of a function, also of `return object->method(value);`. Pseudo-C shows the call
+and returns what it gives:
+
+```c
+    vf_rax = ((uint64_t(*)(uintptr_t, uint64_t, uint64_t, uint64_t))call)(v3_2, a_rdi, (uint32_t)a_rsi + 0x3, 0x898);
+    return vf_rax;
+```
+
+The first word behind `call` is the pointer, and the arguments follow. Mint does not know which function this is, so the
+report says `Indirect call target unproven`. Mint reads a jump in this way only when the pointer comes from a parameter, a
+variable, an object, a table or another call, and when nothing says that it leads into the function itself. Otherwise the
+text stops there with `Unresolved indirect transfer`.
+
 ### A computed jump
 
 Obfuscated code often computes the address where it goes on, as in `adr x16, 1f; br x16`. When every way
@@ -78,6 +93,11 @@ nothing tests it. Mint reads the table until something shows that it is over, an
 ```text
 /* partial: Indirect branch target unproven: nothing limits the index of the table; its 85 labels in this function are possible targets, not a proven list (0x469a0) */
 ```
+
+The same happens with a `switch` whose compiler knew that no other value can come, as in the `match` of Rust or behind
+`__builtin_unreachable()`. Then nothing tests the number either, and the table goes on up to the next thing that the
+program names. When no instruction shows where the table starts, as in x64 code by Microsoft's compiler, the text stops at
+`Unresolved indirect transfer`.
 
 All cases that Mint shows are in the table, but the program could have more, or never use some of them. A number without
 a case ends at `__builtin_trap()`, and the function stays `partial`. A `switch` with such a remark says
@@ -120,9 +140,19 @@ them itself and says how:
 ```
 
 The types in the cast are only the storage of the arguments: a word, a `float`, a `double` or a whole vector
-register. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
+register. Code for x86-64 saves a `float` like a `double`, so one that only goes on to an unknown function shows as
+`double`. Integer and floating-point arguments may be in another order in the source. `A call can have more arguments
 than are shown` means that something else can be an argument too, but nothing proves it. Declare the called function to
 replace all of this with your own prototype.
+
+This is common when Mint does not know the called function. Then it shows only what the code writes for this one call.
+A value that is needed twice, or a parameter that stays in its register, is not shown. An example is
+`std::thread::detach()` in the C++ library of the NDK for AArch64. It compares the thread with zero and passes the same
+register on, so the call looks like `pthread_detach()` without an argument, and the text says that there can be more.
+
+A string such as `"%s: %d\n"` in a call of `printf` or a similar function says which arguments follow. The call shows
+each of them, and a string among them as a string. Formats with numbered arguments, such as `%1$d`, and with a
+`long double` are not read; then the text says that the call can have more arguments.
 
 ### A function that takes its arguments off the stack
 
@@ -160,14 +190,17 @@ itself. A function that returns its first argument without touching it can look 
 RISC-V. `prototypes` gives the same answer as the header. Declare the prototype to replace it.
 
 The header names the parameters that the calls of the function show, with the same types. `This function can have more
-parameters than are shown.` stands above it when something else can be one too. A parameter that the function never
-uses is missing in its header, although a call can show it. The name that you give to a register or a stack word at the
+parameters than are shown.` stands above it when something else can be one too. The small functions that only jump to
+another library have this line when Mint does not know what they lead to. A parameter that the function never
+uses is missing in its header, although a call can show it. `...` at the end stands for a list of arguments, as `printf`
+has one. The name that you give to a register or a stack word at the
 entry of the function appears in the header.
 
 A callback, a handler or an entry of a table has no caller in the file. Mint lists it as a candidate when some code
-stores or passes its address, or when the loader corrects a word that holds it. The details of such a function begin
-with `Origin: address` or `Origin: relocation` and name that place. Nothing proves that it is a function, so look at
-its first instructions before you rely on it.
+stores or passes its address, when the loader corrects a word that holds it, or when an entry of the ARM unwind table
+starts there without saying how to unwind. The details of such a function begin with `Origin: address` or `Origin:
+relocation` and name that place. Nothing proves that it is a function, so look at its first instructions before you
+rely on it.
 
 ## Budget exhaustion and cancellation
 

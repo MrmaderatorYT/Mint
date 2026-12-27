@@ -62,6 +62,9 @@ target_compile_options(mintcore PRIVATE
 set(MINT_DEBUG_OPTIMIZATION -O0)
 if(MINT_OPTIMIZE_DEBUG)
     set(MINT_DEBUG_OPTIMIZATION -O2)
+    # A release build optimizes the decoder, too. It takes a large part of the measured time.
+    target_compile_options(capstone PRIVATE $<$<CONFIG:Debug>:-O2>)
+    target_compile_options(mint_lua PRIVATE $<$<CONFIG:Debug>:-O2>)
 endif()
 target_compile_options(mintcore PRIVATE
         $<$<CONFIG:Release>:-O2>

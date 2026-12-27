@@ -179,6 +179,10 @@ void x86Operands() {
              {"gs:[0x14] in 32-bit code", {0x65, 0xa1, 0x14, 0, 0, 0}, kGs + 0x14}, {"es:[ebx]", {0x26, 0x8b, 0x03}, 0x12345000}, {"[bx]", {0x67, 0x8b, 0x07}, 0x5000},
              {"[bx+di+0x5200], over the end", {0x67, 0x8b, 0x81, 0, 0x52}, 0xa100}, {"[0x5000] of 16 bits", {0x67, 0x8b, 0x06, 0, 0x50}, 0x5000}, {"fs:[bx]", {0x64, 0x67, 0x8b, 0x07}, kFs + 0x5000}})
         load(Arch::kX86_32, form);
+    // Only the source of a string instruction can have a segment.
+    load(Arch::kX86_64, {"[rdi-4] behind movsd from fs:[rsi]", {0x64, 0xa5, 0x8b, 0x47, 0xfc}, kFs + 0x500005100});
+    load(Arch::kX86_64, {"[rdi-4] behind rep movsb from gs:[rsi]", {0xb9, 4, 0, 0, 0, 0x65, 0xf3, 0xa4, 0x8b, 0x47, 0xfc}, kGs + 0x500005100});
+    load(Arch::kX86_64, {"[rbx], loaded by lodsd from gs:[rsi]", {0x65, 0xad}, kGs + 0x500005100});
 
     // Written with one form and read with a plain one.
     const auto store = [&](const char* name, std::vector<u8> bytes, u32 address) {
@@ -201,7 +205,7 @@ void x86Operands() {
              {"scasb [edi]", {0x67, 0xae}}, {"fnstenv", {0xd9, 0x74, 0x24, 0xe0}}, {"fldenv", {0xd9, 0x64, 0x24, 0xe0}}, {"fnsave", {0xdd, 0x37}}, {"frstor", {0xdd, 0x27}},
              {"fxsave", {0x0f, 0xae, 0x07}}, {"fxrstor", {0x0f, 0xae, 0x0f}}, {"xsave", {0x0f, 0xae, 0x27}}, {"stmxcsr", {0x0f, 0xae, 0x1f}},
              {"fbld", {0xdf, 0x27}}, {"fbstp", {0xdf, 0x37}}, {"cmpxchg16b", {0xf0, 0x48, 0x0f, 0xc7, 0x0f}}, {"vmovups ymm", {0xc5, 0xfc, 0x10, 0x07}},
-             {"enter 16, 1", {0xc8, 0x10, 0, 1}}, {"vmovups zmm", {0x62, 0xf1, 0x7c, 0x48, 0x10, 0x07}}, {"mov eax, fs", {0x8c, 0xe0}}, {"mov fs, eax", {0x8e, 0xe0}}, {"push fs", {0x0f, 0xa0}}, {"pop gs", {0x0f, 0xa9}}}) {
+             {"enter 16, 1", {0xc8, 0x10, 0, 1}}, {"repne movsb", {0xf2, 0xa4}}, {"shld ax, cx, 20", {0x66, 0x0f, 0xa4, 0xc8, 0x14}}, {"vmovups zmm", {0x62, 0xf1, 0x7c, 0x48, 0x10, 0x07}}, {"mov eax, fs", {0x8c, 0xe0}}, {"mov fs, eax", {0x8e, 0xe0}}, {"push fs", {0x0f, 0xa0}}, {"pop gs", {0x0f, 0xa9}}}) {
         auto code = bytes;
         code.push_back(0xc3);
         run(Arch::kX86_64, code, 0, std::string("x86 ") + name, setup(0x5000), 1);
@@ -223,6 +227,30 @@ void x86AllRegisters() {
         if (kPlaces[n] == x86::kRsp) continue;
         run(Arch::kX86_32, {0x60, 0xc7, 0x44, 0x24, 0x0c, 0, 0, 0, 0, 0x31, static_cast<u8>(0xc0 | number * 9), 0x61, 0x89, static_cast<u8>(0xc0 | number << 3), 0xc3}, 0x1000 + kPlaces[n],
             "x86 popal, register " + std::to_string(number), setup);
+    }
+}
+
+/// `adcx` has the carry flag for itself and `adox` the overflow flag. Few processors that run the other cases know them.
+void x86TwoCarries() {
+    const struct { u32 left, right; bool in; u32 sum; bool out; } sums[] = {
+        {5, 7, false, 12, false}, {5, 7, true, 13, false}, {0x7fffffff, 1, false, 0x80000000, false}, {0x80000000, 0x80000000, false, 0, true},
+        {0xffffffff, 0, true, 0, true}, {0xffffffff, 1, false, 0, true}, {0xffffffff, 0xffffffff, true, 0xffffffff, true}, {0xfffffffe, 1, true, 0, true}};
+    for (const bool other : {false, true}) {
+        const std::string name = other ? "x86 adox" : "x86 adcx";
+        const std::vector<u8> add{static_cast<u8>(other ? 0xf3 : 0x66), 0x0f, 0x38, 0xf6, 0xc1};  // eax, ecx
+        const auto with = [&](std::initializer_list<u8> rest) { auto code = add; code.insert(code.end(), rest); return code; };
+        const auto takesOwn = with({0x0f, static_cast<u8>(other ? 0x90 : 0x92), 0xc0, 0x0f, 0xb6, 0xc0, 0xc3});    // seto/setb al; movzx eax, al; ret
+        const auto takesOther = with({0x0f, static_cast<u8>(other ? 0x92 : 0x90), 0xc0, 0x0f, 0xb6, 0xc0, 0xc3});
+        for (const auto& row : sums) {
+            const auto setup = [&](InterpState& s) {
+                s.setRegister(x86::kRax, row.left, 8); s.setRegister(x86::kRcx, row.right, 8);
+                s.setRegister(other ? x86::kFlagOf : x86::kFlagCf, row.in, 1); s.setRegister(other ? x86::kFlagCf : x86::kFlagOf, !row.in, 1);
+            };
+            const std::string label = name + " " + std::to_string(row.left) + " and " + std::to_string(row.right);
+            run(Arch::kX86_64, with({0xc3}), row.sum, label, setup);
+            run(Arch::kX86_64, takesOwn, row.out, label + ", the carry", setup);
+            run(Arch::kX86_64, takesOther, !row.in, label + ", the other flag", setup);
+        }
     }
 }
 
@@ -268,6 +296,8 @@ void x86Strings() {
     expect(changed.count(MintOp::kCondBranch) == 2, "a count that changes behind its constant keeps the test");
     const auto called = liftX86({0xb9, 4, 0, 0, 0, 0xff, 0xd0, 0xf3, 0xab, 0xc3}, "mov ecx, 4; call rax; rep stosd");
     expect(called.count(MintOp::kCondBranch) == 2, "a call between the constant and the instruction keeps the test");
+    const auto part = liftX86({0xb1, 4, 0xf3, 0xaa, 0xc3}, "mov cl, 4; rep stosb");
+    expect(part.count(MintOp::kCondBranch) == 2, "a constant in a part of the count keeps the test");
 
     const auto steps = [](const Lifted& code) {  // The constants that are added to a pointer.
         std::vector<i64> found;
@@ -290,6 +320,21 @@ void x86Strings() {
     direction("std in front of a loop", {0xfd, 0xa4, 0xff, 0xc9, 0x75, 0xfb, 0xfc, 0xc3}, {-1});
     // again: movsb; std; dec ecx; jne again; cld; ret: the second round goes the other way.
     direction("std inside a loop", {0xa4, 0xfd, 0xff, 0xc9, 0x75, 0xfa, 0xfc, 0xc3}, {});
+}
+
+/// With `lock` a bit changes in one step that nobody can come between.
+void x86LockedBits() {
+    const struct { const char* name; u8 opcode, extension; MintOp atomic; } rows[] = {
+        {"bts", 0xab, 5, MintOp::kAtomicOr}, {"btr", 0xb3, 6, MintOp::kAtomicAnd}, {"btc", 0xbb, 7, MintOp::kAtomicXor}};
+    for (const auto& row : rows) {
+        const std::string name = row.name;
+        const auto plain = liftX86({0x0f, row.opcode, 0x07, 0xc3}, name + " [rdi], eax");
+        expect(plain.count(row.atomic) == 0 && plain.count(MintOp::kStore) == 1, name + " reads and then writes");
+        for (const auto& bytes : {std::vector<u8>{0xf0, 0x0f, row.opcode, 0x07, 0xc3}, std::vector<u8>{0xf0, 0x0f, 0xba, static_cast<u8>(row.extension << 3 | 7), 3, 0xc3}}) {
+            const auto locked = liftX86(bytes, "lock " + name);
+            expect(locked.count(row.atomic) == 1 && locked.count(MintOp::kStore) == 0, "lock " + name + " is one operation");
+        }
+    }
 }
 
 void riscvContracts(Arch architecture) {
@@ -414,7 +459,7 @@ void riscvLinkAlias(Arch architecture) {
 }
 int main(){
     armContracts(); armConditionalCall(Arch::kArm32); armConditionalCall(Arch::kThumb);
-    x86Operands(); x86AllRegisters(); x86Strings();
+    x86Operands(); x86AllRegisters(); x86TwoCarries(); x86Strings(); x86LockedBits();
     for (Arch arch : {Arch::kRiscV32, Arch::kRiscV64}) { riscvContracts(arch); riscvBitManipulation(arch); riscvLinkAlias(arch); }
     std::cout<<"Native ISA lift/execute/decompile contracts: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;

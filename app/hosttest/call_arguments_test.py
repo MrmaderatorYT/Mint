@@ -14,12 +14,12 @@ import subprocess
 import sys
 import tempfile
 
-from semantic_differential_test import HELPERS, IMAGE_BASE, PRELUDE, driver, mapped_image, recovered_unit, run
+from semantic_differential_test import HELPERS, IMAGE_BASE, KEPT, PRELUDE, driver, mapped_image, recovered_unit, run
 
 LEVELS = ("O0", "O1", "O2", "Os")
 SHARED = ["-shared", "-fPIC", "-Wl,-Bsymbolic", "-Wl,--unresolved-symbols=ignore-all"]
 # How a target passes a word, a 64-bit integer, a double and a float: "w" is one integer register or stack
-# slot, "f" a floating-point register, "" something that is only announced.
+# slot, "f" a floating-point register.
 WIDE = {"w": "w", "W": "w", "d": "f", "f": "f"}
 NARROW = {"w": "w", "W": "ww", "d": "ww", "f": "w"}
 TARGETS = {
@@ -29,8 +29,7 @@ TARGETS = {
     "riscv32": (["--target=riscv32-unknown-elf", "-march=rv32gc", "-mabi=ilp32d", *SHARED], {"w": "w", "W": "ww", "d": "f", "f": "f"}),
     "arm": (["--target=armv7a-linux-androideabi28", "-marm", *SHARED], NARROW),
     "thumb": (["--target=armv7a-linux-androideabi28", "-mthumb", *SHARED], NARROW),
-    # Floating-point registers of this convention hold several arguments each. The call says that there can be more.
-    "armhf": (["--target=armv7a-linux-gnueabihf", "-marm", "-mfpu=neon", "-mfloat-abi=hard", *SHARED], {"w": "w", "W": "ww", "d": "", "f": ""}),
+    "armhf": (["--target=armv7a-linux-gnueabihf", "-marm", "-mfpu=neon", "-mfloat-abi=hard", *SHARED], {"w": "w", "W": "ww", "d": "f", "f": "f"}),
     "x86_32": (["--target=i686-linux-android28", "-mstackrealign", *SHARED], NARROW),
 }
 ARM = ("arm", "thumb", "armhf")
@@ -38,8 +37,11 @@ EXECUTED = ("aarch64", "x86_64")
 CALLEES = {
     "take1": "w", "take2": "ww", "take3": "www", "wide2": "WW", "wide_mixed": "wWw", "wide_last": "wwwW", "many": "W" * 10, "real1": "d", "real2": "dd",
     "real_mixed": "wdwdw", "single2": "fwf", "halved": "d", "relay": "www", "relay_twice": "www", "relay_real": "dd", "stop": "w",
+    "jump3": "www", "jump_many": "W" * 10,
     "kept": "w", "kept_wide": "W", "low_byte": "w", "kept_real": "d", "relay_kept": "w", "handed_over": "ww",
     "checked": "ww", "scanned": "ww", "store_pair": "wdd", "store_singles": "wffff", "local3": "www", "local4": "wwww",
+    "sum_ways": "ww", "swap_ways": "ww", "narrow_ways": "ww", "some_ways": "ww", "wide_ways": "WW", "real_ways": "dd",
+    "add_one": "w", "add_value": "ww", "put_value": "www", "set_bits": "ww",
     "fill": "ww", "pushed": "www", "room": "w", "popped": "w", "called": "ww", "spilled": "w",
 }
 U2, U64, REAL = "uint32_t(uint32_t a, uint32_t b)", "uint64_t(uint64_t a, uint64_t b)", "uint64_t(double a, double b)"
@@ -51,6 +53,8 @@ CALLERS = {
     "joined_calls": (U2, "word", ["take1 .", "take2 . ."]),
     "loaded_again": (U2, "word", ["take1 .", "take2 . 1", "take2 . ."]),
     "through": (U2, "word", ["relay_twice . . 6"]),
+    "jumped": (U2, "word", ["jump3 . 51 ."]),
+    "jumped_far": (U64, "wide", ["jump_many 61 . 62 . 63 64 65 66 . 67"]),
     "result_passed": (U2, "word", ["take1 .", "take2 . ."]),
     "in_loop": (U2, "word", ["take3 . . ."]),
     "behind_check": (U2, "word", ["checked . .", "checked . 11"]),
@@ -59,6 +63,8 @@ CALLERS = {
     "to_local": (U2, "word", ["local3 . . 13", "local3 . 14 .", "local4 . . 15 .", "local4 16 . . 17"]),
     "passed_wide": (U64, "wide", ["wide2 . .", "wide_mixed . . 4", "wide_last . 8 . ."]),
     "on_the_stack": (U64, "wide", ["many . . 21 22 23 24 25 26 . ."]),
+    "computed_for_stack": (U64, "wide", ["many 31 32 33 34 35 36 37 38 . ."]),
+    "chosen_for_stack": (U64, "wide", ["many 31 32 33 34 35 36 37 38 39 ."]),
     "not_counted": (U64, "wide", []),
     "also_read": (U64, "wide", []),
     "unnamed_behind": (U2, "word", ["handed_over . .", "handed_over 27 ."]),
@@ -70,17 +76,37 @@ CALLERS = {
     "real_single": ("uint32_t(float a, float b)", "f32", ["single2 . 34 ."]),
     "real_stored": (REAL, "f64", ["store_pair . . ."]),
     "singles_stored": ("uint32_t(float a, float b)", "f32", ["store_singles . . . . ."]),
+    "singles_moved": ("uint32_t(float a, float b)", "f32", ["single2 . 5 ."]),
+    "halves_joined": ("uint64_t(float a, float b)", "f32", ["real1 ."]),
+    "halves_taken": ("uint32_t(double a, double b)", "f64", ["single2 . 6 ."]),
     "result_kept": (U2, "word", ["kept .", "low_byte .", "relay_kept ."]),
     "wide_kept": (U64, "wide", ["kept_wide ."]),
     "real_kept": (REAL, "f64", ["kept_real ."]),
+    "on_all_ways": (U2, "word", ["sum_ways . 41", "swap_ways . .", "narrow_ways 42 .", "some_ways . 43"]),
+    "wide_on_ways": (U64, "wide", ["wide_ways . 44", "wide_ways . ."]),
+    "real_on_ways": (REAL, "f64", ["real_ways . ."]),
+    "atomically": (U2, "word", ["add_one .", "add_value . .", "put_value . . .", "set_bits . 45"]),
     "waits": (U2, "word", ["pushed . . 28", "room .", "popped .", "called . .", "spilled ."]),
     "unknown_target": ("uint32_t(uint64_t fn, uint32_t* p, uint32_t v)", "callback", []),
     # What a function hands on is known from the function that gets it.
     "relay": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["take3 . . ."]),
     "relay_twice": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["relay . . ."]),
     "relay_real": (REAL, None, ["real2 . ."]),
+    "jump3": ("uint32_t(uint32_t a, uint32_t b, uint32_t c)", None, ["take3 . . ."]),
+    "jump_many": (f"uint64_t({', '.join(f'uint64_t {name}' for name in 'abcdefghij')})", None, ["many" + " ." * 10]),
     "handed_over": ("uint64_t(uint32_t a, uint32_t b)", None, []),
 }
+# Callers of functions that nobody knows: their parameters, and what each of their calls passes.
+UNKNOWN = {
+    "goes_on": ("wwww", ["www"]), "goes_outside": ("www", ["www"]), "read_again": ("www", ["ww"]), "of_object": ("ww", ["ww"]),
+    "result_goes_on": ("www", ["w", "w"]), "real_goes_on": ("wdw", ["wd"]), "straight": ("www", ["www"]), "filled": ("w", ["wwww"]),
+    "beside_single": ("www", ["www"]), "starts": ("ww", ["ww"]),
+    "ends_going_on": ("wwww", ["www"]), "ends_with_object": ("ww", ["ww"]), "ends_with_pointer": ("www", ["ww"]),
+    "ends_with_one_of": ("wwww", ["ww"]), "ends_with_result": ("ww", ["w", "ww"]),
+}
+IMPORTS = ("goes_outside", "straight", "filled", "beside_single")
+# Nothing reads one of the parameters here. Where it stays in its register, only the header can say that it may be there.
+UNREAD = ("of_object", "real_goes_on", "straight")
 KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
 # The parameters of every function in the source.
 SOURCE = {**{name: "".join(KINDS[part.split()[0]] for part in prototype.split("(")[1].split(",")) for name, (prototype, *_) in CALLERS.items()
@@ -90,19 +116,18 @@ MORE = "A call can have more arguments than are shown"
 OVERWRITTEN = "A register the call may overwrite is read afterwards"
 
 
-def reasons_for(target, name):
+def reasons_for(target, name, kept):
     """What the engine has to say about the calls it reconstructed, and what it may say besides."""
-    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") else set()
+    # `kept`: two of the unnamed arguments wait in their registers while the same function runs before.
+    required, possible = {INFERRED}, {MORE} if name in ("also_read", "real_kept", "handed_over") or (kept and name == "not_counted") else set()
     if name == "unknown_target":
-        return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target"}
+        return {"Indirect call signature is unknown"}, {"Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target", MORE}
     if target in ARM:
         # Half of a vector register is written behind the call. The other half stays in it, and nobody uses it.
         possible.add(OVERWRITTEN)
     if TARGETS[target][1] is not WIDE:
         if name == "not_counted" or (name == "also_read" and target == "x86_32"):
             required.add(MORE)  # The rest is on the stack.
-        if any(kind in "df" and not TARGETS[target][1][kind] for row in CALLERS[name][2] for kind in CALLEES[row.split()[0]]):
-            required.add(MORE)
         if name == "real_joined" and target in ARM:
             possible.add("Machine value is undefined or unmodeled")  # Exception flags of a comparison.
     return required, possible
@@ -182,12 +207,14 @@ def compare_calls(target, level, name, report, units):
         if callee == "kept_real" and MORE in report and not types:
             seen.add(callee)  # Nothing in the callee says whether it is a float or a double.
             continue
-        if shape(types, units) != expected_shape(target, kinds) or len(shown) != len(types):
+        words, numbers = expected_shape(target, kinds)
+        left = level != "O0" and target in UNTOUCHED.get(callee, ())
+        if shape(types, units) != (words - left, numbers) or len(shown) != len(types):
             problems.append(f"{name}: {callee} takes {kinds}: {line}")
             continue
         seen.add(callee)
         # The integers among them, in their order. What is passed in memory shows no constant.
-        if target == "x86_32" or any(units[kind] == "ww" for kind in kinds):
+        if left or target == "x86_32" or any(units[kind] == "ww" for kind in kinds):
             continue
         integers = [part for part, kind in zip(shown, types) if kind not in ("double", "float")]
         rows = [[value for value, kind in zip(row, kinds) if units[kind] == "w"] for row in expected[callee]]
@@ -201,10 +228,17 @@ def compare_calls(target, level, name, report, units):
 HEADER = re.compile(r"(?m)^(\w+) (\w+)\(([^()]*)\) \{$")
 LONGER = "This function can have more parameters than are shown."
 # Optimized code that leaves a register alone does not tell that a parameter is in it: `low_byte` is only a return,
-# and `real1` needs one word of its number.
+# and `real1` needs one word of its number. Whoever calls them goes on with what was there.
 UNTOUCHED = {"low_byte": ("aarch64", "aarch64_be"), "real1": ("arm", "thumb")}
 # An unnamed 64-bit argument leaves an odd register out here, and `b` stays in one.
 LEFT_OUT = {"riscv32": ("handed_over", "unnamed_behind")}
+
+
+# Not with --kept: the assembly behind `waits` writes a register and does not tell the compiler. For RISC-V clang forgets
+# what a function writes that another one ends with a jump to. On ARM a number can wait beside the result in q0, and that
+# is a known limit.
+NOT_KEPT = {"arm": ("waits",), "thumb": ("waits",), "armhf": ("waits", "real_kept"), "riscv64": ("unnamed_behind",),
+            "riscv32": ("unnamed_behind", "wide_on_ways")}
 
 
 def compare_header(target, level, name, report):
@@ -221,12 +255,41 @@ def compare_header(target, level, name, report):
     found, expected = shape([part.split()[0] for part in parts], TARGETS[target][1]), expected_shape(target, SOURCE[name])
     if level != "O0" and target in UNTOUCHED.get(name, ()):
         expected = (expected[0] - 1, expected[1])
-    hidden = any(not TARGETS[target][1][kind] for kind in SOURCE[name])
-    if level != "O0" and name in LEFT_OUT.get(target, ()):
-        expected, hidden = (1, 0), True
+    hidden = level != "O0" and name in LEFT_OUT.get(target, ())
+    if hidden:
+        expected = (1, 0)
     if found != expected or len({part.split()[1] for part in parts}) != len(parts):
         return [f"{name} takes {SOURCE[name]}: {header[0]}"]
     return [f"{name}: the header does not say that parameters are missing"] if hidden and LONGER not in report else []
+
+
+def compare_unknown(target, name, report):
+    """Problems of a function that calls something nobody knows. What its text leaves out, it has to announce."""
+    units, (parameters, calls), problems = TARGETS[target][1], UNKNOWN[name], []
+
+    def compare(what, types, kinds, remark):
+        found, expected = shape(types, units), expected_shape(target, kinds)
+        if found[0] > expected[0] or found[1] > expected[1]:
+            problems.append(f"{name}: {what} takes {kinds}: {types}")
+        elif found != expected and remark not in report:
+            problems.append(f"{name}: {what} takes {kinds}, and nothing says that some are missing: {types}")
+
+    header = HEADER.search(report)
+    if not header or header[2] != name:
+        return [f"{name}: no header"]
+    compare("the function", [part.split()[0] for part in header[3].split(",") if part.strip() != "void"], parameters, LONGER)
+    shown = [([part.strip() for part in match[2].split(",") if part.strip() not in ("", "void")], match[3]) for match in CALL.finditer(report)]
+    if len(shown) != len(calls):
+        return [*problems, f"{name}: {len(calls)} calls expected: {shown}"]
+    for (types, callee), kinds in zip(shown, calls):
+        compare(callee, types[1:] if callee == "call" else types, kinds, LONGER if name in UNREAD and target != "x86_32" else MORE)
+    # On 32-bit x86 `ecx` holds a pointer here, and that can be an argument, too.
+    if name == "starts" and target != "x86_32" and MORE in report:
+        problems.append(f"{name}: both arguments are only loaded or calculated for the call")
+    # Another file does not know which registers this one chooses for functions of its own.
+    if target in ("arm", "thumb", "x86_32") and {"filled": LONGER, "beside_single": MORE}.get(name, "a remark") in report:
+        problems.append(f"{name}: every register that another file can read holds an argument")
+    return problems
 
 
 def build(clang, fixture, target, level, directory, *options, suffix=""):
@@ -325,7 +388,12 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--keep", type=Path)
     parser.add_argument("--only")
+    parser.add_argument("--kept", action="store_true", help="the callers know which registers a function leaves alone")
     args = parser.parse_args()
+    if args.kept:
+        del TARGETS["x86_32"]
+        for flags, _ in TARGETS.values():
+            flags.extend(KEPT)
     with tempfile.TemporaryDirectory(prefix="mint-arguments-") as temporary:
         directory = args.keep or Path(temporary)
         directory.mkdir(parents=True, exist_ok=True)
@@ -335,35 +403,41 @@ def main():
             image = build(args.clang, args.fixture, target, level, directory)
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
-            wanted = (*CALLERS, *(name for name in (*CALLEES, "collect") if name not in CALLERS))
+            wanted = [name for name in dict.fromkeys((*CALLERS, *CALLEES, "collect", *UNKNOWN)) if not args.kept or name not in NOT_KEPT.get(target, ())]
             undeclared = reports_of(args.tool, image, (), wanted)
             # Most files have no symbols either. Then only the code shows where a function that ends with a jump is over.
             stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
             for label, reports in ((level, undeclared), (f"{level} stripped", reports_of(args.tool, stripped, (), wanted, named))):
                 for name, report in reports.items():
+                    if name in UNKNOWN:
+                        # Without the driver for Linux a RISC-V program calls no function of another file.
+                        if name not in IMPORTS or not target.startswith("riscv") or reports is not undeclared:
+                            problems += [f"{target} {label} {row}" for row in compare_unknown(target, name, report)]
+                        continue
                     problems += [f"{target} {label} {row}" for row in compare_header(target, level, name, report)]
                     if name not in CALLERS:
                         continue
                     problems += [f"{target} {label} {row}" for row in compare_calls(target, level, name, report, TARGETS[target][1])]
                     if name != "unknown_target" and "Inferred call signatures: " not in report:
                         problems.append(f"{target} {label} {name}: the report does not say that calls are inferred")
-                    required, possible = reasons_for(target, name)
+                    required, possible = reasons_for(target, name, args.kept)
                     found = reasons_of(report)
                     if found - required - possible or required - found:
                         problems.append(f"{target} {label} {name}: reasons {sorted(found)}")
             if target in EXECUTED:
                 declared = reports_of(args.tool, image, CALLERS, CALLERS)
                 # A call that says it is incomplete is not run.
-                executed, wrong = execute(args.compiler, args.fixture, image, {name: report for name, report in declared.items() if MORE not in report}, directory)
+                complete = {name: report for name, report in declared.items() if MORE not in report or name == "unknown_target"}
+                executed, wrong = execute(args.compiler, args.fixture, image, complete, directory)
                 problems += wrong
                 # The variadic one needs the registers of its caller, and one calls a function that is given to it.
-                usable = {name: report for name, report in undeclared.items() if MORE not in report and name not in ("collect", "unknown_target")}
+                usable = {name: report for name, report in undeclared.items() if MORE not in report and name not in ("collect", "unknown_target", *UNKNOWN)}
                 again, wrong = execute(args.compiler, args.fixture, image, usable, directory, together=True)
                 executed += again
                 problems += wrong
             return executed, problems
 
-        jobs = [(target, level) for target in TARGETS for level in LEVELS if not args.only or args.only == f"{target}-{level}"]
+        jobs = [(target, level) for target in TARGETS for level in LEVELS[args.kept:] if not args.only or args.only == f"{target}-{level}"]
         with ThreadPoolExecutor(4) as pool:
             outcomes = list(pool.map(one, jobs))
     problems = [problem for _, found in outcomes for problem in found]

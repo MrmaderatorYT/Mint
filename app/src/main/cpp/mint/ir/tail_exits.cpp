@@ -169,7 +169,8 @@ private:
 
 unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>& isEntry,
                         const std::function<bool(Address)>& keepsTailCall,
-                        const std::function<i64(Address)>& removedArguments) {
+                        const std::function<i64(Address)>& removedArguments,
+                        const std::function<bool(Address)>& throughPointer) {
     Machine machine;
     if (!machineFor(function->arch, &machine)) return 0;
     const u8 word = machine.word;
@@ -184,6 +185,11 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
         return insn != nullptr && block.successors.empty() && leaves(insn->a) &&
                (insn->op == MintOp::kBranch || (insn->op == MintOp::kTailCall && !keepsTailCall(insn->a.offset)));
     };
+    const auto computed = [&](const IrBlock& block) {
+        const IrInsn* insn = last(block);
+        return insn != nullptr && block.successors.empty() && insn->op == MintOp::kBranchInd && insn->switchCases.empty() &&
+               throughPointer && throughPointer(insn->address);
+    };
     // Only the taken side can leave: the other one is the next instruction.
     const auto conditional = [&](const IrBlock& block) {
         const IrInsn* insn = last(block);
@@ -197,7 +203,7 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
                (insn == nullptr || !(isTerminator(insn->op) || insn->op == MintOp::kCall || insn->op == MintOp::kCallInd));
     };
     if (std::none_of(function->blocks.begin(), function->blocks.end(),
-                     [&](const IrBlock& block) { return direct(block) || conditional(block) || runsOn(block); })) return 0;
+                     [&](const IrBlock& block) { return direct(block) || computed(block) || conditional(block) || runsOn(block); })) return 0;
     Frames frames(*function, machine);
     if (!frames.solve()) return 0;
     unsigned changed = 0;
@@ -209,18 +215,19 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
             insn.op = op; insn.dest = dest; insn.a = a; insn.b = b; insn.address = address;
             insns.push_back(insn);
         };
+        const MintOp call = callee.isConstant() ? MintOp::kCall : MintOp::kCallInd;
         const Varnode target = Varnode::temp(function->tempCount++, word);
         if (machine.link != kNoAddress) {
             add(MintOp::kCopy, target, Varnode::reg(machine.link, word));
-            add(MintOp::kCall, {}, callee);
+            add(call, {}, callee);
         } else {
             // The callee takes over this function's return address. Popped first, the call
             // stands where any call does: its stack arguments start at the stack pointer.
             const Varnode stack = Varnode::reg(machine.stack, word);
             add(MintOp::kLoad, target, stack);
             add(MintOp::kAdd, stack, stack, Varnode::constant(word, word));
-            add(MintOp::kCall, {}, callee);
-            const i64 removed = removedArguments ? removedArguments(callee.offset) : 0;
+            add(call, {}, callee);
+            const i64 removed = call == MintOp::kCallInd ? (word == 4 ? -1 : 0) : removedArguments ? removedArguments(callee.offset) : 0;
             // Then nobody knows what this function takes off the stack either.
             if (removed < 0) insns.back().stackBehind = StackBehindCall::kAssumed;
             if (removed > 0) add(MintOp::kAdd, stack, stack, Varnode::constant(removed, word));
@@ -231,7 +238,7 @@ unsigned lowerTailExits(IrFunction* function, const std::function<bool(Address)>
     struct Exit { u32 from; Address address; Varnode callee; };
     std::vector<Exit> exits;
     for (IrBlock& block : function->blocks) {
-        const bool lowered = direct(block) && frames.leavesFrame(block);
+        const bool lowered = (direct(block) || computed(block)) && frames.leavesFrame(block);
         if (conditional(block) && frames.leavesFrame(block)) exits.push_back({block.id, last(block)->address, last(block)->b});
         const auto first = function->insns.begin() + block.firstInsn;
         const u32 start = static_cast<u32>(insns.size());

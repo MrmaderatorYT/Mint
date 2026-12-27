@@ -5,8 +5,11 @@
 #include <unordered_set>
 #include <utility>
 
+#include <capstone/capstone.h>
+
 #include "mint/analysis/abi_model.h"
 #include "mint/analysis/reference_analysis.h"
+#include "mint/ir/dominance.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/stack_analysis.h"
 
@@ -16,7 +19,87 @@ namespace {
 /// Below this address a plain number is too often just a number.
 constexpr Address kLowestPlainAddress = 0x10000;
 
+constexpr unsigned kNoRegister = 32;
+
 bool isX86(Arch arch) { return arch == Arch::kX86_64 || arch == Arch::kX86_32; }
+
+/// The low bits as a number with a sign.
+u64 extended(u32 value, unsigned bits) { return static_cast<u64>(static_cast<i64>(static_cast<i32>(value << (32 - bits))) >> (32 - bits)); }
+
+/// The distance of four bytes in the memory operand of an x86 instruction: `[rip + d]` in 64-bit code, and
+/// `[ebx + eax*4 + d]` in 32-bit code, where the register can hold the address of the global offset table.
+bool x86Displacement(const ByteView& bytes, bool wide, u32* distance) {
+    const auto byte = [&](size_t at) { u8 value = 0; return bytes.byteAt(at, &value) ? unsigned{value} : 0u; };
+    size_t at = 0;
+    while (byte(at) == 0x66 || byte(at) == 0xf2 || byte(at) == 0xf3 || byte(at) >> 4 == 4) ++at;  // Also `inc eax`, which ends there.
+    const unsigned first = byte(at), vector = first == 0xc5 ? 2 : first == 0xc4 ? 3 : first == 0x62 ? 4 : 0;  // The length of a vex or evex prefix.
+    if (vector != 0 && (wide || byte(at + 1) >= 0xc0)) at += vector;
+    else if (first == 0x0f) at += (byte(at + 1) | 2) == 0x3a ? 2 : 1;
+    const unsigned operand = byte(at + 1);
+    if (wide ? (operand & 0xc7) != 5 : operand >> 6 != 2) return false;
+    const bool scaled = !wide && (operand & 7) == 4;
+    if (scaled && (byte(at + 2) & 7) == 4) return false;  // Behind the stack pointer.
+    return bytes.withByteOrder(ByteOrder::kLittle).read(at + (scaled ? 3 : 2), distance);
+}
+
+/// An instruction that makes an address, or the first or second half of one.
+struct HalfAddress {
+    u64 value = 0;
+    unsigned from = kNoRegister;  ///< The register that the value is added to.
+    unsigned to = kNoRegister;    ///< The register that gets the sum.
+    bool whole = false;
+};
+
+/// Instructions are little-endian, whatever the data are.
+u32 codeWord(const ElfImage& image, const InsnRecord& record) {
+    u32 word = 0;
+    return record.size == 4 && image.memory().viewAt(record.address, 4).withByteOrder(ByteOrder::kLittle).read(0, &word) ? word : 0;
+}
+
+/// `adr`, `adrp`, and what adds the place inside the page: `add` or an access to memory.
+bool armHalf(const ElfImage& image, const InsnRecord& record, HalfAddress* half) {
+    const u32 word = codeWord(image, record), low = word >> 10 & 0xfff;
+    if ((word & 0x1f000000u) == 0x10000000u) {
+        const u64 distance = extended((word >> 5 & 0x7ffff) << 2 | (word >> 29 & 3), 21);
+        half->whole = word >> 31 == 0;
+        half->value = half->whole ? record.address + distance : (record.address & ~Address{0xfff}) + (distance << 12);
+        half->to = word & 31;
+        return true;
+    }
+    if ((word & 0xff800000u) == 0x91000000u) {
+        half->value = u64{low} << (word >> 22 & 1) * 12;
+        half->to = word & 31;
+    } else if ((word & 0x3b000000u) == 0x39000000u) {
+        const bool vector = (word >> 26 & 1) != 0;
+        half->value = u64{low} << (vector && (word >> 23 & 1) != 0 ? 4 : word >> 30);
+        if (!vector && (word >> 22 & 3) != 0) half->to = word & 31;
+    } else {
+        return false;
+    }
+    half->from = word >> 5 & 31;
+    return true;
+}
+
+/// `auipc`, `lui`, and what adds the lower bits: `addi` or a load. A linker can write `lui` in two bytes.
+bool riscvHalf(const ElfImage& image, const InsnRecord& record, HalfAddress* half) {
+    if (u16 small = 0; record.size == 2) {
+        if (!image.memory().viewAt(record.address, 2).withByteOrder(ByteOrder::kLittle).read(0, &small) || (small & 0xe003) != 0x6001) return false;
+        half->value = extended(static_cast<u32>(small >> 12 & 1) << 5 | (small >> 2 & 31), 6) << 12;
+        half->to = small >> 7 & 31;
+        return half->to != 2;  // That is an addition to the stack pointer.
+    }
+    const u32 word = codeWord(image, record), operation = word & 0x7f;
+    half->to = word >> 7 & 31;
+    if (operation == 0x17 || operation == 0x37) {
+        half->value = (operation == 0x17 ? record.address : 0) + extended(word & 0xfffff000u, 32);
+        return true;
+    }
+    if ((word & 0x707f) != 0x13 && operation != 0x03 && operation != 0x07) return false;
+    if (operation == 0x07) half->to = kNoRegister;
+    half->value = extended(word >> 20, 12);
+    half->from = word >> 15 & 31;
+    return true;
+}
 
 /// True when the instruction gets the constant from the program counter, or when the loader
 /// corrects a word of the instruction that holds it.
@@ -30,9 +113,8 @@ bool followsTheImage(const ElfImage& image, const InsnRecord& insn, Arch arch, u
         case Arch::kRiscV32: case Arch::kRiscV64:
             return word(0, &raw) && (raw & 0x7fu) == 0x17u;  // auipc
         case Arch::kArm32: case Arch::kThumb: {
-            // The program counter as an operand, or an address `adr` counts from it.
-            const u64 distance = value > insn.address ? value - insn.address : insn.address - value;
-            return distance <= 0x1000 + 8;
+            const Address counter = insn.address + (arch == Arch::kThumb ? 4 : 8);
+            return value == counter || value == (counter & ~Address{3}) || insn.id == ARM_INS_ADR;  // `adr` has the whole sum.
         }
         case Arch::kX86_64:
             for (size_t at = 1; at + 4 <= insn.size; ++at)
@@ -56,6 +138,55 @@ bool movable(const ElfImage& image) {
     return std::any_of(image.relocations().begin(), image.relocations().end(),
                        [](const ElfRelocation& item) { return (item.type & 0xfffffff0u) == 0x80000100u; });
 }
+
+/// Tells which values change with the place of the image: those with a part that comes from the program counter or from a
+/// word that the loader corrects. In an image that can be moved no other number is an address.
+class ImageValues {
+public:
+    ImageValues(const ElfImage& image, const CodeMap& code, const IrFunction& ir, const SsaFunction& ssa, SsaConstants* constants)
+        : image_(image), ssa_(ssa), constants_(constants), known_(ssa.values.size(), Known::kNotAsked) {
+        for (const IrBlock& block : ir.blocks) for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount; ++n) {
+            const IrInsn& insn = ir.insns[n];
+            const InsnRecord* record = nullptr;
+            for (const Varnode& operand : {insn.a, insn.b, insn.c}) {
+                if (!operand.isConstant() || operand.size < 4) continue;
+                if (record == nullptr && (record = code.find(insn.address)) == nullptr) break;
+                if (followsTheImage(image, *record, ir.arch, operand.offset)) numbers_.insert(operand.offset);
+            }
+        }
+    }
+    bool hasNumber(u64 number) const { return numbers_.count(number) != 0; }
+    bool has(SsaId id) { return look(id, 0); }
+
+private:
+    enum class Known : u8 { kNotAsked, kNo, kYes };
+
+    bool look(SsaId id, unsigned depth) {
+        if (id >= ssa_.values.size() || depth > 64) return false;
+        if (known_[id] != Known::kNotAsked) return known_[id] == Known::kYes;
+        known_[id] = Known::kNo;
+        const SsaValue& value = ssa_.values[id];
+        bool found = false;
+        if (value.def == SsaDef::kConstant) {
+            found = hasNumber(value.storage.offset);
+        } else if (value.def == SsaDef::kInsn && value.defIndex < ssa_.insns.size()) {
+            const SsaInsn& insn = ssa_.insns[value.defIndex];
+            SsaConstants::Values slots;
+            if (insn.op == MintOp::kLoad)
+                found = constants_->resolve(insn.use[0], &slots) && slots.size() == 1 && image_.relocationAt(slots[0]) != nullptr;
+            else
+                for (SsaId part : insn.use) found = found || (part != kNoValue && look(part, depth + 1));
+        }
+        if (found) known_[id] = Known::kYes;
+        return found;
+    }
+
+    const ElfImage& image_;
+    const SsaFunction& ssa_;
+    SsaConstants* constants_;
+    std::unordered_set<u64> numbers_;
+    std::vector<Known> known_;
+};
 
 /// The register a callee returns through, where there is one.
 u64 linkRegister(Arch arch) {
@@ -134,25 +265,19 @@ std::vector<HandedOnAddress> handedOnAddresses(const ElfImage& image, const Code
                                                const IrFunction& ir, const SsaFunction& ssa) {
     const u8 width = static_cast<u8>(image.pointerSize());
     const bool plain = !movable(image);
-    const auto codeAt = [&](u64 value) { return image.memory().isExecutable(image.canonicalAddress(value)); };
+    const auto codeAt = [&](u64 value) { return image.holdsCode(image.canonicalAddress(value)); };
 
-    // Constants that follow the image. SSA keeps one value per number and width.
-    std::set<std::pair<u64, u8>> anchored;
+    SsaConstants constants(ssa, image);
+    ImageValues moving(image, code, ir, ssa, &constants);
     struct Handed { u64 value; Address site; };
     std::vector<Handed> direct;
     for (const IrBlock& block : ir.blocks) for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount; ++n) {
         const IrInsn& insn = ir.insns[n];
-        const InsnRecord* record = nullptr;
-        for (const Varnode& operand : {insn.a, insn.b, insn.c}) {
-            if (!operand.isConstant() || operand.size < 4) continue;
-            if (record == nullptr && (record = code.find(insn.address)) == nullptr) break;
-            if (followsTheImage(image, *record, ir.arch, operand.offset)) anchored.emplace(operand.offset, operand.size);
-        }
         Varnode handed;
         // A compare with a number is a subtraction on x86.
         if (insn.op == MintOp::kStore || (insn.op == MintOp::kSub && isX86(ir.arch))) handed = insn.b;
         else if ((insn.op == MintOp::kCopy || insn.op == MintOp::kZeroExt) && insn.dest.isRegister() && insn.dest.size == width) handed = insn.a;
-        if (handed.isConstant() && (handed.size == width || insn.op == MintOp::kZeroExt) && codeAt(handed.offset) && !leavesReturnAddress(ir, block, n, record))
+        if (handed.isConstant() && (handed.size == width || insn.op == MintOp::kZeroExt) && codeAt(handed.offset) && !leavesReturnAddress(ir, block, n, code.find(insn.address)))
             direct.push_back({handed.offset, insn.address});
     }
 
@@ -168,7 +293,7 @@ std::vector<HandedOnAddress> handedOnAddresses(const ElfImage& image, const Code
     }
     for (const Handed& item : direct) {
         if (steps.count(item.value)) continue;
-        const bool follows = anchored.count({item.value, width}) || anchored.count({item.value, 4});
+        const bool follows = moving.hasNumber(item.value);
         // A page or a high part is the first half of an address, never a whole one.
         const InsnRecord* record = code.find(item.site);
         u32 raw = 0;
@@ -179,33 +304,13 @@ std::vector<HandedOnAddress> handedOnAddresses(const ElfImage& image, const Code
     }
 
     // The other addresses are the end of a computation.
-    SsaConstants constants(ssa, image);
-    std::vector<u8> follows(ssa.values.size(), 0);  // 1 unknown yet, 2 no, 3 yes
-    const auto fromImage = [&](auto&& self, SsaId id, unsigned depth) -> bool {
-        if (id >= ssa.values.size() || depth > 64) return false;
-        if (follows[id]) return follows[id] == 3;
-        follows[id] = 2;
-        const SsaValue& value = ssa.values[id];
-        bool found = false;
-        if (value.def == SsaDef::kConstant) found = anchored.count({value.storage.offset, value.storage.size}) != 0;
-        else if (value.def == SsaDef::kInsn && value.defIndex < ssa.insns.size()) {
-            const SsaInsn& insn = ssa.insns[value.defIndex];
-            SsaConstants::Values slots;
-            if (insn.op == MintOp::kLoad)
-                found = constants.resolve(insn.use[0], &slots) && slots.size() == 1 && image.relocationAt(slots[0]) != nullptr;
-            else
-                for (SsaId use : insn.use) found = found || (use != kNoValue && self(self, use, depth + 1));
-        }
-        follows[id] = found ? 3 : 2;
-        return found;
-    };
     for (const SsaInsn& insn : ssa.insns) {
         if (insn.dead || insn.dest >= ssa.values.size() || ssa.values[insn.dest].storage.size != width) continue;
         if (insn.op != MintOp::kAdd && insn.op != MintOp::kSub && insn.op != MintOp::kOr && insn.op != MintOp::kLoad) continue;
         if (bases[insn.dest] || (ssa.values[insn.dest].uses == 0 && ssa.values[insn.dest].storage.offset == linkRegister(ssa.arch))) continue;
         SsaConstants::Values values;
         if (!constants.resolve(insn.dest, &values) || values.size() != 1 || !codeAt(values[0])) continue;
-        if (fromImage(fromImage, insn.dest, 0) || (plain && values[0] >= kLowestPlainAddress)) keep(values[0], insn.address);
+        if (moving.has(insn.dest) || (plain && values[0] >= kLowestPlainAddress)) keep(values[0], insn.address);
     }
     std::sort(result.begin(), result.end(), [](const HandedOnAddress& a, const HandedOnAddress& b) {
         return a.site != b.site ? a.site < b.site : a.pointer < b.pointer;
@@ -258,9 +363,11 @@ bool fixedWord(const ElfImage& image, Address address, u8 size, u64* value) {
     return image.resolvePointer(address, value) && !(image.format() == ImageFormat::kPe64 && image.memory().isExecutable(*value));
 }
 
-std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ssa) {
+std::vector<Address> namedAddresses(const ElfImage& image, const CodeMap& code, const IrFunction& ir, const SsaFunction& ssa) {
     SsaConstants constants(ssa, image);
     SsaConstants::Values values;
+    ImageValues moving(image, code, ir, ssa, &constants);
+    const bool plain = !movable(image);
     std::vector<u8> step(ssa.values.size(), 0), named(ssa.values.size(), 0);
     for (const SsaInsn& insn : ssa.insns) {
         if (insn.dead) continue;
@@ -271,12 +378,53 @@ std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ss
     for (const SsaPhi& phi : ssa.phis) for (SsaId id : phi.args) if (id < named.size()) named[id] = 1;
     std::vector<Address> result;
     const auto note = [&](SsaId id) {
-        if ((!step[id] || named[id]) && constants.resolve(id, &values)) result.insert(result.end(), values.begin(), values.end());
+        if ((!step[id] || named[id]) && (plain || moving.has(id)) && constants.resolve(id, &values)) result.insert(result.end(), values.begin(), values.end());
     };
     for (SsaId id = 0; id < ssa.values.size(); ++id)
         if (ssa.values[id].def == SsaDef::kConstant && ssa.values[id].uses != 0) note(id);
-    for (const SsaInsn& insn : ssa.insns)
-        if (!insn.dead && insn.op == MintOp::kAdd && constants.resolve(insn.dest, &values)) note(insn.dest);
+    for (const SsaInsn& insn : ssa.insns)  // The difference of two addresses is none.
+        if (!insn.dead && (insn.op == MintOp::kAdd || (insn.op == MintOp::kSub && !moving.has(insn.use[1]))) && constants.resolve(insn.dest, &values)) note(insn.dest);
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
+std::vector<Address> writtenAddresses(const ElfImage& image, const CodeMap& code) {
+    constexpr size_t kNear = 8;  // A compiler can put other instructions between the two halves.
+    const Arch arch = image.arch();
+    const auto& records = code.instructions();
+    std::vector<Address> result;
+    if (arch == Arch::kX86_64 || (arch == Arch::kX86_32 && image.offsetTable() != 0)) {
+        for (const InsnRecord& record : records) {
+            u32 distance = 0;
+            if (!x86Displacement(image.memory().viewAt(record.address, record.size), arch == Arch::kX86_64, &distance)) continue;
+            result.push_back(arch == Arch::kX86_64 ? record.next() + extended(distance, 32) : static_cast<u32>(image.offsetTable() + distance));
+        }
+    } else if (arch == Arch::kAArch64 || arch == Arch::kRiscV32 || arch == Arch::kRiscV64) {
+        const auto half = arch == Arch::kAArch64 ? armHalf : riscvHalf;
+        for (size_t n = 0; n < records.size(); ++n) {
+            HalfAddress first;
+            if (!half(image, records[n], &first) || first.from != kNoRegister) continue;
+            if (first.whole) {
+                result.push_back(first.value);
+                continue;
+            }
+            for (size_t next = n + 1; next < records.size() && next <= n + kNear && records[next].address == records[next - 1].next(); ++next) {
+                HalfAddress second;
+                if (!half(image, records[next], &second)) continue;
+                if (second.from == first.to) result.push_back(arch == Arch::kRiscV32 ? static_cast<u32>(first.value + second.value) : first.value + second.value);
+                if (second.to == first.to) break;
+            }
+        }
+    } else {
+        return result;
+    }
+    for (const ElfRelocation& relocation : image.relocations())
+        if (Address pointer = 0; placesOwnAddress(image, relocation) && image.resolvePointer(relocation.offset, &pointer)) result.push_back(pointer);
+    for (const ElfSymbol& symbol : image.symbols()) result.push_back(symbol.value);
+    for (const ElfSection& section : image.sections()) if (section.addr != 0) result.push_back(section.addr + section.size);
+    for (const MemorySegment& segment : image.memory().segments()) result.push_back(segment.start + segment.data.size());
+    result.insert(result.end(), image.directories().begin(), image.directories().end());
     std::sort(result.begin(), result.end());
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
@@ -298,7 +446,7 @@ std::vector<SsaId> TargetTables::sources(const SsaValue& value) {
 
 bool TargetTables::leadsToCode(u64 address) const {
     Address pointer = 0;
-    return image_.resolvePointer(address, &pointer) && image_.memory().isExecutable(image_.canonicalAddress(pointer));
+    return image_.resolvePointer(address, &pointer) && image_.holdsCode(image_.canonicalAddress(pointer));
 }
 
 SsaConstants::Values TargetTables::known(SsaId id, unsigned depth) {
@@ -456,6 +604,26 @@ std::string entryContradiction(const SsaFunction& ssa) {
         else if (value.def == SsaDef::kInsn && value.defIndex < ssa.insns.size()) for (SsaId use : ssa.insns[value.defIndex].use) need(use);
     }
 
+    // Each read of a part of a register is a value of its own.
+    const auto wholeOf = [&](SsaId id) {
+        const SsaValue* value = id < ssa.values.size() ? &ssa.values[id] : nullptr;
+        return value != nullptr && value->def == SsaDef::kInsn && value->defIndex < ssa.insns.size() && ssa.insns[value->defIndex].op == MintOp::kTrunc
+            ? ssa.insns[value->defIndex].use[0] : id;
+    };
+    // A register has its old value behind a merge when all ways that lead there for the first time bring it. When only some of
+    // them do, a condition that the code tests twice can choose between them.
+    std::vector<std::vector<u32>> ways;
+    for (const SsaBlock& block : ssa.blocks) {
+        ways.push_back(block.successors);
+        for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) ways.back().push_back(edge.target);
+    }
+    const std::vector<u32> order = computeDominance(ways).rpoIndex;
+    const auto staysOld = [&](const SsaPhi& phi, const std::vector<u8>& old) {
+        const std::vector<u32>& from = ssa.blocks[phi.block].predecessors;
+        for (size_t n = 0; n < phi.args.size(); ++n)
+            if (order[from[n]] < order[phi.block] && (phi.args[n] >= old.size() || !old[phi.args[n]])) return false;
+        return true;
+    };
     // True when the body does more with a register than put it on the stack to restore it.
     const auto reads = [&](SsaId entry) {
         std::vector<u8> seen(ssa.values.size(), 0);
@@ -465,7 +633,7 @@ std::string entryContradiction(const SsaFunction& ssa) {
             pending.pop_back();
             if (id >= seen.size() || seen[id] || !needed[id]) continue;
             seen[id] = 1;
-            for (u32 n : merges[id]) pending.push_back(ssa.phis[n].dest);
+            for (u32 n : merges[id]) if (staysOld(ssa.phis[n], seen)) pending.push_back(ssa.phis[n].dest);
             for (u32 n : users[id]) {
                 const SsaInsn& insn = ssa.insns[n];
                 if (insn.dest != kNoValue && insn.dest < needed.size() && !needed[insn.dest] && !root(insn)) continue;
@@ -473,7 +641,7 @@ std::string entryContradiction(const SsaFunction& ssa) {
                     (stack.values[insn.use[0]].exact() || stack.values[insn.use[0]].mayBeStack)) continue;
                 if (insn.op == MintOp::kCopy || insn.op == MintOp::kTrunc || insn.op == MintOp::kZeroExt) { pending.push_back(insn.dest); continue; }
                 // `xor r, r` and its like do not depend on what the register held.
-                if ((insn.op == MintOp::kXor || insn.op == MintOp::kSub) && insn.use[0] == insn.use[1]) continue;
+                if ((insn.op == MintOp::kXor || insn.op == MintOp::kSub) && wholeOf(insn.use[0]) == wholeOf(insn.use[1])) continue;
                 // Writing a part of a register keeps the rest of it.
                 if (insn.op == MintOp::kAnd && insn.use[0] == id && insn.use[1] < ssa.values.size() && ssa.values[insn.use[1]].def == SsaDef::kConstant) {
                     const u8 size = ssa.values[id].storage.size;

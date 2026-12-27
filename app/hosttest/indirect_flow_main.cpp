@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <vector>
 
@@ -7,6 +8,7 @@
 #include "mint/analysis/code_analyzer.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/normalize.h"
+#include "mint/ir/registers.h"
 #include "mint/ssa/ssa_builder.h"
 
 namespace {
@@ -99,6 +101,52 @@ void finiteSets(){
            "a target taken from an undefined value stays unresolved");
     opaque.insns.erase(opaque.insns.begin());site(&opaque,entry(&opaque));
     expect(recoverIndirectFlow(image,opaque,&report).ok() && !report.sites[0].complete && report.sites[0].targets.size()==1,"unclosed branch predecessors prevent another site's closed-set claim");
+}
+
+// Where a jump has its target from decides whether it can be a call that ends the function (BLK-99).
+void pointerExits(){
+    std::vector<u8> bytes(64);
+    IndirectFlowSources seen;unsigned asked=0;
+    const auto leaves=[&](Arch arch,const std::function<SsaId(SsaFunction*)>& target,bool answer=true,bool call=false){
+        ElfImage image;if(!expect(image.loadRaw(view(bytes),arch,0x1000,0x1000).ok(),"image for pointer jumps"))return false;
+        SsaFunction f;f.entry=0x1000;f.arch=arch;site(&f,target(&f),call);seen={};asked=0;
+        IndirectFlowOptions options;options.leaves=[&](Address jump,const IndirectFlowSources& from){expect(jump==0x1010,"the address of the jump");seen=from;++asked;return answer;};
+        IndirectFlowReport report;
+        return expect(recoverIndirectFlow(image,f,&report,options).ok() && report.sites.size()==1,"pass over a pointer jump") && report.sites[0].pointerExit;
+    };
+    const auto load=[](SsaFunction* f,SsaId address){return op(f,MintOp::kLoad,address);};
+    const auto plus=[](SsaFunction* f,SsaId value,u64 number){return op(f,MintOp::kAdd,value,literal(f,number));};
+    const Arch x64=Arch::kX86_64,arm=Arch::kAArch64;
+    expect(leaves(arm,[&](SsaFunction* f){return entry(f,arm64::kXn(2));}) && asked==1 && seen.code.empty() && seen.words.empty() && seen.tables.empty(),"a pointer in a register of the caller");
+    expect(!leaves(arm,[&](SsaFunction* f){return entry(f,arm64::kXn(2));},false) && asked==1,"the callback decides");
+    expect(!leaves(arm,[&](SsaFunction* f){return entry(f,arm64::kXn(2));},true,true) && asked==0,"a call is no jump");
+    expect(!leaves(arm,[&](SsaFunction* f){return entry(f,arm64::kXn(30));}) && asked==0,"a jump to the return address");
+    expect(leaves(x64,[&](SsaFunction* f){return load(f,plus(f,load(f,entry(f,x86::kRdi)),0x28));}),"a method in the table of an object");
+    expect(leaves(x64,[&](SsaFunction* f){return op(f,MintOp::kSelect,entry(f,8,1),entry(f,x86::kRsi),load(f,entry(f,x86::kRdi)));}),"a choice between two pointers");
+    expect(!leaves(x64,[&](SsaFunction* f){return op(f,MintOp::kXor,entry(f,x86::kRsi),entry(f,x86::kRdi));}),"a pointer behind a computation");
+    expect(!leaves(x64,[&](SsaFunction* f){return plus(f,entry(f,x86::kRsi),0x10);}),"a place behind a pointer");
+    expect(!leaves(x64,[&](SsaFunction* f){return op(f,MintOp::kUndefined,kNoValue);}),"an undefined value");
+    expect(!leaves(x64,[&](SsaFunction* f){return op(f,MintOp::kSelect,entry(f,8,1),entry(f,x86::kRsi),op(f,MintOp::kMul,entry(f,x86::kRdi),entry(f,x86::kRdi)));}),"one way with a computed target");
+    // The lowest bit of an address says the instruction set. More bits are a computation.
+    expect(leaves(arm,[&](SsaFunction* f){return op(f,MintOp::kAnd,entry(f,arm64::kXn(2)),literal(f,~u64{1}));}),"a pointer without its lowest bit");
+    expect(!leaves(arm,[&](SsaFunction* f){return op(f,MintOp::kAnd,entry(f,arm64::kXn(2)),literal(f,~u64{15}));}),"a pointer that is rounded");
+    // The words at fixed addresses, and the tables that an index chooses from.
+    expect(leaves(x64,[&](SsaFunction* f){return load(f,plus(f,load(f,literal(f,0x5000)),0x10));}) && seen.words.empty() && seen.tables.empty(),"a word behind a pointer has no fixed place");
+    expect(leaves(x64,[&](SsaFunction* f){return load(f,literal(f,0x5000));}) && seen.words==std::vector<Address>{0x5000},"a variable with a pointer");
+    const auto chosen=[&](SsaFunction* f){return load(f,op(f,MintOp::kAdd,literal(f,0x1000),op(f,MintOp::kMul,entry(f,x86::kRdi),literal(f,8))));};
+    expect(!leaves(x64,chosen) && asked==0,"an index and a place where no address of code is");
+    bytes[0]=0x20;bytes[1]=0x10;
+    expect(leaves(x64,chosen) && seen.tables==std::vector<Address>{0x1000},"a table and an index");
+    expect(leaves(x64,[&](SsaFunction* f){return op(f,MintOp::kSelect,entry(f,8,1),literal(f,0x1020),entry(f,x86::kRsi));}) && seen.code==std::vector<u64>{0x1020},"a known target beside a pointer");
+    // The stack of the caller holds parameters, and on x86 the return address in front of them.
+    expect(leaves(x64,[&](SsaFunction* f){return load(f,plus(f,entry(f,x86::kRsp),8));}),"a pointer among the parameters on the stack");
+    expect(!leaves(x64,[&](SsaFunction* f){return load(f,entry(f,x86::kRsp));}),"the return address on the stack");
+    expect(!leaves(x64,[&](SsaFunction* f){return entry(f,x86::kRsp);}),"the stack itself");
+    // Several known targets: whoever knows the functions decides whether these are entries or labels.
+    const auto two=[&](SsaFunction* f){return op(f,MintOp::kSelect,entry(f,8,1),literal(f,0x1020),literal(f,0x1030));};
+    expect(leaves(x64,two) && seen.code==std::vector<u64>{0x1020,0x1030},"a choice between two known functions");
+    expect(!leaves(x64,two,false) && asked==1,"a choice between two labels");
+    expect(!leaves(x64,[&](SsaFunction* f){return literal(f,0x1020);}) && asked==0,"one known target needs no pointer");
 }
 
 // A sectionless native image with independent code and data segments permits
@@ -196,6 +244,6 @@ int main(){
     native(Arch::kThumb,{0x01,0x4b,0x18,0x47,0,0,0,0,0x21,0x10,0,0},Arch::kThumb);
     native(Arch::kRiscV32,words({0x00001337,0x02030313,0x00030067}),Arch::kRiscV32);
     native(Arch::kRiscV64,words({0x00001337,0x02030313,0x00030067}),Arch::kRiscV64);
-    finiteSets();memoryProof();duplicateRelocationProof();
+    finiteSets();pointerExits();memoryProof();duplicateRelocationProof();
     std::cout<<"Indirect-flow proof contracts: "<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;
 }

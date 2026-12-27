@@ -191,7 +191,7 @@ private:
             for (u64 word = previousEnd; word + width <= end && point.slots.size() < 256 && totalSlots_ < 8192; word += width) {
                 if (!range(symbol, word, width)) break;
                 CxxVtableSlot slot; slot.address = symbol.value + word; slot.symbol = targetName(slot.address, &slot.target);
-                slot.executable = slot.target != kNoAddress && image_.memory().isExecutable(slot.target);
+                slot.executable = slot.target != kNoAddress && image_.holdsCode(slot.target);
                 const auto* method = image_.findSymbol(slot.symbol);
                 if (!slot.executable && !(method && method->undefined && method->isFunction()) && slot.symbol != "__cxa_pure_virtual" && slot.symbol != "__cxa_deleted_virtual") break;
                 thunkAdjustment(slot.symbol, &slot);

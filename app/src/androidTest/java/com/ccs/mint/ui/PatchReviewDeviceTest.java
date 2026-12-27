@@ -106,7 +106,8 @@ public final class PatchReviewDeviceTest {
             assertTrue(complete.diagnostics.isEmpty());
             assertArrayEquals(new String[]{complete.report, complete.anchors}, session.decompileView(entry));
 
-            session.edit(entry + 4, "patch", "20 00 1f d6"); // br x1 leaves the branch target unknown.
+            // add x8, x0, x1; br x8. Nothing says where the sum leads.
+            session.edit(entry, "patch", "08 00 01 8b 00 01 1f d6");
             assertEquals("partial", PatchComparison.status(session.decompileView(entry)[0]));
             MintSession.DecompileView partial = session.decompileResult(entry);
             assertEquals(MintSession.DecompilationStatus.PARTIAL, partial.status);

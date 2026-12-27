@@ -595,7 +595,7 @@ std::string Session::provenanceText(Address address) const {
         out+="Jumps whose condition never changes: "+std::to_string(decided.size())+" ("+decidedJumpsText(decided,64)+"); their other way is not followed\n";
     const auto evidence=analyzer_.indirectFlowReports().find(fn->entry);
     if(evidence!=analyzer_.indirectFlowReports().end())for(const auto& site:evidence->second.sites) {
-        out+="\n0x"+hex(site.address)+(site.call?" indirect call":" indirect branch")+": "+(site.complete?"closed static target set":site.importSlot!=kNoAddress?"import":"partial / unresolved")+"\n";
+        out+="\n0x"+hex(site.address)+(site.call?" indirect call":" indirect branch")+": "+(site.complete?"closed static target set":site.importSlot!=kNoAddress?"import":site.pointerExit?"a call through a pointer that ends the function":"partial / unresolved")+"\n";
         for(const auto& target:site.targets)out+="  target 0x"+hex(target.address)+" ("+archName(target.decodeArch)+"; raw pointer 0x"+hex(target.rawPointer)+")\n";
         for(const auto& source:site.provenance)out+="  evidence: "+source+"\n";
         for(const auto& range:site.dependencies)out+="  dependency [0x"+hex(range.start)+", 0x"+hex(range.end)+")\n";
@@ -688,6 +688,11 @@ UserPrototype Session::prototypeAt(Address address, bool* named) const {
         if(const char* contract=noReturnImportPrototype(import,image_.format()==ImageFormat::kPe64)){parseUserPrototype(contract,&result);return effective(result);}
     }
     return result;
+}
+const UserPrototype& Session::declarationAt(Address address) const {
+    const auto [known,added]=declarations_.try_emplace(address);
+    if(added)known->second=prototypeAt(address);
+    return known->second;
 }
 std::vector<Session::ListingRow> Session::dexListing(Address start, size_t limit) const {
     std::vector<ListingRow> rows;

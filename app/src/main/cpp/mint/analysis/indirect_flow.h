@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 #include "mint/base/status.h"
@@ -27,6 +28,11 @@ struct IndirectFlowSite {
     Address importSlot = kNoAddress;
     // That import is TerminateProcess, and the process it gets is the running one.
     bool endsProcess = false;
+    // The jump leaves the function for one that a pointer names, as `return object->method();` does, so it is a call and a
+    // return. Which function that is can be as unknown as for any call through a pointer.
+    bool pointerExit = false;
+    /// True when the targets are the entries of other functions, not labels of this one.
+    bool calls() const { return call || pointerExit; }
     ResolvedIndirectJump switchTable;
     IndirectFlowConfidence confidence = IndirectFlowConfidence::kUnknown;
     std::vector<IndirectFlowTarget> targets;
@@ -44,6 +50,12 @@ struct IndirectFlowReport {
     // An instruction without a model may change any register, so no path is fully known.
     bool opaque = false;
 };
+/// Where a jump gets its target from.
+struct IndirectFlowSources {
+    std::vector<u64> code;        ///< Targets that are numbers.
+    std::vector<Address> words;   ///< The words at fixed addresses that hold a target.
+    std::vector<Address> tables;  ///< Where the words begin among which an index chooses the target.
+};
 struct IndirectFlowOptions {
     size_t maxValues = 200000;
     size_t maxInstructions = 200000;
@@ -52,6 +64,10 @@ struct IndirectFlowOptions {
     size_t maxDependencies = 128;
     size_t maxIterations = 256;
     size_t maxWork = 4000000; ///< Includes Cartesian products, not only SSA nodes.
+    /// Decides about a jump with several known targets, or one whose target comes on every way from where programs keep
+    /// the address of a function: a register that the caller has filled, the result of a call, a word behind a pointer, or
+    /// what `from` names. True makes it an IndirectFlowSite::pointerExit.
+    std::function<bool(Address jump, const IndirectFlowSources& from)> leaves;
 };
 /// True when the jump at `address`, which is Thumb code, stays in Thumb state whatever the lowest bit of its
 /// target is: `mov pc, rN`, `add pc, rN`, `tbb` and `tbh`. Tables for them can hold plain addresses.

@@ -61,9 +61,8 @@ def unproved(target, level):
     """The functions that stay open, with the labels that are shown all the same and how: by index or by address."""
     # The compiler leaves out the frame, and PE does not say where such a function ends. Its jumps can be calls.
     unknown = target.startswith("windows") and level != "O0"
-    # In position-independent code a table has distances. Behind its end other numbers follow that lead somewhere, too.
-    # ARM and Thumb have the table behind the jump, and it ends where the first label starts.
-    listed = (target.endswith("-static") or target in ("windows32", "arm", "thumb")) and not unknown
+    # That is so for a table of addresses. The distances of windows64 lead to labels.
+    listed = not unknown or target == "windows64"
     every = (16, "indexed") if listed else (0, "by address")
     # Without optimization the entries that no value uses lead to a block of their own.
     some = ((14, "by address") if level == "O0" else (13, "indexed")) if listed else (0, "by address")
@@ -72,8 +71,6 @@ def unproved(target, level):
             "threaded": (5, "indexed")}
     if target.split("-")[0] in WORD32:
         left["wide"] = every
-    if level != "O0" and target.split("-")[0] not in ("x86_32", "windows32"):
-        left["through_handlers"] = (0, "by address")  # Elsewhere it is a call.
     if target == "windows64" and unknown:
         # Only the first index is known to be small: it comes from the first byte of four programs.
         left["threaded"] = left["threaded_by_byte"] = (4, "by address")
@@ -136,6 +133,10 @@ def main():
             passed = next((row[1:] for row in rows_ if row[0] == "passed"), ["0", "0", "0"])
             print(f"{target:14} {level}: {len(chosen) - len(left)} of {len(chosen)} functions proved, {passed[1]} labels entered, {passed[0]} runs agree")
             wrong = [" ".join(row[1:]) for row in rows_ if row[0] == "wrong"]
+            # The jump through a table of functions is a call that ends the function. Elsewhere it already is one in the code.
+            calls = ["through_handlers"] if level != "O0" and target.split("-")[0] not in ("x86_32", "windows32") else []
+            if (shown := [row[1] for row in rows_ if row[0] == "call"]) != calls:
+                wrong.append(f"calls at the end are {shown}, expected {calls}")
             wrong += [f"{name} is {left.get(name, 'proved')}, expected {expected.get(name, 'a proof')}"
                       for name in sorted(set(left) | set(expected)) if left.get(name) != expected.get(name)]
             wrong += [f"{row[1]} shows an unproved table as proved" for row in rows_ if row[0] == "open" and row[2] != "partial"]

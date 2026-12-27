@@ -55,8 +55,15 @@ struct ElfSymbol {
     /// Position of the needed version in the version table, 0 when the symbol has none.
     u16 version = 0;
 
+    /// Only the list of function starts of a Mach-O file has it. That list names tables between functions, too.
+    bool onlyListed = false;
+
+    /// A piece of another function. The linker moved it because of a fault of the processor (Cortex-A53 or Cortex-A8)
+    /// and put a jump there in its place, and one back behind it.
+    bool moved = false;
+
     bool isFunction() const {
-        return type == elf::kSttFunc || type == elf::kSttGnuIFunc;
+        return (type == elf::kSttFunc || type == elf::kSttGnuIFunc) && !moved;
     }
 
     /// ARM mapping symbols — `$x`, `$d`, `$a`, `$t`, optionally suffixed — mark
@@ -157,6 +164,11 @@ public:
     Address canonicalAddress(Address address) const;
     /// The mode of code that nothing else leads to. A function keeps the mode of its entry.
     Arch architectureAt(Address address) const;
+    /// The mode in which a call through this pointer runs the code. ARM code starts at a multiple of 4, and pointers to
+    /// Thumb code have the lowest bit.
+    Arch calledArchitecture(Address pointer) const {
+        return arch_ != Arch::kArm32 && arch_ != Arch::kThumb ? arch_ : pointer % 4 != 0 ? Arch::kThumb : Arch::kArm32;
+    }
     /// In-memory overlays only: never writes the input file. A patch must fit
     /// entirely in one unambiguous file-backed segment and is capped at 4 KiB.
     Status applyPatch(Address address, ByteView bytes);
@@ -204,6 +216,12 @@ public:
     bool isStripped() const { return stripped_; }
 
     const MemoryMap& memory() const { return memory_; }
+    /// Whether the file has data at this address. A segment with code can hold data, too: Mach-O and older linkers
+    /// put the constants of a program there, and only the section table tells them from the code.
+    bool holdsData(Address address) const;
+    bool holdsCode(Address address) const { return memory_.isExecutable(address) && !holdsData(address); }
+    /// The segments without code, and the data inside of the others, in ascending order.
+    std::vector<MemorySegment> dataSegments() const;
     const std::vector<ElfSection>& sections() const { return sections_; }
     const std::vector<ElfSymbol>& symbols() const { return symbols_; }
     const std::vector<ElfRelocation>& relocations() const { return relocations_; }
@@ -235,9 +253,16 @@ public:
     /// The import a call through `slot` reaches: importAt() without the variables, which the
     /// program can point somewhere else.
     bool importBehind(Address slot, ImportBinding* out) const;
-    /// The import a direct call to `target` reaches, read from the instructions of the stub there.
-    /// A name recovered only from the order of the stubs does not qualify.
+    /// The import a direct call to `target` reaches, read from the instructions of the stub there or of the
+    /// linker's thunk in front of it. A name recovered only from the order of the stubs does not qualify.
     bool importedCallee(Address target, ImportBinding* out) const;
+    /// The function of this file that the stub of its own linkage table leads to, or kNoAddress. Another library can
+    /// replace it, but not what the callers of the stub count on.
+    Address linkedFunction(Address stub) const;
+    /// Where a linker's thunk at `at` goes on 32-bit ARM. The linker puts one between a jump and a target that is
+    /// too far away or in the other instruction set, as every stub is for Thumb code. It changes only `ip`.
+    /// Zero: there is none.
+    Address linkerThunkTarget(Address at) const;
     /// The source-level name of the import behind a stub, a thunk or a slot. Empty for anything else.
     std::string importName(Address address) const;
 
@@ -251,9 +276,16 @@ public:
     /// headers has usually been processed by a protector.
     const std::vector<std::string>& warnings() const { return warnings_; }
     ByteView originalFile() const { return originalFile_; }
+    /// Where the tables of a PE file start that its header names: exports, imports, relocations and others.
+    const std::vector<Address>& directories() const { return directories_; }
 
     const ElfSection* findSection(const std::string& name) const;
     const ElfSymbol* findSymbol(const std::string& name) const;
+    /// The symbol with exactly this address, rather one of a function than another.
+    const ElfSymbol* symbolAt(Address address) const;
+    /// The global offset table that 32-bit x86 code counts the addresses of its data from, or 0. A file without calls
+    /// into other libraries only has the section.
+    Address offsetTable() const;
     /// The first relocation recorded for a slot, or null if none exists.
     const ElfRelocation* relocationAt(Address address) const;
     /// The relocations whose place is in [start, end), in the order of their places.
@@ -283,6 +315,10 @@ public:
     Address ehFrameHeaderAddress() const { return ehFrameHeader_; }
     u64 ehFrameHeaderSize() const { return ehFrameHeaderSize_; }
 
+    /// PT_ARM_EXIDX: the unwind table of a 32-bit ARM program.
+    Address armUnwindTableAddress() const { return armUnwindTable_; }
+    u64 armUnwindTableSize() const { return armUnwindTableSize_; }
+
     /// Best available name for `addr`: an exact symbol match, else a
     /// `symbol+offset` form when the address is inside a sized symbol, else
     /// empty.
@@ -304,6 +340,9 @@ private:
     /// DT_INIT_ARRAY and friends. Runs after relocations because in a PIE the
     /// array contents only exist as relocation addends.
     void resolvePointerArrays();
+
+    /// Fills dataInCode_. Needs the segments, the sections and what the loader calls first.
+    void collectDataInCode();
 
     void reconstructPlt();
     /// Records that the import stubs of a 32-bit ARM file are ARM code, which a stripped file with
@@ -361,6 +400,8 @@ private:
     MemoryMap originalMemory_;
     std::vector<ElfSection> originalSections_;
     std::unordered_map<Address, std::shared_ptr<std::vector<u8>>> patchStorage_;
+    /// The data in segments with code, sorted and disjoint: first address and the one behind.
+    std::vector<std::pair<Address, Address>> dataInCode_;
     /// Container-metadata boundary of the overlay, see patchedMetadata().
     mutable std::vector<ContainerRegion> metadataRegions_;
     mutable bool metadataRegionsCollected_ = false;
@@ -377,6 +418,7 @@ private:
 
     MemoryMap memory_;
     std::vector<ElfSection> sections_;
+    std::vector<Address> directories_;
     std::vector<ElfSymbol> symbols_;
     std::vector<ElfRelocation> relocations_;
     std::vector<RuntimeFunction> runtimeFunctions_;
@@ -419,6 +461,8 @@ private:
     Address dynStrTabAddr_ = 0;
     Address ehFrameHeader_ = 0;
     u64 ehFrameHeaderSize_ = 0;
+    Address armUnwindTable_ = 0;
+    u64 armUnwindTableSize_ = 0;
     u64 dynStrTabSize_ = 0;
     Address dynSymTabAddr_ = 0;
     Address pltGotAddr_ = 0;

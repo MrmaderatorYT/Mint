@@ -33,6 +33,9 @@ CALLEE double halved(double a) { return a * 0.5; }
 CALLEE u32 relay(u32 a, u32 b, u32 c) { return take3(a, b, c) + 1; }
 CALLEE u32 relay_twice(u32 a, u32 b, u32 c) { return relay(a, b, c) + 1; }
 CALLEE u64 relay_real(double a, double b) { return real2(a, b) + 1; }
+/* These end with a jump. The next function finds the arguments behind the registers where the caller of this one has put them. */
+CALLEE u32 jump3(u32 a, u32 b, u32 c) { return take3(a, b, c); }
+CALLEE u64 jump_many(u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 g, u64 h, u64 i, u64 j) { return many(a, b, c, d, e, f, g, h, i, j); }
 /* The rest of the code follows a call that does not return. */
 CALLEE __attribute__((noreturn)) void stop(u32 a) { for (;;) *(volatile u32 *)4096 = a; }
 CALLEE u32 checked(u32 a, u32 b) {
@@ -68,6 +71,33 @@ CALLEE unsigned char low_byte(u32 a) { return (unsigned char)a; }
 CALLEE double kept_real(double a) { return chosen ? a : 7.5; }
 CALLEE u32 relay_kept(u32 a) { return kept(a) + 1; }
 CALLEE void fill(u32 a, u32 *out) { *out = a * 3 + 1; }
+/* Several calls can get the same value, one on each way or one behind the other. So none of them shows alone that the
+   parameters it comes from are read (BLK-97). */
+CALLEE u32 sum_ways(u32 a, u32 b) { u32 c = a + b; return chosen & 4 ? take1(c) : kept(c); }
+CALLEE u32 swap_ways(u32 a, u32 b) { if (chosen & 4) return take2(b, a); return checked(b, a); }
+CALLEE u32 narrow_ways(u32 a, u32 b) { u32 c = (u32)(short)a, d = (unsigned char)b; if (chosen & 4) return take2(c, d); return checked(c, d); }
+CALLEE u32 some_ways(u32 a, u32 b) { u32 c = a + b; if (chosen & 4) return 5; return chosen & 1 ? take1(c) : take2(c, 6); }
+CALLEE u64 wide_ways(u64 a, u64 b) { u64 c = a + b; return chosen & 4 ? wide2(c, 8) : wide2(c, 9); }
+CALLEE u64 real_ways(double a, double b) { double c = a * b; return chosen & 4 ? real1(c) : real2(c, 0.5); }
+/* Nobody reads what these instructions return (BLK-98). The atomic instructions of 32-bit ARM have no model. */
+#if defined(__aarch64__)
+#define ATOMIC CALLEE __attribute__((target("lse")))
+#else
+#define ATOMIC CALLEE
+#endif
+#if defined(__arm__)
+#define ADD(at, value) (*(at) += (value))
+#define PUT(at, value) (*(at) = (value))
+#define OR(at, value) (*(at) |= (value))
+#else
+#define ADD(at, value) __atomic_fetch_add(at, value, __ATOMIC_SEQ_CST)
+#define PUT(at, value) __atomic_exchange_n(at, value, __ATOMIC_SEQ_CST)
+#define OR(at, value) __atomic_fetch_or(at, value, __ATOMIC_SEQ_CST)
+#endif
+ATOMIC void add_one(u32 *at) { ADD(at, 1); }
+ATOMIC void add_value(u32 *at, u32 value) { ADD(at, value); }
+ATOMIC void put_value(u32 a, u32 *at, u32 value) { PUT(at, value ^ a); }
+ATOMIC void set_bits(u32 *at, u32 value) { OR(at, value); }
 #if defined(__arm__)
 /* A push that keeps a parameter for later, one that only makes room for the word of a callee, one that a pop into another
    register takes back, one that makes room for the word of an unknown callee, and one whose place another store takes. */
@@ -99,12 +129,17 @@ EXPORT u32 loaded_again(u32 a, u32 b) {
     return take2(b, x) + 2;
 }
 EXPORT u32 through(u32 a, u32 b) { return relay_twice(a, b, 6) + 3; }
+EXPORT u32 jumped(u32 a, u32 b) { return jump3(b, 51, a) + 3; }
+EXPORT u64 jumped_far(u64 a, u64 b) { return jump_many(61, a, 62, b, 63, 64, 65, 66, a ^ b, 67) + 3; }
 EXPORT u32 result_passed(u32 a, u32 b) { return take2(take1(a), take1(b)); }
 EXPORT u32 in_loop(u32 a, u32 b) { u32 s = 1; for (u32 i = 0; i < (b & 7); ++i) s = take3(s, i, a); return s; }
 EXPORT u32 behind_check(u32 a, u32 b) { return checked(b, a) + checked(a, 11); }
 EXPORT u32 to_local(u32 a, u32 b) { return local3(a, b, 13) + local3(b, 14, a) + local4(b, a, 15, b ^ a) + local4(16, a, b, 17); }
 EXPORT u64 passed_wide(u64 a, u64 b) { return wide2(b, a) + wide_mixed((u32)a, b, 4) + wide_last((u32)b, 8, (u32)a, b); }
 EXPORT u64 on_the_stack(u64 a, u64 b) { return many(a, b, 21, 22, 23, 24, 25, 26, a ^ b, b + 3); }
+/* Nothing reads these parameters but what computes an argument on the stack. */
+EXPORT u64 computed_for_stack(u64 a, u64 b) { return many(31, 32, 33, 34, 35, 36, 37, 38, a + 1, b * 3) + 1; }
+EXPORT u64 chosen_for_stack(u64 a, u64 b) { return many(31, 32, 33, 34, 35, 36, 37, 38, 39, a > b ? a : b) + 1; }
 /* These say something to the processor and leave every register alone. */
 #if defined(__aarch64__)
 #define HINTS() __asm__ volatile("yield; hint #7; csdb")
@@ -129,8 +164,45 @@ EXPORT u32 real_single(float a, float b) { return single2(b, 34, a) + 1; }
 EXPORT u32 scans(u32 a, u32 b) { return scanned(a, b) + scanned(b, 48); }
 EXPORT u64 real_stored(double a, double b) { double v[2]; store_pair(v, b, a); return bits(v[0]) * 3 + bits(v[1]); }
 EXPORT u32 singles_stored(float a, float b) { float v[4]; store_singles(v, b, a, 1.5f, a); return bits32(v[0]) * 3 + bits32(v[1]) * 5 + bits32(v[2]) * 7 + bits32(v[3]); }
+/* On ARM both numbers lie in one register. They change places in a loop, are the halves of another one, and are taken out of two. */
+EXPORT u32 singles_moved(float a, float b) { for (u32 i = bits32(a) & 3; i != 0; --i) { float t = a; a = b * 0.5f; b = t; } return single2(a, 5, b) + 1; }
+EXPORT u64 halves_joined(float a, float b) { union { float f[2]; double d; } x; x.f[0] = b; x.f[1] = a; return real1(x.d) + 1; }
+EXPORT u32 halves_taken(double a, double b) { union { double d; float f[2]; } x, y; x.d = a * 2.0; y.d = b; return single2(x.f[1], 6, y.f[0]) + bits32(y.f[0]) * 3 + bits32(y.f[1]); }
 EXPORT u32 result_kept(u32 a, u32 b) { return kept(b) * 3 + low_byte(a) * 5 + relay_kept(b ^ 1); }
 EXPORT u64 wide_kept(u64 a, u64 b) { return kept_wide(a) * 3 + (b ^ 23); }
 EXPORT u64 real_kept(double a, double b) { return bits(kept_real(a)) * 3 + bits(b); }
+EXPORT u32 on_all_ways(u32 a, u32 b) { return sum_ways(a, 41) + swap_ways(b, a) * 3 + narrow_ways(42, b) * 5 + some_ways(b, 43) * 7; }
+EXPORT u64 wide_on_ways(u64 a, u64 b) { return wide_ways(b, 44) + wide_ways(a, b) * 3; }
+EXPORT u64 real_on_ways(double a, double b) { return real_ways(b, a) + 1; }
+EXPORT u32 atomically(u32 a, u32 b) {
+    u32 cells[4] = {a, b, 7, a ^ b};
+    add_one(cells); add_value(cells + 1, a); put_value(b, cells + 2, a); set_bits(cells + 3, 45);
+    return cells[0] + cells[1] * 3 + cells[2] * 5 + cells[3] * 7;
+}
 EXPORT u32 waits(u32 a, u32 b) { return pushed(a, b, 28) + room(b) * 3 + popped(a ^ b) * 5 + called(b, a) + spilled(b) * 7; }
 EXPORT u32 unknown_target(u32 (*fn)(u32 *, u32), u32 *p, u32 v) { return fn(p, v) + *p; }
+/* Nobody knows what these call either. Here an argument stays where it was, or something else needs it as well. */
+typedef u32 (*fn1)(u32);
+typedef u32 (*fn2)(u32, u32);
+typedef u32 (*fn3)(u32, u32, u32);
+typedef struct object { u32 (**table)(struct object *, u32); } object;
+extern u32 outside(u32, u32, u32);
+extern u32 outside4(u32, u32, u32, u32);
+EXPORT u32 goes_on(u32 a, u32 b, u32 c, fn3 *f) { return (*f)(a + 1, b + 1, c) + 1; }
+EXPORT u32 goes_outside(u32 a, u32 b, u32 c) { return outside(a + 1, b + 1, c) + c; }
+EXPORT u32 straight(u32 a, u32 b, u32 c) { return outside(a, b, c) + 1; }
+EXPORT u32 filled(u32 a) { return outside4(a + 1, a, 2, 3) + 1; }
+EXPORT u32 beside_single(const float *v, float *out, u32 a) { *out = v[0] * v[1]; return straight(a, 1, 2) + 1; }
+EXPORT u32 read_again(u32 a, u32 *p, fn2 *f) { u32 v = p[1]; return (*f)(a + 1, v) + v; }
+EXPORT u32 of_object(object *o, u32 n) { return o->table[2](o, n) + 1; }
+/* The same as the last thing of a function. The compiler makes a jump of the call (BLK-99). */
+EXPORT u32 ends_going_on(u32 a, u32 b, u32 c, fn3 *f) { return (*f)(a + 1, b + 1, c); }
+EXPORT u32 ends_with_object(object *o, u32 n) { return o->table[2](o, n + 5); }
+EXPORT u32 ends_with_pointer(fn2 f, u32 a, u32 b) { return f(b, a ^ 3); }
+EXPORT u32 ends_with_one_of(u32 a, u32 b, fn2 f, fn2 g) { return (a > 7 ? f : g)(b + 2, 46); }
+EXPORT u32 ends_with_result(u32 a, fn2 (*find)(u32)) { return find(a ^ 47)(48, 49); }
+/* One instruction loads the function and its first argument. */
+typedef struct closure { u32 (*code)(void *, u32); void *state; } closure;
+EXPORT u32 starts(const closure *c, u32 n) { return c->code(c->state, n + 1) + 1; }
+EXPORT u32 result_goes_on(u32 a, fn1 *f, fn1 *g) { return (*g)((*f)(a ^ 5)) + 1; }
+EXPORT double real_goes_on(u32 a, double x, double (**f)(u32, double)) { return (*f)(a + 1, x) + 1.0; }

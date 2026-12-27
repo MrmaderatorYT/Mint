@@ -2,6 +2,7 @@ package com.ccs.mint.provider;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -17,22 +18,32 @@ import java.nio.file.Files;
  * Only the Mint package under test may call it. Granting from here is what
  * the system picker does for a document the user selects. */
 public final class FaultDocumentsControl extends ContentProvider {
-    public static final String AUTHORITY = "com.ccs.mint.test.faultcontrol";
-    static final String TARGET = "com.ccs.mint";
     private static final int GRANT = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
 
     @Override public boolean onCreate() { return true; }
 
-    static Uri documentUri(String id) { return DocumentsContract.buildDocumentUri(FaultDocumentsProvider.AUTHORITY, id); }
+    /** The package under test, from a context of either package. A measuring build has a name of its own. */
+    private static String target(Context context) {
+        String name = context.getPackageName();
+        return name.endsWith(".test") ? name.substring(0, name.length() - ".test".length()) : name;
+    }
+
+    private static String documents(Context context) { return target(context) + ".test.faultdocuments"; }
+
+    /** Where the fault control answers. */
+    public static Uri control(Context context) { return Uri.parse("content://" + target(context) + ".test.faultcontrol"); }
+
+    static Uri documentUri(Context context, String id) { return DocumentsContract.buildDocumentUri(documents(context), id); }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
-        if (!TARGET.equals(getCallingPackage())) throw new SecurityException("Fault control is for " + TARGET + " only");
+        final String target = target(getContext());
+        if (!target.equals(getCallingPackage())) throw new SecurityException("Fault control is for " + target + " only");
         Bundle result = new Bundle();
         try {
             switch (method) {
                 case "create": {
                     String id = FaultStore.create(getContext(), arg, extras == null ? null : extras.getByteArray("bytes"));
-                    getContext().grantUriPermission(TARGET, documentUri(id), GRANT);
+                    getContext().grantUriPermission(target, documentUri(getContext(), id), GRANT);
                     result.putString("id", id);
                     break;
                 }
@@ -49,21 +60,21 @@ public final class FaultDocumentsControl extends ContentProvider {
                     FaultStore.disarm(getContext(), arg);
                     break;
                 case "grant":
-                    getContext().grantUriPermission(TARGET, documentUri(arg), GRANT);
+                    getContext().grantUriPermission(target, documentUri(getContext(), arg), GRANT);
                     break;
                 case "grantTree": {
                     // What the system picker does when the user chooses a folder.
-                    Uri tree = DocumentsContract.buildTreeDocumentUri(FaultDocumentsProvider.AUTHORITY, FaultDocumentsProvider.ROOT);
-                    getContext().grantUriPermission(TARGET, tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    Uri tree = DocumentsContract.buildTreeDocumentUri(documents(getContext()), FaultDocumentsProvider.ROOT);
+                    getContext().grantUriPermission(target, tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                             | android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     result.putString("tree", tree.toString());
                     break;
                 }
                 case "revoke":
-                    getContext().revokeUriPermission(TARGET, documentUri(arg), GRANT);
+                    getContext().revokeUriPermission(target, documentUri(getContext(), arg), GRANT);
                     break;
                 case "delete":
-                    getContext().revokeUriPermission(TARGET, documentUri(arg), GRANT);
+                    getContext().revokeUriPermission(target, documentUri(getContext(), arg), GRANT);
                     FaultStore.delete(getContext(), arg);
                     break;
                 case "pid":

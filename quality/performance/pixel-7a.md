@@ -73,7 +73,7 @@ gradle.beforeProject { project ->
 }
 ```
 
-Use the same native optimization option in both builds. To reproduce the baseline, apply the `MINT_OPTIMIZE_DEBUG` build option from the measured change to a checkout of `4dcfdf3`. Build the instrumentation APK from the new checkout once.
+Use the same native optimization option in both builds. When the times above were measured, `MINT_OPTIMIZE_DEBUG` covered the native core of Mint but not the decoder, a library of its own that takes a large part of the time. Since the [measurement on the Galaxy Tab S5e](sm-t720.md) it covers both, so newer builds are faster than these for this reason alone. To reproduce the baseline, apply the `MINT_OPTIMIZE_DEBUG` build option from the measured change to a checkout of `4dcfdf3`. Build the instrumentation APK from the new checkout once.
 
 ```sh
 ./gradlew -I /path/to/mint-perf.init.gradle :app:assembleDebug :app:assembleDebugAndroidTest \

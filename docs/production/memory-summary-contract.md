@@ -150,20 +150,35 @@ A summary, a memory fact or a type hypothesis is reused only while all of its in
 | Kept object | Bound to | How a change is noticed |
 | --- | --- | --- |
 | `MemoryAnalysis` | the exact caller SSA and every callee body snapshot | `matches()` fingerprints; a mismatch means recomputation |
-| type evidence | nothing, it is computed inside one decompilation | not stored |
-| callee bodies | one decompilation request | `decompilerMemoryFunctions()` builds a new set per request |
+| type evidence of the function itself | nothing, it is computed inside one decompilation | not stored |
+| bodies, signatures, memory effects and types of callees (`callee-facts`) | the analyzed program, its declarations, types and options | the invalidation table: an edit that can change one of them forgets all of them |
 | stored pseudo-C, prototype evidence, program reports | bytes, call graph, prototypes, ABI, types, libraries, options | the invalidation table |
 | `*.analysis` cache | input, overlay, options, engine id | dependency key; it holds no summaries or types |
 
 A caller can depend on a body several calls away, so a code patch, prototype, type or option edit
 replaces stored pseudo-C for the whole program, not only for the edited function.
 
+What is kept about callees changes no answer, only the time until it is there:
+
+- An answer is kept together with everything it rests on: which body and which answer it had for each
+  further callee. It counts only where all of them are the same again.
+- The bounds above end the same question in the same place. An answer that is used again brings along the
+  work, the bodies and the depth that it took. One that a bound of work cut short is not kept.
+- The store has bounds of its own, among them 8 answers of each kind for one function, and 200,000 values in
+  the memory answers of all functions together. What was not used for the longest time goes first.
+
 A stop request withholds callee bodies. The result is weaker than its inputs allow: it is reported
-`partial` and never stored.
+`partial` and never stored. When the session goes on, what is kept about callees is forgotten as well.
 
 `memory_dependencies` edits each input of a caller two calls away and compares the Session with an
 independent full analysis after the edit, and checks undo, redo and reopen. It also proves that the
 comparison fails when invalidation is switched off.
+
+`callee_cache` asks the memory model and the type evidence about random programs for eight targets, in any
+order, with and without kept answers, and compares every field of the result. The amount of work at which a
+bound ends the question has to be the same as well. `memory_effect_oracle` and `layout_propagation_oracle`
+ask again with kept answers, too, and compare them with an execution of the programs.
+`invalidation` and `memory_dependencies` check which edits forget and which ones keep.
 
 ## Limits
 

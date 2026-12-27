@@ -73,9 +73,17 @@ private:
     std::unordered_map<SsaId, std::pair<bool, u64>> assumed_;
 };
 
-/// The constants that the code of a function names. One that an address is only added up from is none of
-/// them, such as the page of `adrp` and the first sums of a linker stub.
-std::vector<Address> namedAddresses(const ElfImage& image, const SsaFunction& ssa);
+/// The addresses that the code of a function names. One that an address is only added up from is none of
+/// them, such as the page of `adrp` and the first sums of a linker stub. Neither is a plain number in an image that the
+/// loader can move, but every constant counts in another one.
+std::vector<Address> namedAddresses(const ElfImage& image, const CodeMap& code, const IrFunction& ir, const SsaFunction& ssa);
+
+/// The addresses that a program names, in order: those that its code makes in one instruction or in two close to each
+/// other, the pointers that the loader corrects, the symbols, the tables of a PE header, and where sections and segments
+/// end. The code counts them from the program counter, on 32-bit x86 from the global offset table, and RISC-V can write
+/// them out. They are found in the bytes alone, so a few can be other numbers. Empty for ARM and Thumb, where the tables
+/// lie in the code.
+std::vector<Address> writtenAddresses(const ElfImage& image, const CodeMap& code);
 
 /// What shows that a body is not entered by a call: it uses a register that no caller fills or a
 /// condition nobody set, or it returns to an address from a place where no caller leaves one.

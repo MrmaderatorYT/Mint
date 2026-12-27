@@ -128,6 +128,7 @@ private:
     void renameBlock(u32 block);
     void fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal);
     void fillExceptionPhiArguments(u32 block, u32 position);
+    void markReads();
     void simplifyAliases();
     void recalculateUses();
 
@@ -414,7 +415,7 @@ void Builder::materializePhis() {
 
 void Builder::fillPhiArgument(u32 from, u32 successor, u32 edgeOrdinal) {
     if (successor >= output_->blocks.size()) return;
-    const std::vector<u32>& predecessors = dominance_.predecessors[successor];
+    const BlockLists::List predecessors = dominance_.predecessors[successor];
     size_t occurrence = 0;
     size_t slot = predecessors.size();
     for (size_t i = 0; i < predecessors.size(); ++i) {
@@ -485,7 +486,7 @@ void Builder::renameTree(u32 root, std::vector<u8>* visited) {
     enter(root);
     while (!pending.empty()) {
         Frame& frame = pending.back();
-        const std::vector<u32>& children = dominance_.children[frame.block];
+        const BlockLists::List children = dominance_.children[frame.block];
         if (frame.nextChild < children.size()) {
             enter(children[frame.nextChild++]);  // May reallocate `pending`.
             continue;
@@ -609,6 +610,30 @@ SsaId Builder::findAlias(SsaId id, std::vector<SsaId>* parent) const {
     return root;
 }
 
+void Builder::markReads() {
+    std::vector<SsaInsn>& insns = output_->insns;
+    std::vector<bool> joined(output_->phis.size());
+    std::vector<SsaId> pending;
+    const auto read = [&](SsaId id) {
+        if (id >= output_->values.size()) return;
+        const SsaValue& value = output_->values[id];
+        if (value.def == SsaDef::kInsn && insns[value.defIndex].dest == id) insns[value.defIndex].read = true;
+        if (value.def != SsaDef::kPhi || joined[value.defIndex]) return;
+        joined[value.defIndex] = true;
+        const std::vector<SsaId>& args = output_->phis[value.defIndex].args;
+        pending.insert(pending.end(), args.begin(), args.end());
+    };
+    for (const SsaInsn& insn : insns) {
+        for (SsaId use : insn.use) read(use);
+        for (SsaId use : insn.callInputs) read(use);
+    }
+    while (!pending.empty()) {
+        const SsaId id = pending.back();
+        pending.pop_back();
+        read(id);
+    }
+}
+
 void Builder::simplifyAliases() {
     std::vector<SsaId> parent(output_->values.size());
     for (SsaId i = 0; i < parent.size(); ++i) parent[i] = i;
@@ -729,17 +754,12 @@ Status Builder::run() {
     // Exception targets join the dominance graph so a landing pad is reachable:
     // without them every pad instruction would read as unreachable and any value
     // it uses would fail the dominance check. Static `successors` stays untouched.
-    std::vector<std::vector<u32>> graph(input_.blocks.size());
-    for (size_t i = 0; i < input_.blocks.size(); ++i) {
-        graph[i] = input_.blocks[i].successors;
-        for (const ExceptionCfgEdge& edge : input_.blocks[i].exceptionSuccessors)
-            graph[i].push_back(edge.target);
-    }
-    dominance_ = computeDominance(graph);
-    if (!dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
+    dominance_ = computeDominance(*output_);
+    // In 0.9 a loop could begin there, and its form keeps that.
+    if (input_.form == LiftForm::kCurrent && !dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
         return Status::error(ErrorCode::kBadFormat, "the entry block of the IR has a predecessor");
     for (size_t i = 0; i < output_->blocks.size(); ++i) {
-        output_->blocks[i].predecessors = dominance_.predecessors[i];
+        output_->blocks[i].predecessors.assign(dominance_.predecessors[i].begin(), dominance_.predecessors[i].end());
     }
 
     // No architecture that is built in has a larger register file; a plugin's uses the map.
@@ -773,6 +793,7 @@ Status Builder::run() {
     for (u32 block = 0; block < input_.blocks.size(); ++block) {
         if (!visited[block]) renameTree(block, &visited);
     }
+    markReads();
     simplifyAliases();
     recalculateUses();
     statsOut()->values = static_cast<u32>(output_->values.size());

@@ -91,6 +91,9 @@ public:
     /// needs to see.
     u8 maxInstructionSize() const;
 
+    /// An `it` of Thumb code changes how the next instructions decode, and not all of them were read yet.
+    bool insideItBlock() const { return itLeft_ != 0; }
+
 private:
     /// Fills in flow kind and branch target from Capstone's detail. Split per
     /// architecture because the generic groups tell us "this is a jump" but not
@@ -118,6 +121,25 @@ private:
     /// Reused across decodes; allocating a cs_insn per instruction would dominate
     /// the cost of a sweep over half a million of them.
     void* scratch_ = nullptr;
+};
+
+/// Decodes like a disassembler and remembers the result, for walks that come through the same code again. The bytes of
+/// the code must stay the same as long as this lives.
+class DecodeMemo {
+public:
+    bool decode(Disassembler* disassembler, Address addr, ByteView code, InsnRecord* out);
+
+    /// No more instructions than that are remembered. The others are decoded every time.
+    static constexpr size_t kMost = size_t{1} << 20;
+
+private:
+    size_t slotOf(Address addr) const;
+    void add(const InsnRecord& record, Arch arch);
+
+    /// A hash table with a power of two of places. A free one has a record without a size.
+    std::vector<InsnRecord> records_;
+    std::vector<Arch> modes_;
+    size_t count_ = 0;
 };
 
 }  // namespace mint

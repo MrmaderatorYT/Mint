@@ -104,12 +104,14 @@ mint_tool(mint_float80_test float80_main.cpp)
 mint_tool(mint_abi_matrix_test abi_matrix_main.cpp)
 mint_tool(mint_switch_matrix_test switch_matrix_main.cpp)
 mint_tool(mint_decided_branches_test decided_branches_main.cpp)
+mint_tool(mint_analysis_memory_test analysis_memory_main.cpp)
 mint_tool(mint_no_return_test no_return_main.cpp)
 mint_tool(mint_leaving_jumps_test leaving_jumps_main.cpp)
 mint_tool(mint_conditional_code_test conditional_code_main.cpp)
 mint_tool(mint_signature_inference_test signature_inference_main.cpp)
 mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_ssa_depth_test ssa_depth_main.cpp)
+mint_tool(mint_expression_depth_test expression_depth_main.cpp)
 mint_tool(mint_perf_test perf_main.cpp)
 mint_tool(mint_feature_test feature_main.cpp)
 mint_tool(mint_types_test types_main.cpp)
@@ -187,6 +189,7 @@ mint_tool(mint_type_memory_test type_memory_main.cpp)
 mint_tool(mint_memory_dependency_test memory_dependency_main.cpp)
 mint_tool(mint_memory_effects_test memory_effects_main.cpp)
 mint_tool(mint_memory_effects_oracle memory_effects_oracle_main.cpp)
+mint_tool(mint_callee_cache_test callee_cache_main.cpp)
 mint_tool(mint_library_contracts library_contracts_main.cpp)
 mint_tool(mint_memory_trace memory_trace_main.cpp)
 mint_tool(mint_compiled_layouts compiled_layouts_main.cpp)
@@ -264,6 +267,7 @@ endif()
 add_test(NAME types COMMAND mint_types_test)
 add_test(NAME ssa_opaque_join COMMAND mint_ssa_test)
 add_test(NAME ssa_depth COMMAND mint_ssa_depth_test)
+add_test(NAME expression_depth COMMAND mint_expression_depth_test)
 add_test(NAME unwind COMMAND mint_unwind_test)
 add_test(NAME native_loaders COMMAND mint_native_loader_test)
 add_test(NAME program_platform COMMAND mint_program_platform_test)
@@ -297,6 +301,7 @@ add_test(NAME architecture_sdk COMMAND mint_architecture_sdk_test $<TARGET_FILE:
 add_test(NAME debugger_protocols COMMAND mint_debugger_test)
 add_test(NAME version_tracking COMMAND mint_version_tracking_test)
 add_test(NAME indirect_flow COMMAND mint_indirect_flow_test)
+add_test(NAME analysis_memory COMMAND mint_analysis_memory_test)
 add_test(NAME no_return_proof COMMAND mint_no_return_test)
 add_test(NAME interprocedural_prototypes COMMAND mint_interprocedural_test)
 add_test(NAME call_signatures COMMAND mint_call_signature_test)
@@ -387,6 +392,7 @@ add_test(NAME dalvik_methods COMMAND mint_dalvik_test)
 add_test(NAME release09_forms COMMAND mint_release09_forms_test "${CMAKE_CURRENT_LIST_DIR}/fixtures/release09_forms.txt")
 # Random programs that follow a calling convention: every published fact against an interpreter.
 add_test(NAME memory_effect_oracle COMMAND mint_memory_effects_oracle 300)
+add_test(NAME callee_cache COMMAND mint_callee_cache_test 60)
 add_test(NAME type_memory_generated_c COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_type_memory_test>
     -DCOMPILER=${CMAKE_C_COMPILER}
@@ -471,6 +477,15 @@ if(MINT_HOST_CORPUS)
     # The arguments shown for undeclared callees against the source of every call.
     add_test(NAME call_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/call_arguments_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/call_arguments.c")
+    # The same for callers that know which registers a function of their file leaves alone, as GCC compiles them.
+    add_test(NAME call_arguments_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/call_arguments_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/call_arguments.c" --kept)
+    add_test(NAME function_results_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/function_results_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/function_results.c" --kept)
+    add_test(NAME number_registers_kept COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/number_registers_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" --kept)
+    # The arguments that a literal format names, in eleven kinds of files: recovered functions print what the source prints.
+    add_test(NAME format_calls COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/format_calls_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/format_calls.c")
     # The results of undeclared functions against the source, and the same values from both when they run.
     add_test(NAME function_results COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/function_results_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/function_results.c")
@@ -486,6 +501,9 @@ if(MINT_HOST_CORPUS)
     # Tables that nothing limits, behind the jump in ARM and Thumb code: every case and its label.
     add_test(NAME open_tables COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/open_tables_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    # Tables of distances in the data that nothing limits: every case, a saved project, and the recovered functions.
+    add_test(NAME open_switches COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/open_switches_test.py"
+        $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/open_switches.c")
     # Conditional instructions of ARM and Thumb and the `switch` of GCC: recovered functions, and random code in the interpreter.
     add_test(NAME conditional_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/conditional_code_test.py"
         $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_conditional_code_test> $<TARGET_FILE:mint_decided_branches_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
@@ -498,16 +516,35 @@ if(MINT_HOST_CORPUS)
     # Callees of 32-bit Windows that take their arguments off the stack. The name of an import does not say so.
     add_test(NAME removed_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/removed_arguments_test.py"
         $<TARGET_FILE:mint_headless> $<TARGET_FILE:mint_callee_cleanup_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/removed_arguments.c")
+    # Functions that end with a jump leave their stack arguments to the next one, such as those of a linker that lead to an import.
+    add_test(NAME jump_arguments COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/jump_arguments_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/jump_arguments.c")
+    # Functions that end with a call through a pointer, of which the compiler makes a jump, and the stubs of own functions.
+    add_test(NAME pointer_exits COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pointer_exits_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/pointer_exits.c")
     # Helpers like `__chkstk` there, which lower the stack pointer of their caller.
     add_test(NAME stack_room COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/stack_room_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/stack_room.c")
     # Jumps that the linker leads through its own instructions, in Thumb code to every import, elsewhere to far code.
     add_test(NAME linker_thunks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/linker_thunks_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/linker_thunks.c")
+    # Pieces of functions that the linker moves because of a fault of the processor: the same text as without them.
+    add_test(NAME moved_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/moved_code_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables import_slots removed_arguments stack_room linker_thunks address_entries PROPERTIES TIMEOUT 300 LABELS prod004)
+    # Functions that only the unwind table of an ARM library names, against the symbols, with ARM and Thumb code side by side.
+    add_test(NAME unwind_starts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unwind_starts_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unwind_starts.cpp")
+    add_test(NAME number_registers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/number_registers_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" --set 0 13 15)
+    add_test(NAME argument_lists COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/argument_lists_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    add_test(NAME unknown_results COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unknown_results_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unknown_results.c")
+    # The time that long functions, and files with many functions, take in proportion to their length.
+    add_test(NAME long_functions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/long_functions_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
+    set_tests_properties(long_functions PROPERTIES TIMEOUT 900 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments jump_arguments pointer_exits stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results
+        call_arguments_kept function_results_kept number_registers_kept PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

@@ -26,8 +26,26 @@ public:
             if (operand.offset < units_[n].offset + units_[n].size && units_[n].offset < operand.offset + operand.size) mask |= u64{1} << n;
         return mask;
     }
+    /// What the instruction reads. A register that it only fills is not read.
+    u64 read(const IrFunction& function, u32 index) const {
+        const IrInsn& insn = function.insns[index];
+        if ((fillsRegister(insn.op) && insn.a == insn.b) || filled(function, index)) return 0;
+        u64 mask = 0;
+        for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) mask |= touched(insn.source(slot));
+        return mask;
+    }
 
 private:
+    /// It takes the lower half of a register for `xor edi, edi`, which takes it twice and fills the register.
+    static bool filled(const IrFunction& function, u32 index) {
+        const auto half = [&](u32 n) { return n < function.insns.size() && function.insns[n].op == MintOp::kTrunc && function.insns[n].address == function.insns[index].address; };
+        if (!half(index)) return false;
+        const u32 first = index != 0 && half(index - 1) ? index - 1 : index;
+        if (!half(first + 1) || first + 2 >= function.insns.size()) return false;
+        const IrInsn &one = function.insns[first], &other = function.insns[first + 1], &fills = function.insns[first + 2];
+        return fillsRegister(fills.op) && one.a == other.a && fills.a == one.dest && fills.b == other.dest;
+    }
+
     std::vector<Varnode> units_;
 };
 
@@ -125,7 +143,7 @@ RegisterEffects registerEffects(const IrFunction& function) {
         for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount; ++n) {
             const IrInsn& insn = function.insns[n];
             out.written |= units.touched(insn.dest);
-            for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) out.read |= units.touched(insn.source(slot));
+            out.read |= units.read(function, n);
             if (insn.op == MintOp::kCall && insn.a.isConstant()) out.callees.push_back(insn.a.offset);
             else if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kIntrinsic) unknown();
             else if (hasSideEffect(insn.op) && !isTerminator(insn.op)) out.acts = true;
@@ -147,7 +165,7 @@ RegisterEffects registerEffects(const IrFunction& function) {
         for (u32 n = block.firstInsn; n < block.firstInsn + block.insnCount && left != 0; ++n) {
             const IrInsn& insn = function.insns[n];
             if (note) {
-                for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) out.needed |= units.touched(insn.source(slot)) & left;
+                out.needed |= units.read(function, n) & left;
                 if (insn.op == MintOp::kCall && insn.a.isConstant()) out.passed.push_back({insn.a.offset, left});
             }
             const bool open = insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kIntrinsic;
@@ -174,31 +192,42 @@ CallEffect resolveCallEffect(Address function, u64 always, u64 ifCheck, const st
     std::set<Address> seen{function};
     std::vector<Address> pending{function};
     bool acts = false, stops = false;
+    u64 unread = ifCheck;
     // A function that calls itself keeps what everything else in it keeps.
-    while (!pending.empty() && (always | ifCheck) != 0) {
+    while (!pending.empty() && (always | unread) != 0) {
         const RegisterEffects known = effects(pending.back());
         pending.pop_back();
         acts |= known.acts;
         stops |= known.stops;
         always &= ~known.written;
-        ifCheck = acts ? 0 : ifCheck & ~(known.written | known.read);
+        unread &= ~(known.written | known.read);
         for (Address callee : known.callees) if (seen.insert(callee).second) pending.push_back(callee);
         if (seen.size() > kMaxFunctions) return {};
     }
-    if ((always | ifCheck) == 0) return {};
-    if (acts || !stops) return {always, false};
+    if ((always | unread) == 0) return {};
+    if (acts || !stops) return {always, false, unread};
     // What it passes on to the code that ends the program was put there for the call.
-    return {always | ifCheck, !passesOn(seen, ifCheck, effects)};
+    return {always | unread, !passesOn(seen, unread, effects), 0};
 }
 
-void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returned, const std::vector<Varnode>& passedBack,
-                       const std::function<CallEffect(Address, u64 always, u64 ifCheck)>& effect) {
+void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returned, const CalleeRegisters& callees) {
     const Units units(*function);
     auto& blocks = function->blocks;
-    if (!units.valid() || !effect || std::none_of(function->insns.begin(), function->insns.end(), [](const IrInsn& insn) { return insn.op == MintOp::kCall; })) return;
-    u64 results = 0, shared = 0;
-    for (const Varnode& unit : returned) results |= units.touched(unit);
-    for (const Varnode& unit : passedBack) shared |= units.touched(unit);
+    if (!units.valid() || !callees.effect || std::none_of(function->insns.begin(), function->insns.end(), [](const IrInsn& insn) { return insn.op == MintOp::kCall; })) return;
+    const auto mask = [&](const std::vector<Varnode>& registers) {
+        u64 all = 0;
+        for (const Varnode& unit : registers) all |= units.touched(unit);
+        return all;
+    };
+    const u64 own = mask(returned);
+    struct Callee { u64 arguments = 0, results = 0; };
+    std::map<Address, Callee> known;
+    for (const IrInsn& insn : function->insns) {
+        if (insn.op != MintOp::kCall || !insn.a.isConstant()) continue;
+        const auto [callee, added] = known.try_emplace(insn.a.offset);
+        if (added && callees.arguments) callee->second.arguments = mask(callees.arguments(insn.a.offset));
+        if (added && callees.results) callee->second.results = mask(callees.results(insn.a.offset));
+    }
 
     // What is read later on, before something else is written there: by the function, and by its caller.
     struct Live { u64 read = 0, returned = 0; };
@@ -218,8 +247,9 @@ void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returne
             }
             live.read &= ~lost;
             live.returned &= ~lost;
-            if (insn.op == MintOp::kReturn) live.returned |= results;
-            for (unsigned slot = 0; slot < 3 + insn.callInputs.size(); ++slot) live.read |= units.touched(insn.source(slot));
+            if (insn.op == MintOp::kReturn) live.returned |= own;
+            live.read |= units.read(*function, n - 1);
+            if (insn.op == MintOp::kCall && insn.a.isConstant()) live.read |= known[insn.a.offset].arguments;
         }
         const bool changed = live.read != entry[at].read || live.returned != entry[at].returned;
         entry[at] = live;
@@ -240,16 +270,20 @@ void bindKeptRegisters(IrFunction* function, const std::vector<Varnode>& returne
         for (u32 at = 0; at < blocks.size(); ++at) {
             const Live before = entry[at];
             walk(at, [&](const IrBlock& block, IrInsn* insn, const Live& live) {
-                // The unwinder restores none of these registers.
-                if (!insn->a.isConstant() || !block.exceptionSuccessors.empty()) return;
-                const u64 always = live.read & ~shared & ~insn->kept, ifCheck = ((live.read & shared) | live.returned) & ~insn->kept;
+                if (!insn->a.isConstant()) return;
+                // Where the callee returns something, the code behind the call gets that. The unwinder restores none of
+                // these registers, so nothing in one is left for the code that it goes to.
+                u64 lost = insn->kept | known[insn->a.offset].results;
+                for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) if (edge.target < blocks.size()) lost |= entry[edge.target].read | entry[edge.target].returned;
+                const u64 always = live.read & ~lost, ifCheck = live.returned & ~lost;
                 if ((always | ifCheck) == 0) return;
                 const auto [answer, added] = answers.try_emplace({insn->a.offset, always, ifCheck});
-                if (added) answer->second = effect(insn->a.offset, always, ifCheck);
-                const CallEffect& known = answer->second;
-                if (known.kept == 0) return;
-                insn->kept |= known.kept;
-                insn->checks = known.checks;
+                if (added) answer->second = callees.effect(insn->a.offset, always, ifCheck);
+                // A result can wait for the return while another function runs.
+                const u64 kept = answer->second.kept | answer->second.unread;
+                if (kept == 0) return;
+                insn->kept |= kept;
+                insn->checks = answer->second.checks;
                 found = true;
             });
             entry[at] = before;

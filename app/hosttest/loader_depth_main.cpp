@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -332,9 +333,111 @@ void importBindings() {
         require(!image.importedCallee(Linked::kStub, &found), "an edited stub is read as it is now");
     }
 }
+
+// A linker puts a short piece of code between a call and a function that the call cannot reach or that has the other
+// instruction set.
+void linkerThunks() {
+    const Machine machine = {"ARM", 40, false, false, false, 22, 21, 2};
+    constexpr Address kImport = 0x1840, kThunk = 0x1880, kEnd = 0x1a00;
+    using Halves = std::vector<u16>;
+    const auto words = [](const std::vector<u32>& code) {
+        Halves halves;
+        for (const u32 word : code) { halves.push_back(static_cast<u16>(word)); halves.push_back(static_cast<u16>(word >> 16)); }
+        return halves;
+    };
+    // movw ip, #low ; movt ip, #high
+    const auto thumb = [](u32 value) {
+        Halves halves;
+        for (const u32 half : {value & 0xffff, value >> 16}) {
+            halves.push_back(static_cast<u16>((halves.empty() ? 0xf240 : 0xf2c0) | (half >> 11 & 1) << 10 | half >> 12));
+            halves.push_back(static_cast<u16>((half >> 8 & 7) << 12 | 0xc00 | (half & 0xff)));
+        }
+        return halves;
+    };
+    const auto arm = [](u32 value) {
+        const auto field = [](u32 half) { return (half >> 12) << 16 | (half & 0xfff); };
+        return std::vector<u32>{0xe300c000 | field(value & 0xffff), 0xe340c000 | field(value >> 16)};
+    };
+    const auto joined = [](auto first, const auto& more) { first.insert(first.end(), more.begin(), more.end()); return first; };
+    struct Placed { std::unique_ptr<Linked> file; ElfImage image; };  // The image reads the bytes of the file.
+    const auto placed = [&](Address at, const Halves& code) {
+        Placed result{std::make_unique<Linked>(machine), {}};
+        Linked& file = *result.file;
+        // add ip, pc, #0 ; add ip, ip, #0x1000 ; ldr pc, [ip, #0x1b8]!
+        const Halves stub = words({0xe28fc600, 0xe28cca01, 0xe5bcf1b8});
+        const auto put = [&](Address address, const Halves& halves) {
+            for (size_t n = 0; n < halves.size(); ++n) for (unsigned part = 0; part < 2; ++part) file.byte(Linked::kCode + (address - 0x1800) + n * 2 + part, static_cast<u8>(halves[n] >> (part * 8)));
+        };
+        put(kImport, stub);
+        put(at, code);
+        result.image = file.load("linker thunk loads");
+        return result;
+    };
+    const auto behind = [&](Address at, const Halves& code) {
+        const Placed linked = placed(at, code);
+        const ElfImage& image = linked.image;
+        const Address target = image.linkerThunkTarget(at);
+        ImportBinding found, direct;
+        const bool imported = image.importedCallee(at, &found);
+        require(imported == image.importedCallee(target, &direct) && (!imported || (found.name == "strlen" && found.slot == 0x2a00 && direct.slot == found.slot)), "a call of the thunk calls the import behind it");
+        require(imported || target != kImport, "the import is one");
+        return target;
+    };
+    const auto away = [](Address from) { return static_cast<u32>(kImport - from); };
+    const Halves near = joined(thumb(away(kThunk + 12)), Halves{0x44fc, 0x4760}), far = joined(thumb(kImport), Halves{0x4760});
+    const Halves armNear = words(joined(arm(away(kThunk + 16)), std::vector<u32>{0xe08cc00f, 0xe12fff1c})), armFar = words(joined(arm(kImport), std::vector<u32>{0xe12fff1c}));
+    require(behind(kThunk, near) == kImport && behind(kThunk, far) == kImport, "a Thumb thunk counts from itself or names the address");
+    require(behind(kThunk, armNear) == kImport && behind(kThunk, armFar) == kImport, "an ARM thunk counts from itself or names the address");
+    const Halves odd = joined(thumb(away(kThunk + 2 + 12)), Halves{0x44fc, 0x4760});
+    require(behind(kThunk + 2, odd) == kImport, "Thumb code needs no address that four divides");
+    require(behind(kThunk, joined(thumb(0x1841), Halves{0x4760})) == kImport, "the lowest bit only chooses the instruction set");
+    require(behind(kThunk, joined(thumb(0x12345678), Halves{0x4760})) == 0x12345678 && behind(kThunk, joined(thumb(0xfedcba98), Halves{0x4760})) == 0xfedcba98 &&
+            behind(kThunk, words(joined(arm(0x89abcdee), std::vector<u32>{0xe12fff1c}))) == 0x89abcdee, "every bit of the address is read");
+    require(behind(kThunk, joined(Halves{0x4778, 0x46c0}, words({0xe28fc600, 0xe28cca01, 0xe5bcf174}))) == kThunk + 4, "a switch to ARM code continues behind itself");
+
+    // Each of these changes one instruction.
+    const auto other = [&](Halves code, size_t at, u16 bits, const char* what) { code[at] = static_cast<u16>(code[at] ^ bits); require(behind(kThunk, code) == 0, what); };
+    for (const Halves& code : {near, far}) {
+        for (const size_t at : {size_t{0}, size_t{2}}) other(code, at, 0x0010, "another operation with a constant");
+        for (const size_t at : {size_t{1}, size_t{3}}) other(code, at, 0x0100, "a constant for another register");
+        other(code, code.size() - 1, 0x0008, "a jump through another register");
+        other(code, code.size() - 1, 0x0080, "a call");
+    }
+    other(near, 4, 0x0001, "an addition to another register");
+    other(near, 4, 0x0008, "an addition of another register");
+    for (const Halves& code : {armNear, armFar}) {
+        for (const size_t at : {size_t{0}, size_t{2}}) other(code, at, 0x1000, "a constant for another register of ARM");
+        for (const size_t at : {size_t{1}, size_t{3}}) other(code, at, 0x0080, "another operation with a constant of ARM");
+        other(code, code.size() - 2, 0x0001, "a jump of ARM through another register");
+        other(code, code.size() - 1, 0x1000, "a jump of ARM with a condition");
+    }
+    other(armNear, 4, 0x0001, "an addition of another register of ARM");
+    require(behind(kThunk + 2, armFar) == 0 && behind(kThunk + 2, Halves{0x4778, 0x46c0}) == 0, "ARM code needs an address that four divides");
+    require(behind(kEnd - 10, far) == 0, "a thunk of ten bytes at the end of the code is not read");
+    require(behind(kEnd - 12, near) == 0x1840 + (kEnd - 12 - kThunk), "a thunk of twelve bytes at the end of the code is");
+    require(behind(kEnd - 12, words(joined(arm(kImport), std::vector<u32>{0xe08cc00f}))) == 0, "a thunk without its jump is none");
+
+    std::vector<u8> raw;
+    for (const u16 half : joined(far, Halves{0, 0, 0})) { raw.push_back(static_cast<u8>(half)); raw.push_back(static_cast<u8>(half >> 8)); }
+    for (const Arch arch : {Arch::kThumb, Arch::kArm32, Arch::kAArch64, Arch::kRiscV32, Arch::kRiscV64, Arch::kX86_32, Arch::kX86_64}) {
+        ElfImage code;
+        require(code.loadRaw(ByteView(raw.data(), raw.size()), arch, kThunk, kThunk).ok(), "code without a file format loads");
+        require(code.linkerThunkTarget(kThunk) == (arch == Arch::kThumb || arch == Arch::kArm32 ? kImport : 0), "the same bytes are no thunk on another processor");
+    }
+
+    Placed linked = placed(kThunk, near);
+    ElfImage& image = linked.image;
+    ImportBinding found;
+    const u8 returns[] = {0x70, 0x47};
+    require(image.linkerThunkTarget(0x2a00) == 0 && image.linkerThunkTarget(0x9000) == 0, "only code can be a thunk");
+    require(image.importedCallee(kThunk, &found) && image.applyPatch(kThunk + 10, ByteView(returns, sizeof returns)).ok(), "a thunk can be edited");
+    require(!image.importedCallee(kThunk, &found) && image.linkerThunkTarget(kThunk) == 0, "an edited thunk is read as it is now");
+    image.resetPatches();
+    require(image.importedCallee(kThunk, &found) && found.name == "strlen", "an undone edit brings the thunk back");
+}
 } // namespace
 
 int main() {
-    compactUnwind(); chainedPointers(); windowsUnwind(); importBindings();
+    compactUnwind(); chainedPointers(); windowsUnwind(); importBindings(); linkerThunks();
     std::cout << "loader depth: " << checks << " checks passed\n";
 }

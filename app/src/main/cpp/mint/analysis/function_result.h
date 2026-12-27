@@ -45,6 +45,7 @@ struct ResultEvidence {
         u32 instruction = 0;
         Address target = kNoAddress;  ///< kNoAddress: not a known function.
         bool moved = false;           ///< Only a value that was copied there comes from it. The path to the return is another one.
+        bool number = false;          ///< The function reads a number that the call left in a register of its own.
     };
     bool returns = false;     ///< A path leads back to the caller.
     bool computed = false;    ///< The function computes a value for the integer register, and only its caller can read it.
@@ -53,19 +54,23 @@ struct ResultEvidence {
     bool absent = false;      ///< A path returns with nothing for the caller in the register: with what that had there itself.
     bool open = false;        ///< It also ends in code that is not known.
     bool separate = false;    ///< The convention returns floating-point values in a register of their own.
+    bool local = false;       ///< Only a function that its own file calls does that. The convention has no such register.
     u8 floating = 0;          ///< Bytes of a value in that register that only the caller can read. 1: a scalar of any width.
     u8 floatingMoved = 0;     ///< The same for a copy of another register. The function itself can have read that, too.
+    bool floatingCounted = false;  ///< An integer for the caller is computed from what is there.
     std::vector<Exit> calls, tails;
     /// Calls that can have left a floating-point value: the last ones, and those a moved value comes from.
     std::vector<Exit> floatingCalls;
     /// The same for the top of the x87 stack. Whatever a function leaves there is for its caller, who has to take it off.
     u8 x87 = 0;
     std::vector<Exit> x87Calls;
+    bool x87Absent = false;   ///< A path returns with nothing there. Then there is no number on the others, either.
     SecondResult second;      ///< The other integer register. Whoever has the instructions fills it in.
 };
 
-/// `floating` is the register of a floating-point result. It is invalid when the convention has none.
-ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating);
+/// `floating` is the register of a floating-point result. It is invalid when the convention has none. `local`: see
+/// ResultEvidence.
+ResultEvidence resultEvidence(const SsaFunction& function, const Varnode& floating, bool local = false);
 
 /// What the evidence comes to. `callee` answers for the functions in it. A result that only might be one is
 /// reported, because `void` would hide it: kNone needs a way back to the caller without a value. That is one

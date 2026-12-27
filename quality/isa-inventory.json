@@ -253,7 +253,7 @@
   "aarch64": {
    "integer": {
     "mnemonics": 50,
-    "uses": 21665,
+    "uses": 22106,
     "shown": {
      "widths": [
       4,
@@ -387,7 +387,7 @@
    },
    "control": {
     "mnemonics": 23,
-    "uses": 13312,
+    "uses": 13318,
     "shown": {
      "widths": [
       4,
@@ -566,7 +566,7 @@
    },
    "memory": {
     "mnemonics": 20,
-    "uses": 16396,
+    "uses": 16599,
     "shown": {
      "widths": [
       1,
@@ -607,20 +607,21 @@
   },
   "arm32": {
    "integer": {
-    "mnemonics": 48,
-    "uses": 24672,
+    "mnemonics": 49,
+    "uses": 25456,
     "shown": {
      "widths": [
       4
      ],
      "flags": "rw",
-     "aliasing": 38
+     "aliasing": 40
     },
     "missing": {
      "assembled": [
       "adc",
       "adcs",
       "asr",
+      "asrs",
       "bic",
       "lsl",
       "lsr",
@@ -656,7 +657,6 @@
      "verified": [
       "eors",
       "mls",
-      "rrx",
       "rscs",
       "smmla",
       "sxtah",
@@ -833,7 +833,7 @@
    },
    "control": {
     "mnemonics": 17,
-    "uses": 11131,
+    "uses": 11231,
     "shown": {
      "widths": [
       4
@@ -1017,7 +1017,7 @@
    },
    "memory": {
     "mnemonics": 16,
-    "uses": 17045,
+    "uses": 17268,
     "shown": {
      "widths": [
       1,
@@ -1343,7 +1343,7 @@
   "riscv32": {
    "integer": {
     "mnemonics": 25,
-    "uses": 3774,
+    "uses": 5333,
     "shown": {
      "widths": [
       4
@@ -1429,7 +1429,7 @@
    },
    "control": {
     "mnemonics": 16,
-    "uses": 1292,
+    "uses": 1394,
     "shown": {
      "widths": [
       4
@@ -1564,7 +1564,7 @@
    },
    "memory": {
     "mnemonics": 8,
-    "uses": 3670,
+    "uses": 3911,
     "shown": {
      "widths": [
       1,
@@ -1580,7 +1580,7 @@
   "riscv64": {
    "integer": {
     "mnemonics": 38,
-    "uses": 26392,
+    "uses": 27136,
     "shown": {
      "widths": [
       4,
@@ -1620,7 +1620,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 35,
-    "uses": 1054,
+    "uses": 1066,
     "shown": {
      "widths": [
       1,
@@ -1761,7 +1761,7 @@
    },
    "address": {
     "mnemonics": 1,
-    "uses": 1282,
+    "uses": 1285,
     "shown": {
      "widths": [
       8
@@ -1773,7 +1773,7 @@
    },
    "control": {
     "mnemonics": 17,
-    "uses": 12919,
+    "uses": 13130,
     "shown": {
      "widths": [
       8
@@ -1840,14 +1840,14 @@
    },
    "multiply_divide": {
     "mnemonics": 12,
-    "uses": 159,
+    "uses": 255,
     "shown": {
      "widths": [
       4,
       8
      ],
      "flags": "",
-     "aliasing": 8
+     "aliasing": 9
     },
     "missing": {
      "assembled": [
@@ -1868,7 +1868,7 @@
    },
    "scalar_float": {
     "mnemonics": 49,
-    "uses": 1628,
+    "uses": 1634,
     "shown": {
      "widths": [
       4,
@@ -1961,7 +1961,7 @@
    },
    "memory": {
     "mnemonics": 11,
-    "uses": 19213,
+    "uses": 19409,
     "shown": {
      "widths": [
       1,
@@ -2343,14 +2343,14 @@
   },
   "thumb": {
    "integer": {
-    "mnemonics": 79,
-    "uses": 24779,
+    "mnemonics": 80,
+    "uses": 25563,
     "shown": {
      "widths": [
       4
      ],
      "flags": "rw",
-     "aliasing": 52
+     "aliasing": 54
     },
     "missing": {
      "assembled": [
@@ -2368,6 +2368,7 @@
       "ands",
       "asr.w",
       "asrs",
+      "asrs.w",
       "bic",
       "bic.w",
       "bics",
@@ -2433,7 +2434,6 @@
       "lsrs.w",
       "mls",
       "orn",
-      "rrx",
       "rsbs.w",
       "smmla",
       "subw",
@@ -2657,7 +2657,7 @@
    },
    "control": {
     "mnemonics": 35,
-    "uses": 11563,
+    "uses": 11663,
     "shown": {
      "widths": [
       1,
@@ -2928,7 +2928,7 @@
    },
    "memory": {
     "mnemonics": 26,
-    "uses": 17389,
+    "uses": 17614,
     "shown": {
      "widths": [
       1,
@@ -3307,7 +3307,7 @@
   "x86_32": {
    "integer": {
     "mnemonics": 29,
-    "uses": 42987,
+    "uses": 45417,
     "shown": {
      "widths": [
       1,
@@ -3398,7 +3398,7 @@
    },
    "scalar_float": {
     "mnemonics": 26,
-    "uses": 1712,
+    "uses": 1721,
     "shown": {
      "widths": [
       4,
@@ -3445,7 +3445,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 5,
-    "uses": 46,
+    "uses": 52,
     "shown": {
      "widths": [
       4
@@ -3468,7 +3468,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 15694,
+    "uses": 16166,
     "shown": {
      "widths": [
       4
@@ -3501,7 +3501,7 @@
    },
    "compare_select": {
     "mnemonics": 30,
-    "uses": 5448,
+    "uses": 5682,
     "shown": {
      "widths": [
       1,
@@ -3554,7 +3554,7 @@
    },
    "x87": {
     "mnemonics": 5,
-    "uses": 387,
+    "uses": 390,
     "shown": {
      "widths": [
       4,
@@ -3604,7 +3604,7 @@
    },
    "packed_integer": {
     "mnemonics": 34,
-    "uses": 693,
+    "uses": 729,
     "shown": {
      "widths": [
       4,
@@ -3659,7 +3659,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 14238,
+    "uses": 14551,
     "shown": {
      "widths": [
       4
@@ -3673,7 +3673,7 @@
   "x86_64": {
    "integer": {
     "mnemonics": 32,
-    "uses": 34234,
+    "uses": 35999,
     "shown": {
      "widths": [
       1,
@@ -3766,7 +3766,7 @@
    },
    "scalar_float": {
     "mnemonics": 28,
-    "uses": 1040,
+    "uses": 1046,
     "shown": {
      "widths": [
       4,
@@ -3815,7 +3815,7 @@
    },
    "bit_manipulation": {
     "mnemonics": 8,
-    "uses": 46,
+    "uses": 51,
     "shown": {
      "widths": [
       4,
@@ -3839,7 +3839,7 @@
    },
    "control": {
     "mnemonics": 18,
-    "uses": 12374,
+    "uses": 12775,
     "shown": {
      "widths": [
       8
@@ -3874,7 +3874,7 @@
    },
    "compare_select": {
     "mnemonics": 30,
-    "uses": 5446,
+    "uses": 5668,
     "shown": {
      "widths": [
       1,
@@ -3951,7 +3951,7 @@
    },
    "packed_integer": {
     "mnemonics": 32,
-    "uses": 578,
+    "uses": 601,
     "shown": {
      "widths": [
       4,
@@ -4003,7 +4003,7 @@
    },
    "stack": {
     "mnemonics": 2,
-    "uses": 5121,
+    "uses": 5127,
     "shown": {
      "widths": [
       8

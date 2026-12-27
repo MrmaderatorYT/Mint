@@ -67,6 +67,15 @@ void matrix(){
             AbiModel model;const auto p=parsed("@"+base+suffix+" u64(u32 prefix, u64 pair, ...)");
             require(buildAbiModel(arch,p,&model,resolver).ok()&&gp(model.parameters[1].pieces[0],1,word),"named u64 never skips odd GPR in a variadic declaration");
         }
+        {
+            // Behind the ellipsis everything uses the integer registers, and what is two words wide starts at an even one.
+            auto p=parsed("@"+base+"d void(u32 format, f64 named, ...)");AbiModel model;
+            for(const char* type:{"f64","f32","u32","PairF"})p.parameters.push_back({type,{},false,true});
+            require(buildAbiModel(arch,p,&model,resolver).ok()&&model.parameters.size()==6&&fp(model.parameters[1].pieces[0],0,8),"a named double in front of the ellipsis has its own register");
+            const auto takes=[&](size_t n,unsigned first,unsigned count){const auto& pieces=model.parameters[n].pieces;if(pieces.size()!=count)return false;
+                for(unsigned at=0;at<count;++at)if(!gp(pieces[at],first+at,word))return false;return true;};
+            require(word==8 ? takes(2,1,1)&&takes(3,2,1)&&takes(4,3,1)&&takes(5,4,1) : takes(2,2,2)&&takes(3,4,1)&&takes(4,5,1)&&takes(5,6,2),"unnamed arguments never use floating-point registers");
+        }
         AbiModel hidden;require(buildAbiModel(arch,parsed("@"+base+"d Large(u32 integer, f32 real)"),&hidden,resolver).ok()&&hidden.result.indirect&&gp(hidden.hiddenResult[0],0,word)&&gp(hidden.parameters[0].pieces[0],1,word)&&fp(hidden.parameters[1].pieces[0],0,4),"hidden result pointer consumes only integer bank");
         AbiModel malformed;const AbiTypeResolver missing=[&](const std::string& name,DataTypeLayout* out){auto status=t.resolve(name,out);if(status.ok()&&out->kind==DataTypeKind::kArray){out->elementType.clear();out->elementCount=0;}return status;};
         require(!buildAbiModel(arch,parsed("@"+base+"d void(Nested value)"),&malformed,missing).ok()&&malformed.parameters.empty(),"missing array element evidence cannot silently choose integer ABI");

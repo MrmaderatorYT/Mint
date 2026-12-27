@@ -23,8 +23,6 @@ from semantic_differential_test import run
 
 # Nobody calls them, so nothing says that they are functions. On AArch64 the start of a frame is a hint, and they share the code.
 PARTS = {"first": ("second", "third")}
-# In a PE file a pointer into the code of a function can be one of its labels.
-WINDOWS_PARTS = {**PARTS, "one": ("halved",)}
 NOP = {"aarch64": "1f2003d5", "pe64_arm": "1f2003d5", "arm": "00f020e3", "thumb": "00bf", "riscv64": "0100", "riscv32": "0100"}
 
 # FRAME makes a frame and saves the link register, END gives both back, DROP only the stack, and LAST returns out of the frame.
@@ -143,7 +141,7 @@ def check(arguments, target, level, directory):
     else:
         image, code = build(arguments.clang, arguments.fixture, target, level, directory)
         shared = []
-        for name, parts in (WINDOWS_PARTS if target.startswith("pe") else PARTS).items():
+        for name, parts in PARTS.items():
             shared += [f"{code[part][0][0]:#x} is no function" for part in parts] if target in ("aarch64", "pe64_arm") else []
             code[name] = [*code[name], *(piece for part in parts for piece in code.pop(part))]
         first, problems = analyzed(arguments.tool, target, image, code, directory)

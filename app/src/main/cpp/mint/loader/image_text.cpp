@@ -11,6 +11,7 @@ namespace {
 constexpr size_t kLeast = 4;
 constexpr size_t kShown = 1000;    // Characters of a literal. The others are only counted.
 constexpr size_t kMost = 1 << 16;  // Characters that one address is worth. Code can point at a long text many times.
+constexpr u32 kEscape = 0x1b;      // In front of `[` it starts a command to a terminal, such as one for a color.
 
 bool isAscii(u32 character) { return (character >= 0x20 && character < 0x7f) || character == '\t' || character == '\n' || character == '\r'; }
 bool isWordCharacter(u32 character) {
@@ -49,6 +50,7 @@ public:
             case '\n': text_ += "\\n"; return;
             case '\r': text_ += "\\r"; return;
             case '\t': text_ += "\\t"; return;
+            case kEscape: text_ += "\\033"; return;  // C has no `\u001b`.
             default: break;
         }
         if (character <= 0xffff && !isHidden(character)) { appendUtf8(character, &text_); return; }
@@ -75,11 +77,13 @@ ImageText byteText(const MemorySegment& segment, Address address, size_t least, 
     const size_t length = static_cast<size_t>(segment.data.size() - (address - segment.start));
     size_t at = 0, count = 0, size = 1;
     for (; at < length && bytes[at] != 0; at += size, ++count) {
-        if (!isText(utf8Character(bytes + at, length - at, &size)) || count >= most) { result.end = address + at + 1; return result; }
+        const u32 character = utf8Character(bytes + at, length - at, &size);
+        const bool command = character == kEscape && at + 1 < length && bytes[at + 1] == '[';
+        if (!(isText(character) || command) || count >= most) { result.end = address + at + 1; return result; }
     }
     result.end = address + at + 1;
     // The loader fills the rest of the segment with zeros, but no text runs into it.
-    if (at == length || count < std::max<size_t>(least, 1)) return result;
+    if (at == length || count < least) return result;
     Literal literal;
     for (size_t from = 0; from < at; from += size) literal.add(utf8Character(bytes + from, at - from, &size));
     result.literal = literal.written("");
@@ -177,7 +181,7 @@ size_t charactersOf(const std::string& literal) {
     for (size_t at = literal.find('"') + 1; at + 1 < literal.size(); ++at) {
         if (literal[at] == '\\') {
             const char kind = literal[++at];
-            at += kind == 'u' ? 4 : kind == 'U' ? 8 : 0;
+            at += kind == 'u' ? 4 : kind == 'U' ? 8 : kind == '0' ? 2 : 0;
         } else if ((static_cast<u8>(literal[at]) & 0xc0) == 0x80) {
             continue;  // The rest of a character.
         }

@@ -1,11 +1,15 @@
 #include "mint/analysis/indirect_flow.h"
 #include "mint/analysis/no_return.h"
 #include "mint/disasm/disassembler.h"
+#include "mint/ir/registers.h"
+#include "mint/ir/stack_analysis.h"
 
 #include <algorithm>
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
+#include <tuple>
 
 namespace mint {
 namespace {
@@ -79,8 +83,11 @@ private:
     /// The others would give the same again, so the result is that of a sweep over all of them.
     template<class Next> bool sweep(const Next& next);
     void collectUsers();
-    /// Marks what the transfers of the function get their targets from. Nothing asks for the other values.
-    void collectNeeded();
+    /// Asks for a value and for all that it is computed from. settle() evaluates them. Nothing asks for the other values,
+    /// apart from what the transfers of the function get their targets from.
+    void need(SsaId id);
+    /// Evaluates what was asked for until nothing changes any more. False when a bound ends that.
+    bool settle(size_t* iterations);
     std::vector<u8> needed_;
     std::vector<u32> firstUser_;std::vector<SsaId> users_;  // The values computed from value n: users_[firstUser_[n]] up to firstUser_[n+1].
     std::vector<u8> stale_,slides_;
@@ -96,7 +103,143 @@ private:
     void touch(SsaId id){for(u32 n=firstUser_[id];n<firstUser_[id+1];++n)stale_[users_[n]]=needed_[users_[n]];}
     Fact operation(const SsaInsn& instruction,u8 width);
     bool readOnly(Address at,u8 width,u64* output,bool* relocated);
+    /// Follows the target of a jump to where it comes from. True when each of these places is one that holds the address of a
+    /// function, see IndirectFlowOptions::leaves. A target that the function computes itself can be a label.
+    bool fromPointers(SsaId target,IndirectFlowSources* from);
+    /// True for the address of a word that leads to code. In an image that can be moved the loader corrects every such word.
+    bool leadsToCode(u64 address) const {
+        Address pointer=0;
+        return (!image_.isPositionIndependent() || image_.relocationAt(address)!=nullptr) && image_.resolvePointer(address,&pointer) &&
+            image_.holdsCode(image_.canonicalAddress(pointer));
+    }
+    /// The definition of a value behind its copies, or null when no instruction makes it.
+    const SsaInsn* origin(SsaId id) const {
+        for(unsigned step=0;step<64 && id<f_.values.size() && f_.values[id].def==SsaDef::kInsn && f_.values[id].defIndex<f_.insns.size();++step) {
+            const SsaInsn& insn=f_.insns[f_.values[id].defIndex];
+            if(insn.op!=MintOp::kCopy)return &insn;
+            id=insn.use[0];
+        }
+        return nullptr;
+    }
+    /// Of the parts of an address, whether this one can be the place and not only the index.
+    bool canBePlace(SsaId id,unsigned depth=0) const {
+        const Fact& fact=value(id);
+        if(!fact.unknown && !fact.values.empty())return std::all_of(fact.values.begin(),fact.values.end(),[&](u64 number){return leadsToCode(number);});
+        const SsaInsn* insn=origin(id);
+        if(insn==nullptr)return id<f_.values.size() && f_.values[id].storage.size==image_.pointerSize();
+        switch(insn->op) {
+            case MintOp::kLoad:case MintOp::kAtomicLoad:case MintOp::kCall:case MintOp::kCallInd:case MintOp::kSelect:return true;
+            case MintOp::kAdd:return depth<8 && (canBePlace(insn->use[0],depth+1) || canBePlace(insn->use[1],depth+1));
+            case MintOp::kSub:return depth<8 && canBePlace(insn->use[0],depth+1);
+            default:return false;
+        }
+    }
 };
+bool Recovery::fromPointers(SsaId target,IndirectFlowSources* from) {
+    constexpr size_t kMostSteps=256;
+    // A value is the target itself, or an address: with the distance, and with an index when there is one, that of the word
+    // which holds the target.
+    struct Step {
+        SsaId id;bool address,indexed;u64 distance;
+        bool operator<(const Step& other) const {return std::tie(id,address,indexed,distance)<std::tie(other.id,other.address,other.indexed,other.distance);}
+    };
+    const u8 width=image_.pointerSize();
+    const bool x86=f_.arch==Arch::kX86_64 || f_.arch==Arch::kX86_32;
+    u64 stack=0,link=~u64{0};
+    switch(f_.arch) {
+        case Arch::kAArch64:stack=arm64::kSp;link=arm64::kXn(30);break;
+        case Arch::kArm32:case Arch::kThumb:stack=arm32::kSp;link=arm32::kLr;break;
+        case Arch::kRiscV32:case Arch::kRiscV64:stack=riscv::kXn(2);link=riscv::kXn(1);break;
+        case Arch::kX86_64:case Arch::kX86_32:stack=x86::kRsp;break;
+        default:return false;
+    }
+    std::set<Step> seen;std::vector<Step> open{{target,false,false,0}};
+    const auto also=[&](SsaId id,bool address,u64 distance=0,bool indexed=false){open.push_back({id,address,indexed,distance&mask(width)});};
+    StackAnalysis frame;bool framed=false;
+    // Goes on with everything that this function puts into a word of its frame. A callee can fill the word as well.
+    const auto kept=[&](i64 distance) {
+        if(!framed && !analyzeStackMemory(f_,&frame,true).ok())return false;
+        framed=true;
+        bool filled=frame.escapedStackAddress;
+        for(const StackAccess& access:frame.accesses) {
+            const StackSlot& slot=frame.slots[access.slot];
+            if(!access.store || slot.offset>=distance+width || slot.offset+slot.width<=distance)continue;
+            if(slot.offset!=distance || slot.width!=width)return false;
+            const SsaId stored=f_.insns[access.instruction].use[1];
+            need(stored);also(stored,false);filled=true;
+        }
+        size_t iterations=0;
+        return filled && settle(&iterations);
+    };
+    while(!open.empty()) {
+        const Step step=open.back();open.pop_back();
+        if(step.id>=f_.values.size())return false;
+        if(!seen.insert(step).second)continue;
+        if(seen.size()>kMostSteps)return false;
+        const SsaValue& value=f_.values[step.id];const Fact& fact=this->value(step.id);
+        if(!fact.unknown && !fact.values.empty()) {
+            for(const u64 number:fact.values)
+                if(!step.address)from->code.push_back(number);
+                else (step.indexed?from->tables:from->words).push_back((number+step.distance)&mask(width));
+            continue;
+        }
+        if(value.def==SsaDef::kEntry) {
+            if(value.storage.offset==link)return false;
+            if(value.storage.offset!=stack)continue;
+            // Behind the entry stack pointer are the parameters, and on x86 the return address in front of them.
+            const i64 distance=signedValue(step.distance,width);
+            if(!step.address || step.indexed || (distance<0?!kept(distance):x86 && distance<width))return false;
+            continue;
+        }
+        if(value.def==SsaDef::kPhi && value.defIndex<f_.phis.size()) {
+            for(const SsaId way:f_.phis[value.defIndex].args)also(way,step.address,step.distance,step.indexed);
+            continue;
+        }
+        if(value.def!=SsaDef::kInsn || value.defIndex>=f_.insns.size())return false;
+        const SsaInsn& insn=f_.insns[value.defIndex];
+        const auto one=[&](SsaId id){const Fact& known=this->value(id);return !known.unknown && known.values.size()==1;};
+        switch(insn.op) {
+            case MintOp::kCall:case MintOp::kCallInd:break;
+            case MintOp::kLoad:case MintOp::kAtomicLoad:
+                if(!step.address)also(insn.use[0],true);
+                break;
+            case MintOp::kCopy:
+                also(insn.use[0],step.address,step.distance,step.indexed);
+                break;
+            case MintOp::kSelect:
+                also(insn.use[1],step.address,step.distance,step.indexed);also(insn.use[2],step.address,step.distance,step.indexed);
+                break;
+            case MintOp::kAnd: {
+                // An address without its lowest bits, which tell the instruction set or hold a mark, or without the highest ones.
+                if(!one(insn.use[0]) && !one(insn.use[1]))return false;
+                const bool behind=one(insn.use[1]);
+                const u64 cut=~this->value(insn.use[behind?1:0]).values[0]&mask(width);
+                if(!step.address?cut>1:cut>=16 && (width!=8 || (cut&((u64{1}<<47)-1))!=0))return false;
+                also(insn.use[behind?0:1],step.address,step.distance,true);
+                break;
+            }
+            case MintOp::kAdd:case MintOp::kSub: {
+                const bool sum=insn.op==MintOp::kAdd,behind=one(insn.use[1]);
+                if(behind || (sum && one(insn.use[0]))) {
+                    const u64 number=this->value(insn.use[behind?1:0]).values[0]&mask(width);
+                    if(!step.address && number!=0)return false;
+                    const u64 distance=sum?step.distance+number:step.distance-number;
+                    // A number that is the address of a table makes the rest an index.
+                    if(step.address && sum && leadsToCode(distance&mask(width)))from->tables.push_back(distance&mask(width));
+                    else also(insn.use[behind?0:1],step.address,distance,step.indexed);
+                    break;
+                }
+                const bool first=canBePlace(insn.use[0]),second=sum && canBePlace(insn.use[1]);
+                if(!step.address || (!first && !second))return false;
+                if(first)also(insn.use[0],true,step.distance,true);
+                if(second)also(insn.use[1],true,step.distance,true);
+                break;
+            }
+            default:return false;
+        }
+    }
+    return true;
+}
 bool Recovery::readOnly(Address address,u8 width,u64* output,bool* relocated){
     if(!width || width>8 || address>std::numeric_limits<Address>::max()-width)return false;
     const auto* segment=image_.memory().segmentAt(address);
@@ -189,22 +332,21 @@ void Recovery::collectUsers(){
     users_.resize(firstUser_.back());
     std::vector<u32> next(firstUser_.begin(),firstUser_.end()-1);
     each([&](SsaId from,SsaId to){users_[next[from]++]=to;});
-    collectNeeded();
-    stale_=needed_;slides_.assign(facts_.size(),0);
-}
-void Recovery::collectNeeded(){
-    needed_.assign(facts_.size(),0);
-    std::vector<SsaId> open;
-    const auto need=[&](SsaId id){if(id<needed_.size() && !needed_[id]){needed_[id]=1;open.push_back(id);}};
+    needed_.assign(facts_.size(),0);stale_=slides_=needed_;
     for(const auto& instruction:f_.insns){
         if(instruction.dead)continue;
         if(instruction.op==MintOp::kBranchInd || instruction.op==MintOp::kCallInd)need(instruction.use[0]);
         if(instruction.op==MintOp::kCondBranch)need(instruction.use[1]);
     }
+}
+void Recovery::need(SsaId id){
+    std::vector<SsaId> open;
+    const auto ask=[&](SsaId from){if(from<needed_.size() && !needed_[from]){needed_[from]=stale_[from]=1;open.push_back(from);}};
+    ask(id);
     while(!open.empty()){
         const auto& value=f_.values[open.back()];open.pop_back();
-        if(value.def==SsaDef::kPhi && value.defIndex<f_.phis.size())for(SsaId argument:f_.phis[value.defIndex].args)need(argument);
-        if(value.def==SsaDef::kInsn && value.defIndex<f_.insns.size())for(SsaId operand:f_.insns[value.defIndex].use)need(operand);
+        if(value.def==SsaDef::kPhi && value.defIndex<f_.phis.size())for(SsaId argument:f_.phis[value.defIndex].args)ask(argument);
+        if(value.def==SsaDef::kInsn && value.defIndex<f_.insns.size())for(SsaId operand:f_.insns[value.defIndex].use)ask(operand);
     }
 }
 template<class Next> bool Recovery::sweep(const Next& next){
@@ -217,29 +359,23 @@ template<class Next> bool Recovery::sweep(const Next& next){
     }
     return changed;
 }
-Status Recovery::run(IndirectFlowReport* output){
-    IndirectFlowReport report;report.functionEntry=f_.entry;
-    collectUsers();
-    bool changed=true;
-    for(size_t iteration=0;iteration<o_.maxIterations && changed;++iteration){
-        changed=sweep([&](SsaId id){return evaluate(id);});
-        report.iterations=iteration+1;
-        if(workLimit_)break;
-    }
-    report.converged=!changed && !workLimit_;
+bool Recovery::settle(size_t* iterations){
+    const auto repeat=[&](const auto& next){
+        bool changed=true;
+        while(changed && !workLimit_ && *iterations<o_.maxIterations){changed=sweep(next);++*iterations;}
+        return !changed && !workLimit_;
+    };
+    if(!repeat([&](SsaId id){return evaluate(id);}))return false;
     // A seedless cyclic component is not a proven empty set. Promote bottom to
     // unknown, then propagate it into mixed known/unknown phi paths.
     bool seededUnknown=false;
-    if(report.converged)for(SsaId id=0;id<facts_.size();++id)if(needed_[id] && facts_[id].bottom()){facts_[id].unknown=true;seededUnknown=true;touch(id);}
-    if(seededUnknown){
-        changed=true;
-        while(changed && report.iterations<o_.maxIterations){
-            changed=sweep([&](SsaId id){Fact fact=evaluate(id);fact.unknown|=fact.values.empty();return fact;});
-            ++report.iterations;
-            if(workLimit_)break;
-        }
-        report.converged=!changed && !workLimit_;
-    }
+    for(SsaId id=0;id<facts_.size();++id)if(needed_[id] && facts_[id].bottom()){facts_[id].unknown=true;seededUnknown=true;touch(id);}
+    return !seededUnknown || repeat([&](SsaId id){Fact fact=evaluate(id);fact.unknown|=fact.values.empty();return fact;});
+}
+Status Recovery::run(IndirectFlowReport* output){
+    IndirectFlowReport report;report.functionEntry=f_.entry;
+    collectUsers();
+    report.converged=settle(&report.iterations);
     for(const auto& instruction:f_.insns){
         if(instruction.dead || (instruction.op!=MintOp::kBranchInd && instruction.op!=MintOp::kCallInd))continue;
         if(report.sites.size()>=o_.maxSites)return Status::error(ErrorCode::kTooLarge,"too many indirect-flow sites");
@@ -263,7 +399,7 @@ Status Recovery::run(IndirectFlowReport* output){
         for(u64 raw:tagged.values){
             const Address address=image_.canonicalAddress(raw);const Arch mode=arm?((raw&1)||thumb?Arch::kThumb:Arch::kArm32):image_.architectureAt(address);
             ArchitectureDescription description;
-            if(!image_.memory().isExecutable(address) || !architectureDescription(mode,&description) || address%description.instructionAlignment!=0){site.complete=false;continue;}
+            if(!image_.holdsCode(address) || !architectureDescription(mode,&description) || address%description.instructionAlignment!=0){site.complete=false;continue;}
             site.targets.push_back({address,raw,mode});
         }
         std::sort(site.targets.begin(),site.targets.end(),[](const auto& a,const auto& b){return a.address<b.address || (a.address==b.address && static_cast<u8>(a.decodeArch)<static_cast<u8>(b.decodeArch));});
@@ -276,10 +412,18 @@ Status Recovery::run(IndirectFlowReport* output){
         site.confidence=site.complete?IndirectFlowConfidence::kProven:(site.targets.empty()?IndirectFlowConfidence::kUnknown:IndirectFlowConfidence::kPartial);
         site.reason=site.complete?"all paths have bounded proven executable targets":(!report.converged?"finite-set work limit reached":"unknown path, mutable memory, unsupported operation or invalid target");
         ImportBinding import;
+        // A stub of position-independent code for 32-bit x86 finds its slot through a register that its caller has set.
+        if(fact.slot==kNoAddress && !site.call && !site.complete && image_.importedCallee(f_.entry,&import))fact.slot=import.slot;
         if(report.converged && fact.slot!=kNoAddress && image_.importBehind(fact.slot,&import)) {
             char slot[32];std::snprintf(slot,sizeof(slot),"0x%llx",static_cast<unsigned long long>(fact.slot));
             site.importSlot=fact.slot;
             site.reason="the loader fills slot "+std::string(slot)+" with the address of "+image_.sourceName(import.name)+(import.library.empty()?"":" ("+import.library+")");
+        }
+        // A jump with one known target is like a direct one.
+        if(o_.leaves && report.converged && !site.call && site.importSlot==kNoAddress && (!site.complete || site.targets.size()>1)) {
+            IndirectFlowSources from;
+            if(site.complete)for(const auto& target:site.targets)from.code.push_back(target.address);
+            site.pointerExit=(site.complete || fromPointers(instruction.use[0],&from)) && o_.leaves(instruction.address,from);
         }
         report.sites.push_back(std::move(site));
     }
@@ -301,10 +445,10 @@ Status Recovery::run(IndirectFlowReport* output){
         opaque|=instruction.op==MintOp::kIntrinsic;
         if(instruction.op==MintOp::kCondBranch){const auto& target=value(instruction.use[1]);if(target.unknown || target.values.empty())unclosed=true;}
     }
-    for(const auto& site:report.sites)if(!site.call && !site.complete && site.importSlot==kNoAddress)unclosed=true;
+    for(const auto& site:report.sites)if(!site.call && !site.complete && !site.pointerExit && site.importSlot==kNoAddress)unclosed=true;
     report.opaque=opaque;
     if(opaque || unclosed)for(auto& site:report.sites)if(site.complete){
-        site.complete=false;site.candidate=!site.call;site.confidence=IndirectFlowConfidence::kPartial;
+        site.complete=false;site.candidate=!site.calls();site.confidence=IndirectFlowConfidence::kPartial;
         site.reason=opaque?"unmodeled side effects may invalidate reaching SSA registers":"unresolved control flow may introduce unknown reaching predecessors";
     }
     *output=std::move(report);return Status::success();

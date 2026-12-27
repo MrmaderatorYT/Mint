@@ -236,8 +236,11 @@ size_t keptAddress(Arch arch, Kept way) {
     if (way == Kept::kNotAligned) frame = f.address(-64); else f.add(MintOp::kAnd, frame, f.sp(), Varnode::constant(~u64{31}, 8));
     f.add(MintOp::kStore, Varnode::invalid(), f.address(-24, frame), address);
     if (way == Kept::kNeverRead) { f.ret(f.load(f.address(-32, frame))); return storesOfOldStack(f.ssa()).size(); }
-    if (way == Kept::kPartRead) { f.ret(f.load(f.address(-24, frame), 4)); return storesOfOldStack(f.ssa()).size(); }
-    if (way == Kept::kShiftedRead) { f.ret(f.load(f.address(-20, frame))); return storesOfOldStack(f.ssa()).size(); }
+    if (way == Kept::kPartRead || way == Kept::kShiftedRead) {  // Nothing uses what is read.
+        f.load(f.address(way == Kept::kPartRead ? -24 : -20, frame), way == Kept::kPartRead ? 4 : 8);
+        f.ret(f.load(f.address(-32, frame)));
+        return storesOfOldStack(f.ssa()).size();
+    }
     const Varnode loaded = f.load(f.address(-24, frame));
     if (way == Kept::kJoined) {  // The register holds it on one of two ways.
         const Varnode holder = Varnode::reg(x86::kRcx, 8);

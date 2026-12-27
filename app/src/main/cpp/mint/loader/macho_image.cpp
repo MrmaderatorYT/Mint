@@ -275,6 +275,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         if (!memory_.isExecutable(unixEntry)) return bad("Mach-O thread entry is not executable");
         entry_ = unixEntry;
     }
+    collectDataInCode();
     if (haveSymbols) {
         const u64 symbolStride = narrow ? 12 : 16;
         if (symbolCount > 1000000 || !file.covers(symbolOffset, static_cast<u64>(symbolCount) * symbolStride) ||
@@ -323,6 +324,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 symbol.name = "macho_function_" + std::to_string(address);
                 symbol.value = address;
                 symbol.type = elf::kSttFunc;
+                symbol.onlyListed = true;
                 symbols_.push_back(std::move(symbol));
             }
             if (!terminated) addWarning("Mach-O function-starts table is malformed or exceeds safety limit");
@@ -447,7 +449,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                     valid = valid && ((flags & 3) == 2 || memory_.isMapped(value));
                 }
                 valid = valid && cursor == children && !symbol.name.empty() && !(flags & ~u64{0x3f});
-                symbol.type = !symbol.undefined && memory_.isExecutable(symbol.value) ? elf::kSttFunc : elf::kSttObject;
+                symbol.type = !symbol.undefined && holdsCode(symbol.value) ? elf::kSttFunc : elf::kSttObject;
                 if (valid) exports.push_back(std::move(symbol));
             }
             cursor = children; u8 count = 0; if (!trie.byteAt(cursor++, &count)) { valid = false; break; }

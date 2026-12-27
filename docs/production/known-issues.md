@@ -8,7 +8,7 @@ Baseline revision: `d607c10a886c37fc94cc9bf64aeddaec77a6a920`. All entries below
 
 **1.0 qualification update.** BLK-02 and BLK-03 are fixed in the development tree. The sanitized host probe now counts every function origin and passed on the r28c AArch64 C++ library. The full JVM JNI run passed, including 236 platform checks with localhost loopback. BLK-04 is fixed with a reproducible stock-NDK recipe and four sanitized big-endian suites. The documented ABI boundary for BLK-06 now distinguishes Windows x64 prototype storage from PE32+ ARM64 loading.
 
-**BLK-07 has its cause fixed; the device target is not measured.** Indirect jumps inside a landing pad were decoded but neither counted nor followed, so the saved function disagreed with its own instructions and every reopen fell back to full discovery. The handler walk now treats them like any other indirect jump. On the host (ASan build) the r28c x86-64 library reopens in 8.8 s with `mode=restored`, before 27.2 s with `mode=full`; functions, switches and incomplete bodies are equal. Regression: `real_exception_metadata` (`exception_fixture_switch`). Older checks compared only the output of the two modes, not which mode ran.
+**BLK-07 is fixed in the development tree and measured on a device.** Indirect jumps inside a landing pad were decoded but neither counted nor followed, so the saved function disagreed with its own instructions and every reopen fell back to full discovery. The handler walk now treats them like any other indirect jump. On the host (ASan build) the r28c x86-64 library reopens in 8.8 s with `mode=restored`, before 27.2 s with `mode=full`; functions, switches and incomplete bodies are equal. Regression: `real_exception_metadata` (`exception_fixture_switch`). Older checks compared only the output of the two modes, not which mode ran. On a Galaxy Tab S5e with 3.7 GB RAM the x86-64 library reopens in 4.5 s and the AArch64 one in 3.1 s, both with `mode=restored`; 0.9 takes 19.5 and 8.4 s there. The roadmap asks for 10 s for files of this size, on a stronger device. See the [record](../../quality/performance/sm-t720.md).
 
 **BLK-11 and BLK-12 are fixed in the development tree.** A call of a function without a declaration shows the arguments that the code of the callee uses, a library contract counts or the caller writes for it, and the report says which; see the [ABI contract](abi-binding-contract.md#calls-to-a-function-without-a-declaration). An address that `adrp` and `add` put together is one constant, so its own string is shown. Regressions: `call_signatures`, `call_arguments`, `string_addresses` and `expression_reduction`. BLK-15 to BLK-19 were found on the way.
 
@@ -127,9 +127,8 @@ BLK-50 to BLK-52, which were found on the way.** The rules and their limits are 
 - **BLK-14.** The search for functions itself stops behind a call that never returns, so constants behind it are not read
   as code. Tables of distances are read behind the jump that uses them, in ARM and in Thumb code. In stripped Lua 147 of
   878 functions are incomplete on ARM and 147 of 879 on Thumb, before 236 and 235. 133 of the rest are stubs of imports,
-  whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls show fewer arguments than their
-  declaration and none shows more. Two thirds of them leave out a parameter that the callee never reads; 24 are BLK-47.
-  Tables in read-only data are still open, see BLK-44.
+  whose target only the loader knows. In eight ARM and Thumb builds 67 of 32,470 calls showed fewer arguments than their
+  declaration and none showed more. 24 of them were BLK-47. Tables in read-only data followed with BLK-44.
 - **BLK-15.** A word that the program cannot change is shown as its value. In stripped Lua 609 lines show a string on ARM
   and 601 on Thumb, before 6 on both; on AArch64 it is 707.
 - **BLK-29.** Not only wrappers of variadic functions were concerned. In each stripped ARM and Thumb build of Lua 102 to
@@ -250,8 +249,397 @@ of code with the release itself: 8,820 of single instructions and 1,460 whole fu
   1,919 of 1,989 on AArch64, before 1,907. When 0.9 had named every variable in them, 620,881 names are carried over on
   x86-64, before 558,327, and 304,649 on AArch64, before 298,772. Nothing changed in Lua and googletest.
 
-Regressions: `release09_forms` reads 3,460 of these pieces. Each place in the lifters that keeps the old form is needed
+Regressions: `release09_forms` reads 3,497 of these pieces. Each place in the lifters that keeps the old form is needed
 by one of them.
+
+**BLK-48 and BLK-55 are fixed in the development tree, and so are BLK-65 to BLK-69, which were found on the way.** The
+rules and their limits are in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration).
+
+- **BLK-55.** A call shows the value that the last store in front of it wrote into the word of an argument. In stripped
+  Lua for 32-bit x86 the calls had 8,401 reads of the stack, now 125.
+- **BLK-48.** A literal format names the arguments behind it: how many there are, how wide they are and which of them are
+  texts. The call shows exactly these, on every target and wherever they travel. A parameter that goes on behind a
+  format is also in the header. Of 14,446 functions of 14 libraries 756 have a call that says that there can be more
+  arguments, before 944; in stripped Lua for 32-bit x86 it is 23, before 121. No status changed.
+- **BLK-65.** An unnamed argument has its place by the rules of the platform: RISC-V passes `double` in an integer
+  register, Apple's AArch64 passes everything on the stack.
+- **BLK-66.** In a segment that holds code and constants the section table says which is which. Texts are found there, and
+  constants are neither functions nor targets of a jump. The loader does not read that table, so a part that holds the
+  entry point, an initializer or a finalizer is code whatever the table says.
+- **BLK-67.** The contract of a library function also holds when the call goes through a piece of code of the linker.
+- **BLK-69.** Every parameter whose bits go into an argument on the stack is in the header.
+- **Limits.** These calls still say that there can be more arguments: those whose format is not known, has numbered
+  arguments such as `%1$d` or asks for a `long double`, and those that the compiler joined from calls with formats that
+  ask for different arguments. On 32-bit x86 also a format that waits in the frame while a loop calls `printf`, and code
+  without optimization that keeps the address of a parameter. In a file without a section table constants beside code
+  are still taken for code.
+
+Regressions: `format_calls` compares such calls with their source for eleven targets at four levels and runs the
+recovered functions. `call_arguments`, `call_signatures`, `memory_effect_rules`, `expression_reduction`, `loader_depth`,
+`native_loaders`, `string_addresses`, `analysis_depth`, `riscv_calling_conventions`.
+
+**BLK-70 is fixed in the development tree.** It was found while the time for BLK-07 was measured. Mint goes over a program
+again and again until a pass finds nothing new, and since BLK-30 there are more of these passes: five for the C++ library
+of the NDK. Each of them decoded every instruction, decided every conditional jump and proved every computed call again.
+
+- **Now.** A pass takes over what an earlier one found out, as long as everything that the answer was made of is the same:
+  the bytes and the mode for an instruction; the instructions on the way for a decided jump; the instructions, the edges,
+  the decided jumps and the entries behind the function for a proof. Nothing is kept beyond one analysis or in the project.
+- **Measured.** User time of `mint_headless … summary` on a Mac with the options of a release, the best of five runs:
+  1.9 s for the AArch64 library, before 2.9 s and 1.6 s in 0.9, and 2.4 s for the x86-64 one, before 3.4 s and 4.1 s in
+  0.9. The pseudo-C of 14 libraries with 14,446 functions is the same byte for byte. On the
+  [tablet](../../quality/performance/sm-t720.md) the first opening of the AArch64 library takes 8.1 s, and 7.5 s in 0.9.
+- **Projects.** The debug data of a file were read twice when its project was opened. They are read once. On the same Mac
+  the two libraries open again in 0.61 and 0.76 s, before 0.71 and 0.88 s.
+
+Regression: `analysis_memory` asks each of these memories next to an analysis without one. `external_debug` opens a second
+project of a file with debug data.
+
+**BLK-58 is fixed in the development tree.** A call of a function that nobody knows shows what is written for this call
+alone. What it leaves out was not mentioned. Now the call says that there can be more arguments when the next register
+still holds a parameter of the caller, the result of the call in front or a value that something else reads as well, and
+when every register is shown and a word was written on the stack. The rule is in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration).
+
+Of 14,446 functions of 14 libraries 2,364 have a call that says that there can be more arguments, before 756. Nothing else
+in their pseudo-C changed. In the eight libraries for AArch64 and x86-64 960 of 3,053 such calls are virtual calls of C++:
+the object is needed to find the function, so it is a value with another reader. An argument that is only announced is
+still not shown.
+
+Regressions: `call_signatures`, and in `call_arguments` six functions that call something unknown for nine targets at four
+levels, with and without symbols.
+
+**BLK-46 is fixed in the development tree.** Mint reads the unwind table of 32-bit ARM programs. An entry that says how to
+unwind is a function, and an entry that does not is a candidate when its code is complete. The rules, also the one that
+tells ARM from Thumb, are in [the unwind table of 32-bit ARM](abi-binding-contract.md#the-unwind-table-of-32-bit-arm).
+
+Checked against the symbols of three libraries of the NDK r28c for ARM, which Mint read without symbols: 2,366 of 2,415
+functions of `libc++_shared.so` are found, before 2,281; 2,406 of 2,419 of the runtime of AddressSanitizer, before 2,349;
+and 875 of 882 of the runtime of UndefinedBehaviorSanitizer, before 829. In each of them one more function is found that
+has no symbol, and none is invented.
+
+Limit: of the 3,840 entries of these tables 8 have no function. One is the end of the code. The other seven do not unwind,
+and only another function leads to their code, so it is shown as a part of that function.
+
+Regressions: `unwind_starts` links a library from three files, in ARM, in Thumb and in both, and compares it with its
+symbols. `elf32` has damaged tables, the choice of the mode and patches.
+
+**BLK-71 is fixed in the development tree.** In a file with ARM and Thumb code Mint read a function without a name in the
+mode of the last named function in front of it, although the pointer to the function tells its mode. ARM code behind Thumb
+code was read wrongly at the start of the program, in initializers and where a word of the data names it. In a library
+that NDK r28c clang links from both, Mint showed two instructions of such functions instead of four to nine. Now
+[the pointer decides](abi-binding-contract.md#the-unwind-table-of-32-bit-arm).
+
+Regressions: `unwind_starts` has such functions behind a function of the other mode, and `elf32` has words with and without
+the Thumb bit.
+
+**BLK-44 is fixed in the development tree.** When the default of a `switch` cannot happen, nothing in front of the jump
+compares the index, and nothing says how long the table is. Mint read such a table only right behind its jump, as ARM
+and Thumb code has it. Now it reads the ones in read-only data, too. The cases go on up to the next address that
+anything names, and the text marks them as a list that is not proven. The rules are in the ABI contract, in
+[jumps inside a function](abi-binding-contract.md#jumps-inside-a-function).
+
+- **Checked against the compiler.** Lua 5.5.1 was built with NDK r28c clang for x86-64, 32-bit x86 and RISC-V 64, in
+  ten builds from `-O1` to `-Os`. 46 functions show such a `switch`. Behind them are 59 tables with 1,320 cases, and
+  each has as many entries as the compiler wrote.
+- **In the libraries.** Of stripped Lua 7 functions have such a list for x86-64, before 1; for 32-bit x86 it is 7,
+  before 1, and for RISC-V 64 it is 5, before 1. The one from before is the loop of the interpreter.
+- **Limits.** A table has at most 256 entries, and one of bytes or half words has to end exactly at an address that
+  something names. Microsoft's compiler for x64 counts the table from the start of the image, so no instruction shows
+  where it is. The same holds for 32-bit x86 code that does not show the address of its global offset table. In these
+  two cases the jump stays unresolved. So it does in three functions of the RISC-V builds. They have vector
+  instructions, which Mint does not model.
+
+Regressions: `open_switches` builds seven functions for eleven targets at four levels, compares their cases with the
+source and runs the recovered functions. `elf32`, `analysis_memory` and `native_loaders` have the ends of tables,
+patches and saved analyses. `switch_matrix`, `arm64_guarded_switch` and `x86_pic_switch` have tables whose test of the
+index is missing or proves nothing.
+
+**BLK-72 is fixed in the development tree.** To Apple's linker the table of a `switch` between two functions looks like a
+function, so the list of function starts names it, and Mint showed it as a proven function. Six libraries that this linker
+made from the fixture of `open_switches`, for ARM64 and x86-64 and three optimization levels, have seven functions each. At
+`-O0` for ARM64 Mint listed eight tables among them. Now each of the six has seven. A table that no jump uses stays in the
+list, because nothing tells it from a function.
+
+Regressions: `analysis_memory` has a small Mach-O file whose list names a table, also after a patch and in a saved
+analysis.
+
+**BLK-45, BLK-49 and BLK-73 are fixed in the development tree.** All three are about functions that only an address
+leads to; the [rules](abi-binding-contract.md#functions-that-only-their-address-leads-to) are in the ABI contract.
+
+- **BLK-45.** A word of an ELF file that the loader corrects has to pass the same tests as an address in the code, up
+  to the first calls of its function. Constants, empty places and labels do not.
+- **BLK-49.** A function without a frame that a word of a PE file names is a function of its own, also when another one
+  ends with a jump to it.
+- **BLK-73.** `xor r14d, r14d` counted as a use of the old value of `r14`, and so did a register that is only set on
+  some of the ways to a place. Such code looked like a part of another function and was left out.
+
+They were measured on 14 libraries without their symbols and unwind data: Lua for six architectures, and googletest,
+`libc++`, the OpenMP runtime and compiler-rt for AArch64 and x86-64. These have 14,517 functions. Mint finds 14,074 of
+them, before 14,053; in Lua for x86-64 it is 665 of 691, before 650. Words of the data name 2,806 of the functions, and
+the tests keep each of them. A function that ends with a call that does not return was marked `data?`. Now it is a
+candidate like the others.
+
+Limit: 443 functions are still missing. Nothing in the files leads to 312 of them: no call, no jump and no address. 125
+are only reached by a jump from another function and are shown as a part of it. The other six are named by a function
+that is missing itself.
+
+Regressions: `address_entries` has functions that clear a register, that set one on one way only and that end with a
+call that does not return. `elf32` has words that name constants, empty places and code that uses a register of its
+caller, also in a saved analysis and after a patch. `leaving_jumps` has the function without a frame, for x64 and
+ARM64, and `analysis_memory` has a small Windows file with six pieces of code that are none.
+
+**BLK-47 is fixed in the development tree, and so are BLK-74 to BLK-85, which were found on the way.** They are about
+what functions hand to each other in registers, most of them about numbers, that is `float`, `double` and vectors. The
+rules and their limits are in the ABI contract, in
+[calls to a function without a declaration](abi-binding-contract.md#calls-to-a-function-without-a-declaration) and the
+two sections behind it.
+
+- **BLK-47.** On 32-bit ARM the numbers that a function gets in `s0` to `s15` are in its header and at its calls, also
+  in a file with the soft-float convention. In eight ARM and Thumb builds of Lua 43 of 32,490 calls show fewer arguments
+  than their declaration and none shows more. The 43 leave out parameters that the callee never reads.
+- **BLK-74, BLK-78 and BLK-81.** A header has a result only where the last thing that a function leaves in the register
+  can be one, and a number that it returns is not lost.
+- **BLK-75.** `x ^ x` stood 936 times in the pseudo-C of six libraries for x86. Now it is zero, and an unknown value
+  behind a call is no longer read there.
+- **BLK-76.** An argument that a static function for 32-bit x86 only hands on is in its header and at its calls.
+- **BLK-77 and BLK-79.** A number is as wide as the code uses it. In googletest, `libc++` and the OpenMP runtime for
+  AArch64 and x86-64 84 of 94 numbers in the headers have the width that the C++ name of their function says, before 62.
+- **BLK-80.** `...` stands only in the header of a function with a list of arguments, and there also for Windows on ARM.
+- **BLK-82.** A call of a function that nobody knows has the type of what its caller reads. In googletest for x86-64 29
+  calls of `operator delete` and 12 of `memcpy` were shown as if they returned a `double`, now none is. Of 14,453
+  functions of 14 libraries 84 say that a register is read which the call can have overwritten, before 416.
+- **BLK-83.** A number that can be one more argument has a line in front of its call, and the call says so. None of the
+  14 libraries has such a call.
+- **BLK-84.** A result in two registers is shown whole when one instruction loads both halves and frees the frame, and
+  when the first half takes another way to its register.
+- **BLK-85.** What one instruction loads together with another value is an argument as well. 33 functions of the 14
+  libraries have such a call, 24 of them in googletest for AArch64.
+- **Limits.** Code for x86-64 saves the whole register of any number around a call. A `float` or a vector that only
+  waits there, or only goes on to a function nobody knows, shows as `double`. A `void` function can still show a result
+  when it leaves a value in the register that it used itself. In the eight libraries for AArch64, x86-64 and ARM 200
+  template functions whose C++ name says `void` do, before 270.
+
+Regressions: `number_registers` has three sets of 2,560 random functions that hand numbers to each other, for eight
+targets at four levels, and compares the place, the width and the value of each. `argument_lists` has functions with and
+without a list of arguments, `unknown_results` functions that use what an unknown function returns. `call_signatures`,
+`expression_reduction`, `function_results`, `call_arguments`, `floating_atomic_semantics`.
+
+**BLK-86 is fixed in the development tree.** Some processors have a fault that the linker works around: it moves an
+instruction out of its function, or leads a jump another way, and gives the new piece a name like that of a function.
+Mint knows these names now and reads the piece as a part of the function that jumps there. The rule is in the ABI
+contract, in [jumps inside a function](abi-binding-contract.md#jumps-inside-a-function).
+
+- **In the libraries.** Of the 14 sample libraries only the OpenMP runtime for AArch64 has such pieces, two of them.
+  `KMPAffinity::pick_api` ended at its piece, and `__kmpc_atomic_fixed2_neqv` had 123 of its 163 lines. Both are
+  complete now. One other text changed: `__kmp_env_initialize` calls `pick_api` and shows it without a result.
+- **Names from 0.9.** 0.9 ended the function at the jump. The names that it gave to the variables of such a function
+  are still found.
+- **Limits.** The names are those of `lld` and, for the Cortex-A53, of GNU `ld`. The latter come from its sources: no
+  file that it linked was tried. A piece that is called is a function of one jump and keeps its name.
+
+Regressions: `moved_code` links the same source with and without these pieces, for AArch64 and Thumb, and compares the
+texts, also under the names of GNU `ld` and without symbols. `release09_names` has a project with a moved load.
+
+**BLK-87 and BLK-88 are fixed in the development tree.** Both are about registers that hold nothing for the reader. The
+rules are in the ABI contract, in [calls](abi-binding-contract.md#calls-to-a-function-without-a-declaration) and
+[results](abi-binding-contract.md#result-of-a-function-without-a-declaration).
+
+- **Random functions.** 48 sets with 122,880 functions show no such argument or result any more. 12 of these sets had 72
+  before. BLK-88 was found in the other 36, in 2 of 92,160 functions.
+- **In the libraries.** Of the 14 sample libraries three change: 47 functions, 90 lines less, almost all of them
+  `void` functions that a call showed with a result. Compared with the debug information of 3,361 functions of Lua and
+  googletest, no header got worse.
+- **Limits.** 29 of 41,266 calls still show another result type than the header of their function, 39 before.
+
+Regressions: `call_signatures` has the cases one by one, `unknown_results` compares the calls of a function with its
+header.
+
+**BLK-89 is fixed in the development tree.** Code can rely on the registers that a function of the same file leaves
+alone. The rules are in the [ABI contract](abi-binding-contract.md#result-of-a-function-without-a-declaration), under
+"Registers that a call leaves alone".
+
+- **How it was found.** GCC works like that at `-O2` on its own
+  ([`-fipa-ra`](https://gcc.gnu.org/onlinedocs/gcc-15.1.0/gcc/Optimize-Options.html)). No GCC was at hand, so three tests
+  now compile their sources with the same option of clang, `-mllvm -enable-ipra`.
+- **Measured.** Before, `call_arguments` found 406 problems in 24 such images, `function_results` 55 in 36 and
+  `number_registers` 42 in 9. Now there is none, and the recovered functions return what the original ones return.
+- **In the libraries.** The NDK does not use the option. Of the 14 sample libraries four change, 7 functions in all, and
+  no header among them. In Lua for ARM and Thumb a division by zero now returns `0x0`, no longer the result of a function
+  that does nothing. 25 of 41,266 calls show another result type than the header of their function, 29 before.
+- **Names from 0.9.** 0.9 had a variable for what a call left in such a register. Now this is the value from before the
+  call, and a name for the old variable is kept in the project but not shown. Of 1,105,159 variables in eight builds this
+  concerns 3.
+- **Limits.** They are in the contract: calls of unknown functions, and numbers in `q0` to `q3` of 32-bit ARM. For 32-bit
+  x86 clang cannot use the option, and no file that GCC compiled was tried. The option of clang is an experiment. In one
+  random program for RISC-V the compiled code counts on a register that a function behind a tail call overwrites. The
+  text shows `op_undefined()` there, which is what the machine code does.
+
+Regressions: `call_arguments_kept`, `function_results_kept`, `number_registers_kept`, and the single cases in
+`call_signatures`.
+
+**BLK-90 is fixed in the development tree.** 0.9 had no empty block in front of a function. Mint rebuilds that form to
+find old names (BLK-17), but its last step refused a function that begins with a loop, because a jump leads to the first
+block then. The names in such a function stayed in the project and were not shown.
+
+This concerns small functions, such as one that waits for a flag. For most of the others 0.9 reported `cannot recover types
+from invalid SSA`, so they have no names: of 220 functions that begin with a loop in eight builds of Lua and googletest it
+showed two. Two new projects of 0.9 hold 47 and 130 names in such functions. 47 and 127 of them are carried over, before 9
+and 24.
+
+Regressions: `release09_names`, `release09_forms`.
+
+**BLK-91 is fixed in the development tree.** The pseudo-C writes a value that is read once inside the expression that reads
+it. There was no limit to that, so a long computation without a branch, such as an unrolled checksum, became one
+expression. 0.9 did not have this defect: it gave the result of every instruction a variable.
+
+- **The stack.** Every operation inside another one needs stack. With 1 MB of it, which is what a thread of the app has,
+  the process ended from 400 to 1,200 operations on, depending on their kind.
+- **The time.** The text of an operand that is read as a signed number was made twice, and so was everything inside it. 22
+  shifts one after another took 4 s, each further one doubled the time, and 50 did not end within 100 s.
+- **Now.** A value gets a variable of its own before more than 32 operations are inside each other, and each operand is
+  written once. What one machine instruction does stays together. Chains of 20,000 operations of 17 kinds are shown.
+
+Regressions: `expression_depth` writes such chains on a thread with that much stack. `semantic_differential` compiles three
+functions of 48 steps again and compares them with their source.
+
+**BLK-92 is fixed in the development tree.** It was found while other long inputs were tried after BLK-91. Several steps
+looked at the whole function again for each call, condition, `return` or stored value in it, or at all functions for each of
+them. Their time and memory grew with the square of the length. The step for the list of functions was like that in 0.9, too.
+
+| Input, one run of `mint_headless` on a Mac | 0.9 | Before | Now |
+| --- | ---: | ---: | ---: |
+| Opening a library with 40,000 small functions | 6.2 s | 5.9 s | 0.6 s |
+| AArch64, one function with 5,000 calls | 0.3 s | 3.7 s | 0.1 s |
+| AArch64, one function with 5,000 conditions | 3.8 s | 5.4 s | 0.6 s |
+| 32-bit x86, one function with 4,000 calls | gives up | 4.9 s | 0.4 s |
+| 32-bit x86, one function with 6,000 calls through pointers | gives up | 12.9 s, 1.0 GB | 1.8 s, 0.4 GB |
+
+Two limits for very long functions remain. From about 1,500 loops, 3,000 `return`s or 4,000 conditions on, the text has
+labels and `goto` in place of the structure and the status `budget-exhausted`. From about 2,000 calls through pointers on,
+32-bit x86 code says that nothing shows how many bytes such a call takes off the stack.
+
+Regressions: `long_functions` compares the processor time for one length and for four times that length, for nine kinds
+of input. `ssa_opaque_join` compares the dominators of 3,000 small graphs with their definition. On a
+[tablet](../../quality/performance/sm-t720.md) the library with 40,000 functions opens in 3.8 s, and in 49 s with 0.9.
+
+**BLK-93 is fixed in the development tree, and so are BLK-94 and BLK-95, which were found on the way.** For the text of a
+function Mint asks what the functions that it calls do: which arguments they read, which memory they write, what they return
+and which fields they use. It asked all of that again for each text. Now the answers stay until the code, a declaration or a
+type changes. A name or a comment changes none of them.
+
+| Pseudo-C on a [tablet](../../quality/performance/sm-t720.md), in ms | 0.9 | Before | Now |
+| --- | ---: | ---: | ---: |
+| Lua for AArch64, the first function after opening | 50 | 326 | 244 |
+| Lua for AArch64, each of 50 further functions on average | 66 | 226 | 105 |
+| Lua for AArch64, the first function again after a comment | 48 | 322 | 48 |
+| GoogleTest for x86-64, the first function after opening | 368 | 973 | 683 |
+| GoogleTest for x86-64, each of 50 further functions on average | 42 | 81 | 37 |
+| GoogleTest for x86-64, the first function again after a comment | 362 | 981 | 401 |
+
+- **The same text.** An answer counts only when everything that it rests on is the same again. The bounds of a search end it
+  in the same place as before. The texts of all 21,461 functions of 15 libraries are the same as without the change, in three
+  different orders.
+- **What remains.** The first function still takes longer than in 0.9, which did not look into the called functions this far.
+  In Lua for AArch64 0.9 has no pseudo-C for 7 of the 51 functions.
+- **Memory.** All that is kept has bounds. After 51 texts of Lua the app needs 173 MiB in place of 134 MiB on the tablet for
+  AArch64, and 154 MiB in place of 142 MiB for x86-64. For GoogleTest and the C++ library it needs as much as before.
+- **BLK-94.** The text says that the search did not finish, and no longer names a contradiction.
+- **BLK-95.** A patch of a function that only jumps to an import gives it the name of the new import.
+
+Regressions: `callee_cache` compares random programs with and without kept answers, field by field and at the bounds.
+`invalidation` and `memory_dependencies` check which edits forget and which ones keep. `memory_effect_oracle` and
+`layout_propagation_oracle` ask everything again with kept answers. The rules are in the
+[memory contract](memory-summary-contract.md#dependencies-and-reuse-mem-05). BLK-96 was found on the way.
+
+**BLK-96 is fixed in the development tree.** A function can end with a jump to another one. That one finds its arguments
+where the caller of the first has put them, in registers and on the stack. Mint followed the registers, but not the stack.
+
+| Source | Shown for | Before, without the cast | Now |
+| --- | --- | --- | --- |
+| `removes3(a, 41, a + 5)`, which jumps to an import that takes its arguments off the stack | 32-bit Windows | `_removes3_12()` | `_removes3_12(a_stack0, 0x29, v4)` |
+| `jumps3(a, 21, a + 5)`, which jumps to an import that does not | 32-bit Windows | `jumps3()` | `jumps3()`, and the text says that there can be more |
+| The header of `jumps12`, which jumps to a function of the same file with 12 parameters | 32-bit Windows | `(void)` | 12 parameters |
+| The same | x64 Windows, x86-64 Linux | 4 and 6 parameters | 12 parameters |
+
+- **On x86-64, too.** The entry named only 32-bit Windows. Where arguments lie behind the last register, the recovered code
+  of a caller computed another number than the program: it called a function with ten parameters and passed six.
+- **Functions of other libraries.** When nobody knows the function behind the jump, the header and the calls say that there
+  can be more. The pieces that the linker puts in front of imports on Linux say so as well. Their header was `(void)`.
+- **In the libraries.** 1,588 of the 21,461 texts of 15 libraries change, and 893 of them only get that remark. 78 calls show
+  more arguments and 8 headers more parameters; none shows fewer. When the text shows the value of every argument on the
+  stack, it no longer computes the stack pointer for the call. All in all the texts are 6,018 lines shorter.
+- **Random functions.** In 1,100 images for ten targets 1,091 of 27,653 headers and 2,352 of 55,580 calls were incomplete or
+  wrong. 13 headers and 4 calls are left, and all of them are BLK-97.
+- **Limits.** Mint follows a jump through at most 64 functions and counts at most 32 words on the stack. Behind that, the
+  text says that there can be more. It says so, too, where a ninth `float` or `double` lies on the stack while registers for
+  integers are free.
+
+Regressions: `jump_arguments` compares 44 functions with their source, for ten targets at four levels. `call_arguments` runs
+the recovered callers. `call_signatures` has the single cases. BLK-97 and BLK-98 were found on the way.
+
+**BLK-97 and BLK-98 are fixed in the development tree.** Both left a parameter out of a header, so the calls of that function
+missed it, too.
+
+| Source | Shown for | Before | Now |
+| --- | --- | --- | --- |
+| `u32 c = a + b; return chosen & 4 ? take1(c) : kept(c);` | x86-64 | `sum_ways(void)`, and the text adds `in_rdi` and `in_rsi` | `sum_ways(uint64_t a_rdi, uint64_t a_rsi)` |
+| `__atomic_fetch_add(at, value, __ATOMIC_SEQ_CST);`, and nobody uses the result | x86-64 | `add_value(void)` with the status `complete` | `add_value(uint64_t a_rdi, uint64_t a_rsi)` |
+
+- **A value for several calls.** When nothing but calls can read what is in an argument register, one of them does, because a
+  compiler does not compute what nobody uses. So the function reads the parameters that the value comes from, also when no
+  single call proves it. When all these calls are known and none of them takes the register, nothing is added.
+- **Atomic instructions.** They read their address and their values, whether or not anything reads what they return.
+- **In the libraries.** 28 of the 21,461 texts of 15 libraries change, and none of them loses anything: `luaK_fixline` in both
+  builds of Lua for x86-64, 13 functions of the OpenMP runtime for AArch64, ten of it for x86-64 and three of `libc++`.
+- **Random functions.** 1,100 images for ten targets had 30 incomplete or wrong headers and calls, and have 9 now. All
+  of these are in one image for Windows on ARM64, where a ninth `float` lies on the stack. The text says there that an
+  argument can be missing.
+- **Limits.** The atomic instructions of 32-bit ARM, `ldrex` and `strex`, have no model, and neither have `lr` and `sc` of
+  RISC-V. A text with one of them says so.
+
+Regressions: `call_arguments` compares ten more functions with their source for nine targets and runs them on AArch64 and
+x86-64. `call_signatures` has the single cases.
+
+**BLK-99 is fixed in the development tree.** A compiler makes a jump of the last call of a function. When Mint did not know
+the target, the text ended there. Now it shows the call through the pointer and hands its result on.
+
+| Source | Before | Now, without the casts |
+| --- | --- | --- |
+| `return o->table->put(o, value + 3, 2200);` | `Unresolved indirect transfer`, the target and `__builtin_trap()`. `value` is no parameter | `vf_rax = call(v3_2, a_rdi, (uint32_t)a_rsi + 0x3, 0x898); return vf_rax;` |
+| `case 3: return f(a + 12, 3100);` in a `switch` with a test | The same, and the `switch` is `not a proven list` | The call, and the `switch` has `proven table indices` |
+| The stub that a library without `-Bsymbolic` has for its own function `plus` | The same | `v0_rax = plus(a_rdi, a_rsi); return v0_rax;`, and that another library can replace `plus` |
+
+- **When it is a call.** The stack pointer is where it was at the entry, and the target comes on every way from a place where
+  programs keep the address of a function: a register or a stack word that the caller has filled, the result of a call, a
+  word behind a pointer, a variable, or a table with an index. What the file says about such words must not contradict: a
+  variable or a table that holds a place inside of a function is no source of calls.
+- **When it is none.** A computed target, the return address, and a jump in a function that takes the address of one of its
+  own labels stay `Unresolved indirect transfer`. So does a table whose address the code names and that holds only zeros in
+  the file, such as an array of callbacks that the program fills later.
+- **Several known targets.** A choice between functions is a call, too, and no longer an unresolved jump or a `switch`.
+- **In the libraries.** 3,981 of the 21,461 texts change. 2,664 of them had an unresolved transfer and have none now; 1,629 of
+  these are stubs of the library's own functions. No text has a new one. Lua, GoogleTest, the OpenMP runtime and `libc++`
+  for AArch64 and x86-64 had 837 such functions without the stubs and have 18: 14 with labels, two with a table that nothing
+  limits, and `__libunwind_Registers_x86_64_jumpto` in two files. 19 functions of the OpenMP runtime that showed a word as
+  their result, such as `__kmpc_flush`, are `void` now, as in the source. More functions are complete, so Mint follows more
+  evidence about structures. Opening Lua for AArch64 and writing 60 texts takes 25% more instructions than before, for x86-64
+  10%, and in the four other large files 1% to 4%.
+- **Random functions.** 1,600 images for ten targets have 22,400 functions that end with such a call, each with a twin that has
+  the call in its middle. Apart from BLK-100 no call has a wrong argument or misses one without saying so.
+- **Limits.** The text still says `Indirect call target unproven`, because Mint does not know who is called. A value that
+  something else reads as well, for example the object of a method, can be left out, and the text says that the call can have
+  more arguments. `return handler ? handler(v) : v;` shows `void` on AArch64, ARM and RISC-V, because it is the same code as
+  `if (handler) handler(v);`. An ordinary call in its place had this limit before. A Windows file without symbols does not say
+  where its smallest functions start. There, a table of them can be shown as a `switch` with these functions as its cases. A
+  function is no longer proven to never return when its last jump chooses between several functions that never do.
+
+Regressions: `pointer_exits` compiles 26 functions for ten targets at four levels, compares each call with the source, opens
+the project again and compares two versions of the file. `call_arguments` has five more such functions. `function_results`
+checks the result of one that calls on one of its ways only. `indirect_flow` has the single cases. `x86_pic_switch`,
+`arm64_guarded_switch`, `computed_transfers`, `switch_matrix` and `headless_script` check what stays a jump. BLK-100 to
+BLK-102 were found on the way and are open.
 
 ## Reproduced findings
 
@@ -316,8 +704,46 @@ by one of them.
 | BLK-60 | P2 · Texts with other letters, DECOMP-01 | A text in UTF-8, such as an error message in Ukrainian, was shown as a number. The list of texts left out those with a line end or a tab, although the pseudo-C showed them. Found while fixing BLK-26. | The pseudo-C and the list show the same texts, checked with letters of two, three and four bytes. |
 | BLK-61 | P2 · Texts in comments, DECOMP-01 | The names of an enumeration and the entries of a table of texts stand in a comment. A text with `*/` in it ended that comment, and the rest of the comment became code that does not compile. Found while fixing BLK-26. | A text with `*/` stays inside of the comment. |
 | BLK-62 | P2 · Dalvik instructions, ISA-01 | The listing had a row for every 16 bits of the code, and the IR took the second unit of many instructions for one of its own. `if-ltz`, `if-gez`, `if-gtz` and `if-lez` ended no block, `const/16 v17` wrote `v1`, shifts of `int` and the arithmetic of `long` became `xor`, and every method was shown without a result. A method that ends inside of a branch made the lifter read up to four bytes behind the code; AddressSanitizer shows it for `if-eqz` as the last unit. Found while fixing BLK-09. | Every opcode has its length and its operands. The operations give the results of Java. Code that is cut is refused or ends there, checked with 20,000 random methods. |
-| BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
+| BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26, and then reproduced on a tablet: the app ended with `JNI DETECTED ERROR IN APPLICATION: input is not valid Modified UTF-8`. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
 | BLK-64 | P2 · Names of local variables saved by 0.9, STATE-04 | A function that holds `pause`, `cmpxchg` without `lock`, `bit` or one of a dozen other instructions was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found by comparing the form of each instruction with the release. | Every instruction in the fixture has the fingerprint that 0.9 gave it. |
+| BLK-65 | P2 · Places of unnamed arguments, ABI-03 | On RISC-V an unnamed `double`, as in `printf("%f", x)`, travels in an integer register, and on Apple's AArch64 every unnamed argument is on the stack. The ABI model looked for both in the registers of named arguments. A `double` that a function hands on through an integer register was shown as a `float` parameter. Found while fixing BLK-48. | Calls with a literal format show their arguments on both platforms, and the recovered functions print the same as their source. |
+| BLK-66 | P2 · Constants beside code, FMT-01 / CFG-01 | Mach-O and older ELF linkers put constants into the segment with the code, and so does `lld` with `--no-rosegment`. Mint took all of that segment for code. Its texts were shown as addresses and missing in the list of texts, and constants with a symbol, or with an address that the loader fills in somewhere, became functions: a test file with four functions had up to seven more. Found while fixing BLK-55. | The same source gives the same functions and the same texts whether its constants have a segment of their own or not. |
+| BLK-67 | P2 · Library functions behind the linker's code, ABI-03 | Thumb code calls a library function through a small piece of code that the linker adds, such as `__ThumbV7PILongThunk_printf`. The contract of the function was not applied to such a call, so arguments could be missing without a remark. Found while fixing BLK-48. | The call has the contract, in ARM and in Thumb code. |
+| BLK-68 | P3 · Texts with a colour, DECOMP-01 | A text with a command to a terminal, as in `"\033[0;3%sm"`, was shown as an address, and a `printf` with it did not name its arguments. Seen in the OpenMP library of the NDK while fixing BLK-48. | The text is shown, in the pseudo-C and in the list. |
+| BLK-69 | P2 · Parameters behind a computed argument, ABI-03 | A parameter that a function only uses to compute an argument on the stack was missing in the header and at the calls, and nothing said so. On x86-64 `computed_for_stack(a, b)`, which passes `b * 3` as the tenth argument, was shown with one parameter. Found while fixing BLK-55. | The header names them. The recovered callers give the results of their source. |
+| BLK-70 | P2 · First opening of a file, PERF-02 | The first opening of a large file took longer than in 0.9. On a tablet with Android 15 (SM-T720) the AArch64 `libc++_shared.so` of NDK r28c took 24.4 and 25.0 s, and 11.8 and 12.0 s in 0.9. Every pass over the program repeated the work of the one before. Found while measuring BLK-07. | A pass takes over what an earlier one found out while nothing that the answer depends on has changed. The analysis gives the same result as without it. |
+| BLK-71 | P2 · Files with ARM and Thumb code, CFG-01 / FMT-02 | A function without a name was read in the mode of the last named function in front of it. ARM code behind Thumb code was shown as Thumb instructions when only the header of the program, a list of initializers or a word of the data names it, although these pointers tell the mode. Found while fixing BLK-46. | Without symbols each function has the same code as with them, in libraries that are linked from ARM and Thumb code. |
+| BLK-72 | P3 · Tables in the list of function starts, FMT-04 / CFG-01 | Apple's linker writes the table of a `switch` that stands between two functions into `LC_FUNCTION_STARTS`. Mint showed it as a function, `macho_function_N`, with constants as its code. Found while fixing BLK-44: 8 of 15 functions of a small ARM64 library built with `-O0` were tables. | A table that a jump of the program uses is no function, in a new analysis, in a saved one and after a patch. |
+| BLK-73 | P2 · Functions reached only by address, CFG-01 | On x86-64 a function that only its address leads to was missing when it clears a register that belongs to its caller, as `xor r14d, r14d` does: Mint took this for a use of the old value. The same happened when a register is set on one of two ways and used behind the same condition. Found while fixing BLK-45. | Clearing a register is no use. A register counts only when every first way to the place brings the old value. No function that the present tests know as wrong appears. |
+| BLK-74 | P2 · Numbers that a static function returns, ABI-03 | On 32-bit x86, and on ARM with the soft-float convention, clang lets a function that only its own file calls return a `float` or a `double` in `xmm0`, `s0` or `d0`. Mint looked where the convention of the file has it. The header said `uint32_t` or `void`, the text had no `return` with a value, and the callers computed with an unknown one. Found while fixing BLK-47. | The header, `return` and the callers show the number of the source. |
+| BLK-75 | P2 · Registers that are set with themselves, DECOMP-01 | `xorps xmm0, xmm0` makes a register zero and `pcmpeqd xmm0, xmm0` fills it with ones, whatever it held. Mint took both for a use of the old value. The pseudo-C had `x ^ x` in place of a zero, and behind a call it read a register that the call can have overwritten. Found while fixing BLK-47. | Both show a constant and read nothing. |
+| BLK-76 | P2 · Arguments that only go on, ABI-03 | On 32-bit x86 a static function gets its first arguments in `ecx` and `edx`. When it handed one of them on to another function and did nothing else with it, the argument was missing in its header and at its calls, and nothing said so. Found while fixing BLK-47. | The header and every call have the argument. |
+| BLK-77 | P2 · `float` parameters on RISC-V, ABI-03 | On RISC-V a `float` lies in the lower half of a register, and each instruction that uses it checks the upper one. Mint counted that as a use of eight bytes and showed the parameter as `double`. Found while fixing BLK-47. | A `float` is shown as `float`. |
+| BLK-78 | P2 · Number results on RISC-V, ABI-03 | Code for RISC-V loads a constant for a calculation with `float` or `double` through `a0`. Mint took the constant for the result: the header said `uint64_t`, and the number was gone from the text. Found while fixing BLK-47. | The header and `return` show the number. |
+| BLK-79 | P2 · Width of numbers, ABI-03 | A vector or an Android `long double`, both 16 bytes wide, could be shown as `double` or be missing. A `float` that a function only hands on was a `double`. A `double` function with a way back that returns zero had a result of 16 bytes. A call whose number nobody reads returned a word. On ARM code that moves both halves of a number to two integer registers and needs one of them passed the other one as an argument. Found while fixing BLK-47. | Parameters, arguments and results have the width of the source wherever the code tells it. |
+| BLK-80 | P2 · Lists of arguments, ABI-03 | A function that keeps its last vector parameters on the stack during a call stores the same registers as one with a list of arguments. On AArch64 and x86-64 its header showed `...` in the place of the parameters. On Windows for x64 the same happened to functions that keep their parameters where the caller has reserved room for them. Functions with a list of arguments for Windows on ARM had eight parameters and no `...`. Found while fixing BLK-79. | `...` stands exactly where the source has it, checked for functions of both kinds. |
+| BLK-81 | P2 · Results nobody returned, ABI-03 | A function has to put some values into the result register for its own use, for example the constant that an instruction stores. Mint showed them as the result, also of `void` functions and in place of a number that the function does return. The other way round, `__udivsi3` and `__aeabi_uidivmod` for ARM were `void`. Found while fixing BLK-74. | A value that an instruction of the function needs in that register is only a result when nothing better is known. The helpers for division show theirs. |
+| BLK-82 | P2 · What unknown functions return, ABI-03 | Mint took every instruction that names a result register behind a call for a reader of the result, also one that only moves a whole register for the number in its lower half or that replaces a part of it. Calls of `operator delete` and `memcpy` returned a `double` or 16 bytes, while a number that the caller does use could be an unknown value. The text said `A register the call may overwrite is read afterwards` in such places. In RISC-V code every call seemed to change the way numbers are rounded. Found while fixing BLK-79. | The call has the type of what its caller reads. The remark stands only where the code uses bits that the call can have changed. |
+| BLK-83 | P2 · Arguments left out without a note, ABI-03 | A static function can hand a `float` or `double` on to a function that nobody knows and not use it itself. Its header then says that there can be more parameters, but at its calls the number was gone without a note, for example the second one of `gives(a * 2.5f, b * 3.5f)` on x86-64. The same note was missing on ARM where a value of eight bytes in `r2` and `r3` leaves `r1` out and `r1` holds something. Found while testing BLK-82. | The number has a line in front of the call, and the call says that it can have more arguments. |
+| BLK-84 | P2 · Half of a result, ABI-03 | On 32-bit ARM a `double` or an integer of eight bytes comes back in `r0` and `r1`. Mint showed only the first word where Thumb code loads both and frees the frame with one instruction (`ldrd r0, r1, [sp], #8`), and where the first half goes through another register (`vmov r2, r1, d16` and `mov r0, r2`). The header said `uint32_t`, the other half was gone, and nothing said so. Examples are `lua_tointegerx` of Lua for Thumb and a function that returns the constant 2.75. On AArch64 it happened to `getBaseName()` in `libc++`, which returns a pointer and a length. Found while testing BLK-82. | The header and `return` have both halves. |
+| BLK-85 | P3 · Arguments loaded with something else, ABI-03 | One instruction can load the address of a function and its first argument, `ldp x8, x0, [x19]` on AArch64 or `ldrd r6, r0, [r4]` on ARM. The call then said only that it can have more arguments. On ARM two arguments behind the missing one could look like one of eight bytes in `r2` and `r3`. Found while testing BLK-82. | The call shows the argument. |
+| BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. For one of the Cortex-A8 (erratum 657417) it leads a Thumb jump that lies across the end of a page through a jump of its own. In a file with a symbol table such a piece has a name, `__CortexA53843419_…` or `__CortexA8657417_…`, and Mint took it for a function. The real one ended with a call of it or at `__builtin_trap()`. What is behind was missing, and a loop was shown as one pass. Without symbols the text was right. Found while testing BLK-81: two such pieces are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the piece, as it does without symbols. |
+| BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
+| BLK-88 | P3 · Parameters that are only handed on, ABI-03 | On x86-64 compilers clear a register with `xor edi, edi`. Mint counted that as reading the register, although the result is always zero. When a function hands its first parameter on to a function that leaves `edi` alone, and clears the register behind that call, the parameter was missing: the header said `f(void)`, and the call inside showed `in_rdi`. Found by random functions while testing BLK-87: 2 of 92,160. No function of the 14 sample libraries has this. | Clearing a register with itself reads nothing, whichever part of it the instruction names. |
+| BLK-89 | P2 · Registers that a call leaves alone, ABI-03 | GCC at `-O2` keeps values in registers that a function of the same file does not write, and clang does so when it is asked to. Mint counted on that only for registers that can hold no argument and no result together. In `x0` and `x1`, `r0` and `r1`, `a0` and `a1` or `rax` and `rdx` such a value was lost: the text read `op_undefined()`, or the call in front got a result that its function does not have. A parameter that stays in its register while another function runs was missing in the header, and so was a result that waits there for the return. Found while fixing BLK-87. | The value, the parameter and the result are shown. |
+| BLK-90 | P3 · Names of local variables saved by 0.9, STATE-04 | A function that begins with a loop, for example one that waits for a flag, was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found while writing samples for the rules that keep the form of 0.9. | The names of such a function are applied as in any other. Projects written by the 0.9 release cover it. |
+| BLK-91 | P1 · Long expressions, DECOMP-01 | Development builds after 0.9 wrote a computation of many operations without a branch or a stored value between them as one expression. From 400 operations on the process ended because the stack was used up. With signed shifts or sign extensions the time doubled with every step, so that 50 of them did not end. Found by synthetic functions; no function of the 14 sample libraries has such a computation. | A long computation is written in several statements with the same meaning, on the stack that a thread of the app has. |
+| BLK-92 | P2 · Long functions and files with many functions, PERF-02 | The time for a function with thousands of calls, conditions, loops, `return`s or stored values grew with the square of their number, and so did the time to open a file with tens of thousands of functions. 5,000 calls in one AArch64 function took 3.7 s on a Mac and 0.3 s in 0.9. Found while testing BLK-91. | Four times the length takes about four times the work. |
+| BLK-93 | P2 · Time for one text, PERF-02 / PERF-03 | The pseudo-C of a function takes longer than in 0.9. On a tablet with Android 15 (SM-T720) the first text of Lua for AArch64 took 0.33 s, and 0.05 s in 0.9. On a Mac 50 further functions took 45 ms each, and 4 ms in 0.9. More than half of that is the question what the called functions do with memory, a fifth their types. Both are asked again for each text, although the program is the same. Found while measuring BLK-92. | What was found out about a called function is kept, within a bound, until the program changes. The text is the same as without that, whatever was opened before. |
+| BLK-94 | P3 · Reason for missing fields, TYPE-04 | The search for the fields that other functions see behind a pointer has a bound of work. When it was reached while Mint asked whether one way through a function passes two accesses, the answer counted as "no", and the two accesses as a contradiction. The text left the fields out and named a contradiction as the reason. Found by random programs while testing BLK-93; the texts of the 15 sample libraries are the same with and without the fix. | The text says that the search did not finish. |
+| BLK-95 | P3 · Names after a patch, STATE-06 | In a PE file a function that only jumps to an import has the name of that import. When a patch leads it to another import, the old name stayed in the list of functions and in the pseudo-C until the next full analysis: `strlen(p)` for code that calls `free`. 0.9 did not show such names. Found while testing BLK-93. | The function has the name of the new import at once. |
+| BLK-96 | P2 · Arguments of imports on 32-bit Windows, ABI-03 | A program that uses an import without `dllimport` calls it through a small function that only jumps to it. On 32-bit x86 such a call shows no arguments when Mint does not know the import: `take3()` for `take3(a, 7, a + 5)`. The text names the code of the small function as the source and does not say that arguments can be missing. A function that ends with a jump to such an import has the same defect: its header says `(void)`. An import that takes its arguments off the stack, as `__stdcall` functions do, shows them when it is called directly, but not behind such a jump. On x86-64 and ARM64 the arguments in registers are shown. Behind the last register x86-64 has the same defect, also when both functions are in one file: a function with 12 parameters that only jumps to another one shows 6 of them on Linux and 4 on Windows. Found while testing BLK-93 with clang and `lld-link`; 0.9 shows no arguments on 32-bit x86 either. | What a jump hands on in the stack counts as arguments of the function that jumps, as far as the import shows how many there are. Otherwise the text says that there can be more. |
+| BLK-97 | P2 · Parameters behind a computed value, ABI-03 | A function computes a value from its parameters, or only extends or moves one of them, and two calls need it, for example one on each way of an `if`. Each call then takes the value for one that something else reads as well, so neither of them proves the parameter. The header leaves it out, and nothing says so when the called functions are known: `sum_ways(void)` for `int sum_ways(int a, int b) { int c = a + b; if (cell & 4) return one(c); return two(c); }`. The text reads `in_rdi` and `in_rsi` there, and the calls of `sum_ways` show no arguments. This is so on x86-64, 32-bit ARM and RISC-V, and on AArch64 for a value that is only extended or moved. 32-bit x86 loads its parameters from the stack, which counts. 0.9 showed the parameters of this example. Found by random functions while testing BLK-96. | The header and the calls show each parameter that such a value comes from when one of the called functions reads the value. |
+| BLK-98 | P2 · Parameters that only an atomic instruction reads, ABI-03 | When the result of an atomic operation has no reader, as in `lock add [rdi + 8], 1`, `xchg [rdi], rsi` or `amoadd.d zero, a1, (a0)`, its address and its value do not count as read. The header says `(void)`, the text reads `in_rdi`, the status can be `complete`, and the calls of the function show no arguments. This is so on x86-64 and RISC-V, and on AArch64 with the instructions of ARMv8.1, such as `ldaddal`. The loops of older AArch64 code are right, and on 32-bit x86 the load from the stack counts. In the 15 sample libraries 11 functions have it: `__shared_count::__add_shared()` and two more of `libc++`, and eight of the OpenMP runtime such as `__kmpc_atomic_fixed4_add`. 0.9 showed these parameters. Found while testing BLK-96. | The header and the calls show each register that an atomic instruction reads. |
+| BLK-99 | P2 · Calls through a pointer at the end of a function, ABI-04 | A compiler turns the last call of a function into a jump, also when it calls a virtual method or a callback: `jmpq *0x28(%rax)`, `br x2`. When Mint does not know the target, the pseudo-C ends there with `Unresolved indirect transfer`, the target and `__builtin_trap()`. It shows no call, no arguments and no result, and the status is `partial`. In Lua, GoogleTest, the OpenMP runtime and `libc++` for AArch64 and x86-64 837 of 13,428 functions have such a place, in the OpenMP runtime for AArch64 286 of 1,975. The function does not count as closed then, so a `switch` in it is called `not a proven list` although its index is tested, as in `__kmp_join_barrier`. The stubs through which a library calls its own exported functions end the same way, 775 in these files, although the function has a name. 0.9 does the same. Found while counting why texts are `partial`. | The text shows a call through the pointer with its arguments and hands its result on. A jump that can belong to a table without a limit is still shown as unresolved. |
+| BLK-100 | P2 · Arguments on 32-bit ARM, ABI-03 | A call of a function that nobody knows can show `r2` and `r3` as one 64-bit number and leave `r1` out. It happens when `r1` holds a parameter that the function has not touched, or a value that something else reads as well. A 64-bit argument would lie in the same registers, so the registers alone do not decide. `int untouched(four f, int a) { return f(5, a, 1000, 2000) + 1; }` shows `f(0x5, op_abi_unpack_uint64_t(0x3e8, 0x7d0))` without the casts. The text says that the call can have more arguments, but not that the two numbers can be separate ones. 851 of 6,720 random functions with such a call for ARM and Thumb have it. In Lua and `libc++` 33 of 17,916 calls leave `r1` out in this way. In 21 of them all four are separate, for example when Lua calls its allocator. In the other 12 the two registers belong together, and only the object of the method in `r1` is missing. 0.9 ended the list behind `0x5` and said nothing. Found while testing BLK-99. | Two registers are one number when something proves that they belong together. Otherwise the call shows `r1`, `r2` and `r3`, or the text says that both readings are possible. |
+| BLK-101 | P3 · Comparison of two versions, DIFF-01 | On AArch64 and RISC-V a stub of the linkage table needs two instructions for the address of its word. When the next version of a file has the stub or the word at another place, the numbers in these instructions differ, and the comparison calls the stub `symbol-only changed candidate`. So the stubs of all imports can count as changed, although they lead to the same functions. On x86 and 32-bit ARM moved stubs are recognized. Reproduced with two versions of a small library. Found while testing BLK-99. | A stub that leads to the same function is the same one on every architecture. |
+| BLK-102 | P2 · Calls through a pointer with Control Flow Guard, ABI-04 | A Windows program for x64 that is built with Control Flow Guard puts the pointer into `rax` and calls through a variable of the runtime, `__guard_dispatch_icall_fptr`. The pseudo-C shows a call through this variable, or of the small function whose address it has in the file, with the right arguments. The pointer in `rax` is missing, so nothing says who is called. `int in_middle(pair f, int a) { return f(a, 1800) + 1; }` shows `call(ve, (uint32_t)a_rdx, 0x708)` without the casts, and `ve` is the content of the variable. Reproduced with a small library that clang compiled with `-cfguard`. Found while testing BLK-99. | The text calls the pointer that lies in `rax`. |
 
 ## Qualification gaps
 
