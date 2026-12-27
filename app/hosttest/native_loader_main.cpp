@@ -1146,7 +1146,8 @@ void imageTextTests() {
     forEachText(runs, runs.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
     expect(found.empty(), "a long run is read once");
     // Half of these letters have an accent.
-    const MemoryMap accents = mapped(wide(u"\u00e9\u00e8\u00ea\u00ebtext"));
+    const std::vector<u8> accented = wide(u"\u00e9\u00e8\u00ea\u00ebtext");
+    const MemoryMap accents = mapped(accented);
     forEachText(accents, accents.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
     expect(found.empty(), "the end of what is no text of 16-bit characters is none either");
     expect(insideComment("a */ b /* c **/ d") == "a * / b /* c ** / d" && insideComment("*/*/") == "* /* /" && insideComment("plain") == "plain", "a text does not end the comment around it");
