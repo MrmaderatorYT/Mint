@@ -110,8 +110,16 @@ class ReleaseGuardTests(unittest.TestCase):
                 self.assertEqual(release.main(arguments), 1)
                 self.assertIn("checksums", error.getvalue())
 
-    def test_build_rejects_wrong_head_and_dirty_checkout_before_gradle(self):
+    def test_build_rejects_worktree_wrong_head_and_dirty_checkout_before_gradle(self):
         opts = SimpleNamespace(repo=self.root, output=self.root / "output", tag=TAG)
+        marker = self.root / ".git"
+        marker.write_text("gitdir: elsewhere\n", encoding="utf-8")
+        with patch.object(release, "git", side_effect=[COMMIT, ""]), patch.object(subprocess, "run") as gradle:
+            with self.assertRaisesRegex(release.ReleaseError, "require a clone"):
+                release.build(opts, COMMIT)
+            gradle.assert_not_called()
+        marker.unlink()
+        marker.mkdir()
         with patch.object(release, "git", return_value="2" * 40), patch.object(subprocess, "run") as gradle:
             with self.assertRaisesRegex(release.ReleaseError, "HEAD does not match"):
                 release.build(opts, COMMIT)

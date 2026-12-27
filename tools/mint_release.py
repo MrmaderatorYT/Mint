@@ -56,6 +56,9 @@ def tagged_commit(repo, tag):
 
 
 def require_release_checkout(repo, commit):
+    # .git is a file in a linked worktree. The Android Gradle plugin finds no commit there to embed.
+    if not (repo / ".git").is_dir():
+        raise ReleaseError("Release builds require a clone, not a linked worktree")
     if git(repo, "rev-parse", "HEAD") != commit:
         raise ReleaseError("HEAD does not match the release tag")
     if git(repo, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):

@@ -576,8 +576,9 @@ MINT_KEY_PASSWORD
 
 Keep `signing.properties`, `*.jks`, and `*.keystore` private. They are excluded by `.gitignore`.
 
-Use the release gate for distribution. Start from a clean checkout at the release tag and set
-`ANDROID_HOME`. Use a standalone bundletool JAR and a trusted SHA-256 fingerprint for the
+Use the release gate for distribution. Start from a clean clone at the release tag and set
+`ANDROID_HOME`. A linked worktree (`git worktree`) does not work, because the Android Gradle plugin
+finds no commit there to embed in the artifacts. Use a standalone bundletool JAR and a trusted SHA-256 fingerprint for the
 release certificate, for example from the previous verified release APK.
 
 ```bash
