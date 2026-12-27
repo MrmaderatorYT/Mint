@@ -44,6 +44,10 @@ bool isComparison(MintOp op) {
            op == MintOp::kLessEqU || op == MintOp::kLessEqS;
 }
 
+/// So many operations may stand inside each other. Each one needs stack here and in a compiler. The application analyzes
+/// on a thread with 1 MB of it, and Clang takes 256 brackets inside each other.
+constexpr unsigned kMostNested = 32;
+
 }  // namespace
 
 bool isPure(MintOp op) {
@@ -143,6 +147,42 @@ bool ExprBuilder::needsStatement(SsaId id) const {
     // One use can inline its unknown value. This also avoids printing an
     // unknown input to a pure expression whose result is never rendered.
     return materialized_.count(id) || v.uses > 1 || (op != MintOp::kUndefined && !isPure(op));
+}
+
+const SsaInsn* ExprBuilder::inlined(SsaId id) const {
+    if (id >= function_.values.size() || known_.count(id) || needsStatement(id)) return nullptr;
+    const SsaValue& v = function_.values[id];
+    return v.def == SsaDef::kInsn && v.defIndex < function_.insns.size() ? &function_.insns[v.defIndex] : nullptr;
+}
+
+void ExprBuilder::limitDepth() {
+    std::vector<u8> depths(function_.values.size());  // 0 is not known yet.
+    std::vector<SsaId> open;
+    for (u32 index = 0; index < function_.insns.size(); ++index) {
+        const SsaId root = function_.insns[index].dest;
+        if (root >= depths.size() || depths[root] != 0 || function_.values[root].def != SsaDef::kInsn || function_.values[root].defIndex != index) continue;
+        open.push_back(root);
+        while (!open.empty()) {
+            const SsaId id = open.back();
+            const SsaInsn& insn = function_.insns[function_.values[id].defIndex];
+            const bool first = depths[id] == 0;
+            if (first) depths[id] = 2 * kMostNested;  // Nothing waits for itself.
+            unsigned most = 0;
+            for (SsaId operand : insn.use) {
+                operand = source(operand);
+                const SsaInsn* inner = inlined(operand);
+                if (inner == nullptr) continue;
+                if (first && depths[operand] == 0) open.push_back(operand);
+                // What one machine instruction does stays together: a division is in the arm that has tested for zero.
+                else if (depths[operand] >= 2 * kMostNested || (depths[operand] >= kMostNested && inner->address != insn.address)) materialize(operand);
+                else most = std::max<unsigned>(most, depths[operand]);
+            }
+            if (open.back() != id) continue;
+            // The text of a signed number in two registers has the number twice.
+            depths[id] = static_cast<u8>(most + (insn.op == MintOp::kDivWideS || insn.op == MintOp::kRemWideS ? 8 : 1));
+            open.pop_back();
+        }
+    }
 }
 
 bool ExprBuilder::reads(SsaId id, const std::set<SsaId>& variables) const {
@@ -305,9 +345,12 @@ ExprBuilder::Text ExprBuilder::render(SsaId id) {
     }
     // An uncounted computation would be written again at every use.
     if (v.uses == 0 && insn.op != MintOp::kUndefined) uncounted_.insert(id);
-    // A cycle can only be reached through a phi, which is handled above, but the guard
-    // stays: emitting an expression that contains itself would hang rather than fail.
-    if (!visiting_.insert(id).second) return {name(id)};
+    // A cycle can only be reached through a phi, which is handled above, and limitDepth() has cut what is counted. The
+    // guard stays: an expression that contains itself, or a deep one that is not counted, would end the program.
+    if (visiting_.size() >= 3 * kMostNested || !visiting_.insert(id).second) {
+        uncounted_.insert(id);
+        return {name(id)};
+    }
     Text result = operation(insn);
     visiting_.erase(id);
     return result;
@@ -320,9 +363,8 @@ std::string ExprBuilder::unsignedText(const Text& text, unsigned bytes) {
     return text.type == CType::kUnsigned && text.width == bytes ? text.code : unsignedCast(bytes, text.code);
 }
 
-std::string ExprBuilder::signedText(SsaId id) {
+std::string ExprBuilder::signedText(SsaId id, const Text& text) const {
     const u8 width = valueWidth(id);
-    const Text text = render(id);
     const SsaId at = source(id);
     if (text.type == CType::kSigned) return text.code;
     if (text.type == CType::kSmall && at < function_.values.size() && function_.values[at].def == SsaDef::kConstant) {
@@ -435,7 +477,7 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
         // The opcode interprets these bits as signed even if the ABI argument
         // or temporary is unsigned. The result returns to the same bit width.
         // A literal is an int, and the count may exceed its width.
-        const std::string shifted = ta.type == CType::kSmall ? "(" + signedType(width) + ")" + ta.code : signedText(insn.use[0]);
+        const std::string shifted = ta.type == CType::kSmall ? "(" + signedType(width) + ")" + ta.code : signedText(insn.use[0], ta);
         return {unsignedCast(width, "(" + shifted + " >> " + shiftCount() + ")"), CType::kUnsigned, width, true};
     }
     // Division and remainder are written in C rather than kept as helpers: the
@@ -447,12 +489,12 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
     if (insn.op == MintOp::kDivS || insn.op == MintOp::kRemS) {
         // Sign-extend each operand from its own width first: the operand type is
         // unsigned, so a plain cast would read 0xFF as 255, not -1.
-        const auto signedOperand = [&](SsaId id) {
-            const std::string text = signedText(id);
+        const auto signedOperand = [&](SsaId id, const Text& operand) {
+            const std::string text = signedText(id, operand);
             return valueWidth(id) == evalWidth ? text : "(" + signedType(evalWidth) + ")" + text;
         };
-        return integerResult(unsignedCast(evalWidth, "(" + signedOperand(insn.use[0]) + " " +
-                             (insn.op == MintOp::kDivS ? "/" : "%") + " " + signedOperand(insn.use[1]) + ")"));
+        return integerResult(unsignedCast(evalWidth, "(" + signedOperand(insn.use[0], ta) + " " +
+                             (insn.op == MintOp::kDivS ? "/" : "%") + " " + signedOperand(insn.use[1], tb) + ")"));
     }
     if (insn.op == MintOp::kDivWideU || insn.op == MintOp::kRemWideU ||
         insn.op == MintOp::kDivWideS || insn.op == MintOp::kRemWideS) {
@@ -483,7 +525,7 @@ ExprBuilder::Text ExprBuilder::operation(const SsaInsn& insn) {
     }
     if (insn.op == MintOp::kSignExt) {
         // SSA stores bits. Only the conversion reads the source as signed.
-        return {unsignedCast(width, signedText(insn.use[0])), CType::kUnsigned, width, true};
+        return {unsignedCast(width, signedText(insn.use[0], ta)), CType::kUnsigned, width, true};
     }
     // The value is the same; the reader widens it where the type matters.
     if (insn.op == MintOp::kZeroExt)
@@ -570,7 +612,9 @@ ExprBuilder::Text ExprBuilder::bitOperation(const SsaInsn& insn) {
     const u8 operand = valueWidth(insn.use[0]);
     if (operand == 0 || operand > 8 || width > 8) return {};
     const unsigned bits = unsigned(operand) * 8;
-    const std::string a = unsignedText(render(insn.use[0]), operand);
+    // Rendering an operand twice would double the time with each operation inside it.
+    const Text first = render(insn.use[0]);
+    const std::string a = unsignedText(first, operand);
     const bool wide = operand == 8;
     const auto result = [&](const std::string& expression) { return Text{unsignedCast(width, expression), CType::kUnsigned, width, true}; };
     const auto test = [&](const std::string& expression) { return Text{expression, CType::kSmall, width}; };
@@ -585,7 +629,7 @@ ExprBuilder::Text ExprBuilder::bitOperation(const SsaInsn& insn) {
             // range leaves no bits above that width.
             const std::string exact = wide ? "__int128" : "int64_t";
             const std::string half = wide ? "((__int128)1 << 63)" : "((int64_t)1 << " + std::to_string(bits - 1) + ")";
-            return test("(((" + std::string(wide ? "unsigned __int128" : "uint64_t") + ")((" + exact + ")" + signedText(insn.use[0]) +
+            return test("(((" + std::string(wide ? "unsigned __int128" : "uint64_t") + ")((" + exact + ")" + signedText(insn.use[0], first) +
                         (insn.op == MintOp::kOverflowAdd ? " + " : " - ") + "(" + exact + ")" + signedText(insn.use[1]) + " + " +
                         half + ") >> " + std::to_string(bits) + ") != 0)");
         }
@@ -593,10 +637,10 @@ ExprBuilder::Text ExprBuilder::bitOperation(const SsaInsn& insn) {
         case MintOp::kMulHiS: {
             const bool isSigned = insn.op == MintOp::kMulHiS;
             const std::string doubled = isSigned ? (wide ? "__int128" : "int64_t") : (wide ? "unsigned __int128" : "uint64_t");
-            const auto factor = [&](SsaId id) {
-                return "(" + doubled + ")" + (isSigned ? signedText(id) : unsignedText(render(id), operand));
+            const auto factor = [&](SsaId id, const Text& text) {
+                return "(" + doubled + ")" + (isSigned ? signedText(id, text) : unsignedText(text, operand));
             };
-            return result("((" + factor(insn.use[0]) + " * " + factor(insn.use[1]) + ") >> " + std::to_string(bits) + ")");
+            return result("((" + factor(insn.use[0], first) + " * " + factor(insn.use[1], render(insn.use[1])) + ") >> " + std::to_string(bits) + ")");
         }
         case MintOp::kRotL:
         case MintOp::kRotR: {

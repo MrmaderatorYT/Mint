@@ -761,7 +761,8 @@ Status Builder::run() {
             graph[i].push_back(edge.target);
     }
     dominance_ = computeDominance(graph);
-    if (!dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
+    // In 0.9 a loop could begin there, and its form keeps that.
+    if (input_.form == LiftForm::kCurrent && !dominance_.predecessors.empty() && !dominance_.predecessors[0].empty())
         return Status::error(ErrorCode::kBadFormat, "the entry block of the IR has a predecessor");
     for (size_t i = 0; i < output_->blocks.size(); ++i) {
         output_->blocks[i].predecessors = dominance_.predecessors[i];

@@ -30,7 +30,7 @@ FUNCTIONS = {
         "patched_xor")},
     **{name: ("uint64_t(uint64_t a, uint64_t b)", "wide") for name in (
         "bit_counts_wide", "byte_order", "wide_add", "wide_shift", "divide_wide", "bit_set", "wide_multiply", "rotate_phi", "entry_loop", "below_entry",
-        "long_products", "long_signed_products")},
+        "long_products", "long_signed_products", "long_halves", "long_narrows", "long_parts")},
     "wide_compare": ("uint32_t(uint64_t a, uint64_t b)", "wide"),
     "divide_constant": ("int64_t(int64_t a, int64_t b)", "wide"),
     "clamp": ("int32_t(int32_t a, int32_t b)", "word"),

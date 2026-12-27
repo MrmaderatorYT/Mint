@@ -24,6 +24,7 @@ bool isPure(MintOp op);
 /// its use only when it has exactly one use and its defining operation is pure.
 /// Loads, calls and intrinsics always get a statement of their own and are referred
 /// to afterwards by name, which keeps them in the order the machine had them.
+/// See limitDepth() for what happens to very deep expressions.
 class ExprBuilder {
 public:
     /// `pinned` marks the values a copy must not be looked through; it outlives the builder.
@@ -35,6 +36,9 @@ public:
     void clearName(SsaId id) { names_.erase(id); }
     void setNumericPointer(SsaId id) { numericPointers_.insert(id); }
     void materialize(SsaId id) { materialized_.insert(id); }
+    /// Gives values inside each deep expression a statement of their own, so that neither this program nor a compiler
+    /// needs much stack for one. To be called when it is known what is read, and what else has a statement.
+    void limitDepth();
     /// `id` is a kUndefined value that the unwinder hands to a landing pad: `text` names
     /// it, in a statement at the start of the pad.
     void setUnwinderValue(SsaId id, const std::string& text) { unwinderValues_[id] = text; materialized_.insert(id); }
@@ -123,11 +127,14 @@ private:
     static bool keepsValue(const Text& text) { return text.type == CType::kUnsigned || text.type == CType::kSmall; }
     /// The expression in the unsigned type of `bytes`.
     static std::string unsignedText(const Text& text, unsigned bytes);
-    /// The value read as signed, in a type of at least its width.
-    std::string signedText(SsaId id);
+    /// The value read as signed, in a type of at least its width. `text` is what render() gives for it.
+    std::string signedText(SsaId id, const Text& text) const;
+    std::string signedText(SsaId id) { return signedText(id, render(id)); }
     /// `a symbol b`, computed in the unsigned type of `bytes`.
     static std::string arithmetic(const Text& a, const std::string& symbol, const Text& b, unsigned bytes);
     SsaId source(SsaId id) const;
+    /// What computes `id`, where that is written inside the expression that reads it.
+    const SsaInsn* inlined(SsaId id) const;
     /// The helper for an opcode C has no operator for, with its widths in the name.
     /// docs/user/mint_pseudo_c.h defines each of these.
     std::string helperName(const SsaInsn& insn) const;

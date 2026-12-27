@@ -234,6 +234,17 @@ void rows(const Abi& abi) {
         {"an address in a global is out", Object::kFrame, {false, false}, [&](Case& f, Varnode at) { f.store(f.constant(kGlobal + 64), at); opaque(f, {}); }, true},
         {"an address behind an argument is out", Object::kFrame, {false, false}, [&](Case& f, Varnode at) { f.store(f.parameter(0), at); opaque(f, {}); }, true},
         {"an address put aside in the frame is not out", Object::kFrame, {false, true}, [&](Case& f, Varnode at) { f.store(f.slot(1), at); opaque(f, {f.constant(1)}); f.load(f.slot(1)); }, true},
+        {"an address that nobody reads back, from a later round of a loop", Object::kNew, {false, false}, [&](Case& f, Varnode at) {
+            const Varnode carried = f.reg(f.abi().saved[0]);
+            f.store(f.slot(2), carried);
+            f.op(MintOp::kCopy, carried, f.constant(kGlobal));
+            const u32 again = f.reserve(), after = f.reserve();
+            f.jump(again);
+            f.enter(again);
+            f.store(f.slot(1), carried); opaque(f, {f.constant(1)}); f.op(MintOp::kCopy, carried, f.plus(at, 0));
+            f.branch(f.unclear(), again, after);
+            f.enter(after);
+            f.op(MintOp::kCopy, carried, f.load(f.slot(2))); }, true},
         {"an address nobody reads back may be an argument on the stack", Object::kFrame, {false, false}, [&](Case& f, Varnode at) { f.store(f.slot(1), at); opaque(f, {f.constant(1)}); }, true},
         {"an address in half a register is still an address", Object::kFrame, {false, false}, [&](Case& f, Varnode at) {
             const Varnode low = f.temp(f.width() / 2), back = f.temp(); f.op(MintOp::kTrunc, low, at); f.op(MintOp::kZeroExt, back, low); opaque(f, {back}); }, true},
@@ -297,6 +308,18 @@ void rows(const Abi& abi) {
         {"an address stored by a contract is new", Object::kFrame, {false, true}, [&](Case& f, Varnode) { f.call(kAllocateInto, {f.slot(1), f.constant(16)}); f.store(f.load(f.slot(1)), f.constant(1)); }},
     };
     for (const Row& row : table) check(abi, row);
+    if (abi.arch != Arch::kX86_32) return;
+    for (const bool replaced : {false, true}) {
+        const auto together = [replaced](Case& f, Varnode second) {
+            f.store(f.slot(1), f.constant(kGlobal)); f.store(f.plus(f.slot(1), 4), second);
+            f.store(f.local(0), f.load(f.slot(1), 8));
+            f.load(f.slot(1)); f.load(f.plus(f.slot(1), 4));  // What the function reads back is not there for the callee.
+            if (replaced) f.store(f.local(0), f.constant(kGlobal));  // Then only the second one comes from that store.
+            f.op(MintOp::kCall, {}, f.constant(kScan));
+        };
+        check(abi, {"one store puts two arguments on the stack, and the second one is an address", Object::kFrame, {false, false}, together});
+        check(abi, {"one store puts two arguments on the stack, and the second one is a number", Object::kFrame, {false, true}, [&](Case& f, Varnode) { together(f, f.constant(1)); }});
+    }
 }
 
 // ---- Callees with a body ----

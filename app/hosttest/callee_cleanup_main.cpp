@@ -412,17 +412,21 @@ void proofs() {
 // Outside of Windows one of two callees has taken a word with it: the address of the structure that it returns.
 void structures() {
     const Varnode stack = Varnode::reg(x86::kRsp, 4);
-    const auto two = [&](bool first, bool second, bool reads) {
+    enum class Word { kNumber, kAddress, kReplaced };  // The last one is an address until the function writes a number over it.
+    const auto two = [&](Word first, Word second, bool reads, bool writes = false) {
         Text t(Arch::kX86_32, 1);
-        const auto call = [&](Address callee, bool address) {
+        const auto put = [&](Varnode value) { t.add(0, MintOp::kStore, stack); t.ir.insns.back().b = value; };
+        const auto call = [&](Address callee, Word word) {
             const Varnode place = Varnode::temp(t.ir.tempCount++, 4);
             t.set(0, MintOp::kCopy, place, stack);
             t.push(0);
-            if (address) t.ir.insns.back().b = place;
+            if (word != Word::kNumber) t.ir.insns.back().b = place;
+            if (word == Word::kReplaced) put(Varnode::constant(7, 4));
             t.call(0, callee);
         };
         t.set(0, MintOp::kSub, stack, stack, Varnode::constant(16, 4));
         call(kOpen, first);
+        if (writes) put(Varnode::constant(9, 4));
         if (reads) t.set(0, MintOp::kLoad, Varnode::reg(x86::kRsi, 4), stack);
         call(kOther, second);
         t.set(0, MintOp::kAdd, stack, stack, Varnode::constant(20, 4));
@@ -434,18 +438,30 @@ void structures() {
     };
     using Behind = std::vector<StackBehindCall>;
     const Behind assumed(2, StackBehindCall::kAssumed), open{StackBehindCall::kOpen, StackBehindCall::kAssumed};
-    require(two(true, false, false) == std::make_pair(std::string("iiiicu4iiicu20iu4i"), assumed), "the first one gets an address: " + two(true, false, false).first);
-    require(two(true, false, true) == std::make_pair(std::string("iiiicu4iiiicu20iu4i"), assumed), "what is read between them follows");
-    require(two(false, true, true) == std::make_pair(std::string("iiiiciiiicu4u20iu4i"), assumed), "the second one gets an address: " + two(false, true, true).first);
+    const Word number = Word::kNumber, address = Word::kAddress, replaced = Word::kReplaced;
+    require(two(address, number, false) == std::make_pair(std::string("iiiicu4iiicu20iu4i"), assumed), "the first one gets an address: " + two(address, number, false).first);
+    require(two(address, number, true) == std::make_pair(std::string("iiiicu4iiiicu20iu4i"), assumed), "what is read between them follows");
+    require(two(number, address, true) == std::make_pair(std::string("iiiiciiiicu4u20iu4i"), assumed), "the second one gets an address: " + two(number, address, true).first);
     // Nothing tells which of them it is. That only matters when the function reads something in between, or passes an address on.
-    require(two(false, false, false).second == assumed && two(false, false, true).second == open, "none of them gets an address");
-    require(two(true, true, false).second == open, "both get one");
+    require(two(number, number, false).second == assumed && two(number, number, true).second == open, "none of them gets an address");
+    require(two(replaced, number, true).second == open && two(number, replaced, true).second == open, "a number has taken the place of the address");
+    require(two(number, number, true, true).second == assumed, "it reads what it has put there itself");
+    require(two(address, address, false).second == open, "both get one");
     {
         // Two words are missing, and nobody takes more than one.
         Text t(Arch::kX86_32, 1);
         t.push(0); t.call(0, kOpen); t.push(0); t.call(0, kOther); t.returns(0);
         t.lower(false);
         require(t.shape() == "iicu4iicu4iu4i", "each of them takes one word: " + t.shape());
+    }
+    // Every callee adds a term to the sums behind it. With too many of them nobody looks at the whole function.
+    for (const bool longer : {false, true}) {
+        Text t(Arch::kX86_32, 1);
+        for (unsigned n = 0; n < (longer ? 2500 : 100); ++n) { t.push(0); t.add(0, MintOp::kCallInd, Varnode::reg(x86::kRax, 4)); }
+        t.returns(0);
+        t.lower(false);
+        const auto wrong = [&](const IrInsn& insn) { return insn.op == MintOp::kCallInd && (insn.stackBehind == StackBehindCall::kOpen) != longer; };
+        require(std::none_of(t.ir.insns.begin(), t.ir.insns.end(), wrong), longer ? "nothing is proven in a function that is too long" : "each of a hundred takes one word");
     }
 }
 

@@ -5,6 +5,7 @@
 #include "mint/analysis/call_signatures.h"
 #include "mint/analysis/interprocedural_prototypes.h"
 #include "mint/analysis/library_contracts.h"
+#include "mint/decompile/decompiler.h"
 #include "mint/ir/call_arguments.h"
 #include "mint/ir/ir_simplify.h"
 #include "mint/ir/normalize.h"
@@ -1780,6 +1781,7 @@ void results() {
     same<std::string>(a64([&](Code& code) { number(code, 8); code.op(MintOp::kAdd, x0, code.argument(1), code.constant(1)); }), "integer", "a word that only the caller can read comes first");
     const Varnode d0 = Varnode::reg(v0.offset, 8);
     same<std::string>(a64([&](Code& code) { code.to(kTarget); code.reads(d0); }, {{kTarget, Kind::kDouble}}), "none", "the number a call returned was wanted for memory");
+    same<std::string>(a64([&](Code& code) { code.to(kTarget); code.reads(x0); }, {{kTarget, Kind::kDouble}}), "double", "but not when another register is stored");
     same<std::string>(a64([&](Code& code) {
         const u32 other = code.reserve(), out = code.reserve();
         code.to(kTarget);
@@ -3732,6 +3734,63 @@ void savedNames() {
     check(renamed.find("product = " + call) != std::string::npos && renamed.find("answer") == std::string::npos, "and has only the new name");
 }
 
+/// The text of a call says what a register holds, also when no operand of the call names it.
+void heldAtCalls() {
+    UserPrototype two;
+    check(parseUserPrototype("uint64_t(uint64_t first, uint64_t second)", &two).ok(), "the declaration is read");
+    const auto second = [&](const IrFunction& ir) -> std::string {
+        SsaFunction body;
+        DecompileResult result;
+        if (!check(buildSsa(ir, &body).ok() && body.verify().empty() && decompileSsa(body, &result, {}, {}, {}, [&](Address) { return two; }).ok(), "the text is written")) return "nothing";
+        const std::string between = "), (uint64_t)(";  // The arguments of the last call.
+        const size_t at = result.cSource.rfind(between);
+        return at == std::string::npos ? result.cSource : result.cSource.substr(at + between.size(), result.cSource.find("));", at) - at - between.size());
+    };
+    // Block 0 branches to block 2 or goes on in block 1. Both come to the call in block 3.
+    const auto ways = [&](const std::function<void(Code&, u32)>& write) {
+        Code code("aarch64");
+        for (u32 n = 1; n < 4; ++n) code.reserve();
+        for (u32 n = 0; n < 4; ++n) {
+            code.enter(n);
+            write(code, n);
+            if (n == 0) code.branch(code.elsewhere(1), 2, 1);
+            else if (n < 3) code.jump(3);
+        }
+        code.to(kTarget);
+        code.done();
+        return code.write();
+    };
+    const auto puts = [&](const std::map<u32, u64>& values) {
+        return second(ways([&](Code& code, u32 block) {
+            if (const auto found = values.find(block); found != values.end()) code.op(MintOp::kCopy, code.argument(1), code.constant(found->second));
+        }));
+    };
+    same<std::string>(puts({}), "second", "nobody writes the register");
+    same<std::string>(puts({{0, 5}}), "0x5", "written in front of both ways");
+    same<std::string>(puts({{0, 5}, {3, 6}}), "0x6", "written again in front of the call");
+    same<std::string>(puts({{1, 5}, {2, 5}}), "0x5", "the same on both ways");
+    same<std::string>(puts({{1, 5}, {2, 6}}), "op_undefined()", "another value on each way");
+    for (const u32 block : {1u, 2u}) same<std::string>(puts({{block, 5}}), "op_undefined()", "written on one way only");
+    // An instruction that Mint does not know can write every register, also one that nothing else in the function names.
+    for (const u32 changed : {0u, 1u, 3u})
+        same<std::string>(second(ways([&](Code& code, u32 block) { if (block == changed) code.op(MintOp::kIntrinsic); })), "op_undefined()", "an unknown instruction in block " + std::to_string(changed));
+
+    // Only the handler of an exception leads to this call.
+    Code code("aarch64");
+    const u32 pad = code.reserve(), next = code.reserve(), last = code.reserve();
+    code.to(kEarlier);
+    code.protect(pad);
+    code.enter(pad);
+    code.op(MintOp::kCopy, code.argument(1), code.constant(5));
+    code.branch(code.elsewhere(1), last, next);
+    code.enter(next);
+    code.to(kTarget);
+    code.jump(last);
+    code.enter(last);
+    code.done();
+    same<std::string>(second(code.write()), "0x5", "written by a handler");
+}
+
 }  // namespace
 
 int main() {
@@ -3755,6 +3814,7 @@ int main() {
     wideResults();
     keptRegisters();
     savedNames();
+    heldAtCalls();
     std::cout << "call signatures: " << checks << " checks, " << failures << " failures\n";
     return failures ? 1 : 0;
 }

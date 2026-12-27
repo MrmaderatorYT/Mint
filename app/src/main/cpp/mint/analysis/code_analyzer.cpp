@@ -1263,9 +1263,11 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
     deriveRemovedArguments(code_, image.memory(), &functions_);
     // Real call edges only: callees also carries fall-off exits, which are weaker
     // evidence and must not be reported as calls.
-    std::unordered_set<Address> called;
+    std::unordered_set<Address> called, entries, inside;  // `inside` are the entries in the body of another function.
+    for (const Function& function : functions_) entries.insert(function.entry);
     for (const Function& function : functions_) {
         for (Address address : function.instructions) {
+            if (address != function.entry && entries.count(address) != 0) inside.insert(address);
             const InsnRecord* record = code_.find(address);
             if (record == nullptr) continue;
             if (record->flow != FlowKind::kCall && record->flow != FlowKind::kIndirectCall) continue;
@@ -1310,20 +1312,10 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
     }
 
     for (Function& function : functions_) {
-        // Shared outranks everything: it changes navigation, and the body is
-        // genuinely reachable from two entries.
-        bool shared = false;
-        for (const Function& other : functions_) {
-            if (other.entry == function.entry || other.instructions.empty()) continue;
-            if (function.entry < other.lowAddress || function.entry >= other.highAddress) continue;
-            if (std::binary_search(other.instructions.begin(), other.instructions.end(),
-                                   function.entry)) {
-                shared = true;
-                break;
-            }
-        }
         EntryEvidence evidence;
-        if (shared) {
+        if (inside.count(function.entry) != 0) {
+            // Shared outranks everything: it changes navigation, and the body is
+            // genuinely reachable from two entries.
             evidence = EntryEvidence::kShared;
         } else if (fallenInto.count(function.entry) != 0 && called.count(function.entry) == 0) {
             // Reached only by falling off a neighbour's end. Proven or not, this is

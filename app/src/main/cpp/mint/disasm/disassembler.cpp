@@ -580,7 +580,7 @@ void Disassembler::classifyArm(const void* raw, InsnRecord* out) const {
         detail.cc != ARMCC_Invalid && detail.cc != ARMCC_UNDEF && detail.cc != ARMCC_AL;
     // A predicated exit also continues with the next instruction.
     const FlowKind returning = conditional ? FlowKind::kCondReturn : FlowKind::kReturn;
-    const FlowKind leaving = !conditional ? FlowKind::kIndirectJump : asRelease09_ ? FlowKind::kCondJump : FlowKind::kCondIndirectJump;
+    const FlowKind leaving = conditional ? FlowKind::kCondIndirectJump : FlowKind::kIndirectJump;
     auto immediate = [&]() -> Address {
         for (u8 i = 0; i < detail.op_count; ++i) if (detail.operands[i].type == ARM_OP_IMM)
             return static_cast<u32>(detail.operands[i].imm);

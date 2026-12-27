@@ -99,6 +99,8 @@ def check(arguments, native, results, level, imported, directory):
     texts = {name: run(arguments.tool, image, "decompile", listed[name]) for name in wanted}
     problems = [f"{name}: the number of its parameters\n{texts[name][:3000]}" for name in ALIGNED
                 if MORE in texts[name] or f"uint32_t {name}(uint32_t a_stack0, uint32_t a_stack1) {{" not in texts[name]]
+    # The address in the new frame only finds the old stack pointer again, so nobody else can change the arguments.
+    problems += [f"{name}: its parameters are read from memory\n{texts[name][:3000]}" for name in ALIGNED if "mint_stack_p4" in texts[name]]
     if MORE not in run(arguments.tool, image, "decompile", listed["aligned_giving"]):
         problems.append("aligned_giving: the address of its arguments goes away, and the text does not say so")
     if not native:

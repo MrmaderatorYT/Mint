@@ -174,6 +174,11 @@ __attribute__((naked)) EXPORT u32 left_over(u32 a, u32 b) {
 EXPORT u32 handed(u32 a, u32 b) { return 0; }
 EXPORT u32 filled(u32 a, u32 b) { return 0; }
 EXPORT u32 left_over(u32 a, u32 b) { return 0; }
+#elif defined(__aarch64__) && defined(__ELF__)
+/* `free` returns nothing. This code asks for its result all the same, and passes it on. */
+__attribute__((naked)) EXPORT void frees(void *a) {
+    __asm__("stp x29, x30, [sp, #-16]!\n bl free\n cbz x0, 1f\n bl free\n1: ldp x29, x30, [sp], #16\n ret");
+}
 #endif
 
 /* The format is one of two, so the text of it is not known. */

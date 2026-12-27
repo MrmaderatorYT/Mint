@@ -52,12 +52,13 @@ A rejected open leaves the saved Program and the current workspace available. To
 
 `app/hosttest/program_migration_main.cpp` (CTest `program_migration`, plus `program_migration_debug` with an external debug sidecar) migrates a whole project per revision and per identity class — explicit raw mapping and an explicitly selected non-first fat Mach-O slice. Each fixture carries a patch, a type library with a typed data object, a name, a comment, a bookmark, a function seed, a local binding, a prototype, the source binding and an external debug binding, and each asserts that the parsed records are byte-identical afterwards, that every payload is readable, that analysis equals an independent clean analysis of the same source, and that a later edit, undo and redo still lands.
 
-`app/hosttest/release09_names_test.py` (CTest `release09_names`) opens eight projects that the 0.9 release wrote: one for each
-of AArch64, x86-64, 32-bit x86, ARM, Thumb and RISC-V, and two of an interpreter whose labels 0.9 took for functions. Each of
-the 1213 names in them says where 0.9 saw the variable. The test compares that with the place where the name stands now,
-checks the report and the unchanged file, saves and reopens the project, and patches one instruction.
+`app/hosttest/release09_names_test.py` (CTest `release09_names`) opens eleven projects that the 0.9 release wrote: one for each
+of AArch64, x86-64, 32-bit x86, ARM, Thumb and RISC-V, two of an interpreter whose labels 0.9 took for functions, one with an
+instruction that the linker has moved, and two whose functions begin with a loop. Each of the 1412 names in them says where
+0.9 saw the variable. The test compares that with the place where the name stands now, checks the report and the unchanged
+file, saves and reopens the project, and patches one instruction.
 
-`app/hosttest/release09_forms_main.cpp` (CTest `release09_forms`) holds 3,460 small pieces of code with the fingerprint that
+`app/hosttest/release09_forms_main.cpp` (CTest `release09_forms`) holds 3,497 small pieces of code with the fingerprint that
 0.9 gave to each: single instructions of all six architectures and some whole functions. A better model of an instruction
 must leave the old form as it was, and this test says when it did not.
 

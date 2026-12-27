@@ -2,8 +2,8 @@
 
 fixtures/release09 holds small libraries and the projects that the mint_headless of release 0.9 wrote
 for them: names.cpp for six targets, labels.c, an interpreter whose steps 0.9 took for functions, for
-two, and moved.s, where the linker put an instruction elsewhere, so that 0.9 ended the function there.
-Every name in them says where 0.9 saw the variable:
+two, moved.s, where the linker put an instruction elsewhere, so that 0.9 ended the function there, and
+loops.c, whose functions begin with a loop, for two. Every name in them says where 0.9 saw the variable:
 
     i16d0_trunc_4_3   the result of `trunc` at 0x16d0, 4 bytes wide
     i174c_r108_1_1c   the register at offset 0x108, written by the instruction at 0x174c
@@ -47,6 +47,8 @@ CASES = {
     "labels-x86_64": (122, 96, 0x13E0, "83ff03", "83ff02", {}),
     # One of these names was given to what a call leaves in x1. The called function leaves x1 alone (BLK-89).
     "moved-aarch64": (22, 21, 0x2018, "203d4092", "20394092", {}),
+    "loops-aarch64": (47, 47, 0x1298, "1f250071", "1f210071", {}),
+    "loops-x86_64": (130, 127, 0x12A6, "83f809", "83f808", {}),
 }
 
 

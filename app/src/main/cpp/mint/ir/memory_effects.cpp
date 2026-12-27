@@ -361,6 +361,10 @@ private:
     std::array<Mask,64> contents_{};
     Mask exposed_=0;                               // Ever exposed, on any path.
     std::vector<std::pair<i64,std::pair<u64,u32>>> frameStores_; // Offset, width, stored value.
+    // The stores to the same bytes of the frame. A function that passes its arguments on the stack has some for each call.
+    struct Place {i64 offset;u64 width;u32 first,end;bool read=false,summed=false;Mask carries=0;};
+    mutable std::vector<Place> places_;
+    std::multimap<u32,u32> placesOf_;              // By the stored value.
     std::set<std::pair<i64,u64>> frameLoads_;      // Offset and width.
     std::set<std::pair<i64,u64>> handedSlots_;     // Stored for one callee and for nobody else.
     std::set<std::pair<i64,u64>> saves_;           // Where registers of the caller are put aside.
@@ -450,9 +454,12 @@ private:
     void collectHandedSlots();
     void collectSaves();
     bool callersOwn(u32 value) const;
-    bool fromPosition(const SsaInsn& insn) const;
+    std::set<u64> tablesFromPosition() const;
     bool aside(const Slot& slot) const {return slot.address.kind==MemoryBaseKind::kEntryStack&&saves_.count({slot.address.offset,slot.width});}
     Mask frameWord(i64 offset,u8 width) const;
+    std::vector<Place>::iterator placeFrom(i64 offset) const {return std::lower_bound(places_.begin(),places_.end(),offset,[](const Place& place,i64 at){return place.offset<at;});}
+    Mask pointersAt(Place& place) const;
+    void carriesMore(u32 id);
     void flow(u32 id,Mask* points,Mask* carries) const;
     Mask loaded(u32 address) const;
     void resultFlow(const CallSite& site,Mask* points,Mask* carries) const;
@@ -757,6 +764,12 @@ void Body::collectFrame() {
     for(const auto& site:calls)for(size_t n=0;n<c.arguments.size();++n)if(!c.stackArguments||!site.effect||site.effect->reads>>c.held(n)&1)taken|=incoming(site.registers[n]);
     incomingTaken_=taken;
     std::sort(frameStores_.begin(),frameStores_.end());
+    places_.clear();placesOf_.clear();
+    for(u32 n=0;n<frameStores_.size();++n) {
+        const auto& [offset,store]=frameStores_[n];
+        if(places_.empty()||places_.back().offset!=offset||places_.back().width!=store.first)places_.push_back({offset,store.first,n,n,frameLoads_.count({offset,store.first})!=0});
+        places_.back().end=n+1;placesOf_.insert({store.second,static_cast<u32>(places_.size()-1)});
+    }
     collectHandedSlots();collectSaves();
 }
 // True for what the caller has in a register and finds there again: a preserved register, the
@@ -774,15 +787,18 @@ bool Body::callersOwn(u32 value) const {
     const u32 whole=upper?upper->use[0]:half->use[0];
     return input(whole)&&contains(c.halves,f.values[whole].storage);
 }
-// True for the address of the tables in position-independent code. 32-bit x86 has no operand relative to the
+// The address of the tables in position-independent code. 32-bit x86 has no operand relative to the
 // instruction. The code takes the address behind a call of five bytes, adds a distance and keeps the sum. The
 // program has no object for it.
-bool Body::fromPosition(const SsaInsn& insn) const {
-    if(f.arch!=Arch::kX86_32||insn.dead||insn.op!=MintOp::kAdd||insn.dest>=values_||address[insn.dest].kind!=MemoryBaseKind::kAbsolute)return false;
-    return std::any_of(insn.use,insn.use+2,[&](u32 id){
-        return id<values_&&f.values[id].def==SsaDef::kConstant&&std::any_of(f.insns.begin(),f.insns.end(),[&](const SsaInsn& call){
-            return call.address+5==f.values[id].storage.offset&&(call.op==MintOp::kStore||call.op==MintOp::kCopy)&&std::count(call.use,call.use+3,id)!=0;});
-    });
+std::set<u64> Body::tablesFromPosition() const {
+    std::set<u64> tables;std::set<u32> behind;
+    if(f.arch!=Arch::kX86_32)return tables;
+    for(const auto& call:f.insns)if(call.op==MintOp::kStore||call.op==MintOp::kCopy)for(auto id:call.use)
+        if(id<values_&&f.values[id].def==SsaDef::kConstant&&f.values[id].storage.offset==call.address+5)behind.insert(id);
+    for(const auto& insn:f.insns)
+        if(!insn.dead&&insn.op==MintOp::kAdd&&insn.dest<values_&&address[insn.dest].kind==MemoryBaseKind::kAbsolute&&(behind.count(insn.use[0])||behind.count(insn.use[1])))
+            tables.insert(address[insn.dest].absolute);
+    return tables;
 }
 // Where the body puts registers of its caller aside, and the address of its tables. The compiler owns these slots. They are
 // part of no object of the program, so a pointer into the frame does not reach them. A copy
@@ -790,8 +806,7 @@ bool Body::fromPosition(const SsaInsn& insn) const {
 // address of such a slot is given away, or that of argument registers right below it.
 void Body::collectSaves() {
     saves_.clear();if(!options_.saves)return;
-    std::set<u64> tables;
-    for(const auto& insn:f.insns)if(fromPosition(insn))tables.insert(address[insn.dest].absolute);
+    const std::set<u64> tables=tablesFromPosition();
     const auto kept=[&](u32 value){return callersOwn(value)||(value<values_&&address[value].kind==MemoryBaseKind::kAbsolute&&tables.count(address[value].absolute)!=0);};
     const auto overlapping=[&](i64 start,i64 end,const auto& visit) {
         for(auto it=saves_.lower_bound({start-16,0});it!=saves_.end()&&it->first<end;)it=it->first+static_cast<i64>(it->second)>start?visit(it):std::next(it);
@@ -846,19 +861,33 @@ void Body::collectHandedSlots() {
         }
         if(bytes>0)areas.push_back({sp.offset,sp.offset+bytes});
     }
-    for(const auto& store:frameStores_) {
-        const i64 start=store.first,end=start+static_cast<i64>(store.second.first);
+    for(const auto& place:places_) {
+        const i64 start=place.offset,end=start+static_cast<i64>(place.width);
         if(std::none_of(areas.begin(),areas.end(),[&](const auto& area){return area.first<=start&&end<=area.second;}))continue;
         bool read=false;
         for(auto load=frameLoads_.lower_bound({start-16,0});load!=frameLoads_.end()&&load->first<end;++load)read|=load->first+static_cast<i64>(load->second)>start;
-        if(!read)handedSlots_.insert({start,store.second.first});
+        if(!read)handedSlots_.insert({start,place.width});
     }
+}
+// Pointers that the stores to a place put there.
+Mask Body::pointersAt(Place& place) const {
+    if(!place.summed) {
+        place.summed=true;place.carries=0;
+        for(u32 n=place.first;n<place.end;++n)if(!putAside(frameStores_[n].second.second))place.carries|=carries_[frameStores_[n].second.second];
+    }
+    return place.carries;
+}
+// To be called when `carries_[id]` has grown.
+void Body::carriesMore(u32 id) {
+    // What a register held on entry decides which stores put it aside.
+    if(id<values_&&f.values[id].def==SsaDef::kEntry)for(auto& place:places_)place.summed=false;
+    else for(auto [at,end]=placesOf_.equal_range(id);at!=end;++at)if(!putAside(id))places_[at->second].carries|=carries_[id];
 }
 // Pointers that can lie in one word of the own frame, whichever store put them there.
 Mask Body::frameWord(i64 offset,u8 width) const {
     Mask result=frameLoose_|((exposed_&kFrame)?Mask{kLater}:Mask{0});
-    for(auto store=std::lower_bound(frameStores_.begin(),frameStores_.end(),std::make_pair(offset-16,std::make_pair(u64{0},u32{0})));store!=frameStores_.end()&&store->first<offset+width;++store)
-        if(store->first+static_cast<i64>(store->second.first)>offset&&!putAside(store->second.second))result|=carries_[store->second.second];
+    for(auto place=placeFrom(offset-16);place!=places_.end()&&place->offset<offset+width;++place)
+        if(place->offset+static_cast<i64>(place->width)>offset)result|=pointersAt(*place);
     for(const auto& write:frameCallWrites_){if(write.first>=offset+width)break;result|=write.second;}
     if(offset+width>incomingStart())result|=offset>=incomingStart()?stackInput(offset):kStackInput|kArguments;
     return result;
@@ -894,10 +923,9 @@ i64 Body::incomingTop(const CallSite& site) const {
 // after a gap. Returns the end of the run.
 i64 Body::handedRun(i64 start,Mask* pointers) const {
     i64 end=start,gap=c.width;
-    auto store=std::lower_bound(frameStores_.begin(),frameStores_.end(),std::make_pair(start,std::make_pair(u64{0},u32{0})));
-    for(;store!=frameStores_.end()&&store->first<end+gap;++store) {
-        if(!putAside(store->second.second))*pointers|=carries_[store->second.second];
-        end=std::max(end,store->first+static_cast<i64>(store->second.first));gap=2*c.width;
+    for(auto place=placeFrom(start);place!=places_.end()&&place->offset<end+gap;++place) {
+        *pointers|=pointersAt(*place);
+        end=std::max(end,place->offset+static_cast<i64>(place->width));gap=2*c.width;
     }
     return end+gap;
 }
@@ -906,21 +934,20 @@ Mask Body::outgoingMask(const CallSite& site) const {
     const Summary& s=*site.effect;const auto& sp=address[site.registers[spIndex_]];
     if(!s.conventional&&s.stackTop<=0)return 0;
     const Mask beyond=c.stack();
-    const auto handed=[&](u32 value){return putAside(value)?Mask{0}:carries_[value];};
     Mask result=frameLoose_|(incomingTop(site)>0?beyond:Mask{0});
     if(sp.kind!=MemoryBaseKind::kEntryStack)return result|contents_[kFrameBit];
     // A body shows which bytes it looks at.
     if(s.stackTop>=kOpenTop)result|=contents_[kFrameBit];
     else if(s.stackTop>0) {
         const i64 top=sp.offset+s.stackTop-incomingStart();
-        for(const auto& store:frameStores_)if(store.first<top&&store.first+static_cast<i64>(store.second.first)>sp.offset)result|=handed(store.second.second);
+        for(auto& place:places_)if(place.offset<top&&place.offset+static_cast<i64>(place.width)>sp.offset)result|=pointersAt(place);
         for(const auto& write:frameCallWrites_)if(write.first<top)result|=write.second;
     }
     if(!s.conventional)return result;
     // Without one, pointers this function never reads back itself count as well. Arguments a
     // contract names have positions of their own.
     const i64 start=sp.offset+static_cast<i64>(c.shadow)+(c.stackArguments&&s.contract?4*static_cast<i64>(s.contract->arguments):0);
-    for(const auto& store:frameStores_)if(store.first>=start&&!frameLoads_.count({store.first,store.second.first}))result|=handed(store.second.second);
+    for(auto place=placeFrom(start);place!=places_.end();++place)if(!place->read)result|=pointersAt(*place);
     const i64 end=handedRun(start,&result);
     for(const auto& write:frameCallWrites_)if(write.first<end)result|=write.second;
     return result;
@@ -1176,18 +1203,22 @@ bool Body::spreadContents() {
 }
 bool Body::solveMasks(size_t* work,size_t limit) {
     points_.assign(size(),0);carries_.assign(size(),0);contents_.fill(0);exposed_=0;frameLoose_=0;frameCallWrites_.clear();
+    for(auto& place:places_)place.summed=false;
     for(unsigned pass=0;;++pass) {
         if(pass>=64) {
             // No fixed point within the bound: every pointer can reach everything.
             std::fill(points_.begin(),points_.end(),kAnything);std::fill(carries_.begin(),carries_.end(),kAnything);
-            contents_.fill(kAnything);exposed_=frameLoose_=kAnything;break;
+            contents_.fill(kAnything);exposed_=frameLoose_=kAnything;
+            for(auto& place:places_)place.summed=false;
+            break;
         }
-        *work+=size()/4+calls.size()*(1+frameStores_.size()/8);if(*work>limit)return false;
+        *work+=size()/4+calls.size()*(1+places_.size()/8);if(*work>limit)return false;
         bool changed=false;handOver();
         for(u32 id=0;id<size();++id) {
             Mask points=0,carries=0;flow(id,&points,&carries);
             points|=points_[id];carries|=carries_[id]|points;
-            if(points!=points_[id]||carries!=carries_[id]){points_[id]=points;carries_[id]=carries;changed=true;}
+            if(points==points_[id]&&carries==carries_[id])continue;
+            points_[id]=points;carries_[id]=carries;changed=true;carriesMore(id);
         }
         if(!(spreadContents()||changed))break;
     }

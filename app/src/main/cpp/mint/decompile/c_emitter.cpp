@@ -222,6 +222,8 @@ std::string localDeclaration(const std::string& type, u8 width, const std::strin
 /// whatever the convention's result register holds at that moment, and only a
 /// reaching-definition query can say what that is. Printing the instruction's operand
 /// instead produced `return in_x30`, which is the address the function returns to.
+///
+/// Each call of a function asks for several registers, so what happens to a register is found once.
 class ReachingDefs {
 public:
     ReachingDefs(const SsaFunction& function, const std::vector<bool>& pinned) : function_(function), pinned_(pinned) {}
@@ -230,63 +232,41 @@ public:
     /// reads, so a definition in the dominator can be stale on one of them.
     SsaId at(u32 block, u32 insnLimit, const Varnode& unit) const {
         if (block >= function_.blocks.size()) return kNoValue;
-        const std::vector<SsaId>& in = incoming(unit);
-        const SsaId found = through(block, insnLimit, unit, in[block]);
-        if (found == kUnset) return kNoValue;
-        if (found != kCallerState) return found;
-        for (SsaId id = 0; id < function_.values.size(); ++id)
-            if (function_.values[id].def == SsaDef::kEntry && matches(id, unit)) return id;
-        return kNoValue;
+        const History& history = historyOf(unit);
+        const SsaId found = through(history, block, insnLimit);
+        return found == kUnset ? kNoValue : found == kCallerState ? history.caller : found;
     }
 
     /// True when nothing on any path from the entry to this point writes a byte of
     /// `unit`, so it still holds what the caller passed. SSA creates an entry value
     /// only for a register the body reads, and a call reads its arguments by contract.
     bool untouched(u32 block, u32 insnLimit, const Varnode& unit) const {
-        const auto overlaps = [&](SsaId id) {
-            if (id == kNoValue || id >= function_.values.size()) return false;
-            const Varnode& at = function_.values[id].storage;
-            return at.space == unit.space && at.offset < unit.offset + unit.size && unit.offset < at.offset + at.size;
-        };
-        std::vector<u8> seen(function_.blocks.size(), 0);
-        std::vector<std::pair<u32, u32>> pending{{block, insnLimit}};
-        while (!pending.empty()) {
-            const auto [at, limit] = pending.back();
-            pending.pop_back();
-            if (at >= function_.blocks.size()) return false;
-            const SsaBlock& current = function_.blocks[at];
-            for (u32 i = current.firstInsn; i < limit; ++i) {
-                const SsaInsn& insn = function_.insns[i];
-                if (insn.op == MintOp::kIntrinsic || overlaps(insn.dest)) return false;
-                for (SsaId clobber : insn.clobbers) if (overlaps(clobber)) return false;
-            }
-            for (u32 previous : current.predecessors) {
-                if (previous >= function_.blocks.size()) return false;
-                if (seen[previous]) continue;
-                seen[previous] = 1;
-                pending.push_back({previous, function_.blocks[previous].firstInsn + function_.blocks[previous].insnCount});
-            }
-        }
-        return true;
+        if (block >= function_.blocks.size()) return false;
+        const Writes& writes = writesOf(unit);
+        const auto first = std::lower_bound(writes.insns.begin(), writes.insns.end(), function_.blocks[block].firstInsn);
+        return !writes.before[block] && (first == writes.insns.end() || *first >= insnLimit);
     }
 
 private:
     static constexpr SsaId kCallerState = kNoValue - 1;  // Nothing wrote the unit yet.
     static constexpr SsaId kUnset = kNoValue - 2;
 
-    SsaId through(u32 block, u32 limit, const Varnode& unit, SsaId state) const {
-        const SsaBlock& current = function_.blocks[block];
-        for (u32 phiIndex : current.phis) {
-            const SsaPhi& phi = function_.phis[phiIndex];
-            if (!phi.dead && matches(phi.dest, unit)) state = phi.dest;
-        }
-        for (u32 i = current.firstInsn; i < limit; ++i) {
-            const SsaInsn& insn = function_.insns[i];
-            if (insn.op == MintOp::kIntrinsic && !insn.dead) state = kNoValue;
-            for (SsaId clobber : insn.clobbers) if (matches(clobber, unit)) state = clobber;
-            if (matches(insn.dest, unit)) state = held(insn.dest, unit);
-        }
-        return state;
+    using Unit = std::tuple<u8, u64, u8>;
+    struct History {
+        std::vector<std::pair<u32, SsaId>> changes;  // What the unit holds behind each instruction that changes it.
+        std::vector<SsaId> start;                    // What it holds in front of the first instruction of every block.
+        SsaId caller = kNoValue;                     // The value that stands for what the caller left there.
+    };
+    struct Writes {
+        std::vector<u32> insns;    // Those that write a byte of it.
+        std::vector<bool> before;  // Whether one of them can run before a block starts.
+    };
+
+    static Unit key(const Varnode& unit) { return {static_cast<u8>(unit.space), unit.offset, unit.size}; }
+
+    SsaId through(const History& history, u32 block, u32 limit) const {
+        const auto next = std::lower_bound(history.changes.begin(), history.changes.end(), limit, [](const auto& change, u32 index) { return change.first < index; });
+        return next != history.changes.begin() && std::prev(next)->first >= function_.blocks[block].firstInsn ? std::prev(next)->second : history.start[block];
     }
 
     /// Paths agree when the register holds the same value on them, not when the same
@@ -296,34 +276,81 @@ private:
         return function_.values[id].def == SsaDef::kEntry && matches(id, unit) ? kCallerState : id;
     }
 
-    /// The value of `unit` at the start of every block, agreed on by all paths.
-    const std::vector<SsaId>& incoming(const Varnode& unit) const {
-        const auto key = std::make_tuple(static_cast<u8>(unit.space), unit.offset, unit.size);
-        const auto known = incoming_.find(key);
-        if (known != incoming_.end()) return known->second;
-        std::vector<SsaId>& in = incoming_[key];
-        in.assign(function_.blocks.size(), kUnset);
-        if (in.empty()) return in;
-        in[0] = kCallerState;
+    const History& historyOf(const Varnode& unit) const {
+        const auto [known, added] = histories_.try_emplace(key(unit));
+        History& history = known->second;
+        if (!added) return history;
+        for (SsaId id = 0; id < function_.values.size() && history.caller == kNoValue; ++id)
+            if (function_.values[id].def == SsaDef::kEntry && matches(id, unit)) history.caller = id;
+        for (u32 index = 0; index < function_.insns.size(); ++index) {
+            const SsaInsn& insn = function_.insns[index];
+            SsaId state = insn.op == MintOp::kIntrinsic && !insn.dead ? kNoValue : kUnset;
+            for (SsaId clobber : insn.clobbers) if (matches(clobber, unit)) state = clobber;
+            if (matches(insn.dest, unit)) state = held(insn.dest, unit);
+            if (state != kUnset) history.changes.push_back({index, state});
+        }
+        // All paths to a block have to agree, unless it joins them itself.
+        std::vector<SsaId>& start = history.start;
+        start.assign(function_.blocks.size(), kUnset);
+        if (start.empty()) return history;
+        std::vector<bool> joined(start.size()), queued(start.size());
+        start[0] = kCallerState;
+        for (u32 block = 0; block < start.size(); ++block) for (u32 index : function_.blocks[block].phis)
+            if (const SsaPhi& phi = function_.phis[index]; !phi.dead && matches(phi.dest, unit)) {
+                start[block] = phi.dest;
+                joined[block] = true;
+            }
+        std::vector<bool> reached(start.size());
         std::vector<u32> pending{0};
-        std::vector<u8> queued(in.size(), 0);
+        reached[0] = true;
         while (!pending.empty()) {
             const u32 block = pending.back();
             pending.pop_back();
-            queued[block] = 0;
+            queued[block] = false;
             const SsaBlock& current = function_.blocks[block];
-            const SsaId out = through(block, current.firstInsn + current.insnCount, unit, in[block]);
+            const SsaId out = through(history, block, current.firstInsn + current.insnCount);
             const auto reach = [&](u32 next) {
-                if (next >= in.size()) return;
-                const SsaId merged = in[next] == kUnset || in[next] == out ? out : kNoValue;
-                if (merged == in[next]) return;
-                in[next] = merged;
-                if (!queued[next]) { queued[next] = 1; pending.push_back(next); }
+                if (next >= start.size()) return;
+                const SsaId merged = joined[next] || start[next] == out ? start[next] : start[next] == kUnset ? out : kNoValue;
+                if (reached[next] && merged == start[next]) return;
+                reached[next] = true;
+                start[next] = merged;
+                if (!queued[next]) { queued[next] = true; pending.push_back(next); }
             };
             for (u32 next : current.successors) reach(next);
             for (const ExceptionCfgEdge& edge : current.exceptionSuccessors) reach(edge.target);
         }
-        return in;
+        return history;
+    }
+
+    const Writes& writesOf(const Varnode& unit) const {
+        const auto [known, added] = writes_.try_emplace(key(unit));
+        Writes& writes = known->second;
+        if (!added) return writes;
+        const auto overlaps = [&](SsaId id) {
+            if (id == kNoValue || id >= function_.values.size()) return false;
+            const Varnode& at = function_.values[id].storage;
+            return at.space == unit.space && at.offset < unit.offset + unit.size && unit.offset < at.offset + at.size;
+        };
+        for (u32 index = 0; index < function_.insns.size(); ++index) {
+            const SsaInsn& insn = function_.insns[index];
+            if (insn.op == MintOp::kIntrinsic || overlaps(insn.dest) || std::any_of(insn.clobbers.begin(), insn.clobbers.end(), overlaps)) writes.insns.push_back(index);
+        }
+        std::vector<std::vector<u32>> behind(function_.blocks.size());
+        for (u32 block = 0; block < behind.size(); ++block)
+            for (u32 previous : function_.blocks[block].predecessors) if (previous < behind.size()) behind[previous].push_back(block);
+        writes.before.assign(behind.size(), false);
+        std::vector<u32> pending;
+        for (u32 index : writes.insns) if (pending.empty() || pending.back() != function_.insns[index].block) pending.push_back(function_.insns[index].block);
+        while (!pending.empty()) {
+            const u32 block = pending.back();
+            pending.pop_back();
+            for (u32 next : behind[block]) if (!writes.before[next]) {
+                writes.before[next] = true;
+                pending.push_back(next);
+            }
+        }
+        return writes;
     }
 
     bool matches(SsaId id, const Varnode& unit) const {
@@ -333,7 +360,8 @@ private:
 
     const SsaFunction& function_;
     const std::vector<bool>& pinned_;
-    mutable std::map<std::tuple<u8, u64, u8>, std::vector<SsaId>> incoming_;
+    mutable std::map<Unit, History> histories_;
+    mutable std::map<Unit, Writes> writes_;
 };
 
 }  // namespace
@@ -1627,6 +1655,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
             roots.ignored[index] = entryLink(target) || (saved && holdsReturnAddress(*saved));
         }
         countUses(&function, pinned, roots);
+        expr.limitDepth();
         std::set<u64> places;
         for (const SsaValue& value : function.values)
             if (value.def == SsaDef::kConstant && value.uses != 0 && value.storage.size >= addressBytes) places.insert(value.storage.offset);
@@ -1687,8 +1716,8 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                <<types.conflictingLayouts.size()<<" conflicting layouts suppressed"
                <<(types.interproceduralLimited?"; bounded analysis incomplete":"")<<". Layouts are hypotheses. */\n";
         }
-        out << "/* loops: " << structure.loops.size() << ", switch-like blocks: "
-            << structure.switchBlocks.size() << " */\n";
+        out << "/* loops: " << structure.loops << ", switch-like blocks: "
+            << structure.switches << " */\n";
         if (!stackStatus.ok()) {
             out << "/* Stack analysis unavailable: " << stackStatus.message() << "; raw addresses retained. */\n";
         } else if (options.recoverStackVariables) {

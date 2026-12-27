@@ -1,11 +1,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <string>
 #include <set>
 #include <vector>
 
 #include "mint/ir/dataflow.h"
+#include "mint/ir/dominance.h"
 #include "mint/ir/ir_simplify.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/normalize.h"
@@ -16,7 +18,7 @@
 #include "mint/analysis/code_analyzer.h"
 #include "mint/analysis/jump_table_recovery.h"
 #include "mint/ssa/ssa_builder.h"
-#include "mint/decompile/decompiler.h"
+#include "mint/decompile/cfg_structurer.h"
 #include "mint/decompile/decompiler.h"
 
 using namespace mint;
@@ -325,6 +327,74 @@ bool checkUnknownWriteKillsStore() {
     return true;
 }
 
+/// A value that a loop changes needs a place in front of the loop, so nothing may lead back to the first block. 0.9 built such
+/// a function all the same, and the names in its projects stand on what it built.
+bool checkLoopAtTheStart() {
+    IrFunction function = linearFunction();
+    const Varnode rax = Varnode::reg(x86::kRax, 8);
+    emit(&function, MintOp::kAdd, rax, rax, Varnode::constant(1, 8));
+    emit(&function, MintOp::kBranch, Varnode::invalid(), Varnode::constant(0x1000, 8));
+    function.blocks[0].successors = {0};
+    SsaFunction ssa;
+    if (!expectEffect(buildSsa(function, &ssa).code() == ErrorCode::kBadFormat, "a loop at the first block is refused")) return false;
+    function.form = LiftForm::kRelease09;
+    return expectEffect(buildSsa(function, &ssa).ok(), "the form of 0.9 has a loop at the first block");
+}
+
+/// The dominators of small graphs by their definition: a block that no way from the first one gets around.
+bool checkDominators() {
+    std::mt19937 random(7);
+    size_t loops = 0, switches = 0;
+    for (unsigned round = 0; round < 3000; ++round) {
+        const u32 count = 1 + random() % 9;
+        SsaFunction function;
+        std::vector<std::vector<u32>> graph(count);
+        for (u32 from = 0; from < count; ++from) {
+            std::set<u32> next;
+            for (u32 n = random() % 4; n > 0; --n) next.insert(random() % count);
+            graph[from].assign(next.begin(), next.end());
+            SsaBlock block;
+            block.id = from;
+            block.successors = graph[from];
+            function.blocks.push_back(block);
+        }
+        // What the first block reaches without going through `closed`.
+        const auto reached = [&](u32 closed) {
+            std::vector<u8> seen(count, 0);
+            std::vector<u32> work;
+            const auto visit = [&](u32 block) { if (block != closed && !seen[block]) { seen[block] = 1; work.push_back(block); } };
+            visit(0);
+            while (!work.empty()) { const u32 from = work.back(); work.pop_back(); for (u32 to : graph[from]) visit(to); }
+            return seen;
+        };
+        const std::vector<u8> any = reached(count);
+        std::vector<std::vector<u8>> dominates(count, std::vector<u8>(count, 0));
+        for (u32 a = 0; a < count; ++a) { const auto without = reached(a); for (u32 b = 0; b < count; ++b) dominates[a][b] = any[a] && any[b] && !without[b]; }
+        const Dominance dominance = computeDominance(graph);
+        size_t back = 0, wide = 0;
+        for (u32 a = 0; a < count; ++a) {
+            std::set<u32> frontier;
+            for (u32 b = 0; b < count; ++b) {
+                if (dominance.dominates(a, b) != (dominates[a][b] != 0)) return expectEffect(false, "a block dominates what nothing reaches without it");
+                for (u32 to : graph[b]) {
+                    if (to != 0 && dominates[a][b] && (a == to || !dominates[a][to])) frontier.insert(to);
+                    back += a == to && dominates[a][b];
+                }
+            }
+            std::vector<u32> found;
+            for (u32 block : dominance.frontier[a]) if (block != 0) found.push_back(block);  // Nothing may lead back to the first one, see above.
+            std::sort(found.begin(), found.end());
+            if (found != std::vector<u32>(frontier.begin(), frontier.end())) return expectEffect(false, "a frontier has each block once where the dominance ends");
+            wide += graph[a].size() > 2;
+        }
+        const ControlFlowStructure structure = structureControlFlow(function);
+        if (structure.loops != back || structure.switches != wide) return expectEffect(false, "a loop is an edge back to a block that dominates its start, a switch has more than two ways");
+        loops += back;
+        switches += wide;
+    }
+    return expectEffect(loops > 1000 && switches > 1000, "the graphs have loops and switches");
+}
+
 /// A flag written before an op that may write flags is unknown after it, so a read
 /// after the op must resolve to that op's definition rather than the earlier one.
 bool checkFlagsUnknownAfterOpaqueOp() {
@@ -621,6 +691,8 @@ int main(int argc, char** argv) {
     run(checkEffectTable, "checkEffectTable");
     run(checkUnknownMemoryDoesNotFold, "checkUnknownMemoryDoesNotFold");
     run(checkUnknownWriteKillsStore, "checkUnknownWriteKillsStore");
+    run(checkLoopAtTheStart, "checkLoopAtTheStart");
+    run(checkDominators, "checkDominators");
     run(checkFlagsUnknownAfterOpaqueOp, "checkFlagsUnknownAfterOpaqueOp");
     run(checkSimplifyKeepsUnknownAndOrders, "checkSimplifyKeepsUnknownAndOrders");
     run(checkImplicitRegisterRead, "checkImplicitRegisterRead");

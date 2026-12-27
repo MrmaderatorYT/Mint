@@ -740,7 +740,7 @@ void labelledForm() {
     }
 }
 
-// --- a program with edits ---------------------------------------------------------------------------
+// --- programs in a file -----------------------------------------------------------------------------
 
 class TemporaryDirectory {
     std::string path_;
@@ -753,6 +753,33 @@ public:
     ~TemporaryDirectory() { std::error_code error; std::filesystem::remove_all(path_, error); }
     std::string file(const std::string& name) const { return path_ + "/" + name; }
 };
+
+/// Each of many sums has 32 values on both sides. Such a proof is given up, and the report says so. Behind the jump there can
+/// be more code, so the text is no use. Without the target of a call it is still whole.
+void unfinishedProofIsReported() {
+    Assembly program;
+    program.op({0xd2800009, 0xf100001f});                                    // mov x9, #0; cmp x0, #0
+    for (u32 bit = 1; bit < 32; bit *= 2) program.op({0x9100012b | bit << 10, 0x9a8b0129});  // add x11, x9, #bit; csel x9, x9, x11, eq
+    program.op({0xaa0903ea});                                                // mov x10, x9
+    for (size_t n = 0; n < 5000; ++n) program.op({0x8b0a0129, 0x92401129});  // add x9, x9, x10; and x9, x9, #31
+    program.op({0x8b090850, 0xd63f0200, 0xd61f0060});                        // add x16, x2, x9, lsl #2; blr x16; br x3
+    program.name("sums", kCode);
+    const TemporaryDirectory directory;
+    const std::string source = directory.file("sums.so");
+    const std::vector<u8> bytes = program.bytes();
+    std::ofstream(source, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    Session session;
+    okay(session.openPath(source), "open a function with long sums");
+    okay(session.analyze(), "analyze a function with long sums");
+    std::string all;
+    size_t jumps = 0, calls = 0;
+    for (const auto& note : session.decompileReportFor(kCode).diagnostics) {
+        all += note.reason + '\n';
+        if (has(note.reason, "Indirect branch target unproven: ")) jumps += note.status == DecompileStatus::kBudgetExhausted ? 1 : 100;
+        if (has(note.reason, "Indirect call target unproven: ")) calls += note.status == DecompileStatus::kPartial ? 1 : 100;
+    }
+    check(jumps == 1 && calls == 1, "an unfinished proof: only the open jump makes the text useless", all);
+}
 
 /// A saved project opens without a new analysis. A patch in the chain moves one jump, and undo brings it back.
 void projects() {
@@ -816,6 +843,7 @@ int main(int argc, char** argv) {
     if (argc == 1) {
         addressesFurtherBack();
         unsettledStaysAlone();
+        unfinishedProofIsReported();
         unsettledProgram("program past the passes", 0, 50, 70);
         unsettledProgram("program past the work", 120000, 20, 45);  // more would reach the table of `choose`
         unknownWayBack();

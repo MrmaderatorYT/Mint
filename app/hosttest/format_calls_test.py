@@ -42,7 +42,7 @@ MORE = "A call can have more arguments than are shown"
 OPEN = "/* This function can have more parameters than are shown. */"
 CALL = re.compile(r"\(\((\w+)\(\*\)\(([^()]*)\)\)(\w+)\)\(")
 HOSTED = {"printf": "print", "snprintf": "print_to", "sscanf": "scan", "__android_log_print": "log_line", "note_down": "print", "stepped": "text_stepped", "one_way": "text_one_way", "choose": "choose"}
-STUBS = {"printf": "(const char *f, ...)", "snprintf": "(char *t, __SIZE_TYPE__ s, const char *f, ...)", "sscanf": "(const char *t, const char *f, ...)"}
+STUBS = {"printf": "(const char *f, ...)", "snprintf": "(char *t, __SIZE_TYPE__ s, const char *f, ...)", "sscanf": "(const char *t, const char *f, ...)", "free": "(void *p)"}
 
 HOST = """#include <stdarg.h>
 #include <stdint.h>
@@ -262,12 +262,13 @@ def kept_names(tool, image):
         edits += [f"local {addresses[function]} {row[0]} {function}_{number}" for number, row in enumerate(rows) if row[3:] == ["8", "ssa"] and ":at" in row[0]]
         edits.append(f"decompile {addresses[function]}")
     # The declaration leaves a register out that the call passes on.
-    edits += [f"edit {addresses['read_again']} prototype uint32_t(uint32_t a)", f"decompile {addresses['read_again']}"]
+    edits += [f"edit {addresses['read_again']} prototype uint32_t(uint32_t a)", f"decompile {addresses['read_again']}", f"decompile {addresses['frees']}"]
     script = image.with_suffix(".edits")
     script.write_text("\n".join(edits) + "\n", encoding="utf-8")
     text = run(tool, image, "--project", image.with_suffix(".mint"), "--script", script)
     name, value = r"named_\d+", r"\(uint32_t\)narrow_\d+"
     wanted = {"a function with another name still scans": r'\)parse_text\)\("12 7f", "%d %x", (?!.*\(uint32_t\)).*\);',
+              "a value that the condition asks for": r"(v\w+) = .*free_plt\)\(a_x0\);\n +if \(\1 != 0x0\) \{\n.*free_plt\)\(\1\);",
               "an argument that nobody declared": rf'{MORE}(?s:.*)printf_plt\)\("%d stays\\n"\)',
               "a format and a text with names": rf"printf_plt\)\({name}, {name}, ", "short values with names": rf"printf_plt\)\(narrow_\d+, {value}, {value}, {value}, {value}\);"}
     return [f"{what}\n{text[-6000:]}" for what, pattern in wanted.items() if not re.search(pattern, text)]

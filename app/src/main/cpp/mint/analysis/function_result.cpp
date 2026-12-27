@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <unordered_set>
 
 #include "mint/analysis/abi_model.h"
 #include "mint/analysis/kept_registers.h"
@@ -49,8 +50,10 @@ public:
             std::vector<Range> way;
             const std::vector<u32> writers = lastWrites(floating_, &way);
             findCounted(writers, integers);
+            for (const Range& range : way) for (u32 n = range.first; n < range.end; ++n)
+                if ((f_.insns[n].op == MintOp::kStore || f_.insns[n].op == MintOp::kVectorStore) && !f_.insns[n].dead) stored_.insert(scalarFrom(f_.insns[n].use[1]));
             std::vector<SsaId> behind;
-            for (u32 index : writers) if (index != kFromCaller && floating(index, way))
+            for (u32 index : writers) if (index != kFromCaller && floating(index))
                 for (SsaId id : f_.insns[f_.values[source(f_.insns[index].dest)].defIndex].use) behind.push_back(id);
             // A path that leaves the register alone has no result there either. Then a copy that the function reads itself is none.
             if (std::count(writers.begin(), writers.end(), kFromCaller) && !entryRead(floating_)) {
@@ -371,27 +374,23 @@ private:
         });
     }
 
-    /// `id` is a scalar out of the register that the call at `index` left.
-    bool comesFrom(SsaId id, u32 index) const {
+    /// The instruction that left the register of a floating-point result `id` is a scalar out of.
+    u32 scalarFrom(SsaId id) const {
         for (unsigned step = 0; step < 8; ++step) {
             id = source(id);
-            if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return false;
-            const SsaInsn& insn = f_.insns[f_.values[id].defIndex];
-            if (f_.values[id].defIndex == index) return f_.values[id].storage == floating_;
-            if (insn.op != MintOp::kTrunc && insn.op != MintOp::kVectorExtract) return false;
-            id = insn.use[0];
+            if (id >= f_.values.size() || f_.values[id].def != SsaDef::kInsn) return kFromCaller;
+            const u32 index = f_.values[id].defIndex;
+            if (f_.insns[index].op != MintOp::kTrunc && f_.insns[index].op != MintOp::kVectorExtract) return f_.values[id].storage == floating_ ? index : kFromCaller;
+            id = f_.insns[index].use[0];
         }
-        return false;
+        return kFromCaller;
     }
     /// True when the instruction computes such a result.
-    bool floating(u32 index, const std::vector<Range>& way) {
+    bool floating(u32 index) {
         const SsaInsn& insn = f_.insns[index];
         if (isCall(insn.op)) {
             // `p->x = g()` leaves the value in the register too. Nearly always that is all it does.
-            for (const Range& range : way) for (u32 n = range.first; n < range.end; ++n) {
-                const SsaInsn& store = f_.insns[n];
-                if ((store.op == MintOp::kStore || store.op == MintOp::kVectorStore) && !store.dead && comesFrom(store.use[1], index)) return false;
-            }
+            if (stored_.count(index) != 0) return false;
             out_.floatingCalls.push_back(exit(index));
             return false;
         }
@@ -569,6 +568,7 @@ private:
     std::vector<u8> counted_;         // What an integer for the caller is computed from.
     std::vector<unsigned __int128> wanted_;  // The same as `read_`, by the bits of each value.
     std::vector<ResultEvidence::Exit> saved_;  // Calls that a moved floating-point value comes from.
+    std::unordered_set<u32> stored_;           // Calls whose floating-point result is stored behind them.
     u8 movedUnread_ = 0;              // `floatingMoved`, of values that the function itself does not read.
     std::vector<MemoryAddress> addresses_;
 };

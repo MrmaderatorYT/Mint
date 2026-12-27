@@ -1139,12 +1139,16 @@ void imageTextTests() {
            "the list holds every text once");
     // Without an end they are no texts. To find that out for every start takes hours.
     std::vector<u8> longRuns(4u << 20, 'x');
-    longRuns.push_back(0xff);
+    longRuns.insert(longRuns.end(), {0xff, 0xff});
     for (size_t n = 0; n < (2u << 20); ++n) longRuns.insert(longRuns.end(), {0x36, 0x04});
     const MemoryMap runs = mapped(longRuns);
     found.clear();
     forEachText(runs, runs.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
     expect(found.empty(), "a long run is read once");
+    // Half of these letters have an accent.
+    const MemoryMap accents = mapped(wide(u"\u00e9\u00e8\u00ea\u00ebtext"));
+    forEachText(accents, accents.segments().front(), [&](Address at, const std::string& literal) { found.emplace_back(at, literal); });
+    expect(found.empty(), "the end of what is no text of 16-bit characters is none either");
     expect(insideComment("a */ b /* c **/ d") == "a * / b /* c ** / d" && insideComment("*/*/") == "* /* /" && insideComment("plain") == "plain", "a text does not end the comment around it");
 }
 

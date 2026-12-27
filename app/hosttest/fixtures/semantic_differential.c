@@ -352,5 +352,15 @@ EXPORT uint32_t joined_argument(uint32_t a, uint32_t b) {
     else if (b & 2) a ^= b;
     return tail_target(a, b) + 1;
 }
+// One expression of more operations than the text writes inside each other, so it is cut. Each step reads the one before it
+// once, the first two kinds as a signed number.
+#define FOUR(step, x) step(step(step(step(x))))
+#define SIXTEEN(step, x) FOUR(step, FOUR(step, FOUR(step, FOUR(step, x))))
+#define HALF(x) ((uint64_t)((int64_t)(x) >> 1) + b)
+#define NARROW(x) ((uint64_t)(int64_t)((int32_t)(x) >> 1) + b)
+#define PART(x) ((x) / b + a)
+EXPORT uint64_t long_halves(uint64_t a, uint64_t b) { return SIXTEEN(HALF, SIXTEEN(HALF, SIXTEEN(HALF, a))); }
+EXPORT uint64_t long_narrows(uint64_t a, uint64_t b) { return SIXTEEN(NARROW, SIXTEEN(NARROW, SIXTEEN(NARROW, a))); }
+EXPORT uint64_t long_parts(uint64_t a, uint64_t b) { b |= 1; return SIXTEEN(PART, SIXTEEN(PART, SIXTEEN(PART, a))); }
 // The bytes the test writes over another function compute this.
 EXPORT uint32_t patched_xor(uint32_t a, uint32_t b) { return a ^ b; }

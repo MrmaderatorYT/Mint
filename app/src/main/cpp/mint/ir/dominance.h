@@ -30,6 +30,9 @@ struct Dominance {
     /// Dominator-tree children, so a caller can walk the tree without inverting
     /// idom itself.
     std::vector<std::vector<u32>> children;
+    /// Numbers of the blocks in a walk through that tree. The ones that a block dominates, itself
+    /// among them, have those from its `first` up to its `end`.
+    std::vector<u32> first, end;
     /// Dominance frontier per block: the blocks this one dominates a predecessor of
     /// but does not itself dominate.
     std::vector<std::vector<u32>> frontier;
@@ -43,9 +46,7 @@ struct Dominance {
         return block < rpoIndex.size() && rpoIndex[block] != kUnreachable;
     }
 
-    /// True when `a` dominates `b`, by walking up from `b`. Fine for the occasional
-    /// query; a caller testing this in a loop over all pairs wants depth numbers
-    /// instead.
+    /// True when `a` dominates `b`.
     bool dominates(u32 a, u32 b) const;
 };
 

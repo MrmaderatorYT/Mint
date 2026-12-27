@@ -85,6 +85,7 @@ private:
     std::vector<std::pair<Terms, Range>> sums_;
     std::vector<std::vector<u32>> uses_;  // By callee: the sums with it.
     std::vector<Terms> reads_;            // What the places of loaded values depend on.
+    bool whole_ = true;  // False when the function is too long to look at. Then nothing is proven, and everything can depend on it.
     bool fits_ = true;
 };
 

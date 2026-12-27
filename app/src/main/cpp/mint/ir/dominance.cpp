@@ -39,12 +39,7 @@ std::vector<u32> postorder(const std::vector<std::vector<u32>>& graph) {
 }  // namespace
 
 bool Dominance::dominates(u32 a, u32 b) const {
-    if (!reachable(a) || !reachable(b)) return false;
-    while (b != idom[b]) {
-        if (b == a) return true;
-        b = idom[b];
-    }
-    return b == a;
+    return reachable(a) && reachable(b) && first[a] <= first[b] && first[b] < end[a];
 }
 
 Dominance computeDominance(const IrFunction& function) {
@@ -119,6 +114,19 @@ Dominance computeDominance(const std::vector<std::vector<u32>>& graph) {
             result.children[result.idom[block]].push_back(block);
         }
     }
+    // A dominator comes earlier in reverse postorder. So the sizes of the subtrees can be summed up from the end.
+    std::vector<u32> size(count, 1);
+    for (size_t i = result.rpo.size(); i-- > 1;) size[result.idom[result.rpo[i]]] += size[result.rpo[i]];
+    result.first.assign(count, 0);
+    result.end.assign(count, 0);
+    for (u32 block : result.rpo) {
+        u32 next = result.first[block] + 1;
+        for (u32 child : result.children[block]) {
+            result.first[child] = next;
+            next += size[child];
+        }
+        result.end[block] = next;
+    }
 
     // A block sits on the frontier of everything from its predecessor up to, but not
     // including, its own dominator: those are precisely the blocks that reach it
@@ -131,9 +139,8 @@ Dominance computeDominance(const std::vector<std::vector<u32>>& graph) {
             u32 runner = predecessor;
             while (runner != result.idom[block] && runner != Dominance::kUnreachable) {
                 std::vector<u32>& into = result.frontier[runner];
-                if (std::find(into.begin(), into.end(), block) == into.end()) {
-                    into.push_back(block);
-                }
+                if (!into.empty() && into.back() == block) break;  // Another predecessor has come this way.
+                into.push_back(block);
                 const u32 next = result.idom[runner];
                 if (next == runner) break;  // reached the entry
                 runner = next;
