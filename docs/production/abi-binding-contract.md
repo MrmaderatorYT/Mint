@@ -436,6 +436,11 @@ path that makes it, also when the callee never returns.
   target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then
   makes it a direct jump, and the rules for tail branches apply. A target that is only likely changes nothing.
   Suite: `linker_thunks`.
+- **Pieces that a linker moves.** For a fault of the Cortex-A53 a linker moves a load or a store out of its function, for
+  one of the Cortex-A8 `lld` leads a Thumb jump through another one. The symbol table has a function for each piece:
+  `__CortexA53843419_…`, `__CortexA8657417_…`, with GNU `ld` `e843419@…` and `__erratum_835769_veneer_…`.
+  `ElfSymbol::moved` marks these, and they start no function. So the piece belongs to the function that jumps there. Only
+  one that is called is a function of its own. Suite: `moved_code`.
 - **Callees that remove their arguments.** On 32-bit x86 a function can end with `ret n`. `addCalleeCleanup` moves the
   stack pointer up behind each call to such a function; behind a protected call that is in the next block, because a
   landing pad starts with the frame of the call. The number of bytes comes from the first of these that knows it:

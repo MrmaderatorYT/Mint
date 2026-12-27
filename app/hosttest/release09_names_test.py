@@ -1,8 +1,9 @@
 """Names that release 0.9 saved for variables stand on the same variables (BLK-17).
 
 fixtures/release09 holds small libraries and the projects that the mint_headless of release 0.9 wrote
-for them: names.cpp for six targets and labels.c, an interpreter whose steps 0.9 took for functions,
-for two. Every name in them says where 0.9 saw the variable:
+for them: names.cpp for six targets, labels.c, an interpreter whose steps 0.9 took for functions, for
+two, and moved.s, where the linker put an instruction elsewhere, so that 0.9 ended the function there.
+Every name in them says where 0.9 saw the variable:
 
     i16d0_trunc_4_3   the result of `trunc` at 0x16d0, 4 bytes wide
     i174c_r108_1_1c   the register at offset 0x108, written by the instruction at 0x174c
@@ -44,6 +45,7 @@ CASES = {
     "riscv64": (102, 102, 0x16FC, "1506", "1906", {}),
     "labels-aarch64": (124, 109, 0x13E8, "1f0c0071", "1f080071", {}),
     "labels-x86_64": (122, 96, 0x13E0, "83ff03", "83ff02", {}),
+    "moved-aarch64": (22, 22, 0x2018, "203d4092", "20394092", {}),
 }
 
 

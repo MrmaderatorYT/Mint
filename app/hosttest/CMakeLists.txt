@@ -511,6 +511,8 @@ if(MINT_HOST_CORPUS)
     # Jumps that the linker leads through its own instructions, in Thumb code to every import, elsewhere to far code.
     add_test(NAME linker_thunks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/linker_thunks_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/linker_thunks.c")
+    # Pieces of functions that the linker moves because of a fault of the processor: the same text as without them.
+    add_test(NAME moved_code COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/moved_code_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
     # Functions that only their address leads to: found, missed and invented ones against the symbols, in ten kinds of files.
     add_test(NAME address_entries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/address_entries_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/address_entries.c")
@@ -521,7 +523,7 @@ if(MINT_HOST_CORPUS)
     add_test(NAME argument_lists COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/argument_lists_test.py" $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}")
     add_test(NAME unknown_results COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/unknown_results_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/unknown_results.c")
-    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments stack_room linker_thunks address_entries unwind_starts number_registers argument_lists unknown_results PROPERTIES TIMEOUT 300 LABELS prod004)
+    set_tests_properties(pseudo_map string_addresses call_arguments format_calls function_results overlapping_code decided_branches conditional_code no_return leaving_jumps open_tables open_switches import_slots removed_arguments stack_room linker_thunks moved_code address_entries unwind_starts number_registers argument_lists unknown_results PROPERTIES TIMEOUT 300 LABELS prod004)
     # Lifted code of the same fixtures run in the interpreter, all seven modes.
     add_test(NAME machine_execution COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/machine_execution_test.py"
         $<TARGET_FILE:mint_machine_execution_test> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")

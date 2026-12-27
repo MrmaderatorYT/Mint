@@ -619,6 +619,9 @@ std::string CodeAnalyzer::generatedName(const ElfImage& image, Address entry) {
     // PE thunks have no names of their own.
     const std::string import = image.format() == ImageFormat::kPe64 ? image.importName(entry) : std::string{};
     if (!import.empty()) return import;
+    // What the linker moved is a function of its own only when it is called.
+    const ElfSymbol* symbol = image.symbolAt(entry);
+    if (symbol != nullptr && symbol->moved) return symbol->name;
     char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "sub_%llx", static_cast<unsigned long long>(entry));
     return buffer;

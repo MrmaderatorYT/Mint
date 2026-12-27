@@ -209,6 +209,7 @@ Status ElfImage::loadElf32(ByteView file) {
                 } else if (output.isMappingSymbol() && (output.name[1] == 'a' || output.name[1] == 't'))
                     armModes_.emplace_back(canonicalAddress(output.value), output.name[1] == 't');
             }
+            output.moved = output.name.rfind("__CortexA8657417_", 0) == 0;  // From `lld`: a jump by way of another page.
             indexes.push_back(symbols_.size()); symbols_.push_back(std::move(output));
         }
         if (dynamicTable && !dynsymCount_) dynsymCount_ = count;

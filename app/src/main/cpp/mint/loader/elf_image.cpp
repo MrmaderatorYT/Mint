@@ -53,6 +53,13 @@ std::string hexAddress(Address value) {
     return std::string(buffer);
 }
 
+/// The names that `lld` and GNU `ld` give to an instruction which they move because of a fault of the Cortex-A53.
+bool namesMovedCode(const std::string& name) {
+    for (const char* start : {"__CortexA53843419_", "e843419@", "__erratum_835769_veneer_"})
+        if (name.compare(0, std::strlen(start), start) == 0) return true;
+    return false;
+}
+
 }  // namespace
 
 void ElfImage::addWarning(std::string message) {
@@ -870,6 +877,7 @@ void ElfImage::readSymbolTable(ByteView table, ByteView strings, bool fromDynsym
         if (!strings.empty()) {
             strings.cString(entry.name, &symbol.name, 1024);
         }
+        symbol.moved = namesMovedCode(symbol.name);
 
         // Index 0 is the reserved null symbol; STT_FILE and STT_SECTION carry no
         // code or data of their own. Keeping them would pad the function list
@@ -1552,12 +1560,16 @@ const ElfSymbol* ElfImage::findSymbol(const std::string& name) const {
     return &symbols_[it->second];
 }
 
+const ElfSymbol* ElfImage::symbolAt(Address address) const {
+    const auto found = exactSymbolByAddress_.find(address);
+    return found == exactSymbolByAddress_.end() ? nullptr : &symbols_[found->second];
+}
+
 std::string ElfImage::describeAddress(Address addr) const {
     auto stub = pltStubs_.find(addr);
     if (stub != pltStubs_.end()) return stub->second + "@plt";
 
-    const auto exact = exactSymbolByAddress_.find(addr);
-    if (exact != exactSymbolByAddress_.end()) return symbols_[exact->second].name;
+    if (const ElfSymbol* exact = symbolAt(addr)) return exact->name;
     ImportBinding import;
     if (importBehind(addr, &import)) return relocationAt(addr)->symbolName;
 

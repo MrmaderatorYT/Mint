@@ -872,7 +872,7 @@ namespace {
 /// register, also when only a small number is in it.
 class KeptRegisters {
 public:
-    explicit KeptRegisters(const SsaFunction& f) : f_(f) {
+    explicit KeptRegisters(const SsaFunction& f) {
         const auto whole = [&](const SsaInsn& insn) { return stores(insn) && insn.use[1] < f.values.size() && f.values[insn.use[1]].storage.size == 16; };
         if (std::none_of(f.insns.begin(), f.insns.end(), whole) || !memory::addressFacts(f, &facts_).ok()) return;
         for (u32 index = 0; index < f.insns.size(); ++index) if (whole(f.insns[index]) && inFrame(f.insns[index]))
@@ -898,7 +898,6 @@ private:
     bool inFrame(const SsaInsn& insn) const { return insn.use[0] < facts_.size() && facts_[insn.use[0]].kind == MemoryBaseKind::kEntryStack; }
     i64 offset(const SsaInsn& insn) const { return facts_[insn.use[0]].offset; }
 
-    const SsaFunction& f_;
     std::vector<MemoryAddress> facts_;
     std::map<SsaId, std::vector<std::pair<SsaId, i64>>> again_;
     std::set<u32> kept_;

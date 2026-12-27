@@ -71,6 +71,8 @@ Towards 1.0, in progress — nothing here is released:
   nearly every way leads back to, a condition that never changes, a loop without an end.
 - 32-bit ARM libraries: a function that ends by calling an import shows that call with its arguments, and a call of
   `exit` ends the path. Before, Pseudo-C stopped at the piece of code that the linker puts in front of the import.
+- Where a linker moved an instruction or a jump because of a fault of the Cortex-A53 or Cortex-A8, Pseudo-C goes on.
+  Before, a function ended there when the file had a symbol table.
 - ARM code in a mostly Thumb library is listed as ARM code, and shifts by a number are written as shifts.
 - 32-bit ARM: strings are shown as strings. In Lua 609 lines show one, before 6. A `switch` with a table of distances,
   as `tbb` uses it, and the `switch` of GCC have their cases. Neighbours with the same condition are one `if`.

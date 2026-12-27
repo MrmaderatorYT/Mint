@@ -58,8 +58,12 @@ struct ElfSymbol {
     /// Only the list of function starts of a Mach-O file has it. That list names tables between functions, too.
     bool onlyListed = false;
 
+    /// A piece of another function. The linker moved it because of a fault of the processor (Cortex-A53 or Cortex-A8)
+    /// and put a jump there in its place, and one back behind it.
+    bool moved = false;
+
     bool isFunction() const {
-        return type == elf::kSttFunc || type == elf::kSttGnuIFunc;
+        return (type == elf::kSttFunc || type == elf::kSttGnuIFunc) && !moved;
     }
 
     /// ARM mapping symbols — `$x`, `$d`, `$a`, `$t`, optionally suffixed — mark
@@ -274,6 +278,8 @@ public:
 
     const ElfSection* findSection(const std::string& name) const;
     const ElfSymbol* findSymbol(const std::string& name) const;
+    /// The symbol with exactly this address, rather one of a function than another.
+    const ElfSymbol* symbolAt(Address address) const;
     /// The global offset table that 32-bit x86 code counts the addresses of its data from, or 0. A file without calls
     /// into other libraries only has the section.
     Address offsetTable() const;

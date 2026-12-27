@@ -285,6 +285,8 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
     }
     body.finalize();
     Addresses cuts = pointedAt(owned, image);
+    // What the linker moved out of a function was a function when the file has a name for it.
+    for (const ElfSymbol& symbol : image.symbols()) if (symbol.moved && owned.count(symbol.value) != 0) cuts.insert(symbol.value);
     if (arch == Arch::kX86_32)
         for (const Address address : owned)
             if (pushesProgramCounter(image.memory().viewAt(address, 6))) cuts.insert(address + 5);

@@ -425,6 +425,22 @@ levels, and compares the place, the width and the value of each. `argument_lists
 of arguments, `unknown_results` functions that use what an unknown function returns. `call_signatures`,
 `expression_reduction`, `function_results`, `call_arguments`, `floating_atomic_semantics`.
 
+**BLK-86 is fixed in the development tree.** Some processors have a fault that the linker works around: it moves an
+instruction out of its function, or leads a jump another way, and gives the new piece a name like that of a function.
+Mint knows these names now and reads the piece as a part of the function that jumps there. The rule is in the ABI
+contract, in [jumps inside a function](abi-binding-contract.md#jumps-inside-a-function).
+
+- **In the libraries.** Of the 14 sample libraries only the OpenMP runtime for AArch64 has such pieces, two of them.
+  `KMPAffinity::pick_api` ended at its piece, and `__kmpc_atomic_fixed2_neqv` had 123 of its 163 lines. Both are
+  complete now, and no other text changed.
+- **Names from 0.9.** 0.9 ended the function at the jump. The names that it gave to the variables of such a function
+  are still found.
+- **Limits.** The names are those of `lld` and, for the Cortex-A53, of GNU `ld`. The latter come from its sources: no
+  file that it linked was tried. A piece that is called is a function of one jump and keeps its name.
+
+Regressions: `moved_code` links the same source with and without these pieces, for AArch64 and Thumb, and compares the
+texts, also under the names of GNU `ld` and without symbols. `release09_names` has a project with a moved load.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -511,7 +527,7 @@ of arguments, `unknown_results` functions that use what an unknown function retu
 | BLK-83 | P2 · Arguments left out without a note, ABI-03 | A static function can hand a `float` or `double` on to a function that nobody knows and not use it itself. Its header then says that there can be more parameters, but at its calls the number was gone without a note, for example the second one of `gives(a * 2.5f, b * 3.5f)` on x86-64. The same note was missing on ARM where a value of eight bytes in `r2` and `r3` leaves `r1` out and `r1` holds something. Found while testing BLK-82. | The number has a line in front of the call, and the call says that it can have more arguments. |
 | BLK-84 | P2 · Half of a result, ABI-03 | On 32-bit ARM a `double` or an integer of eight bytes comes back in `r0` and `r1`. Mint showed only the first word where Thumb code loads both and frees the frame with one instruction (`ldrd r0, r1, [sp], #8`), and where the first half goes through another register (`vmov r2, r1, d16` and `mov r0, r2`). The header said `uint32_t`, the other half was gone, and nothing said so. Examples are `lua_tointegerx` of Lua for Thumb and a function that returns the constant 2.75. On AArch64 it happened to `getBaseName()` in `libc++`, which returns a pointer and a length. Found while testing BLK-82. | The header and `return` have both halves. |
 | BLK-85 | P3 · Arguments loaded with something else, ABI-03 | One instruction can load the address of a function and its first argument, `ldp x8, x0, [x19]` on AArch64 or `ldrd r6, r0, [r4]` on ARM. The call then said only that it can have more arguments. On ARM two arguments behind the missing one could look like one of eight bytes in `r2` and `r3`. Found while testing BLK-82. | The call shows the argument. |
-| BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. In a file with a symbol table this patch has a name, `__CortexA53843419_…`, and Mint takes it for a function: the real one ends with a call of it, and what is behind is missing. Without symbols the text is right. Found while testing BLK-81: two such patches are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the patch, as it does without symbols. |
+| BLK-86 | P3 · Patches of the linker, CFG-01 | For a fault of the Cortex-A53 (erratum 843419) `lld` moves one load or store of an AArch64 function to another place, with a jump there and one back. For one of the Cortex-A8 (erratum 657417) it leads a Thumb jump that lies across the end of a page through a jump of its own. In a file with a symbol table such a piece has a name, `__CortexA53843419_…` or `__CortexA8657417_…`, and Mint took it for a function. The real one ended with a call of it or at `__builtin_trap()`. What is behind was missing, and a loop was shown as one pass. Without symbols the text was right. Found while testing BLK-81: two such pieces are in the 14 sample libraries, both in the OpenMP runtime for AArch64. | The text goes on through the piece, as it does without symbols. |
 | BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
 
 ## Qualification gaps
