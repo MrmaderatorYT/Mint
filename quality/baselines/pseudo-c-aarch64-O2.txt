@@ -357,8 +357,9 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
 }
 
 /* Decompilation status: partial */
-/* partial: Indirect call signature is unknown (0x10000005598) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
-/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005598) [analysis=discovery profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
+/* partial: Indirect call signature is unknown (0x10000005670) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: A call can have more arguments than are shown (0x10000005670) [analysis=abi profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005670) [analysis=discovery profile=elf64-a64-le cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: aapcs64; stack extent 0; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 3 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 3 dependencies and 1 calls assume the calling convention. */

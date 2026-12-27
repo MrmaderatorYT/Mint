@@ -93,7 +93,7 @@ uint32_t switch_dense(uint32_t a, uint32_t b) {
     v0_2 = v0;
     v2_2 = a & 0xf;
     if (v2_2 <= 0x9) {
-        v11_5 = *(uint32_t*)(0x10000000d00 + ((uint64_t)v2_2 * 0x4));
+        v11_5 = *(uint32_t*)(0x10000000de0 + ((uint64_t)v2_2 * 0x4));
         switch ((uint64_t)(v2_2)) { /* proven table indices */
         case 3ULL:
         case 4ULL:
@@ -376,8 +376,9 @@ uint64_t wide_multiply(uint64_t a, uint64_t b) {
 }
 
 /* Decompilation status: partial */
-/* partial: Indirect call signature is unknown (0x100000055a4) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype] */
-/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x100000055a4) [analysis=discovery profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
+/* partial: Indirect call signature is unknown (0x10000005684) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: A call can have more arguments than are shown (0x10000005684) [analysis=abi profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=review-prototype] */
+/* partial: Indirect call target unproven: unknown path, mutable memory, unsupported operation or invalid target (0x10000005684) [analysis=discovery profile=elf64-x64 cell=elf64_scalar_decompile contract=production action=inspect-cfg] */
 /* Mint pseudo-C; irreducible edges remain explicit labels. */
 /* Authoritative ABI: sysv64; stack extent 8; hidden return pieces 0. Composite/FP storage conversions remain explicit op_abi helpers. */
 /* General memory: 2 exact store/load dependencies; 0 alias barriers; 0 unresolved accesses; 0 read-only calls; 0 selective write calls; 1 calls that write only what they can reach. 2 dependencies and 1 calls assume the calling convention. */

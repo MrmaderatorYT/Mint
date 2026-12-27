@@ -64,7 +64,7 @@
    "none": 0,
    "lines": 251,
    "gotos": 0,
-   "casts": 68
+   "casts": 48
   },
   "riscv32-O2.elf": {
    "functions": 10,
@@ -92,9 +92,9 @@
    "complete": 5,
    "partial": 55,
    "none": 0,
-   "lines": 13454,
+   "lines": 10884,
    "gotos": 538,
-   "casts": 3778
+   "casts": 3487
   },
   "upstream/lua-x86_64-stripped.elf": {
    "functions": 777,
@@ -102,19 +102,19 @@
    "complete": 7,
    "partial": 53,
    "none": 0,
-   "lines": 3953,
+   "lines": 3812,
    "gotos": 81,
-   "casts": 1420
+   "casts": 1400
   },
   "upstream/llvm-openmp-aarch64-packaged.elf": {
-   "functions": 1977,
-   "incomplete": 356,
-   "complete": 1,
-   "partial": 59,
+   "functions": 1975,
+   "incomplete": 355,
+   "complete": 3,
+   "partial": 57,
    "none": 0,
-   "lines": 10209,
-   "gotos": 344,
-   "casts": 3358
+   "lines": 6588,
+   "gotos": 193,
+   "casts": 2442
   },
   "upstream/llvm-openmp-x86_64-packaged.elf": {
    "functions": 2129,
@@ -122,9 +122,9 @@
    "complete": 12,
    "partial": 48,
    "none": 0,
-   "lines": 9182,
-   "gotos": 255,
-   "casts": 2793
+   "lines": 8943,
+   "gotos": 267,
+   "casts": 2753
   },
   "upstream/llvm-libcxx-aarch64-packaged.elf": {
    "functions": 2878,
@@ -132,9 +132,9 @@
    "complete": 10,
    "partial": 50,
    "none": 0,
-   "lines": 5505,
+   "lines": 5084,
    "gotos": 144,
-   "casts": 1769
+   "casts": 1578
   },
   "upstream/llvm-libcxx-x86_64-packaged.elf": {
    "functions": 2859,
@@ -142,35 +142,35 @@
    "complete": 14,
    "partial": 46,
    "none": 0,
-   "lines": 5570,
+   "lines": 4852,
    "gotos": 174,
-   "casts": 1540
+   "casts": 1350
   }
  },
  "cost": {
   "Darwin-arm64 upstream/lua-aarch64-stripped.elf": {
-   "instructions": 30596218071,
-   "peak_bytes": 44893056
+   "instructions": 28384111220,
+   "peak_bytes": 44843904
   },
   "Darwin-arm64 upstream/lua-x86_64-stripped.elf": {
-   "instructions": 35098603724,
-   "peak_bytes": 34407360
+   "instructions": 31928403165,
+   "peak_bytes": 33883008
   },
   "Darwin-arm64 upstream/llvm-openmp-aarch64-packaged.elf": {
-   "instructions": 49597499945,
-   "peak_bytes": 55378944
+   "instructions": 33771935881,
+   "peak_bytes": 50267072
   },
   "Darwin-arm64 upstream/llvm-openmp-x86_64-packaged.elf": {
-   "instructions": 56434925175,
-   "peak_bytes": 63587264
+   "instructions": 41105384398,
+   "peak_bytes": 63243264
   },
   "Darwin-arm64 upstream/llvm-libcxx-aarch64-packaged.elf": {
-   "instructions": 36696431239,
-   "peak_bytes": 118686784
+   "instructions": 24230522838,
+   "peak_bytes": 118703168
   },
   "Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf": {
-   "instructions": 39400764395,
-   "peak_bytes": 118441024
+   "instructions": 29178821000,
+   "peak_bytes": 118473856
   }
  },
  "changes": [
@@ -279,6 +279,16 @@
     "cost Darwin-arm64 upstream/llvm-libcxx-x86_64-packaged.elf instructions: 34732695372 -> 39400764395"
    ],
    "other": 8
+  },
+  {
+   "date": "2026-12-27",
+   "reason": "Calls with the arguments and results that their callees read and leave, results of formats, wide and 16-bit x86 operations, cases of tables whose index nothing limits, one text for each operand, and passes that keep what they found out (BLK-10, BLK-13, BLK-26, BLK-31, BLK-37, BLK-44 to BLK-49, BLK-53 to BLK-92). The two functions fewer in OpenMP for AArch64 are pieces that the linker moved out of others; the sample of 60 functions moved with them. The 12 further jumps in OpenMP for x86-64 are in the cases of such a table, which the text left out before.",
+   "reviewed_by": "Claude Opus 5.6",
+   "worse": [
+    "coverage upstream/llvm-openmp-aarch64-packaged.elf functions: 1977 -> 1975",
+    "coverage upstream/llvm-openmp-x86_64-packaged.elf gotos: 255 -> 267"
+   ],
+   "other": 25
   }
  ]
 }
