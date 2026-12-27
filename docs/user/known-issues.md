@@ -122,6 +122,7 @@ open. Compiled code does not read this half.
 | BLK-96 | A function that ends with a jump to another one leaves that one its own arguments. When they lie on the stack, its header and its calls left them out without saying so, as `take3()` for `take3(a, 7, a + 5)`. Most of these calls are in 32-bit Windows programs, which call functions of another DLL like this. x86-64 programs had it from the fifth or seventh argument on. | The arguments are shown when the function behind the jump shows how many it gets. Otherwise the text says that there can be more. |
 | BLK-97, BLK-98 | The header of a function left a parameter out, or said `(void)`, while its Pseudo-C read a register such as `in_rdi`. The calls missed the argument, too. Two different calls needed the value of the parameter, or only an atomic operation read it, as in the counter of a `std::shared_ptr`. | The header and the calls show it. |
 | BLK-99 | Pseudo-C of a function ended at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | It shows [the call](unknown-and-fallback.md#a-call-through-a-pointer-at-the-end) with its arguments and returns its result. |
+| BLK-103 | A signed release could not be built from the source, because the list of trusted checksums had no entries for lint. | It has them. |
 
 ## Gaps, not defects
 

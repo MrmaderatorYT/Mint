@@ -29,7 +29,7 @@
       "path": "gradle/verification-metadata.xml",
       "version": "Gradle verification metadata for direct and transitive Maven dependencies",
       "source": "gradle/libs.versions.toml",
-      "sha256": "63f62aa58798a0dbafcd1210680652851879a75f6d62b279f3b54643b3de2506"
+      "sha256": "2894c538e84477425d0ffd1b9229225a6389390310cc379220a02dffa75c4c5d"
     }
   ],
   "gradle_distribution": {
