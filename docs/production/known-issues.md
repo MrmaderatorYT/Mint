@@ -8,7 +8,7 @@ Baseline revision: `d607c10a886c37fc94cc9bf64aeddaec77a6a920`. All entries below
 
 **1.0 qualification update.** BLK-02 and BLK-03 are fixed in the development tree. The sanitized host probe now counts every function origin and passed on the r28c AArch64 C++ library. The full JVM JNI run passed, including 236 platform checks with localhost loopback. BLK-04 is fixed with a reproducible stock-NDK recipe and four sanitized big-endian suites. The documented ABI boundary for BLK-06 now distinguishes Windows x64 prototype storage from PE32+ ARM64 loading.
 
-**BLK-07 has its cause fixed; the device target is not measured.** Indirect jumps inside a landing pad were decoded but neither counted nor followed, so the saved function disagreed with its own instructions and every reopen fell back to full discovery. The handler walk now treats them like any other indirect jump. On the host (ASan build) the r28c x86-64 library reopens in 8.8 s with `mode=restored`, before 27.2 s with `mode=full`; functions, switches and incomplete bodies are equal. Regression: `real_exception_metadata` (`exception_fixture_switch`). Older checks compared only the output of the two modes, not which mode ran.
+**BLK-07 is fixed in the development tree and measured on a device.** Indirect jumps inside a landing pad were decoded but neither counted nor followed, so the saved function disagreed with its own instructions and every reopen fell back to full discovery. The handler walk now treats them like any other indirect jump. On the host (ASan build) the r28c x86-64 library reopens in 8.8 s with `mode=restored`, before 27.2 s with `mode=full`; functions, switches and incomplete bodies are equal. Regression: `real_exception_metadata` (`exception_fixture_switch`). Older checks compared only the output of the two modes, not which mode ran. On a Galaxy Tab S5e with 3.7 GB RAM the x86-64 library reopens in 4.5 s and the AArch64 one in 3.1 s, both with `mode=restored`; 0.9 takes 19.5 and 8.4 s there. The roadmap asks for 10 s for files of this size, on a stronger device. See the [record](../../quality/performance/sm-t720.md).
 
 **BLK-11 and BLK-12 are fixed in the development tree.** A call of a function without a declaration shows the arguments that the code of the callee uses, a library contract counts or the caller writes for it, and the report says which; see the [ABI contract](abi-binding-contract.md#calls-to-a-function-without-a-declaration). An address that `adrp` and `add` put together is one constant, so its own string is shown. Regressions: `call_signatures`, `call_arguments`, `string_addresses` and `expression_reduction`. BLK-15 to BLK-19 were found on the way.
 
@@ -249,7 +249,7 @@ of code with the release itself: 8,820 of single instructions and 1,460 whole fu
   1,919 of 1,989 on AArch64, before 1,907. When 0.9 had named every variable in them, 620,881 names are carried over on
   x86-64, before 558,327, and 304,649 on AArch64, before 298,772. Nothing changed in Lua and googletest.
 
-Regressions: `release09_forms` reads 3,460 of these pieces. Each place in the lifters that keeps the old form is needed
+Regressions: `release09_forms` reads 3,497 of these pieces. Each place in the lifters that keeps the old form is needed
 by one of them.
 
 **BLK-48 and BLK-55 are fixed in the development tree, and so are BLK-65 to BLK-69, which were found on the way.** The
@@ -288,7 +288,8 @@ of the NDK. Each of them decoded every instruction, decided every conditional ju
   the decided jumps and the entries behind the function for a proof. Nothing is kept beyond one analysis or in the project.
 - **Measured.** User time of `mint_headless … summary` on a Mac with the options of a release, the best of five runs:
   1.9 s for the AArch64 library, before 2.9 s and 1.6 s in 0.9, and 2.4 s for the x86-64 one, before 3.4 s and 4.1 s in
-  0.9. The pseudo-C of 14 libraries with 14,446 functions is the same byte for byte.
+  0.9. The pseudo-C of 14 libraries with 14,446 functions is the same byte for byte. On the
+  [tablet](../../quality/performance/sm-t720.md) the first opening of the AArch64 library takes 8.1 s, and 7.5 s in 0.9.
 - **Projects.** The debug data of a file were read twice when its project was opened. They are read once. On the same Mac
   the two libraries open again in 0.61 and 0.76 s, before 0.71 and 0.88 s.
 
@@ -478,6 +479,51 @@ alone. The rules are in the [ABI contract](abi-binding-contract.md#result-of-a-f
 Regressions: `call_arguments_kept`, `function_results_kept`, `number_registers_kept`, and the single cases in
 `call_signatures`.
 
+**BLK-90 is fixed in the development tree.** 0.9 had no empty block in front of a function. Mint rebuilds that form to
+find old names (BLK-17), but its last step refused a function that begins with a loop, because a jump leads to the first
+block then. The names in such a function stayed in the project and were not shown.
+
+This concerns small functions, such as one that waits for a flag. For most of the others 0.9 reported `cannot recover types
+from invalid SSA`, so they have no names: of 220 functions that begin with a loop in eight builds of Lua and googletest it
+showed two. Two new projects of 0.9 hold 47 and 130 names in such functions. 47 and 127 of them are carried over, before 9
+and 24.
+
+Regressions: `release09_names`, `release09_forms`.
+
+**BLK-91 is fixed in the development tree.** The pseudo-C writes a value that is read once inside the expression that reads
+it. There was no limit to that, so a long computation without a branch, such as an unrolled checksum, became one
+expression. 0.9 did not have this defect: it gave the result of every instruction a variable.
+
+- **The stack.** Every operation inside another one needs stack. With 1 MB of it, which is what a thread of the app has,
+  the process ended from 400 to 1,200 operations on, depending on their kind.
+- **The time.** The text of an operand that is read as a signed number was made twice, and so was everything inside it. 22
+  shifts one after another took 4 s, each further one doubled the time, and 50 did not end within 100 s.
+- **Now.** A value gets a variable of its own before more than 32 operations are inside each other, and each operand is
+  written once. What one machine instruction does stays together. Chains of 20,000 operations of 17 kinds are shown.
+
+Regressions: `expression_depth` writes such chains on a thread with that much stack. `semantic_differential` compiles three
+functions of 48 steps again and compares them with their source.
+
+**BLK-92 is fixed in the development tree.** It was found while other long inputs were tried after BLK-91. Several steps
+looked at the whole function again for each call, condition, `return` or stored value in it, or at all functions for each of
+them. Their time and memory grew with the square of the length. The step for the list of functions was like that in 0.9, too.
+
+| Input, one run of `mint_headless` on a Mac | 0.9 | Before | Now |
+| --- | ---: | ---: | ---: |
+| Opening a library with 40,000 small functions | 6.2 s | 5.9 s | 0.6 s |
+| AArch64, one function with 5,000 calls | 0.3 s | 3.7 s | 0.1 s |
+| AArch64, one function with 5,000 conditions | 3.8 s | 5.4 s | 0.6 s |
+| 32-bit x86, one function with 4,000 calls | gives up | 4.9 s | 0.4 s |
+| 32-bit x86, one function with 6,000 calls through pointers | gives up | 12.9 s, 1.0 GB | 1.8 s, 0.4 GB |
+
+Two limits for very long functions remain. From about 1,500 loops, 3,000 `return`s or 4,000 conditions on, the text has
+labels and `goto` in place of the structure and the status `budget-exhausted`. From about 2,000 calls through pointers on,
+32-bit x86 code says that nothing shows how many bytes such a call takes off the stack.
+
+Regressions: `long_functions` compares the processor time for one length and for four times that length, for nine kinds
+of input. `ssa_opaque_join` compares the dominators of 3,000 small graphs with their definition. On a
+[tablet](../../quality/performance/sm-t720.md) the library with 40,000 functions opens in 3.8 s, and in 49 s with 0.9.
+
 ## Reproduced findings
 
 | ID | Priority and scope | Observed result and reproduction | Closure condition |
@@ -541,7 +587,7 @@ Regressions: `call_arguments_kept`, `function_results_kept`, `number_registers_k
 | BLK-60 | P2 · Texts with other letters, DECOMP-01 | A text in UTF-8, such as an error message in Ukrainian, was shown as a number. The list of texts left out those with a line end or a tab, although the pseudo-C showed them. Found while fixing BLK-26. | The pseudo-C and the list show the same texts, checked with letters of two, three and four bytes. |
 | BLK-61 | P2 · Texts in comments, DECOMP-01 | The names of an enumeration and the entries of a table of texts stand in a comment. A text with `*/` in it ended that comment, and the rest of the comment became code that does not compile. Found while fixing BLK-26. | A text with `*/` stays inside of the comment. |
 | BLK-62 | P2 · Dalvik instructions, ISA-01 | The listing had a row for every 16 bits of the code, and the IR took the second unit of many instructions for one of its own. `if-ltz`, `if-gez`, `if-gtz` and `if-lez` ended no block, `const/16 v17` wrote `v1`, shifts of `int` and the arithmetic of `long` became `xor`, and every method was shown without a result. A method that ends inside of a branch made the lifter read up to four bytes behind the code; AddressSanitizer shows it for `if-eqz` as the last unit. Found while fixing BLK-09. | Every opcode has its length and its operands. The operations give the results of Java. Code that is cut is refused or ends there, checked with 20,000 random methods. |
-| BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
+| BLK-63 | P2 · Names in a file, JNI | The app handed the names of a file to Java as they are. A name can hold any bytes, but Java takes only its own form of UTF-8, and the check of JNI calls that Android runs for a debug build refuses the rest. Found by reading the code while fixing BLK-09 and BLK-26, and then reproduced on a tablet: the app ended with `JNI DETECTED ERROR IN APPLICATION: input is not valid Modified UTF-8`. | Bytes that are no character reach Java as U+FFFD, characters above U+FFFF in the form of Java, and a text from Java comes back as UTF-8. |
 | BLK-64 | P2 · Names of local variables saved by 0.9, STATE-04 | A function that holds `pause`, `cmpxchg` without `lock`, `bit` or one of a dozen other instructions was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found by comparing the form of each instruction with the release. | Every instruction in the fixture has the fingerprint that 0.9 gave it. |
 | BLK-65 | P2 · Places of unnamed arguments, ABI-03 | On RISC-V an unnamed `double`, as in `printf("%f", x)`, travels in an integer register, and on Apple's AArch64 every unnamed argument is on the stack. The ABI model looked for both in the registers of named arguments. A `double` that a function hands on through an integer register was shown as a `float` parameter. Found while fixing BLK-48. | Calls with a literal format show their arguments on both platforms, and the recovered functions print the same as their source. |
 | BLK-66 | P2 · Constants beside code, FMT-01 / CFG-01 | Mach-O and older ELF linkers put constants into the segment with the code, and so does `lld` with `--no-rosegment`. Mint took all of that segment for code. Its texts were shown as addresses and missing in the list of texts, and constants with a symbol, or with an address that the loader fills in somewhere, became functions: a test file with four functions had up to seven more. Found while fixing BLK-55. | The same source gives the same functions and the same texts whether its constants have a segment of their own or not. |
@@ -568,6 +614,10 @@ Regressions: `call_arguments_kept`, `function_results_kept`, `number_registers_k
 | BLK-87 | P3 · Leftovers of an earlier call, ABI-03 | When a function does not read one of its parameters, clang does not set it at the calls in the same file. What the call in front left in that register then stands in the text as the argument, and the call in front is shown with a result that its function does not have, for example `uint64_t` for a `void` function. A function can also leave a loop counter in the result register on one way back and, on another, what its last call left there. It is then shown with a result that it does not have, and that call with an integer in place of its number. Found by random functions while testing BLK-82: 72 of 32,855 calls, 66 of them on 32-bit ARM. | An argument that nobody has set is unknown, and a call has the result type that the header of its function has. |
 | BLK-88 | P3 · Parameters that are only handed on, ABI-03 | On x86-64 compilers clear a register with `xor edi, edi`. Mint counted that as reading the register, although the result is always zero. When a function hands its first parameter on to a function that leaves `edi` alone, and clears the register behind that call, the parameter was missing: the header said `f(void)`, and the call inside showed `in_rdi`. Found by random functions while testing BLK-87: 2 of 92,160. No function of the 14 sample libraries has this. | Clearing a register with itself reads nothing, whichever part of it the instruction names. |
 | BLK-89 | P2 · Registers that a call leaves alone, ABI-03 | GCC at `-O2` keeps values in registers that a function of the same file does not write, and clang does so when it is asked to. Mint counted on that only for registers that can hold no argument and no result together. In `x0` and `x1`, `r0` and `r1`, `a0` and `a1` or `rax` and `rdx` such a value was lost: the text read `op_undefined()`, or the call in front got a result that its function does not have. A parameter that stays in its register while another function runs was missing in the header, and so was a result that waits there for the return. Found while fixing BLK-87. | The value, the parameter and the result are shown. |
+| BLK-90 | P3 · Names of local variables saved by 0.9, STATE-04 | A function that begins with a loop, for example one that waits for a flag, was not recognised as the one that 0.9 had named, so the pseudo-C showed none of its saved names. The Log counted them as not found. Found while writing samples for the rules that keep the form of 0.9. | The names of such a function are applied as in any other. Projects written by the 0.9 release cover it. |
+| BLK-91 | P1 · Long expressions, DECOMP-01 | Development builds after 0.9 wrote a computation of many operations without a branch or a stored value between them as one expression. From 400 operations on the process ended because the stack was used up. With signed shifts or sign extensions the time doubled with every step, so that 50 of them did not end. Found by synthetic functions; no function of the 14 sample libraries has such a computation. | A long computation is written in several statements with the same meaning, on the stack that a thread of the app has. |
+| BLK-92 | P2 · Long functions and files with many functions, PERF-02 | The time for a function with thousands of calls, conditions, loops, `return`s or stored values grew with the square of their number, and so did the time to open a file with tens of thousands of functions. 5,000 calls in one AArch64 function took 3.7 s on a Mac and 0.3 s in 0.9. Found while testing BLK-91. | Four times the length takes about four times the work. |
+| BLK-93 | P2 · Time for one text, PERF-02 / PERF-03 | The pseudo-C of a function takes longer than in 0.9. On a tablet with Android 15 (SM-T720) the first text of Lua for AArch64 took 0.33 s, and 0.05 s in 0.9. On a Mac 50 further functions took 45 ms each, and 4 ms in 0.9. More than half of that is the question what the called functions do with memory, a fifth their types. Both are asked again for each text, although the program is the same. Found while measuring BLK-92. | What was found out about a called function is kept, within a bound, until the program changes. The text is the same as without that, whatever was opened before. |
 
 ## Qualification gaps
 

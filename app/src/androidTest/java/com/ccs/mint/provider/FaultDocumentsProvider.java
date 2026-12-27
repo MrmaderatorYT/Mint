@@ -31,7 +31,6 @@ import java.io.RandomAccessFile;
  * way local storage providers do; faults that must act per byte use an
  * appfuse proxy descriptor or a pipe, the way virtual and cloud providers do. */
 public final class FaultDocumentsProvider extends DocumentsProvider {
-    public static final String AUTHORITY = "com.ccs.mint.test.faultdocuments";
     static final String ROOT = "fault-root";
     private static final String TAG = "MintFaultProvider";
     private static final String[] ROOT_COLUMNS = {

@@ -16,10 +16,9 @@ public final class FaultDocuments {
     public static final String DROP_WRITE = FaultStore.DROP_WRITE;
     public static final String DIE_READ = FaultStore.DIE_READ;
     public static final String EOF_READ = FaultStore.EOF_READ;
-    private static final Uri CONTROL = Uri.parse("content://" + FaultDocumentsControl.AUTHORITY);
 
     private static Bundle call(Context context, String method, String arg, Bundle extras) {
-        Bundle result = context.getContentResolver().call(CONTROL, method, arg, extras);
+        Bundle result = context.getContentResolver().call(FaultDocumentsControl.control(context), method, arg, extras);
         if (result == null) throw new IllegalStateException("Fault control returned nothing for " + method);
         return result;
     }
@@ -30,7 +29,7 @@ public final class FaultDocuments {
     public static Uri create(Context context, String name, byte[] contents) {
         Bundle extras = new Bundle();
         if (contents != null) extras.putByteArray("bytes", contents);
-        return FaultDocumentsControl.documentUri(call(context, "create", name, extras).getString("id"));
+        return FaultDocumentsControl.documentUri(context, call(context, "create", name, extras).getString("id"));
     }
 
     /** What the provider stored, read in the provider's process; null when the document is gone. */

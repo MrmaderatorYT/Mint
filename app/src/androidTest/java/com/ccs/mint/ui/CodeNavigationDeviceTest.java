@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.ccs.mint.R;
+import com.ccs.mint.provider.FaultDocumentsControl;
 
 import org.junit.After;
 import org.junit.Before;
@@ -57,9 +58,9 @@ import static org.junit.Assert.*;
 public final class CodeNavigationDeviceTest {
     private static final long UPDATE = 0x4300, WALK = 0x4358;
     private static final String STORE = "*(uint64_t*)(object + 0x10) = ";
-    private static final Uri CONTROL = Uri.parse("content://com.ccs.mint.test.faultcontrol");
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
+    private final Uri control = FaultDocumentsControl.control(target);
     private final String id = "navigation";
     private Path root;
     private String prefix, previousNotice, sourceDocument;
@@ -88,7 +89,7 @@ public final class CodeNavigationDeviceTest {
         if (tree != null) try {
             target.getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException neverTaken) { /* The test failed before the folder was used. */ }
-        if (sourceDocument != null) target.getContentResolver().call(CONTROL, "delete", sourceDocument, null);
+        if (sourceDocument != null) target.getContentResolver().call(control, "delete", sourceDocument, null);
         if (model != null) assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
         target.deleteSharedPreferences(prefix + "project-" + id);
         target.deleteSharedPreferences(prefix + "projects");
@@ -193,13 +194,13 @@ public final class CodeNavigationDeviceTest {
             menu(scenario, "00004328", R.string.address_show_source);
             awaitView(withText(R.string.source_choose_folder), true);
             // No file is there yet: the folder is refused and nothing is opened.
-            tree = Uri.parse(target.getContentResolver().call(CONTROL, "grantTree", null, null).getString("tree"));
+            tree = Uri.parse(target.getContentResolver().call(control, "grantTree", null, null).getString("tree"));
             picker = instrumentation.addMonitor(new IntentFilter(Intent.ACTION_OPEN_DOCUMENT_TREE), new Instrumentation.ActivityResult(Activity.RESULT_OK, new Intent().setData(tree)), true);
             onView(withText(R.string.source_choose)).inRoot(isDialog()).perform(click());
             awaitView(withText(R.string.source_not_in_folder), true);
             onView(withText(R.string.ws_close)).inRoot(isDialog()).perform(click());
 
-            sourceDocument = target.getContentResolver().call(CONTROL, "create", "layouts.c", bytes).getString("id");
+            sourceDocument = target.getContentResolver().call(control, "create", "layouts.c", bytes).getString("id");
             menu(scenario, "00004328", R.string.address_show_source);
             awaitView(withText(R.string.source_choose_folder), true);
             onView(withText(R.string.source_choose)).inRoot(isDialog()).perform(click());

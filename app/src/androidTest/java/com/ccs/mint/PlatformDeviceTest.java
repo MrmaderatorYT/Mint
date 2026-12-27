@@ -11,8 +11,10 @@ import com.ccs.mint.core.RawArchitecture;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -112,6 +114,48 @@ public class PlatformDeviceTest {
                 assertTrue(reopened.typesCHeader().contains("Packet"));
                 assertFalse(reopened.annotation(0x1000, "patch").isEmpty());
                 assertTrue(reopened.functionIr(0x1000).contains("8"));
+            }
+        } finally {
+            removeFixture(directory);
+        }
+    }
+
+    /** A name in a file can hold any bytes. In a debug build Android stops the app when Java gets one that is no UTF-8. */
+    @Test
+    public void brokenNamesOfAFileReachJavaAsCharacters() throws Exception {
+        Path directory = temporaryDirectory();
+        try {
+            Path source = directory.resolve("names.so"), project = directory.resolve("names.mint");
+            try (InputStream demo = InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets().open("libmintdemo.so")) {
+                Files.copy(demo, source);
+            }
+            byte[] name = "\0add_wide\0".getBytes(StandardCharsets.US_ASCII), bytes = Files.readAllBytes(source);
+            int changed = 0;
+            for (int at = 0; at + name.length <= bytes.length; ++at) {
+                if (!java.util.Arrays.equals(name, java.util.Arrays.copyOfRange(bytes, at, at + name.length))) continue;
+                bytes[at + 4] = (byte) 0xff;
+                bytes[at + 5] = (byte) 0xc3;
+                ++changed;
+            }
+            assertTrue(changed > 0);
+            Files.write(source, bytes);
+            String comment = "Збережений коментар \ud83d\udc08";
+            long found = -1;
+            try (MintSession session = MintSession.open(source.toString())) {
+                session.attachProject(project.toString());
+                session.analyze();
+                int count = session.functionCount();
+                long[] entry = new long[count];
+                String[] names = new String[count];
+                session.functions(0, count, entry, new int[count], new int[count], new int[count], new int[count], names);
+                for (int i = 0; i < count; ++i) if ("add\ufffd\ufffdide".equals(names[i])) found = entry[i];
+                assertTrue("the name is shown with a sign for each broken byte", found != -1);
+                session.edit(found, "comment", comment);
+                assertTrue(session.decompiledC(found).contains(comment));
+            }
+            try (MintSession reopened = MintSession.open(source.toString())) {
+                reopened.attachProject(project.toString());
+                assertEquals("a character of two halves comes back", comment, reopened.annotation(found, "comment"));
             }
         } finally {
             removeFixture(directory);

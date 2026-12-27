@@ -8,21 +8,12 @@ qualification.
 Status of this page: `restated from the register on 2026-12-27`. Nothing
 here was newly reproduced except where it says so.
 
-Open findings on this revision: BLK-07, BLK-31 and BLK-42.
-BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-89
+Open findings on this revision: BLK-31, BLK-42 and BLK-93.
+BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-92
 are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
 guard was verified. BLK-08 was not confirmed.
 
 ## Open
-
-### BLK-07 — slow reopen of large ELF64/x86-64 programs
-
-The cause is fixed: the NDK `libc++_shared.so` for x86-64 now reopens from the
-saved analysis instead of running full discovery. The time on a reference device
-has not been measured again, so the entry stays open.
-
-*Workaround on 0.9 and older:* keep the project open; or accept the wait on
-reopen. A slow reopen is not a sign that edits were lost.
 
 ### BLK-31 — upper half of `rax` after a 32-bit `cmpxchg`
 
@@ -35,6 +26,7 @@ open. Compiled code does not read this half.
 | ID | What you see | What you can do |
 | --- | --- | --- |
 | BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
+| BLK-93 | The Pseudo-C of a function that calls many others appears later than in 0.9: after 0.3 s in place of 0.05 s for Lua on a Galaxy Tab S5e. | Nothing is wrong. The listing needs no such wait. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -46,6 +38,7 @@ open. Compiled code does not read this half.
 | BLK-04 | Default corpus build could not generate the big-endian fixture with stock NDK `llvm-objcopy`. | Reproducible recipe; four sanitized big-endian suites. |
 | BLK-05 | The 0.6 APK/AAB embedded a different revision than the tag. | Build after commit. Checked here: the local `Mint-0.8-Preview-Pixel.apk` embeds `4dcfdf3…`, which is the `0.8-preview` commit. A pipeline rejection rule is still not verified. |
 | BLK-06 | PE32+ ARM64 was documented as if Windows64 prototype storage worked for it. | PE32+ AArch64 loads; the Windows ARM64 ABI is explicitly unsupported (see the [matrix page](support-matrix.md#what-is-experimental)). |
+| BLK-07 | Large x86-64 programs, and some for AArch64, were analyzed again at every reopening. For the C++ library of the NDK that took 13 s on a Pixel 7a and 19.5 s on a Galaxy Tab S5e. Keep the project open there; a slow reopening is no sign that edits were lost. | The saved analysis is used. The same tablet needs 4.5 s; see the [measurement](../../quality/performance/sm-t720.md). |
 | BLK-11 | Pseudo-C left out arguments of a call when the called function had no declaration. | Mint finds them and says how; see [a call without a declaration](unknown-and-fallback.md#a-call-without-a-declaration). |
 | BLK-12 | On AArch64 a string could be shown as another string plus a distance. | The string itself is shown. |
 | BLK-20 | Pseudo-C said `void` for a function that returns its own argument, for example a constructor or `operator<<`, and on x86-64 for one that passes on the result of its last call. The status could still be `complete`, so do not trust `void` in older builds. | The result is shown; see [a function without a declaration](unknown-and-fallback.md#a-function-without-a-declaration). |
@@ -118,6 +111,9 @@ open. Compiled code does not read this half.
 | BLK-87 | A call could show a leftover of the call in front as an argument that the function never reads. The call in front then seemed to return something, although the header of its function says `void`. | The argument is `op_undefined()`, and the call in front is `void`. |
 | BLK-88 | x86-64: a parameter that a function only hands on could be missing from its header. The call inside showed `in_rdi`. | It is shown. |
 | BLK-89 | Programs that GCC compiled with `-O2`: a value that stays in a register while another function of the same file runs could be `op_undefined()`, and a parameter or a result could be missing. | They are shown. Tested with clang and the same optimization, not yet with a file from GCC. |
+| BLK-90 | Projects from 0.9: names of local variables in a function that begins with a loop were not shown. | They are shown. |
+| BLK-91 | In development builds after 0.9, a function with a very long computation, hundreds of operations one after another, could end Mint or never be finished. | The computation is split into several statements with variables in between. |
+| BLK-92 | Files with tens of thousands of functions, and functions with thousands of calls, conditions or loops, took much longer than their size explains. | The time grows only as fast as the size. |
 
 ## Gaps, not defects
 
