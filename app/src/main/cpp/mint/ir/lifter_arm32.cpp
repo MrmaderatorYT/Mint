@@ -1026,7 +1026,7 @@ void liftArm32(const cs_insn& instruction, IrBuilder& builder, bool thumb) {
     if(builder.guardsAllowed() && fragment.intrinsicCount==0 && !fragment.insns.empty()) {
         auto& insns=builder.function()->insns;
         if(!joins) {
-            run.emplace();
+            run = IrBuilder::ConditionalRun{};
             run->first=builder.insnCount();run->start=instruction.address;run->condition=cc;
         }
         ++run->count;
