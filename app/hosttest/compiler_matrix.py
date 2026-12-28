@@ -95,7 +95,11 @@ def build(platform, root):
         tools = [("cl.exe", "/?"), ("link.exe", "/?"), ("clang-cl", "--version"), ("lld-link", "--version")]
     else:
         tools = [(name, "--version") for name in ("gcc", "ld.bfd", "aarch64-linux-gnu-gcc", "aarch64-linux-gnu-ld.bfd", "clang", "ld.lld")]
-    versions = {tool: run(tool, option).strip().splitlines()[0] for tool, option in tools}
+    versions = {}
+    for tool, option in tools:
+        lines = run(tool, option).strip().splitlines()
+        # cl writes the version banner to stderr after the options on stdout.
+        versions[tool] = next((s for s in lines if "Compiler Version" in s), lines[0])
     print(versions, flush=True)
     hashes = {}
     for compiler, arch, opt, lto, a, b in cases(platform):

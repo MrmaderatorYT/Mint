@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <unistd.h>
@@ -93,7 +94,8 @@ void integration(){
     {auto damaged=fixture;put(damaged.streams[8],8,0x1000);rejects(damaged);}
     for(bool age:{false,true}){auto damaged=fixture;if(age)put(damaged.streams[1],8,8);else damaged.streams[1][12]^=1;auto bytes=damaged.msf();DwarfReport untouched;untouched.units=99;
         require(!readPdb(image,view(bytes),&untouched,true).ok()&&untouched.units==99,"OMAP never bypasses RSDS GUID/age binding even with unverified acknowledgement");}
-    std::string directory="/private/tmp/mint-omap-XXXXXX";require(mkdtemp(directory.data())!=nullptr,"owned OMAP test directory");
+    auto directory = (std::filesystem::temp_directory_path() / "mint-omap-XXXXXX").string();
+    require(mkdtemp(directory.data()) != nullptr, "owned OMAP test directory");
     const auto binary=directory+"/bound.exe",debug=directory+"/bound.pdb",project=directory+"/program";
     {std::ofstream out(binary,std::ios::binary);out.write(reinterpret_cast<const char*>(raw.data()),raw.size());require(out.good(),"write bound PE");}
     {std::ofstream out(debug,std::ios::binary);out.write(reinterpret_cast<const char*>(pdb.data()),pdb.size());require(out.good(),"write bound PDB");}
