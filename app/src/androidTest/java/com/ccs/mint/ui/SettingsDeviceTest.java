@@ -41,6 +41,9 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class SettingsDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final SharedPreferences settings = UiSettings.preferences(context);
     private final SharedPreferences locale = context.getSharedPreferences("mint_ui", Context.MODE_PRIVATE);

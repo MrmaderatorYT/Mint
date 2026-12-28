@@ -13,8 +13,8 @@ comparison UI is `documented, unverified here`.
   to the original bytes.
 - Copy-on-write: the listing, IR, SSA and Pseudo-C read the patched bytes, the
   loader mapping and metadata stay those of the original container.
-- Copy-on-export: `Export patched copy` requires a new file at the storage
-  picker.
+- Copy-on-export: `Export patched copy` (`Export Program…` in the Ghidra-style
+  windows) requires a new file at the storage picker.
 
 ## Hard requirements
 

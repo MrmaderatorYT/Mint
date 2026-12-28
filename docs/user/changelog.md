@@ -25,11 +25,33 @@ repository README as it stood, `update_0_4.md`, the
 - On 32-bit ARM, Pseudo-C marks calls where two registers can hold either one wide argument or two separate words.
 - Comparing versions recognises moved linkage stubs on AArch64 and RISC-V when they keep the same binding.
 - Windows x64 calls through a recognised Control Flow Guard dispatch slot show the callback and its arguments.
+- **Stop** now also ends a search, a script, the reading of a slow document and an edit that analyses the program again.
+  An edit that you stop leaves the project as it was.
+- Before Mint opens a program it checks whether the device has enough memory for it, and says so when it does not.
+- Long listings and large graphs are shown page by page in the tabs.
+- An edit is refused when the program has changed since you opened its dialog. The dialog names the instruction set and
+  what the edit affects.
+- The Ghidra-style windows use the code font and size from the settings, and **Edit** has the line **Settings**.
+- Settings take effect in the open program also when you leave them quickly.
+- Help has four new pages: partial Pseudo-C, evidence, saving and backups, and limits.
 
 ## 0.10 Preview — 2026-12-28
 
-Tag `0.10-preview`, `versionCode` 10.
+Tag `0.10-preview`, `versionCode` 10. Work on roadmap phases C and D goes on; 82 of
+118 tasks are closed. Open findings are in [Known issues](known-issues.md).
 
+- The start screen is a list of projects. **New project** makes one for a program and asks for its name; a program can
+  have several. **Open file** opens a program or a project file. The list shows format, processor, size and state, and it
+  searches, sorts, renames, copies, shares and deletes. See [Projects and their files](projects.md).
+- Every project has a file of its own, `Documents/Mint/<name>.mintproj`, with the program, the edits and the finished
+  analysis. Mint writes it after the analysis and when you leave the program. The project opens from it without a new
+  analysis, also on another device with the same version of Mint. Projects of 0.9 get their files when the list is shown
+  for the first time. 0.9 cannot open these files; **Back up complete project** still writes a file that it can.
+- The workspace can share the project too: **Workspace tools → Project & files → Share project** in the tabs, **File →
+  Share Project…** in the Ghidra-style windows, which also have **Save Project** (`Ctrl+S`).
+- A project is open in one window at a time: a second one takes it over with all edits, and the first one closes. Before,
+  two windows with the same project could undo each other's edits without a word.
+- Raw code: the dialog names what is wrong with an address, next to the field.
 - Recovered C is compared with its source for AArch64 and x86-64 at five
   optimization levels. This fixed wrong output for `tbz` targets, `imul` flags,
   16-byte stack stores, SSE comparisons, float locals and loops that start at
@@ -142,6 +164,16 @@ Tag `0.10-preview`, `versionCode` 10.
   and the command line tool prints it: `strings`, or `strings ADDRESS` for one function.
 - DEX: the listing has one row for each instruction, with the name of the called method and the text of a string.
   Before, it had one for every two bytes. Pseudo-C knows the result of a method, its numbers, branches and `switch`.
+- The workspace has a second look, **Ghidra-style windows**, for people who know Ghidra: Listing and Decompile
+  side by side with one selection, Symbol Tree with imports, exports, labels and namespaces, the menus, the
+  context menus and the default keys of the CodeBrowser. **Workspace look** switches to it and back; the tabs stay
+  the default. See [Coming from Ghidra](from-ghidra.md).
+- Every one of these windows explains itself: the question mark in its title, or `F1`, tells what the window shows,
+  what it is for and how to read it, with an example. The same texts are in [What each window shows](windows.md).
+- **Memory Map** and **Memory Writes** are tables in a window. A touch on a row goes to its address, and the row of the
+  current address is marked. Memory Map was a dialog before.
+- In Ukrainian the Ghidra-style windows have Ukrainian names, and so have the Console, the comments above the code in
+  Decompile and the reasons for an incomplete result.
 - Declared stack parameters that a function changes or passes by address keep their value. An
   argument that depends on the path to the call is no longer taken from one of the paths.
   Tail calls with floating-point, stack or aggregate arguments are shown as a call and return.

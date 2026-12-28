@@ -24,6 +24,7 @@ import com.ccs.mint.provider.FaultDocumentsControl;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -58,6 +59,8 @@ import static org.junit.Assert.*;
 public final class CodeNavigationDeviceTest {
     private static final long UPDATE = 0x4300, WALK = 0x4358;
     private static final String STORE = "*(uint64_t*)(object + 0x10) = ";
+    @Rule public final LookRule look = new LookRule(WorkspaceLook.TABS);
+    @Rule public final ProjectFolderRule folder = new ProjectFolderRule();
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context target = instrumentation.getTargetContext();
     private final Uri control = FaultDocumentsControl.control(target);
@@ -91,6 +94,7 @@ public final class CodeNavigationDeviceTest {
         } catch (SecurityException neverTaken) { /* The test failed before the folder was used. */ }
         if (sourceDocument != null) target.getContentResolver().call(control, "delete", sourceDocument, null);
         if (model != null) assertTrue(model.worker().awaitTermination(15, TimeUnit.SECONDS));
+        ProjectFolderRule.await();
         target.deleteSharedPreferences(prefix + "project-" + id);
         target.deleteSharedPreferences(prefix + "projects");
         try (Stream<Path> files = Files.walk(root)) {
@@ -194,7 +198,11 @@ public final class CodeNavigationDeviceTest {
             String highlighting = label(scenario, R.string.settings_colors);
             onView(withId(R.id.project_actions)).perform(click());
             press(withText(settings));
-            onView(withText(codeTab)).perform(click());
+            // A touch gets lost while the window of the settings is still moving in.
+            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(codeTab)).check((view, missing) -> {
+                if (missing != null) throw missing;
+                assertTrue(view.performClick());
+            });
             onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(highlighting))
                     .check((view, missing) -> {
                         if (missing != null) throw missing;
@@ -202,6 +210,11 @@ public final class CodeNavigationDeviceTest {
                         assertFalse(((android.widget.CompoundButton) view).isChecked());
                     });
             androidx.test.espresso.Espresso.pressBack();
+            // The workspace can show the old code for a moment before it takes over the settings.
+            java.util.concurrent.atomic.AtomicBoolean refreshed = new java.util.concurrent.atomic.AtomicBoolean();
+            for (long end = android.os.SystemClock.uptimeMillis() + 10_000; !refreshed.get() && android.os.SystemClock.uptimeMillis() < end; android.os.SystemClock.sleep(50))
+                scenario.onActivity(activity -> refreshed.set(!activity.uiSettings().syntaxColors()));
+            assertTrue("The workspace kept the old settings", refreshed.get());
             awaitText(scenario, STORE);
             scenario.onActivity(activity -> {
                 assertFalse(activity.uiSettings().syntaxColors());

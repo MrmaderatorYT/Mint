@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A window with code or a report: Decompile, IR and the Console. -->
+<com.ccs.mint.ui.components.ToolWindow xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/pseudo_diagnostics"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:text="@string/ws_decompile_why_partial"
+        android:visibility="gone" />
+
+    <include layout="@layout/window_placeholder" />
+
+    <!-- Vertical outside, horizontal inside: IR and C lines are long
+         and must not wrap, because a wrapped line stops looking like code. -->
+    <ScrollView
+        android:id="@+id/text_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="true">
+
+            <TextView
+                android:id="@+id/text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:lineSpacingMultiplier="1.15"
+                android:padding="12dp"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="12sp" />
+        </HorizontalScrollView>
+    </ScrollView>
+</com.ccs.mint.ui.components.ToolWindow>

@@ -5,11 +5,19 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-## Open
+Status of this page: `restated from the register on 2026-12-28`, for 0.11 Preview.
 
-No confirmed analysis defect remains open through BLK-102 in the development tree.
+Open findings on this revision: BLK-105 and BLK-106. Neither affects the app.
+BLK-31, BLK-42 and BLK-100 to BLK-102 were open in 0.10 Preview and are fixed in 0.11 Preview.
 BLK-05 was a build-procedure defect. The 0.8 artifact no longer shows it, but the pipeline guard remains
 unverified. BLK-08 was not confirmed.
+
+## Open
+
+| ID | What you see | What you can do |
+| --- | --- | --- |
+| BLK-105 | The automatic checks of this repository on GitHub, which run on Linux, have been red since 0.9 Preview. The app is not affected. | Run the checks on macOS with `app/hosttest/run.sh`. |
+| BLK-106 | The test `quality_baseline` fails in another build folder than the one of its samples, although the results are the same. | Ignore its lines `input … differs` when it lists no other difference. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -108,6 +116,8 @@ unverified. BLK-08 was not confirmed.
 | BLK-100 | On 32-bit ARM, a call could show two words as one number and leave out `r1`. | A comment at the call explains [both possible readings](unknown-and-fallback.md#a-call-without-a-declaration). Declaring the callee resolves the ambiguity. |
 | BLK-101 | Moving a linkage stub such as `malloc@plt` on ARM64 or RISC-V could make it look changed. | The comparison recognises the same binding at its new address and still flags changes to the target. |
 | BLK-102 | Windows x64 calls through Control Flow Guard showed the runtime dispatcher as the callee. | When Mint identifies the dispatch slot, Pseudo-C shows the callback in `rax` and its arguments. |
+| BLK-103 | A signed release could not be built from the source, because the list of trusted checksums had no entries for lint. | It has them. |
+| BLK-104 | In development builds after 0.9, the check `app/hosttest/run.sh archive` did not compile. | It compiles and passes. |
 
 ## Gaps, not defects
 
@@ -140,8 +150,9 @@ Read these as design boundaries, not bugs to file:
 
 ## Reporting a problem
 
-Include: app version, engine identity (the Log's first lines), device and Android
-version, the exact steps, the input's format/ISA, and the failing address. A
+Include: app version, engine identity (the first lines of Log, or of Console in
+the Ghidra-style windows), device and Android version, the workspace look, the
+exact steps, the input's format/ISA, and the failing address. A
 short, disassembly-only excerpt or a JSON export is usually enough; the binary
 itself is often private and cannot always be shared round the whole team.
 

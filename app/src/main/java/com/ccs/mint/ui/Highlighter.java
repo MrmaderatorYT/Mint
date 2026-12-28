@@ -37,6 +37,12 @@ public final class Highlighter {
             "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t",
             "int32_t", "int64_t", "uintptr_t", "__uint128_t"));
 
+    /** True for a word that can name something in the code: no number, no keyword and no built-in type. */
+    static boolean isName(@NonNull String word) {
+        return !word.isEmpty() && (word.charAt(0) == '_' || Character.isLetter(word.charAt(0)))
+                && !C_KEYWORDS.contains(word) && !C_TYPES.contains(word);
+    }
+
     /**
      * Mnemonic prefixes that change control flow. Matched by prefix because AArch64
      * spells a whole family of conditional branches as {@code b.eq}, {@code b.hi} and
@@ -105,6 +111,11 @@ public final class Highlighter {
             paint(out, start, out.length(), comment);
         }
         return out;
+    }
+
+    /** Colours the instruction that starts at {@code from} in a row of the Listing. */
+    void instruction(@NonNull SpannableStringBuilder row, int from) {
+        paintInstruction(row, row.toString(), from);
     }
 
     /** Colours assembly source without the address column used by the listing. */

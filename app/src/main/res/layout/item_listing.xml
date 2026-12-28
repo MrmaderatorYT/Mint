@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One line of a listing. Dense on purpose: reading disassembly
+  means seeing a block of it at once.
+-->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/line"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="monospace"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="3dp"
+    android:textColor="?android:attr/textColorPrimary"
+    android:textSize="12sp" />

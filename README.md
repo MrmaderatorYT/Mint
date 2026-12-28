@@ -25,7 +25,7 @@ The [now-to-production roadmap](now-to-production-roadmap.md) defines the implem
 - APK/DEX parsing through the same Android file picker used for ELF files.
 - Heuristic OLLVM, crypto, anti-tamper, packer, and string-recovery components.
 - SQLite-backed cache/query components, plus a portable user Program overlay and versioned derived native analysis snapshots independent of system SQLite availability.
-- Private projects keyed by SHA-256, independent binary clones, and a list of saved workspaces.
+- A list of projects, each with one file in `Documents/Mint` that holds the binary, the edits and the finished analysis; several independent projects for one binary.
 - Persistent user symbols, comments, bookmarks, code/data decisions, explicit function entries, type definitions, supported authoritative target-ABI prototypes, guarded local bindings and byte patches; transactional edits with bounded session undo/redo.
 - Unified code/data listing with bytes, and global symbol/comment/string/byte-pattern search.
 - Program-owned memory block view and bidirectional reference index: direct-flow, relocations, constant-SSA reads/writes, and separately labeled literal/address candidates. Unknown aliasing is not guessed.
@@ -38,11 +38,13 @@ The [now-to-production roadmap](now-to-production-roadmap.md) defines the implem
 
 ## Android workspace
 
-Mint starts on the Welcome screen. **Open from device** imports a binary for analysis and reopens its existing project when the bytes match. **Clone binary** makes a separate Mint project with its own edits. **Saved projects** reopens prior work, and **Import options** provides raw mappings, Mach-O slice selection, and project archive restoration. Use the Home button in the workspace header to return to Welcome.
+Mint starts with the list of your projects. **New project** asks for a binary and a name and always makes a new project, so one binary can have several with their own edits; raw mappings and the Mach-O slice are chosen in the same dialog. **Open file** opens a binary in its newest project, or a project file from any place. The list shows format, size and state, searches and sorts, and renames, copies, shares and deletes projects. Use the Home button in the workspace header to return to it.
 
-The workspace shows which step is running while Mint opens a project, such as copying the file, reading saved edits, checking the cache or discovering code. **Stop** returns to the previous project and its selected view, or to Welcome if no project was open. Some file reads and writes finish on the background worker after the cancellation is visible.
+Every project has one file, `Documents/Mint/<name>.mintproj`. Mint writes it after the analysis and when you leave the program. It holds the binary, the edits and the finished analysis, so the project opens without a new analysis, also on another device with the same version of Mint. [Projects and their files](docs/user/projects.md) describes the start screen, the files and what happens when somebody changes them.
 
-**Language** on Welcome switches the app between English and Ukrainian. English is the default, and Mint remembers the selection for future launches. Analysis output uses its original technical notation.
+The workspace shows which step is running while Mint opens a project, such as copying the file, reading saved edits, checking the cache or discovering code. **Stop** returns to the previous project and its selected view, or to the list of projects if none was open. Some file reads and writes finish on the background worker after the cancellation is visible.
+
+**Language** on the start screen switches the app between English and Ukrainian. English is the default, and Mint remembers the selection for future launches. Analysis output uses its original technical notation.
 
 The assembly editor and patch preview highlight instruction syntax. The patch comparison marks the previous and replacement bytes and changed code lines, with separate sections for disassembly and Pseudo-C.
 
@@ -50,7 +52,9 @@ The assembly editor and patch preview highlight instruction syntax. The patch co
 
 The **?** button in the workspace opens a built-in Ukrainian/English guide with questions, explanations and illustrative screen examples. The guide works before opening a binary and does not use project data.
 
-`WorkspaceActivity` provides these panels:
+**Look** on the start screen and **Workspace look** in the workspace tools choose between two looks. **Mint tabs**, the default, shows one panel at a time. **Ghidra-style windows** is for people who know Ghidra: a tablet shows Program Trees, Symbol Tree, Listing, Decompile, Function Graph, Console and the other windows side by side with one shared selection, and the menus, context menus and keys have the names and places of Ghidra's CodeBrowser wherever Mint has the same function. A phone shows one window at a time with the same menus. [Coming from Ghidra](docs/user/from-ghidra.md) lists the names, the keys and the differences.
+
+In the tabs, `WorkspaceActivity` provides these panels:
 
 - **Functions** — discovered functions and symbols.
 - **Disasm** — paged disassembly with tappable branch targets and back navigation.
@@ -59,7 +63,7 @@ The **?** button in the workspace opens a built-in Ukrainian/English guide with 
 - **CFG** — the real control-flow graph rather than placeholder nodes.
 - **Log** — loader and analysis diagnostics.
 
-Analysis runs outside the UI thread, reports progress, and can be cancelled. `WorkspaceViewModel` retains the native session, selected address, active pane, listing position, and whether the launch request has been handled. On rotation the workspace reuses the session and a clone request produces a single project. System-bar and display-cutout insets are handled in portrait and landscape.
+Analysis runs outside the UI thread, reports progress, and can be cancelled. `WorkspaceViewModel` retains the native session, selected address, active pane, listing position, and whether the launch request has been handled. On rotation the workspace reuses the session, and a request for a new project makes a single one. System-bar and display-cutout insets are handled in portrait and landscape.
 
 Long functions are loaded in pages instead of being silently truncated at 4,096 instructions. A finite page limit remains as a safety guard and is reported in the UI when reached.
 
@@ -67,7 +71,7 @@ Long-press a function or listing row to rename a symbol, edit comments/bookmarks
 
 The Workspace tools sheet groups actions under Navigate, Edit, Analyze, Automate & debug, and Project & files. Memory blocks displays the complete report, including data byte order, and provides a separate action for navigating to a block. It additionally exposes DWARF/source metadata and explicit external/split debug imports, call-graph prototype constraints and ABI storage, persistent SSA/stack local edits, assembly preview/patching, Lua scripts, semantic binary comparison/version tracking, external debugger connections and explicitly trusted native plugins. Version tracking saves/loads identity-bound function confirmations through the storage picker; annotations transfer only after preview and confirmation into an independent comparison Program. Instruction correspondence requires exact decoded operands and owning CFG context, using unique anchors or unique neighborhoods. It tolerates supported NOP insertion and physical basic-block movement; changed constants, ambiguous alignments and branches into unproven targets never authorize instruction annotation transfer. It does not prove equivalence across register allocation or compiler optimizations.
 
-Complete project backups (`.mintproj`) include the original input, authoritative `Program`, user types/symbols/comments/bookmarks/prototypes/local bindings/patches, explicit raw mapping or Mach-O slice selection and current navigation. An explicitly imported external debug sidecar is included with its source/content SHA-256 binding. Restore checks exact allowed ZIP entries, decompressed resource bounds, checksums and the native Program before publishing a **new independent project**, never overwriting an existing project. Derived analysis caches and executable plugins are deliberately excluded. Limits are 512 MiB input, 16 MiB Program and 128 MiB external debug data. Backups contain the original binary and private research notes; choose a trusted destination.
+Project files and complete backups (`.mintproj`) include the original input, authoritative `Program`, user types/symbols/comments/bookmarks/prototypes/local bindings/patches, explicit raw mapping or Mach-O slice selection and current navigation. An explicitly imported external debug sidecar is included with its source/content SHA-256 binding. Restore checks exact allowed ZIP entries, decompressed resource bounds, checksums and the native Program before publishing a **new independent project**, never overwriting an existing project. Executable plugins are deliberately excluded. A project file in `Documents/Mint` also holds the derived analysis, which only the same version of Mint uses; a backup made with **Back up complete project** leaves it out and can be read by 0.9. Limits are 512 MiB input, 16 MiB Program, 128 MiB analysis and 128 MiB external debug data. Both contain the original binary and private research notes; choose a trusted destination.
 
 Imports are copied into `files/projects/<sha256>/input.bin`. Raw imports require an explicit architecture/base/entry and get separate project identities for different mappings; explicit Mach-O CPU selections are likewise separate from the default first supported slice. Both configurations are restored on cold reopen. User state is stored in a versioned `program.mint` overlay with temporary-file write, fsync, and atomic rename, bound to the input/configuration fingerprint. Failed saves and invalid code/data/patch changes do not replace the live model. Data can replace discovered instructions; user function seeds cannot overlap data. Patches are copy-on-write memory overlays, never writes to the imported file; export requires a new file at the native boundary. A universal Mach-O export retains the complete original container and changes only mapped bytes in the selected slice. Loader mappings/metadata remain those of the original container after patches. Revision is a session invalidation counter, not durable version history; undo/redo is limited to the current session (64 edits).
 
@@ -572,8 +576,9 @@ MINT_KEY_PASSWORD
 
 Keep `signing.properties`, `*.jks`, and `*.keystore` private. They are excluded by `.gitignore`.
 
-Use the release gate for distribution. Start from a clean checkout at the release tag and set
-`ANDROID_HOME`. Use a standalone bundletool JAR and a trusted SHA-256 fingerprint for the
+Use the release gate for distribution. Start from a clean clone at the release tag and set
+`ANDROID_HOME`. A linked worktree (`git worktree`) does not work, because the Android Gradle plugin
+finds no commit there to embed in the artifacts. Use a standalone bundletool JAR and a trusted SHA-256 fingerprint for the
 release certificate, for example from the previous verified release APK.
 
 ```bash

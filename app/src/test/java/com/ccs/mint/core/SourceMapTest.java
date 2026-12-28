@@ -57,4 +57,17 @@ public class SourceMapTest {
         assertEquals("{1}", removed.lines.toString());
         assertTrue(SourceMap.irLines(ir, 0x2000).lines.isEmpty());
     }
+
+    @Test
+    public void aTapOnAnIrLineOpensItsInstructionAndOnAHeaderItsBlock() {
+        final String ir = "f  (2 machine insns -> 2 ir ops)\n  block 0 [0x1000..0x1008)\n   0x1000:\n    t0:8 = copy x0\n\n   0x1004:\n    return\n";
+        final SourceMap.Row[] rows = SourceMap.ofIr(ir).rowsByLine(8);
+        assertNull(rows[0]);
+        assertEquals(0x1000, rows[1].start);
+        assertEquals(0x1008, rows[1].end);
+        assertEquals(0x1000, rows[3].start);
+        assertEquals(0x1001, rows[3].end);
+        assertEquals(0x1004, rows[6].start);
+        assertNull(rows[7]);
+    }
 }

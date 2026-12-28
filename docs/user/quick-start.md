@@ -11,16 +11,26 @@ see is representative — not a best case.
 
 ## Android workspace
 
-1. Open Mint. The Welcome screen offers **Open from device**, **Clone binary**,
-   **Saved projects**, **Import options**, **Try example** and the **?** help.
-2. Choose **Open from device**, pick `libmintdemo.so`, allow the file access the
-   system asks for. Mint copies the file into app-private storage and reopens the
-   existing project if the bytes were imported before.
+The workspace has two looks. **Mint tabs** is the default and shows one view at a
+time. **Ghidra-style windows** shows them side by side on a tablet and has the
+names, menus and keys of Ghidra. Choose one with **Look** on the start screen;
+[Coming from Ghidra](from-ghidra.md) describes the second one.
+
+1. Open Mint. It starts with the list of your projects, which is empty at first.
+   On a phone **Learn**, **Look**, **Language** and **Help** are in the menu in
+   the upper right corner.
+2. Choose **New project**, pick `libmintdemo.so`, keep the proposed name and
+   choose **Create**. Mint copies the file, analyses it and writes the project
+   with the finished analysis to `Documents/Mint/libmintdemo.so.mintproj`. Next
+   time touch the project in the list: nothing is analysed again.
+   [Projects and their files](projects.md) explains the list and the files.
 3. The Functions pane lists the symbols the loader seeded. Tap one, or tap a
-   Disasm row, to select a function.
+   Disasm row, to select a function. In the Ghidra-style windows they are in
+   **Symbol Tree → Functions**.
 4. Read the listing, then switch to IR, Pseudo-C and CFG for that function. Each
    pane keeps the same selection; stale asynchronous results are discarded after
-   navigation.
+   navigation. In the Ghidra-style windows a touch selects a place in all windows
+   at once, and a double touch follows it.
 5. Long-press a row to rename a symbol, write a comment or bookmark, define data,
    set a prototype, create a function entry or patch bytes.
 6. Use **Log** when something looks wrong. Loader and analysis diagnostics,
@@ -32,6 +42,26 @@ Tap **Start** to open the first practice project. Each step has a button that
 opens the relevant view. Use **Guide** above the code to reread the current step
 or **Next** to move on. Search by name or instruction to revisit a topic. The
 catalog remembers your progress and keeps the examples separate from imported files.
+
+The same views in the two looks:
+
+| View | Mint tabs | Ghidra-style windows |
+| --- | --- | --- |
+| Functions and symbols | **Functions** | **Symbol Tree** |
+| Machine code | **Disasm** | **Listing** |
+| Intermediate representation | **IR** | **Intermediate Code (IR)** |
+| C-like code | **Pseudo-C** | **Decompile** |
+| Graph | **CFG** | **Function Graph** |
+| Writes to memory | **Writes** | **Memory Writes** |
+| Callers and callees | **Xrefs** | **Function Call Trees** |
+| Text in the program | **Strings** | **Defined Strings** |
+| Messages | **Log** | **Console** |
+| Search and address | **Workspace tools → Navigate** | menus **Search** and **Navigation** |
+| Edits | long press, **Workspace tools → Edit** | long press, menu **Edit** |
+| Project file, export and backup | **Workspace tools → Project & files** | menu **File** |
+
+[What each window shows](windows.md) explains every one of them in simple words,
+also in [Ukrainian](windows-uk.md): what it is, what it is for and how to read it.
 
 ## Host build
 
@@ -96,12 +126,16 @@ not silent handling.
 1. Select a function and check that the address is inside an executable,
    file-backed segment (the memory-block view states which bytes are
    file-backed).
-2. Use **Assemble patch** or the hex patch editor, preview, then apply.
+2. Use **Assemble patch** or the hex patch editor, preview, then apply. In the
+   Ghidra-style windows these are **Edit → Patch Instruction…** and
+   **Patch Bytes…**.
 3. Read the patch comparison: it marks previous and replacement bytes, with the
    disassembly and Pseudo-C of the affected lines.
-4. Export a patched copy, then reopen the export and confirm the bytes and the
-   reanalyzed listing. Do this before you rely on the patch.
+4. Export a patched copy (**File → Export Program…** in the Ghidra-style
+   windows), then reopen the export and confirm the bytes and the reanalyzed
+   listing. Do this before you rely on the patch.
 
 Interrupted work is recoverable: committed edits stay undoable for the session,
 and a failed save never replaces the live model. [Backup and recovery](backup-and-recovery.md)
-describes the durable copy.
+describes the durable copy, and [Projects and their files](projects.md) the file
+that you can give to somebody.

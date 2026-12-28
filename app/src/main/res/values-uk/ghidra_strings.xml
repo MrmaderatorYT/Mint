@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The texts of the Ghidra look. The tabs of Mint keep their own. -->
+<resources>
+    <!-- The menu bar, and the menu of a phone. -->
+    <string name="menu_open">Меню</string>
+    <string name="menu_file">Файл</string>
+    <string name="menu_analysis">Аналіз</string>
+    <string name="menu_graph">Граф</string>
+    <string name="menu_navigation">Навігація</string>
+    <string name="menu_search">Пошук</string>
+    <string name="menu_tools">Інструменти</string>
+    <string name="menu_window">Вікна</string>
+    <string name="menu_help">Довідка</string>
+    <string name="menu_import_file">Імпортувати файл…</string>
+    <string name="menu_load_debug">Завантажити файл PDB або DWARF…</string>
+    <string name="menu_save_project">Зберегти проєкт</string>
+    <string name="menu_share_project">Поділитися проєктом…</string>
+    <string name="menu_export_program">Експортувати програму…</string>
+    <string name="menu_export_c">Експортувати функцію в C…</string>
+    <string name="menu_archive_project">Архівувати поточний проєкт…</string>
+    <string name="menu_restore_project">Відновити проєкт…</string>
+    <string name="menu_close_program">Закрити програму</string>
+    <string name="menu_undo">Скасувати</string>
+    <string name="menu_redo">Повторити</string>
+    <string name="menu_edit_label">Змінити мітку…</string>
+    <string name="menu_set_comment">Коментар…</string>
+    <string name="menu_bookmark">Закладка…</string>
+    <string name="menu_create_function">Створити функцію</string>
+    <string name="menu_edit_signature">Змінити сигнатуру функції…</string>
+    <string name="menu_data_type">Вибрати тип даних…</string>
+    <string name="menu_patch_instruction">Замінити інструкцію…</string>
+    <string name="menu_patch_bytes">Замінити байти…</string>
+    <string name="menu_rename_variable">Перейменувати змінну…</string>
+    <string name="menu_retype_variable">Змінити тип змінної…</string>
+    <string name="menu_local_variables">Локальні змінні…</string>
+    <string name="menu_create_structure">Автоматично створити структуру…</string>
+    <string name="menu_look">Вигляд робочого екрана…</string>
+    <string name="menu_auto_analyze">Автоматичний аналіз</string>
+    <string name="menu_graph_flow">Потік між блоками</string>
+    <string name="menu_graph_calls">Виклики</string>
+    <string name="menu_go_to">Перейти до…</string>
+    <string name="menu_previous_location">Попереднє місце в історії</string>
+    <string name="menu_next_location">Наступне місце в історії</string>
+    <string name="menu_previous_function">До попередньої функції</string>
+    <string name="menu_next_function">До наступної функції</string>
+    <string name="menu_program_start">До точки входу</string>
+    <string name="menu_source_line">Показати рядок вихідного коду</string>
+    <string name="menu_search_text">Шукати в тексті програми…</string>
+    <string name="menu_search_memory">Шукати в пам’яті…</string>
+    <string name="menu_search_strings">Знайти рядки</string>
+    <string name="menu_references">Показати посилання на адресу</string>
+    <string name="menu_version_tracking">Відстеження версій…</string>
+    <string name="menu_script_manager">Скрипти</string>
+    <string name="menu_reset_layout">Відновити розташування вікон</string>
+    <string name="menu_help_window">Про це вікно</string>
+    <string name="menu_help_contents">Зміст</string>
+    <string name="menu_help_ghidra">Перехід із Ghidra</string>
+    <string name="menu_help_shortcuts">Гарячі клавіші</string>
+    <string name="menu_help_support">Підтримка цього файла</string>
+    <string name="keys_select">Пересунути вибір у поточному вікні</string>
+    <string name="keys_follow">Перейти за вибраним</string>
+    <string name="keys_menu">Відкрити меню вибраного місця</string>
+    <string name="keys_window">Перейти до наступної кнопки чи вікна</string>
+    <!-- The names say what is in the window. The help gives the names of Ghidra. -->
+    <string name="window_symbol_tree">Дерево символів</string>
+    <string name="window_program_trees">Дерево програми</string>
+    <string name="window_types">Типи даних</string>
+    <string name="window_listing">Лістинг</string>
+    <string name="window_decompile">Декомпілятор</string>
+    <string name="window_strings">Текстові рядки</string>
+    <string name="window_graph">Граф функції</string>
+    <string name="window_call_trees">Дерево викликів</string>
+    <string name="window_writes">Записи в пам’ять</string>
+    <string name="window_console">Консоль</string>
+    <string name="window_bookmarks">Закладки</string>
+    <string name="window_memory_map">Карта пам’яті</string>
+    <string name="window_ir">Проміжний код (IR)</string>
+    <!-- What is in the windows. -->
+    <string name="window_close">Закрити вікно</string>
+    <string name="window_close_function">Закрити функцію</string>
+    <string name="window_more">Інші дії</string>
+    <string name="window_help">Що це за вікно?</string>
+    <string name="window_bytes">Показувати байти інструкцій</string>
+    <string name="window_whole_program">Уся програма</string>
+    <string name="window_call_graph">Граф викликів програми</string>
+    <string name="window_program">уся програма</string>
+    <string name="window_no_function">За цією адресою немає функції.</string>
+    <string name="window_show_program">Показати всю програму</string>
+    <string name="window_show_calls">Показати граф викликів</string>
+    <string name="state_on">Увімкнено</string>
+    <string name="state_off">Вимкнено</string>
+    <string name="listing_no_memory">За адресою 0x%1$x немає пам’яті</string>
+    <string name="listing_failed">Не вдалося прочитати лістинг: %1$s</string>
+    <string name="tree_filter">Фільтр</string>
+    <string name="tree_omitted">ще %1$,d</string>
+    <string name="tree_imports">Імпорт</string>
+    <string name="tree_exports">Експорт</string>
+    <string name="tree_functions">Функції</string>
+    <string name="tree_labels">Мітки</string>
+    <string name="tree_namespaces">Простори імен</string>
+    <string name="tree_unknown_library">Невідома бібліотека</string>
+    <string name="tree_built_in_types">Вбудовані типи</string>
+    <string name="bookmarks_empty">Закладок ще немає. Щоб додати, довго натисніть рядок лістингу або натисніть Ctrl+D.</string>
+    <string name="strings_empty">Рядків не знайдено.</string>
+    <string name="calls_incoming">Хто викликає</string>
+    <string name="calls_outgoing">Що викликає</string>
+    <string name="calls_no_callers">Прямих викликів цієї функції не знайдено</string>
+    <string name="calls_no_callees">Прямих викликів у цій функції немає</string>
+    <string name="calls_unavailable">Недоступно для цієї програми</string>
+    <!-- The tables. The titles of the columns stand above short values, so they are short too. -->
+    <string name="column_name">Назва</string>
+    <string name="column_start">Початок</string>
+    <string name="column_end">Кінець</string>
+    <string name="column_size">Розмір</string>
+    <string name="column_access">Права</string>
+    <string name="column_in_file">У файлі</string>
+    <string name="column_where">Куди</string>
+    <string name="column_function">Функція</string>
+    <string name="column_bytes">Байтів</string>
+    <string name="column_writes">Записів</string>
+    <string name="memory_in_file">так</string>
+    <string name="memory_partly_in_file">частково</string>
+    <string name="memory_not_in_file">ні</string>
+    <string name="memory_empty">У цієї програми немає карти пам’яті. Для файла DEX це нормально: його виконує сам Android і не дає йому власних адрес.</string>
+    <string name="memory_patched">Ваші патчі змінили службові частини файла: %1$s. Mint їх не перечитує, тому таблиця й далі показує розташування з початкового файла.</string>
+    <string name="writes_pointer">За вказівником %1$s</string>
+    <string name="writes_stack">Стек функції (%1$s)</string>
+    <string name="writes_computed">Обчислена адреса № %1$s</string>
+    <string name="writes_program">Функцій, що пишуть у пам’ять: %1$s</string>
+    <string name="writes_busiest">Показано лише функції, які пишуть найбільше: %1$d</string>
+    <string name="writes_covered">Mint переглянув перші %1$s з %2$s функцій.</string>
+    <string name="writes_failed">Функцій, які Mint не зміг перекласти: %1$s</string>
+    <string name="writes_unplaced">Записів, місце яких залежить від числа, відомого лише під час виконання, наприклад індексу масиву: %1$s</string>
+    <plurals name="calls_unknown">
+        <item quantity="one">%1$d непрямий виклик із невідомою ціллю</item>
+        <item quantity="few">%1$d непрямі виклики з невідомими цілями</item>
+        <item quantity="many">%1$d непрямих викликів із невідомими цілями</item>
+        <item quantity="other">%1$d непрямого виклику з невідомою ціллю</item>
+    </plurals>
+    <string name="decompile_no_mapping">У декомпіляторі немає рядка для цієї адреси.</string>
+    <string name="decompile_line">Декомпілятор, рядок %1$d</string>
+    <string name="decompile_lines">Позначено в декомпіляторі, рядки %1$d–%2$d</string>
+    <string name="decompile_block">Окремого рядка для цієї інструкції немає. Її блок — рядки %1$d–%2$d у декомпіляторі</string>
+    <!-- The menus of a place. -->
+    <string name="code_go_to">Перейти до %1$s</string>
+    <string name="code_rename_function">Перейменувати функцію…</string>
+    <string name="code_copy_line">Копіювати рядок</string>
+    <string name="code_copy_all">Копіювати все</string>
+    <string name="code_select">Виділяти текст</string>
+    <string name="code_copied">Скопійовано</string>
+    <string name="code_copy_failed">Текст задовгий для копіювання. Експортуйте його у файл.</string>
+    <string name="show_in_listing">Показати в лістингу</string>
+    <string name="show_in_decompile">Показати в декомпіляторі</string>
+    <string name="show_in_graph">Показати у графі функції</string>
+    <string name="show_in_ir">Показати у проміжному коді (IR)</string>
+    <!-- Dialogs. -->
+    <string name="address_dialog_title">%1$s, адреса %2$s</string>
+    <string name="address_data_help">Тип, наприклад u32, Packet* або u8[16], чи cstring для тексту</string>
+    <string name="address_prototype_help">Наприклад, uint64_t(int32_t count, void* buffer)</string>
+    <string name="address_patch_help">Шістнадцяткові байти, наприклад 1f 20 03 d5</string>
+    <string name="address_function_remove">Видалити функцію</string>
+    <string name="address_function_created">Ви створили функцію за адресою %1$s. Видалити її?</string>
+    <string name="address_function_exists">Тут уже починається функція.</string>
+    <string name="address_remove">Видалити</string>
+    <string name="variable_rename_title">Перейменувати змінну %1$s</string>
+    <string name="variable_retype_title">Змінити тип змінної %1$s</string>
+    <string name="variable_name_help">Порожнє поле поверне назву, яку дав Mint.</string>
+    <string name="variable_type_help">Наприклад, int32_t, uint64_t або Packet*. Тип має бути того самого розміру, що й змінна (у байтах: %1$s). Порожнє поле поверне тип, який визначив Mint.</string>
+    <string name="variable_pick">Спочатку натисніть змінну в декомпіляторі.</string>
+    <string name="variable_none">%1$s — не змінна цієї функції.</string>
+    <string name="go_to_hint">Адреса, функція або мітка: 0x1000, main</string>
+    <string name="go_to_error">Такої адреси, функції чи мітки немає.</string>
+    <string name="search_text_title">Пошук у тексті програми (до 500 збігів)</string>
+    <string name="search_text_hint">Символ, коментар, закладка або рядок</string>
+    <string name="search_memory_title">Пошук у пам’яті (до 500 збігів)</string>
+    <string name="search_memory_hint">Шістнадцяткові байти: 7f 45 4c 46</string>
+    <!-- In the order of SupportMatrix.OPERATIONS. -->
+    <string name="support_heading">Що Mint уміє з цим файлом (%1$s):</string>
+    <string name="support_yes">так</string>
+    <string name="support_experimental">експериментально</string>
+    <string name="support_no">ні</string>
+    <string name="support_limits">Кожна можливість має свої межі. Натисніть «Підтримка» вгорі, щоб прочитати їх.</string>
+    <string name="support_unlisted">Такого виду файлів немає в переліку Mint, тому за результат він не ручається.</string>
+    <string-array name="support_operations">
+        <item>Відкрити файл</item>
+        <item>Лістинг</item>
+        <item>Граф функції</item>
+        <item>Проміжний код (IR)</item>
+        <item>Декомпілятор</item>
+        <item>Типи параметрів і результату</item>
+        <item>Заміна інструкцій</item>
+        <item>Експорт файла з патчами</item>
+        <item />
+        <item>Налагоджувальна інформація</item>
+        <item>Зовнішній налагоджувач</item>
+    </string-array>
+    <string name="back_again">Натисніть «Назад» ще раз, щоб закрити програму.</string>
+    <!-- The texts of the tabs that name one of their views, with the name of the window. WorkspaceLook pairs them. -->
+    <string name="ghidra_ws_layout_help">Mint побачив ці звернення в коді. Інші поля та повний розмір невідомі. Якщо прийняти, тип додасться, а поля з’являться в декомпіляторі. Це можна скасувати.</string>
+    <string name="ghidra_ws_decompile_action_listing">Перегляньте інструкцію в лістингу та порівняйте з проміжним кодом (IR).</string>
+    <string name="ghidra_ws_decompile_action_cfg">Перегляньте перехід і можливі наступні блоки у графі функції.</string>
+    <string name="ghidra_ws_decompile_action_type">Перегляньте суперечливі дані та застосуйте перевірену структуру у вікні «Типи даних».</string>
+    <string name="ghidra_ws_decompile_action_budget">Продовжте перегляд функції в лістингу або проміжному коді (IR).</string>
+    <string name="ghidra_ws_no_pseudo_report">Немає коду C для експорту</string>
+    <string name="ghidra_ws_pseudo_pick_function">Виберіть функцію, щоб експортувати її код C.</string>
+    <string name="ghidra_ws_pseudo_export_failed">Не вдалося підготувати експорт коду C: %1$s</string>
+    <string name="ghidra_ws_pseudo_export_interrupted">Експорт перервано. Знову виберіть «Експортувати функцію в C».</string>
+    <string name="ghidra_ws_pseudo_exported">Код C експортовано.</string>
+    <string name="ghidra_lesson_workspace_reference">Що показує кожне вікно?</string>
+    <string name="ghidra_learn_show_helper">Відкрити допоміжну функцію в лістингу</string>
+    <!-- The lessons are written for the tabs. Each phrase of the first list becomes the one of the second list in the same place. -->
+    <string-array name="lesson_view_names">
+        <item>На вкладці</item>
+        <item>на вкладці</item>
+        <item>на вкладку</item>
+        <item>вкладку</item>
+        <item>вкладки</item>
+        <item>«Асемблер»</item>
+        <item>«Pseudo-C»</item>
+        <item>У Pseudo-C</item>
+        <item>Відкрийте Pseudo-C</item>
+        <item>«Граф»</item>
+        <item>«Функції»</item>
+        <item>«Рядки»</item>
+        <item>, або CFG</item>
+    </string-array>
+    <string-array name="ghidra_lesson_view_names">
+        <item>У вікні</item>
+        <item>у вікні</item>
+        <item>у вікно</item>
+        <item>вікно</item>
+        <item>вікна</item>
+        <item>«Лістинг»</item>
+        <item>«Декомпілятор»</item>
+        <item>У вікні «Декомпілятор»</item>
+        <item>Відкрийте вікно «Декомпілятор»</item>
+        <item>«Граф функції»</item>
+        <item>«Дерево символів»</item>
+        <item>«Текстові рядки»</item>
+        <item></item>
+    </string-array>
+</resources>

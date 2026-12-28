@@ -5,6 +5,8 @@
     <!-- Static analysis stays local. Network is used only for an explicit
          debugger connection to the numeric address entered by the user. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The project files in Documents/Mint. Since Android 11 an app keeps its own files there without a permission. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application
         android:allowBackup="false"
@@ -12,12 +14,19 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Mint">
         <service android:name=".plugin.SandboxPluginService"
             android:exported="false" android:isolatedProcess="true"
             android:process=":mint_plugin_sandbox" />
+        <!-- Hands a project file to the app that the user chooses for sharing, and nothing else. -->
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.projects"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/project_paths" />
+        </provider>
         <activity android:name=".ui.WorkspaceActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false"
             android:label="@string/settings_title" />

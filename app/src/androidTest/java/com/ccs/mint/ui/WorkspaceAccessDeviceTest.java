@@ -48,6 +48,9 @@ import static org.junit.Assert.*;
 /** Local configuration overrides and generated labels. No device settings or clipboard writes. */
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceAccessDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     private static final String ADDRESS = "0xfedcba9876543210";
     private static final String NAME = "lookup_перевірити_довге_імʼя_функції_"
             + "with_a_long_unbroken_symbol_name_and_an_unambiguous_end_9876543210";

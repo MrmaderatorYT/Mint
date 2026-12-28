@@ -29,6 +29,9 @@ import static org.junit.Assert.assertTrue;
 
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceHelpDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     @Test public void lessonReferenceOpensEveryAnswerAndHidesInactiveGroups() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
@@ -62,7 +65,11 @@ public final class WorkspaceHelpDeviceTest {
                         assertTrue(view.isShown());
                         assertTrue(view.performClick());
                     });
-                    shown(bodies[topic]);
+                    // Each heading and the text up to the next one are views of their own.
+                    for (String part : bodies[topic].split("(?m)^(?=# )|(?<=\\n)(?=# )")) {
+                        String[] lines = part.strip().split("\n", part.startsWith("# ") ? 2 : 1);
+                        for (String line : lines) shown(line.replaceFirst("^# ", "").strip());
+                    }
                     shown(examples[topic]);
                     shown(legends[topic]);
                     onView(withText(res.getString(R.string.help_close))).inRoot(isDialog()).perform(click());

@@ -7,6 +7,10 @@ fallback you should *not* be surprised by.
 Status of this page: `mixed`. The host commands and outputs are `verified here`;
 Android UI steps are `documented, unverified here`.
 
+The steps name the views and actions of **Mint tabs**, the default look of the
+workspace, and in brackets those of the **Ghidra-style windows**.
+[Coming from Ghidra](from-ghidra.md) has a first exercise for that look.
+
 ## Tutorial 1 — read a small function without fooling yourself
 
 Goal: read one function, note what is proven and what is not.
@@ -33,7 +37,7 @@ Checklist:
 3. The branch to `0x48e0` leaves the function; `decompile 0x4760` says
    `partial` for exactly that reason. That is the intended behaviour, not a bug.
 4. In the workspace, the same body appears under Disasm, IR, Pseudo-C and CFG
-   with one shared selection.
+   with one shared selection (Listing, IR, Decompile and Function Graph).
 
 ## Tutorial 2 — make an edit that survives
 
@@ -58,7 +62,9 @@ Two mistakes worth making on purpose:
 - `asm 0x4760 'add mips, x0, x1'` fails: there is no `mips` register on AArch64.
 
 In the workspace the same flow is long-press → rename/comment/define type →
-**Assemble patch** → preview → apply.
+**Assemble patch** → preview → apply (long-press → **Edit Label…**,
+**Set Comment…** or **Choose Data Type…** → **Patch Instruction…** → preview →
+apply). Undo is in **Workspace tools → Edit** (menu **Edit**, or `Ctrl+Z`).
 
 ## Tutorial 3 — back up, export, and tell them apart
 
@@ -73,10 +79,12 @@ $ ls -l t2.mint out.so
   bytes. No names, no types, no patch list.
 - `t2.mint` is the overlay: everything you decided.
 
-In the workspace, **Back up complete project** writes a `.mintproj` containing
-the original input plus `t2.mint`, checksums and optional debug sidecar. Restore
-it and you get a new independent project — never an overwrite of the current
-one.
+On the device Mint keeps both in the project file `Documents/Mint/<name>.mintproj`,
+together with the finished analysis; see [Projects and their files](projects.md).
+**Back up complete project** (**File → Archive Current Project…**) writes a
+`.mintproj` without the analysis to a place that you choose: the original input
+plus `t2.mint`, checksums and optional debug sidecar. Restore it and you get a new
+independent project — never an overwrite of the current one.
 
 Break it on purpose: restore a truncated archive. It is rejected before anything
 is published; the current project is intact.

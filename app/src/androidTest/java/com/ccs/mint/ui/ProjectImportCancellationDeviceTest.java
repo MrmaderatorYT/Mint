@@ -30,6 +30,9 @@ import static org.junit.Assert.*;
  * serial worker has taken the next task, including cleanup of the cancelled copy. */
 @RunWith(AndroidJUnit4.class)
 public final class ProjectImportCancellationDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     @Test public void stalledPipeReturnsWorkspaceToIdle() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File root = Files.createTempDirectory(context.getCacheDir().toPath(), "mint-cancel-").toFile();

@@ -716,6 +716,81 @@ bool staleProofFacts(Arch architecture) {
     return true;
 }
 
+// A project file can come from somebody else, with a saved analysis whose checksum fits whatever is in it. A wrong
+// byte at any place either refuses the snapshot or leaves a Program whose views all work, and the edits stay.
+bool foreignSnapshots(Arch architecture) {
+    TemporaryDirectory temporary;
+    if (!check(temporary.valid(), "create owned temporary directory")) return false;
+    const auto raw = fixture(architecture);
+    const auto source = temporary.file("source.bin"), project = temporary.file("program.mint");
+    const auto cache = project + ".analysis";
+    if (!check(writeBytes(source, raw.bytes), "write test-only raw fixture")) return false;
+    std::string honest;
+    {
+        Session session;
+        if (!open(&session, raw, source, project) ||
+            !success(session.editAnnotation(0x1000, "comment", "edit of the user"), "comment the entry")) return false;
+        snapshot(session); // Builds the reference index, which the saved analysis holds too.
+        honest = analysisSnapshot(session);
+    }
+    const auto valid = contents(cache), edits = contents(project);
+    const auto key = storedDependencyKey(valid);
+    const size_t begin = 32 + 4 + key.size();
+    if (!check(!key.empty() && begin < valid.size(), "the snapshot has a key and a payload")) return false;
+    Session alone;
+    if (!success(alone.openRawPath(source, architecture, 0x1000, 0x1000), "open the image without a project")) return false;
+    // The first two of the three checks that a saved analysis has to pass, without a project that is written each time.
+    const auto plausible = [&] {
+        CachedAnalysis cached;
+        return AnalysisCache::load(cache, key, &cached).ok() && CodeAnalyzer().restore(alone.image(), {}, cached.analysis).ok();
+    };
+    if (!check(plausible(), "the honest snapshot passes them")) return false;
+    size_t used = 0, refused = 0;
+    const auto survives = [&](std::vector<u8> forged, const std::string& where) {
+        repairEnvelope(&forged);
+        if (!check(writeBytes(cache, forged), "write the forged snapshot")) return false;
+        const bool accepted = plausible();
+        // Of those that are refused here every 32nd goes the whole way too.
+        if (!accepted && ++refused % 32) return true;
+        Session reader;
+        if (!open(&reader, raw, source, project)) return check(false, where + " keeps the project from opening");
+        const auto taken = statusField(reader, "mode");
+        if (taken == "restored") {
+            if (!check(accepted, where + " is taken although a check refuses it")) return false;
+            ++used;
+            snapshot(reader); // Every view over whatever was taken.
+        } else if (!check(taken == "full" && analysisSnapshot(reader) == honest, where + " leaves traces after a refusal")) {
+            return false;
+        }
+        return check(reader.annotation(0x1000, "comment") == "edit of the user", where + " changes an edit") &&
+               check(contents(project) == edits, where + " changes the stored Program");
+    };
+    for (size_t offset = begin; offset < valid.size(); ++offset) {
+        auto forged = valid;
+        forged[offset] = static_cast<u8>(forged[offset] ^ (offset % 2 ? 0x80 : 0x01));
+        if (!survives(std::move(forged), "byte " + std::to_string(offset))) return false;
+    }
+    // Several places at once, with values that a single changed bit does not reach.
+    u64 state = 0x9e3779b97f4a7c15ULL;
+    const auto random = [&](size_t bound) {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        return static_cast<size_t>(state % bound);
+    };
+    for (unsigned round = 0; round < 400; ++round) {
+        auto forged = valid;
+        for (size_t left = 1 + random(4); left; --left) {
+            const size_t offset = begin + random(forged.size() - begin);
+            const u8 values[] = {0x00, 0x7f, 0xff, static_cast<u8>(random(256))};
+            for (size_t i = offset, end = std::min(forged.size(), offset + 1 + random(8)); i < end; ++i) forged[i] = values[random(4)];
+        }
+        if (!survives(std::move(forged), "random change " + std::to_string(round))) return false;
+    }
+    if (!check(used && refused >= 32, "both outcomes occur")) return false;
+    std::cout << archName(architecture) << " foreign snapshots: " << valid.size() - begin << " bytes, " << used << " used, "
+              << refused << " refused at once\n";
+    return true;
+}
+
 bool integration(Arch architecture) {
     TemporaryDirectory temporary;
     if (!check(temporary.valid(), "create owned temporary directory")) return false;
@@ -1355,6 +1430,8 @@ int main() {
     ok = cacheRecovery(Arch::kX86_64) && ok;
     ok = staleProofFacts(Arch::kAArch64) && ok;
     ok = staleProofFacts(Arch::kX86_64) && ok;
+    ok = foreignSnapshots(Arch::kAArch64) && ok;
+    ok = foreignSnapshots(Arch::kX86_64) && ok;
     ok = integration(Arch::kAArch64) && ok;
     ok = integration(Arch::kX86_64) && ok;
     ok = neighboringBranchContract() && ok;

@@ -14,7 +14,8 @@ final class ProjectActions {
         R.string.ws_debugger, R.string.ws_plugins, R.string.ws_prototype_constraints,
         R.string.ws_backup, R.string.ws_restore, R.string.ws_edit_locals,
         R.string.ws_abi_storage, R.string.ws_import_debug, R.string.ws_pseudo_export,
-        R.string.ws_discard_cache, R.string.ws_layouts
+        R.string.ws_discard_cache, R.string.ws_layouts, R.string.look_title,
+        R.string.project_share
     };
     static final int[] GROUPS = {
         R.string.ws_group_navigate, R.string.ws_group_edit, R.string.ws_group_analyze,
@@ -22,7 +23,7 @@ final class ProjectActions {
     };
     static final int[][] ITEMS = {
         {0, 1, 3, 12}, {2, 4, 5, 14, 23, 28}, {6, 7, 8, 9, 13, 20, 24, 25},
-        {15, 16, 18, 19}, {10, 11, 17, 21, 22, 26, 27}
+        {15, 16, 18, 19}, {10, 11, 17, 30, 21, 22, 26, 27, 29}
     };
     private ProjectActions() {}
 }

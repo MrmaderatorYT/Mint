@@ -71,20 +71,20 @@ public final class WorkspaceHelpTest {
         for (String locale : LOCALES) {
             Map<String, String[]> help = content(locale);
             Map<String, String> labels = new HashMap<>();
-            for (String file : List.of("workspace_strings", "welcome_strings", "patch_dialog_strings", "strings", "learn_guide_strings")) {
+            for (String file : List.of("workspace_strings", "welcome_strings", "patch_dialog_strings", "strings", "learn_guide_strings", "project_strings")) {
                 NodeList strings = elements(resources(locale).resolve(file + ".xml"), "string");
                 for (int i = 0; i < strings.getLength(); i++) {
                     Element item = (Element) strings.item(i);
                     labels.put(item.getAttribute("name"), item.getTextContent());
                 }
             }
-            routes(help, labels, 0, "welcome_open", "learn_title", "learn_open", "pane_functions", "welcome_import_options");
+            routes(help, labels, 0, "project_new", "project_open_file", "learn_title", "pane_functions");
             routes(help, labels, 14, "ws_discard_cache", "ws_pseudo_export", "ws_export_patched");
             routes(help, labels, 18, "ws_plugin_list_commands", "ws_plugin_run_isolated", "ws_plugin_unload");
-            routes(help, labels, 20, "ws_decompile_why_partial", "ws_decompile_details", "pane_disasm", "pane_ir");
-            routes(help, labels, 21, "ws_provenance", "ws_abi_storage");
-            routes(help, labels, 22, "welcome_saved", "ws_backup", "ws_restore");
-            routes(help, labels, 23, "patch_status_complete", "patch_status_partial", "patch_status_unsupported",
+            routes(help, labels, 21, "ws_decompile_why_partial", "ws_decompile_details", "pane_disasm", "pane_ir");
+            routes(help, labels, 22, "ws_provenance", "ws_abi_storage");
+            routes(help, labels, 23, "ws_backup", "ws_restore");
+            routes(help, labels, 24, "patch_status_complete", "patch_status_partial", "patch_status_unsupported",
                     "patch_status_budget", "patch_status_error", "patch_status_cancelled", "ws_reanalyze");
         }
     }

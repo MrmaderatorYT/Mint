@@ -1,68 +1,125 @@
 package com.ccs.mint.ui;
 
+import android.Manifest;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.format.DateUtils;
-import android.text.format.Formatter;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContract;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.graphics.Insets;
+import androidx.core.os.BundleCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.core.widget.NestedScrollView;
-import androidx.lifecycle.Lifecycle;
 
 import com.ccs.mint.R;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.IOException;
-import java.util.List;
+import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** The start window: the projects of the device, what opens a file, and the examples. */
 public final class WelcomeActivity extends MintActivity {
-    private static final String SHOWING_LEARN = "showingLearn";
+    private static final String SHOWING_LEARN = "showingLearn", PICKED = "pickedFile";
     private static final String EXTRA_LEARN = "com.ccs.mint.extra.LEARN";
+    /** Where the document picker of Android finds the files that other apps put next to the projects. */
+    private static final Uri FOLDER = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/Mint");
 
     static Intent learnCatalogIntent(Context context) {
         return new Intent(context, WelcomeActivity.class).putExtra(EXTRA_LEARN, true);
     }
 
-    // Separate launchers retain the intended action across recreation while the picker is open.
-    private final ActivityResultLauncher<String[]> openPicker =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(),
-                    uri -> openPickedFile(uri, false));
-    private final ActivityResultLauncher<String[]> clonePicker =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(),
-                    uri -> openPickedFile(uri, true));
-    private final ExecutorService projectsReader = Executors.newSingleThreadExecutor();
+    /** The document picker for any file. It starts in the given folder, or where the user was last. */
+    private static final class PickFile extends ActivityResultContract<Uri, Uri> {
+        @NonNull @Override public Intent createIntent(@NonNull Context context, @Nullable Uri folder) {
+            final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            return folder == null ? intent : intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder);
+        }
 
-    private NestedScrollView scroll;
-    private View welcomePage;
-    private View learnPage;
-    private MaterialButton resumeProject;
-    private MaterialButton savedProjects;
-    private OnBackPressedCallback learnBack;
+        @Override public Uri parseResult(int result, @Nullable Intent intent) {
+            return result == Activity.RESULT_OK && intent != null ? intent.getData() : null;
+        }
+    }
+
+    // Separate launchers keep what the file is for while the picker is open, also when Android ends Mint meanwhile.
+    private final ActivityResultLauncher<Uri> openPicker = registerForActivityResult(new PickFile(), this::openFile);
+    private final ActivityResultLauncher<Uri> newPicker = registerForActivityResult(new PickFile(), this::startProject);
+    private final ActivityResultLauncher<String> folderAccess =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), this::folderAnswered);
+
+    private final ExecutorService inspector = Executors.newSingleThreadExecutor();
     private LearnCatalog catalog;
+    private ProjectsPage projects;
+    private View welcomePage, learnPage;
+    private OnBackPressedCallback back;
+    /** The file for a new project while Mint looks at it. */
+    @Nullable private Uri picked;
 
     @Override
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_welcome);
+        showVersion();
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.welcome_root), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        welcomePage = findViewById(R.id.welcome_page);
+        learnPage = findViewById(R.id.learn_page);
+        back = new OnBackPressedCallback(false) {
+            @Override public void handleOnBackPressed() {
+                if (isShowingLearn()) showLearn(false);
+                else projects.showQuery(false);
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, back);
+        projects = new ProjectsPage(this, state);
+        if (state != null) picked = BundleCompat.getParcelable(state, PICKED, Uri.class);
+
+        findViewById(R.id.welcome_new).setOnClickListener(view -> pick(newPicker, null));
+        findViewById(R.id.welcome_open).setOnClickListener(view -> pick(openPicker, null));
+        findViewById(R.id.projects_empty_learn).setOnClickListener(view -> showLearn(true));
+        findViewById(R.id.projects_empty_hint).setOnClickListener(view -> openFromFolder());
+        final View menu = findViewById(R.id.projects_menu);
+        if (menu != null) menu.setOnClickListener(this::openMenu);
+        else bindPanel();
+
+        final WorkspaceLook look = WorkspaceLook.of(this);
+        MaterialButton views = findViewById(R.id.learn_workspace_reference);
+        views.setText(look.text(R.string.lesson_workspace_reference));
+        views.setOnClickListener(view -> WorkspaceHelp.showViews(this));
+        findViewById(R.id.learn_back).setOnClickListener(view -> showLearn(false));
+        catalog = new LearnCatalog(this, state);
+
+        showPage(state != null && state.getBoolean(SHOWING_LEARN));
+        if (state == null) handleIntent(getIntent());
+    }
+
+    private void showVersion() {
         TextView version = findViewById(R.id.welcome_version);
         try {
             String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -73,55 +130,6 @@ public final class WelcomeActivity extends MintActivity {
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
             // Keep the version label hidden if package metadata is unavailable.
         }
-
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.welcome_root), (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return WindowInsetsCompat.CONSUMED;
-        });
-
-        scroll = findViewById(R.id.welcome_scroll);
-        welcomePage = findViewById(R.id.welcome_page);
-        learnPage = findViewById(R.id.learn_page);
-        resumeProject = findViewById(R.id.welcome_resume);
-        savedProjects = findViewById(R.id.welcome_saved_projects);
-
-        findViewById(R.id.welcome_settings).setOnClickListener(view -> openSettings());
-        findViewById(R.id.welcome_open).setOnClickListener(view -> pickFile(openPicker));
-        findViewById(R.id.welcome_clone).setOnClickListener(view -> pickFile(clonePicker));
-        findViewById(R.id.welcome_learn).setOnClickListener(view -> showLearn(true));
-        MaterialButton languageButton = findViewById(R.id.welcome_language);
-        boolean ukrainian = UKRAINIAN.equals(language(this));
-        CharSequence[] languages = {
-                getText(R.string.mint_language_english), getText(R.string.mint_language_ukrainian)
-        };
-        languageButton.setText(getString(R.string.mint_language_current, languages[ukrainian ? 1 : 0]));
-        languageButton.setOnClickListener(view -> new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.mint_language)
-                .setSingleChoiceItems(languages, ukrainian ? 1 : 0, (dialog, selection) -> {
-                    dialog.dismiss();
-                    chooseLanguage(selection == 1 ? UKRAINIAN : ENGLISH);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show());
-        findViewById(R.id.learn_workspace_reference).setOnClickListener(view -> WorkspaceHelp.showViews(this));
-        findViewById(R.id.welcome_import_options).setOnClickListener(view ->
-                startActivity(WorkspaceActivity.importOptionsIntent(this)));
-        findViewById(R.id.learn_back).setOnClickListener(view -> showLearn(false));
-        resumeProject.setOnClickListener(view -> startActivity(WorkspaceActivity.resumeIntent(this)));
-        savedProjects.setOnClickListener(view -> showSavedProjects());
-
-        catalog = new LearnCatalog(this, state);
-
-        learnBack = new OnBackPressedCallback(false) {
-            @Override public void handleOnBackPressed() {
-                showLearn(false);
-            }
-        };
-        getOnBackPressedDispatcher().addCallback(this, learnBack);
-        showPage(state != null && state.getBoolean(SHOWING_LEARN));
-        if (state == null) handleIntent(getIntent());
     }
 
     @Override
@@ -134,157 +142,185 @@ public final class WelcomeActivity extends MintActivity {
     private void handleIntent(@Nullable Intent intent) {
         if (intent == null) return;
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
-            openPickedFile(intent.getData(), false);
+            openFile(intent.getData());
         } else {
             showLearn(intent.getBooleanExtra(EXTRA_LEARN, false));
         }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        refreshContinueProject();
-        if (learnBack.isEnabled()) catalog.refresh();
+    protected void onStart() {
+        super.onStart();
+        projects.read();
+        if (picked != null) inspect(picked);
     }
 
-    private void refreshContinueProject() {
-        String project = WorkspaceViewModel.lastProjectName(this);
-        resumeProject.setVisibility(project == null ? View.GONE : View.VISIBLE);
-        if (project != null)
-            resumeProject.setText(getString(R.string.welcome_resume, project));
+    @Override
+    protected void onResume() {
+        super.onResume();
+        projects.resume();
+        if (isShowingLearn()) catalog.refresh();
     }
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle state) {
         catalog.save(state);
-        state.putBoolean(SHOWING_LEARN, learnBack.isEnabled());
+        state.putBoolean(SHOWING_LEARN, isShowingLearn());
+        state.putParcelable(PICKED, picked);
+        projects.save(state);
         super.onSaveInstanceState(state);
     }
 
     @Override
     protected void onDestroy() {
-        projectsReader.shutdownNow();
+        projects.close();
+        inspector.shutdownNow();
         super.onDestroy();
     }
+
+    ProjectsPage projects() { return projects; }
+
+    // ------------------------------------------------------------------- pages
+
+    private boolean isShowingLearn() { return learnPage.getVisibility() == View.VISIBLE; }
 
     private void showLearn(boolean showing) {
         showPage(showing);
         if (showing) catalog.refresh();
-        scroll.scrollTo(0, 0);
+        learnPage.scrollTo(0, 0);
     }
 
     private void showPage(boolean showingLearn) {
         welcomePage.setVisibility(showingLearn ? View.GONE : View.VISIBLE);
         learnPage.setVisibility(showingLearn ? View.VISIBLE : View.GONE);
-        learnBack.setEnabled(showingLearn);
+        searchChanged();
         ViewCompat.setAccessibilityPaneTitle(showingLearn ? learnPage : welcomePage,
-                getString(showingLearn ? R.string.learn_title : R.string.app_name));
+                getString(showingLearn ? R.string.learn_title : R.string.projects_title));
     }
 
-    private void pickFile(ActivityResultLauncher<String[]> picker) {
-        try {
-            picker.launch(new String[]{"*/*"});
-        } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, R.string.welcome_no_picker, Toast.LENGTH_LONG).show();
-        }
+    /** Going back leaves the examples or ends the search before it leaves the window. */
+    void searchChanged() { back.setEnabled(isShowingLearn() || projects.isSearching()); }
+
+    // ---------------------------------------------------- the side panel, the menu
+
+    private void bindPanel() {
+        findViewById(R.id.welcome_learn).setOnClickListener(view -> showLearn(true));
+        MaterialButton look = findViewById(R.id.welcome_look), language = findViewById(R.id.welcome_language);
+        look.setText(lookLabel());
+        look.setOnClickListener(view -> chooseLook());
+        language.setText(languageLabel());
+        language.setOnClickListener(view -> chooseLanguage());
+        findViewById(R.id.welcome_settings).setOnClickListener(view -> openSettings());
+        findViewById(R.id.welcome_help).setOnClickListener(view -> WorkspaceHelp.show(this));
     }
 
-    private void openPickedFile(@Nullable Uri uri, boolean clone) {
-        if (uri == null) return;
-        String scheme = uri.getScheme();
-        if (!ContentResolver.SCHEME_CONTENT.equals(scheme)
-                && !ContentResolver.SCHEME_FILE.equals(scheme)) return;
-        Intent intent = clone ? WorkspaceActivity.cloneFileIntent(this, uri)
-                : WorkspaceActivity.openFileIntent(this, uri);
-        startActivity(intent);
+    /** What stands beside the projects on a large screen. */
+    private void openMenu(View button) {
+        PopupMenu menu = new PopupMenu(this, button, Gravity.END);
+        addLine(menu, getString(R.string.learn_title), () -> showLearn(true));
+        addLine(menu, lookLabel(), this::chooseLook);
+        addLine(menu, languageLabel(), this::chooseLanguage);
+        addLine(menu, getString(R.string.settings_title), this::openSettings);
+        addLine(menu, getString(R.string.projects_help), () -> WorkspaceHelp.show(this));
+        menu.show();
     }
 
-    private void showSavedProjects() {
-        savedProjects.setEnabled(false);
-        projectsReader.execute(() -> {
-            List<ProjectStore.SavedProject> projects = ProjectStore.savedProjects(this);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                savedProjects.setEnabled(true);
-                if (welcomePage.getVisibility() != View.VISIBLE
-                        || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
-                MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.welcome_saved)
-                        .setNegativeButton(android.R.string.cancel, null);
-                if (projects.isEmpty()) {
-                    dialog.setMessage(R.string.welcome_saved_empty);
-                } else {
-                    CharSequence[] labels = new CharSequence[projects.size()];
-                    for (int i = 0; i < projects.size(); i++) {
-                        ProjectStore.SavedProject project = projects.get(i);
-                        labels[i] = getString(R.string.welcome_saved_entry, projectName(project), projectDetails(project));
-                    }
-                    dialog.setItems(labels, (ignored, selected) -> showProjectActions(projects.get(selected)));
-                }
-                dialog.show();
-            });
+    private static void addLine(PopupMenu menu, String label, Runnable run) {
+        menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
+            run.run();
+            return true;
         });
     }
 
-    private String projectName(ProjectStore.SavedProject project) {
-        if (project.name != null && !project.name.trim().isEmpty()) return project.name;
-        return getString(R.string.welcome_saved_unnamed,
-                project.id.substring(0, Math.min(project.id.length(), 12)));
+    private String lookLabel() { return getString(R.string.look_current, getString(WorkspaceLook.of(this).label)); }
+
+    /** The lessons and the help follow the look, so the page is made anew. */
+    private void chooseLook() { WorkspaceLook.choose(this, this::recreate); }
+
+    private CharSequence[] languages() {
+        return new CharSequence[]{getText(R.string.mint_language_english), getText(R.string.mint_language_ukrainian)};
     }
 
-    private String projectDetails(ProjectStore.SavedProject project) {
-        String size = Formatter.formatShortFileSize(this, project.details.bytes);
-        String saved = project.details.savedAt <= 0 ? getString(R.string.welcome_saved_no_date)
-                : getString(R.string.welcome_saved_date, DateUtils.formatDateTime(this, project.details.savedAt,
-                        DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME));
-        int state = !project.canOpen ? R.string.welcome_saved_unavailable
-                : project.open ? R.string.welcome_saved_active
-                : project.details.savedAt > 0 ? R.string.welcome_saved_ready : R.string.welcome_saved_input_only;
-        return getString(R.string.welcome_saved_details, getString(state), size, saved);
-    }
+    private int languageIndex() { return UKRAINIAN.equals(language(this)) ? 1 : 0; }
 
-    private void showProjectActions(ProjectStore.SavedProject project) {
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(projectName(project))
-                .setMessage(projectDetails(project))
-                .setNegativeButton(android.R.string.cancel, null);
-        if (project.canOpen) dialog.setPositiveButton(R.string.welcome_project_open, (ignored, button) ->
-                startActivity(WorkspaceActivity.openProjectIntent(this, project.id)));
-        if (!project.open) dialog.setNeutralButton(R.string.welcome_project_delete,
-                (ignored, button) -> confirmProjectDeletion(project));
-        dialog.show();
-    }
+    private String languageLabel() { return getString(R.string.mint_language_current, languages()[languageIndex()]); }
 
-    private void confirmProjectDeletion(ProjectStore.SavedProject project) {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.welcome_project_delete)
-                .setMessage(getString(R.string.welcome_project_delete_confirmation, projectName(project)))
-                .setPositiveButton(R.string.welcome_project_delete, (ignored, button) -> deleteProject(project))
+    private void chooseLanguage() {
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.mint_language)
+                .setSingleChoiceItems(languages(), languageIndex(), (dialog, selection) -> {
+                    dialog.dismiss();
+                    chooseLanguage(selection == 1 ? UKRAINIAN : ENGLISH);
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private void deleteProject(ProjectStore.SavedProject project) {
-        savedProjects.setEnabled(false);
-        projectsReader.execute(() -> {
-            String message;
-            try {
-                message = getString(ProjectStore.deleteProject(this, project.id)
-                        ? R.string.welcome_project_deleted : R.string.welcome_project_delete_cleanup);
-            } catch (IOException failure) {
-                message = getString(R.string.welcome_project_delete_failed, failure.getLocalizedMessage());
-            }
-            String result = message;
+    // ------------------------------------------------------------------- files
+
+    void openFromFolder() { pick(openPicker, FOLDER); }
+
+    private void pick(ActivityResultLauncher<Uri> picker, @Nullable Uri folder) {
+        try {
+            picker.launch(folder);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, R.string.projects_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static boolean isFile(@Nullable Uri uri) {
+        return uri != null && (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || ContentResolver.SCHEME_FILE.equals(uri.getScheme()));
+    }
+
+    private void openFile(@Nullable Uri uri) {
+        if (isFile(uri)) startActivity(WorkspaceActivity.openFileIntent(this, uri));
+    }
+
+    private void startProject(@Nullable Uri uri) {
+        if (!isFile(uri)) return;
+        picked = uri;
+        inspect(uri);
+    }
+
+    private record Picked(String name, long size, boolean project) {}
+
+    /** Looks at the file for a new project behind the screen, because it can be in a cloud. */
+    private void inspect(Uri uri) {
+        inspector.execute(() -> {
+            final Picked file = look(uri);
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                savedProjects.setEnabled(true);
-                refreshContinueProject();
-                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
-                if (welcomePage.getVisibility() == View.VISIBLE
-                        && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
-                    showSavedProjects();
-                }
+                // When the window went to the back meanwhile, it asks again as soon as it returns.
+                if (isDestroyed() || !uri.equals(picked) || getSupportFragmentManager().isStateSaved()) return;
+                picked = null;
+                if (file.project) openFile(uri);
+                else NewProjectDialog.of(uri, file.name, file.size).show(getSupportFragmentManager(), "new-project");
             });
         });
+    }
+
+    private Picked look(Uri uri) {
+        long size = -1;
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) size = cursor.getLong(0);
+        } catch (RuntimeException unknown) {
+            // The size is only shown.
+        }
+        boolean project;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            project = input != null && ProjectArchive.peek(input) != null;
+        } catch (ProjectArchive.UnsupportedVersion newer) {
+            project = true;
+        } catch (IOException | RuntimeException unreadable) {
+            project = false;
+        }
+        return new Picked(WorkspaceViewModel.displayName(this, uri), size, project);
+    }
+
+    // ----------------------------------------------------- the folder before Android 11
+
+    void askForFolder() { folderAccess.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); }
+
+    private void folderAnswered(boolean allowed) {
+        if (!allowed) Toast.makeText(this, R.string.project_folder_denied, Toast.LENGTH_LONG).show();
+        projects.read();
     }
 }

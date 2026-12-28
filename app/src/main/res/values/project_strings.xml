@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The projects: the start window, the dialogs about a project and what the workspace says about its file. -->
+<resources>
+    <string name="projects_title">Projects</string>
+    <string name="projects_place">Documents/Mint · %1$d</string>
+    <string name="projects_place_private">Only inside Mint · %1$d</string>
+    <string name="projects_search">Search projects</string>
+    <string name="projects_search_close">Close the search</string>
+    <string name="projects_sort">Sort projects</string>
+    <string name="projects_sort_recent">Last opened first</string>
+    <string name="projects_sort_name">By name</string>
+    <string name="projects_sort_size">Largest first</string>
+    <string name="projects_menu">Learn, look, language, settings and help</string>
+    <string name="projects_help">Help</string>
+    <string name="projects_no_picker">This device has no app for choosing a file.</string>
+    <string name="projects_empty_title">No projects yet</string>
+    <string name="projects_empty">Choose a program, for example a .so, .exe or .dex file. Mint analyses it once and keeps the result with your names and comments in one project file in Documents/Mint.</string>
+    <string name="projects_empty_learn">Try an example first</string>
+    <string name="projects_none_found">No project fits “%1$s”.</string>
+    <string name="projects_hint">Is a file missing that you put into Documents/Mint yourself, or that was there before Mint was installed again? Android shows Mint only the files that Mint wrote. Tap here to choose the file.</string>
+    <string name="projects_permission">The projects are kept only inside Mint now. When you allow access to files, each of them also gets a file in Documents/Mint that you can copy and pass on.</string>
+    <string name="projects_allow">Allow</string>
+
+    <!-- One project in the list. -->
+    <string name="project_analyzed">analysis saved</string>
+    <string name="project_not_opened">not opened yet</string>
+    <string name="project_in_use">open now</string>
+    <string name="project_saving">saving…</string>
+    <string name="project_replaced">new version of the file</string>
+    <string name="project_unreadable">cannot be read</string>
+    <string name="project_no_file">no file yet</string>
+    <string name="project_raw">Raw code</string>
+    <string name="project_today">today, %1$s</string>
+    <string name="project_yesterday">yesterday, %1$s</string>
+    <string name="project_share_named">Share %1$s</string>
+    <string name="project_actions_named">Actions for %1$s</string>
+
+    <!-- What can be done with a project. -->
+    <string name="project_new">New project</string>
+    <string name="project_open_file">Open file</string>
+    <string name="project_open">Open</string>
+    <string name="project_share">Share project</string>
+    <string name="project_rename">Rename…</string>
+    <string name="project_rename_title">Rename project</string>
+    <string name="project_rename_button">Rename</string>
+    <string name="project_copy">Make a copy</string>
+    <string name="project_copied">Copy made: %1$s</string>
+    <string name="project_delete">Delete…</string>
+    <string name="project_delete_title">Delete “%1$s”?</string>
+    <string name="project_delete_file">This removes the file %1$s with the analysis and all your names, comments and changes. It cannot be undone. The program from which you made the project stays where it is.</string>
+    <string name="project_delete_private">This removes the analysis and all your names, comments and changes. It cannot be undone. The program from which you made the project stays where it is.</string>
+    <string name="project_delete_button">Delete</string>
+    <string name="project_deleted">Project deleted.</string>
+    <string name="project_deleted_partly">Project deleted. Mint will remove some leftover files later.</string>
+    <string name="project_failed">That did not work: %1$s</string>
+    <string name="project_open_elsewhere">This project is open in a workspace. Close it there first.</string>
+    <string name="project_unreadable_details">Mint cannot read this project. It is damaged, or a newer version of Mint made it.</string>
+
+    <!-- The dialog for a new project. -->
+    <string name="project_name">Name</string>
+    <string name="project_name_empty">Give the project a name</string>
+    <string name="project_name_taken">There is a project with this name</string>
+    <string name="project_type">File type</string>
+    <string name="project_type_auto">Find out automatically</string>
+    <string name="project_type_raw">Raw code without a format</string>
+    <string name="project_type_macho">One part of a Mach-O file</string>
+    <string name="project_type_raw_details">For firmware and memory dumps. Mint cannot find out these values itself.</string>
+    <string name="project_processor">Processor</string>
+    <string name="project_base">Address of the first byte</string>
+    <string name="project_entry">Address where the code starts</string>
+    <string name="project_big_endian">Data in big-endian order</string>
+    <string name="project_not_hex">A hexadecimal number is needed, for example 0x1000</string>
+    <string name="project_below_base">The code cannot start before the first byte</string>
+    <string name="project_not_aligned">For this processor the address must be divisible by %1$d</string>
+    <string name="project_too_large">This processor has only 32-bit addresses</string>
+    <string name="project_place">Project file: Documents/Mint/%1$s.mintproj</string>
+    <string name="project_place_private">The project stays inside Mint</string>
+    <string name="project_exists">This file already has the project “%1$s”. A new one starts without its names, comments and changes.</string>
+    <string name="project_exists_open">Open that one</string>
+    <string name="project_create">Create</string>
+
+    <!-- What the workspace says about the project file. -->
+    <string name="project_saved">Project saved: %1$s</string>
+    <string name="project_save_failed">The project file could not be written: %1$s</string>
+    <string name="project_no_space">Not enough free space. %1$s are needed and %2$s are free.</string>
+    <string name="project_folder_denied">Android did not let Mint write into Documents/Mint. The project is still kept inside Mint.</string>
+    <string name="project_lesson">An example from Learn has no project file. Open a program of your own to make a project.</string>
+    <string name="project_newer">This project was made by a newer version of Mint. Update Mint to open it.</string>
+    <string name="project_open_failed">The file did not open</string>
+    <string name="project_unknown_format">Mint does not know the format of this file. It opens ELF, PE, Mach-O, DEX and Java class files.\n\nIf this is plain machine code, for example a firmware image, make a new project and choose “Raw code without a format” as its type.</string>
+    <string name="project_back_to_list">To the projects</string>
+    <string name="project_stay">Stay here</string>
+
+    <!-- The topic of the help about projects. Both looks have it: help.xml and ghidra_help.xml. -->
+    <string name="help_projects">What is a project, and where is it?</string>
+    <string name="help_projects_body"># What it is\nA project is a program that you study together with everything that is known about it. Each project has one file, Documents/Mint/name.mintproj. You can have as many projects as you like, also several for the same program.\n\n# What is in the file\n• the program itself, so you no longer need the original file;\n• the saved analysis, so that Mint does not repeat it the next time;\n• your names, comments, bookmarks, types and patches;\n• the place where you stopped.\n\n# When Mint writes it\nAfter the analysis, when you leave the program, and when you choose to save the project. Apart from that Mint stores every change inside the app at once, so nothing is lost if the app closes.\n\n# How to give it to somebody\nTouch Share next to the project, or copy the file from Documents/Mint. On the other device it opens with Open file. The analysis is used there if that device has the same version of Mint. Another version analyses the program again and keeps your changes.\n\n# When a project is not in the list\nAndroid shows an app only the files that the app wrote itself. Use Open file for a file that you copied there yourself, or that was there before Mint was installed again.</string>
+    <string name="help_projects_example">"Documents/Mint\n  libnative.so.mintproj\n  notepad.exe.mintproj\n  notepad.exe (2).mintproj"</string>
+    <string name="help_projects_explanation">A project file contains the program itself and your notes. Give it only to people who may see them.</string>
+</resources>

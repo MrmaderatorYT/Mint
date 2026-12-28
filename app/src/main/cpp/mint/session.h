@@ -224,6 +224,15 @@ public:
     struct ListingRow { Address address = 0; u32 size = 1; FlowKind flow = FlowKind::kNormal; Address target = kNoAddress; std::string text, comment; };
     /// Up to 4096 rows from `start` on. A row of a DEX method is one instruction, and the rows end with the method.
     std::vector<ListingRow> programListing(Address start, size_t limit);
+    /// Where a listing has to start to show up to `rows` rows before the one at `address`.
+    Address listingStartBefore(Address address, size_t rows) const;
+    /// Sections, imports, exports, labels, user names, bookmarks and types: one tab-separated row each,
+    /// with the kind of the row in the first field. `piece` rows have the entry of a function whose code does
+    /// not run on from there, with the start and the end of each part. `omitted` rows count what did not fit.
+    std::string outlineText() const;
+    /// For each function entry that something refers to: the entry, the number of references and the
+    /// first of them as `from kind [caller]`, where the kind is c, j or * for a pointer in the data.
+    std::string entryReferencesText() const;
     std::string searchText(const std::string& query, size_t limit = 500, const cancellation::Probe& stop = {});
     std::string referencesText(Address address);
     std::string debugInfoText() const { return dwarfReportText(debugInfo_); }

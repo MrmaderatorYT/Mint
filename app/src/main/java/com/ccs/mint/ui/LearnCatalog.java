@@ -50,7 +50,7 @@ final class LearnCatalog {
     void refresh() {
         if (content.isEmpty()) {
             for (LearnLesson lesson : lessons) {
-                LearnLesson.Text text = lesson.text(activity);
+                LearnLesson.Text text = lesson.text(activity, WorkspaceLook.of(activity));
                 content.put(lesson, text);
                 String fields = activity.getString(lesson.chapter.title) + " " + lesson.function + " " +
                         text.title + " " + text.summary + " " + String.join(" ", text.explanations);

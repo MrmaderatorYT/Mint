@@ -26,6 +26,9 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceOpenCancellationTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     @Test public void cancelledReplacementKeepsActiveWorkspaceAndCannotPublishAfterNextOpen() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         Context target = instrumentation.getTargetContext();
@@ -90,7 +93,9 @@ public final class WorkspaceOpenCancellationTest {
             });
             assertCompletion(completions, WorkspaceViewModel.Phase.CANCELED, original);
             assertEquals(original, model.openedProjectId());
-            assertEquals(original, WorkspaceViewModel.lastProjectId(fixture));
+            // Only a project that was opened moves to the top of the list.
+            assertTrue(target.getSharedPreferences(prefix + "project-" + original, Context.MODE_PRIVATE).contains("last_opened"));
+            assertFalse(target.getSharedPreferences(prefix + "project-" + abandoned, Context.MODE_PRIVATE).contains("last_opened"));
             assertSame(previous, model.session());
             assertEquals(0x1000, model.selectedAddress());
             assertEquals(0x1004, model.listingAddress());

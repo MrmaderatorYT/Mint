@@ -1,6 +1,6 @@
 # Mint security model for 1.0 qualification
 
-Mint protects the user's original input, confirmed Program edits, app-private files, and the integrity of analysis and exports. Untrusted input can include a hostile binary, corrupt debug information, a project archive, or a malicious debugger response. An explicit grant to import a file authorizes reading that file. It does not authorize loading executable extensions, following paths from the file, or contacting a server.
+Mint protects the user's original input, confirmed Program edits, app-private files, and the integrity of analysis and exports. Untrusted input can include a hostile binary, corrupt debug information, a project file or archive, or a malicious debugger response. An explicit grant to import a file authorizes reading that file. It does not authorize loading executable extensions, following paths from the file, or contacting a server.
 
 | Surface | Trust boundary and required behavior | Qualification evidence |
 | --- | --- | --- |
@@ -69,6 +69,39 @@ built from bytes in the test, so it needs no compiler and no corpus. It pairs ea
 negative case: a valid, readable, existing sibling that must stay unread until it is explicitly
 imported, an unreadable sibling that must not fail the open, a `../../` name, an absolute name, `//`
 and `./` noise, an over-long name and an empty one.
+
+## Project files in Documents/Mint
+
+A project file (`Documents/Mint/<name>.mintproj`) leaves app-private storage on purpose. Two things
+follow from that.
+
+**What is in it is readable outside of Mint.** It holds the original binary, the edits and the derived
+analysis in the clear. Every app with access to files, a computer on the USB port and everybody who
+gets the file can read them. Mint does not encrypt or sign it, and the user guide says so. A project
+file reaches another app only when the user shares it: `FileProvider` serves `Documents/Mint/` and
+`cache/shared-projects/`, is not exported, and grants one URI at a time for reading.
+
+**What is read from it is untrusted.** A file of the folder is no more trusted than one from the
+document picker, because other apps and a computer can replace it. Both take the path of an archive:
+exact member names, bounds before and during inflation, hashes, end records, native validation, and
+publication as a new private project. The hashes find accidents, not a forgery, since whoever writes
+the file writes the manifest too.
+
+The new member is `analysis.mint`. Until 0.9 a saved analysis came only from Mint itself; now it can
+come from anybody, with a checksum and a dependency identity that fit. It stays a proposal:
+
+- `AnalysisCache::load` bounds every count by the bytes that are left and refuses unknown values;
+- `CodeAnalyzer::restore` decodes every instruction again from the bytes of the opened binary and
+  compares it, computes the function boundaries itself, and checks modes, ranges and decided branches;
+- `Session::restoreAnalysisCache` requires mapped sources and dependencies of references;
+- everything else is discarded, and the program is analysed again.
+
+A forged analysis that passes can still say something wrong: an invented callee, a wrong name for a
+function without a symbol or a made-up warning. It cannot change the binary or the edits, and it runs
+nothing. **Discard analysis cache** and **Reanalyze** replace it. `program_cache` changes every byte
+of a small saved analysis, and several bytes at random, with a repaired checksum. Under ASan/UBSan it
+opens the project with each one that passes the checks, and with a sample of the refused ones, reads
+all views and compares the edits.
 
 Published builds must follow the [release provenance procedure](../../README.md#release-signing). The [roadmap](../../now-to-production-roadmap.md#10-security--недовірені-файли-та-extensions) defines the minimum campaign length, separate stateful run, and review of findings. Short smoke runs exercise target wiring and seed handling.
 

@@ -15,7 +15,7 @@ the ones in the [README](../../README.md).
 | Item | Requirement | Why |
 | --- | --- | --- |
 | Device or emulator | Android 8.0 / API 26 or newer | Declared minimum. Target API is 36. |
-| Storage | Room for the input copy plus the project overlay | Every import is copied into app-private storage. |
+| Storage | Room for two copies of the input, the edits and the analysis | Every import is copied into app-private storage, and the project file in `Documents/Mint` holds it too. |
 | Host, only to build | JDK 17, Android SDK 36, Android NDK `28.2.13676358`, CMake `3.22.1` | Declared by the Gradle build; Gradle 8.13 and AGP 8.11.1 are used through the wrapper. |
 
 Native code is built for the Android host ABIs `arm64-v8a` and `x86_64`. That is
@@ -59,13 +59,16 @@ variables rather than trusting the file.
 
 | Path | Content |
 | --- | --- |
+| `Documents/Mint/<name>.mintproj` | The file of a project, for you to copy and share: the binary, your edits and the analysis. See [Projects and their files](projects.md). |
 | `files/projects/<sha256>/input.bin` | The imported copy of your binary. The source file is never modified. |
 | `files/projects/<sha256>/program.mint` | Your versioned overlay: names, comments, bookmarks, code/data decisions, types, patches, prototypes, local bindings. |
 | `files/projects/<sha256>/program.mint.analysis` | Derived, checksummed analysis snapshot. Safe to lose; it is rebuilt. |
 
-These live in app-private storage. Uninstalling the application removes them,
-so export a [project backup](backup-and-recovery.md) before uninstalling or
-changing the signing identity.
+The paths that start with `files/` are app-private storage. Uninstalling the
+application removes them. The files in `Documents/Mint` stay, but Android does not
+show them to a newly installed Mint by itself: open them with **Open file**. Look
+at the list before you uninstall Mint or change the signing identity. A project
+marked **no file yet** is only in the private storage.
 
 ## Upgrading
 
@@ -93,9 +96,10 @@ suite on macOS. Later pages assume `build/hosttest/mint_headless`.
 
 ## Verify the install
 
-On the device, open Mint, choose **Open from device**, pick the bundled
+On the device, open Mint, choose **New project**, pick the bundled
 `libmintdemo.so` (`app/src/main/assets/libmintdemo.so`) and confirm that the
-Functions, Disasm and Pseudo-C panes show content. On the host:
+Functions, Disasm and Pseudo-C panes show content (Symbol Tree, Listing and
+Decompile in the [Ghidra-style windows](from-ghidra.md)). On the host:
 
 ```bash
 ./build/hosttest/mint_headless app/src/main/assets/libmintdemo.so summary

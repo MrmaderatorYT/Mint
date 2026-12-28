@@ -11,6 +11,7 @@ import com.ccs.mint.provider.FaultDocuments;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -31,6 +32,8 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public final class ProjectArchiveProviderFaultTest {
     private static final long QUARTER = 64 * 1024;
+    /** The names in the folder of the user decide which name is free. */
+    @Rule public final ProjectFolderRule folder = new ProjectFolderRule();
     private ArchiveFaultFixture fixture;
     private Context localized;
     private Map<String, String> committed;
@@ -93,7 +96,7 @@ public final class ProjectArchiveProviderFaultTest {
         Uri copy = document(archive);
         WorkspaceViewModel.State state = restore(copy);
         assertEquals(state.message, WorkspaceViewModel.Phase.READY, state.phase);
-        assertEquals(ArchiveFaultFixture.NAME, state.name);
+        assertEquals("the project is called like its file", "fault", state.name);
         String[] storage = fixture.storage();
         assertEquals(Arrays.toString(storage), 1, storage.length);
         assertTrue(storage[0].contains("-restored-") && storage[0].endsWith(ArchiveFaultFixture.RAW.projectSuffix()));

@@ -1,6 +1,6 @@
-Mint 0.6 Preview
+Mint 0.11 Preview
 
-• Recover more x86-64 switch cases in optimized ELF64 binaries.
-• See when decompilation is partial and why.
-• Tap a mapped Pseudo-C line to open its instructions. Back restores your scroll position.
-• Get clearer project save errors, with added checks for interrupted saves and damaged analysis caches.
+• Learn: 25 offline lessons in five chapters, with search and your progress.
+• Settings: light, dark and OLED themes, accent colors, fonts and power profiles.
+• Stop also ends searches, scripts and long edits.
+• Pseudo-C goes on after breakpoints and explains more calls on 32-bit ARM and Windows.

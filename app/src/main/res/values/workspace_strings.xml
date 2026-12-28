@@ -67,7 +67,6 @@
     <string name="ws_open_cancelled">Opening cancelled</string>
     <string name="ws_phase_waiting">Waiting for the workspace…</string>
     <string name="ws_phase_importing">Copying the selected binary…</string>
-    <string name="ws_phase_cloning">Cloning the selected binary…</string>
     <string name="ws_phase_opening_lesson">Opening the lesson example…</string>
     <string name="ws_phase_reading_project">Reading saved project details…</string>
     <string name="ws_phase_restoring_archive">Restoring the project archive…</string>

@@ -91,7 +91,8 @@ abstract class MintActivity extends AppCompatActivity {
 
     @Override protected void onPostResume() {
         super.onPostResume();
-        retryVisualRefresh();
+        // When the settings close before this window has stopped behind them, onStart does not run again.
+        refreshSettings();
     }
 
     protected boolean allowVisualRefresh() { return true; }

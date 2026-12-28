@@ -193,6 +193,15 @@ final class ProjectTransfer {
                 : R.string.ws_backup_incomplete_left, reason);
     }
 
+    /** Why the file of a project could not be written. What it held before is still there. */
+    static String saveMessage(Context context, Throwable error) {
+        ProjectArchive.InsufficientSpace space = find(error, ProjectArchive.InsufficientSpace.class);
+        if (space == null) return classify(error) == Failure.DENIED ? context.getString(R.string.project_folder_denied) : reason(context, error);
+        return context.getString(R.string.project_no_space,
+                Formatter.formatShortFileSize(context, space.required),
+                Formatter.formatShortFileSize(context, space.available));
+    }
+
     /** The whole message for a failed export: why, then what the selected file
      * now holds. {@code failed} takes the reason and that outcome. */
     static String exportMessage(Context context, int failed, Throwable error) {

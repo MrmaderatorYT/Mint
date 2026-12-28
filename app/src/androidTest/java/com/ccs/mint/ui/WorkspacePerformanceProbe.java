@@ -40,6 +40,9 @@ import static org.junit.Assume.assumeTrue;
 /** Opt-in measurement of the production ViewModel and Program path on Android. */
 @RunWith(AndroidJUnit4.class)
 public final class WorkspacePerformanceProbe {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     private static final int TIMEOUT_SECONDS = 180;
     private static final int PSS_INTERVAL_MS = 25;
 

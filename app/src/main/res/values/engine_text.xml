@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Labels and sentences of the engine for EngineText, which tells what %s, %t and %x stand for. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- As the engine writes them. -->
+    <string-array name="engine_text_source" translatable="false" tools:ignore="TypographyDashes">
+        <item>/* lifter coverage */</item>
+        <item>machine instructions</item>
+        <item>lifted to intrinsics</item>
+        <item>of machine instructions</item>
+        <item>fully modelled functions</item>
+        <item>/* analysis */</item>
+        <item>functions</item>
+        <item>basic blocks</item>
+        <item>CFG edges</item>
+        <item>indirect jumps</item>
+        <item>undecodable sites</item>
+        <item>incomplete functions</item>
+        <item>found by sweep</item>
+        <item>proved entries</item>
+        <item>candidate roots</item>
+        <item>shared entry code</item>
+        <item>tail-exit entries</item>
+        <item>reads like data</item>
+        <item>/* what is left, by payoff */</item>
+        <item>(%s distinct opcodes)</item>
+        <item>Every instruction in this program was modelled.</item>
+        <item>/* covers the first %s of %s functions */</item>
+        <item>/* %s function(s) failed to lift */</item>
+        <item>No functions were lifted.</item>
+        <item>Lifter coverage is not available for DEX input yet.</item>
+        <item>This function writes no memory.</item>
+        <item>No function in this program writes memory.</item>
+        <item>Write maps are not available for DEX input yet.</item>
+        <item>Write summaries are not available for DEX input yet.</item>
+        <item>no lifter for %s</item>
+        <item>lifting failed: %s</item>
+        <item>analysis failed: %s</item>
+        <item>Prototypes are not available for DEX input yet.</item>
+        <item>String listing is not available for DEX input yet.</item>
+        <item>No functions were decompiled.</item>
+        <item>/* %s — %s functions */</item>
+        <item>/* open a function for its body */</item>
+        <item>/* first %s of %s functions; open one for its body */</item>
+        <item>No function could be decompiled far enough to give a signature.</item>
+        <item>%s  (%s machine insns -&gt; %s ir ops)</item>
+        <item>/* Mint pseudo-C; irreducible edges remain explicit labels. */</item>
+        <item>/* This function can have more parameters than are shown. */</item>
+        <item>/* %s saved local edits do not match the current analysis; retained in project, not applied. */</item>
+        <item>/* Authoritative ABI: %s; stack extent %s; hidden return pieces %s. Composite/FP storage conversions remain explicit op_abi helpers. */</item>
+        <item>/* Authoritative ABI cannot be mapped: %s. Storage kept explicit, no positional register guess. */</item>
+        <item>/* General memory: %s exact store/load dependencies; %s alias barriers; %s unresolved accesses; %s read-only calls; %s selective write calls; %s calls that write only what they can reach. %s dependencies and %s calls assume the calling convention. */</item>
+        <item>/* General memory: %s exact store/load dependencies; %s alias barriers; %s unresolved accesses; %s proven read-only calls; %s selective write calls. */</item>
+        <item>/* General memory evidence unavailable; explicit loads/stores retained. */</item>
+        <item>/* Library memory contracts: %s */</item>
+        <item>/* Inferred call signatures: %s from the code of the callee, %s from library contracts, %s from the bytes that the callee takes off the stack, %s from what is written for the call. Types are only the storage%t. */</item>
+        <item>/* Inferred call signatures: %s from the code of the callee, %s from library contracts, %s from what is written for the call. Types are only the storage%t. */</item>
+        <item>"; the order of integer and floating-point arguments is not known"</item>
+        <item>/* Interprocedural type evidence: %s bound argument observations, %s returned objects, %s arguments at call sites of this function; %s conflicting layouts suppressed%t. Layouts are hypotheses. */</item>
+        <item>"; bounded analysis incomplete"</item>
+        <item>/* loops: %s, switch-like blocks: %s */</item>
+        <item>/* Stack analysis unavailable: %s; raw addresses retained. */</item>
+        <item>/* stack slots: %s; exact store/load dependencies: %s; alias/call barriers: %s; unresolved stack accesses: %s */</item>
+        <item>/* Exception flow: %s landing-pad edge(s) from validated LSDA call sites. Entry points are marked; the target is reached by the unwinder, not by a branch, and no try/catch nesting is claimed. */</item>
+        <item>/* Exception support boundary: %t. The protected calls stay visible, their dispatch is unproven. */</item>
+        <item>code that no branch leads to, such as an exception handler, is not shown</item>
+        <item>/* No LSDA for this body: no exception edge claimed; that does not prove it cannot throw. */</item>
+        <item>/* Imports the loader binds: %s. It decides what these calls reach. */</item>
+        <item>/* The loader binds this stub to %s. Another library can replace that function. */</item>
+        <item>/* Jumps whose condition never changes: %s. The code right before them decides that, and their other way is not followed. */</item>
+        <item>/* User comment: %s</item>
+        <item>/* DWARF source: %s */</item>
+        <item>/* PE: authoritative prototypes use explicit target ABI storage; undeclared signatures remain uncertain. Unmodeled instructions and exception semantics require listing/IR verification. */</item>
+        <item>/* EXPERIMENTAL Mach-O: dyld fixups and platform exception/ABI metadata are incomplete. */</item>
+        <item>/* C type export unavailable; consult the Data Type Manager. */</item>
+        <item>/* Control flow: %t */</item>
+        <item>nearly every way leads back to the choice at %s, as in an interpreter, a state machine or flattened code</item>
+        <item>the condition at %s never changes</item>
+        <item>the loop at %s has no end</item>
+        <item>/* %t: %t (%s) [analysis=%s] */</item>
+        <item>/* %t: %t [analysis=%s] */</item>
+        <item>partial</item>
+        <item>unsupported</item>
+        <item>budget-exhausted</item>
+        <item>error</item>
+        <item>cancelled</item>
+        <item>Call signature is inferred from the code of the callee</item>
+        <item>Call signature comes from a library contract, which has no types</item>
+        <item>Call signature is unverified</item>
+        <item>Indirect call signature is unknown</item>
+        <item>Indirect call target unproven: %t</item>
+        <item>Indirect branch target unproven: %t</item>
+        <item>unknown path, mutable memory, unsupported operation or invalid target</item>
+        <item>the function has no valid IR</item>
+        <item>the function has too many values or computed transfers for a proof over all its paths</item>
+        <item>the function has no valid SSA form</item>
+        <item>the program has more code with computed transfers than one pass proves over all paths</item>
+        <item>nothing limits the index of the table; its %s labels in this function are possible targets, not a proven list</item>
+        <item>target conflicts with authoritative data, instruction ownership or decode mode</item>
+        <item>the table proof does not hold once its case bodies are in the CFG</item>
+        <item>the targets did not settle within the bounds of the analysis</item>
+        <item>finite-set work limit reached</item>
+        <item>unmodeled side effects may invalidate reaching SSA registers</item>
+        <item>unresolved control flow may introduce unknown reaching predecessors</item>
+        <item>Unresolved indirect transfer</item>
+        <item>Discovery could not follow every control-flow path</item>
+        <item>Discovery encountered undecodable bytes</item>
+        <item>Missing continuation after recovered block</item>
+        <item>Exception unwind control flow is kept as a low-level landing-pad edge; try/catch is not reconstructed</item>
+        <item>Instruction could not be lifted</item>
+        <item>Instruction semantics are unmodeled: %s</item>
+        <item>Machine value is undefined or unmodeled</item>
+        <item>A call can have more arguments than are shown</item>
+        <item>Call argument %s could not be bound to a value at its ABI storage</item>
+        <item>Nothing shows how many bytes this callee takes off the stack, so what is read from the stack behind the call can be wrong</item>
+        <item>Function is incomplete and discovery reached its instruction limit</item>
+        <item>Stopped: callee memory and type evidence was not collected</item>
+        <item>The function sets another rounding of the x87 here, and calculations are shown with the usual one</item>
+        <item>Conflicting inferred type layouts were suppressed</item>
+        <item>Interprocedural type evidence did not finish within its bounds</item>
+        <item>Some values have no statement that computes them</item>
+        <item>Return value could not be proven for the ABI</item>
+        <item>Tail transfer ABI or argument values could not be proven</item>
+        <item>A register the call may overwrite is read afterwards</item>
+        <item>Declared calling convention could not be mapped</item>
+        <item>Control-flow structuring reached a depth or size limit</item>
+        <item>Dalvik lifting models only selected instructions</item>
+        <item>Exception handlers are not shown</item>
+        <item>A text is longer than what is shown</item>
+        <item>%s boundary: %s; %s remains available</item>
+        <item>%s boundary: %s</item>
+        <item>format=%s</item>
+        <item>arch=%s</item>
+        <item>soname=%t</item>
+        <item>entry=%x</item>
+        <item>pie=%t</item>
+        <item>stripped=%t</item>
+        <item>size=%s</item>
+        <item>sections=%s</item>
+        <item>symbols=%s</item>
+        <item>relocations=%s</item>
+        <item>needed=%s</item>
+        <item>forwarded=%s</item>
+        <item>classes=%s</item>
+        <item>methods=%s</item>
+        <item>yes</item>
+        <item>no</item>
+        <item>-</item>
+        <item>program: %t</item>
+        <item>loader: %t</item>
+        <item>analysis: %t</item>
+        <item>DWARF: %t</item>
+        <item>mode=%t functions=%s reason=%t</item>
+        <item>full</item>
+        <item>restored</item>
+        <item>incremental</item>
+        <item>metadata</item>
+        <item>unavailable</item>
+        <item>full native discovery</item>
+        <item>validated source/model/version snapshot</item>
+        <item>Derived references: %t; groups updated=%s</item>
+        <item>ready</item>
+        <item>lazy / not built</item>
+        <item>cache not used: %t</item>
+        <item>not-found: analysis cache not found</item>
+        <item>derived cache discarded; the next analysis is a full one</item>
+        <item>derived cache not written: switch case discovery remained incomplete</item>
+        <item>not-found: DWARF .debug_info is absent</item>
+        <item>PE analysis uses preferred VAs with validated imports/delay imports, base-fixup inventory and exception ranges; PDB7 is supported through explicit RSDS GUID/age-bound import, not automatic path following; execution of SEH unwind programs is not implied</item>
+        <item>linear-sweep fallback is AArch64-only; unreached code in this %s image was left undecoded rather than guessed at</item>
+        <item>recovery: %t; undo/redo history is session-only and is not restored (at most %s steps are kept)</item>
+        <item>no project bound</item>
+        <item>no unfinished save or cache write</item>
+    </string-array>
+    <!-- The same ones, in the same order, as the user reads them. -->
+    <string-array name="engine_text">
+        <item>/* translation into intermediate code */</item>
+        <item>machine instructions</item>
+        <item>kept whole (intrinsic)</item>
+        <item>their share</item>
+        <item>completely translated functions</item>
+        <item>/* analysis */</item>
+        <item>functions</item>
+        <item>basic blocks</item>
+        <item>ways between blocks</item>
+        <item>jumps to a computed address</item>
+        <item>places without a known instruction</item>
+        <item>incomplete functions</item>
+        <item>functions found by a search through the code</item>
+        <item>proven starts of functions</item>
+        <item>probable starts of functions</item>
+        <item>starts inside of another function</item>
+        <item>starts that only a neighbour runs into</item>
+        <item>functions that look like data</item>
+        <item>/* instructions that were kept whole, the most frequent first */</item>
+        <item>(different instructions: %s)</item>
+        <item>Mint has translated every instruction of this program.</item>
+        <item>/* Mint has looked at the first %s of %s functions */</item>
+        <item>/* functions that Mint could not translate: %s */</item>
+        <item>Mint has not translated any function.</item>
+        <item>These numbers are not available for DEX files yet.</item>
+        <item>This function writes nothing to memory.</item>
+        <item>No function of this program writes to memory.</item>
+        <item>Memory writes are not available for DEX files yet.</item>
+        <item>Memory writes are not available for DEX files yet.</item>
+        <item>Mint has no intermediate code for the processor %s.</item>
+        <item>Mint could not translate this function: %s</item>
+        <item>Mint could not analyze this function: %s</item>
+        <item>Prototypes are not available for DEX files yet.</item>
+        <item>Strings are not available for DEX files yet.</item>
+        <item>Mint has not decompiled any function.</item>
+        <item>/* functions of the program: %2$s */</item>
+        <item>/* open a function to see its code */</item>
+        <item>/* the first %s of %s functions; open one to see its code */</item>
+        <item>No function could be decompiled far enough to give a signature.</item>
+        <item>%s  (machine instructions: %s, steps of intermediate code: %s)</item>
+        <item>/* Pseudo-C by Mint. Labels and goto remain where the structure is not proven. */</item>
+        <item>/* This function can have more parameters than are shown. */</item>
+        <item>/* Your changes of variables that no longer fit the analysis: %s. They stay in the project but are not used. */</item>
+        <item>/* Your signature is used. Calling convention: %s; bytes on the stack: %s; hidden parts of the result: %s. */</item>
+        <item>/* Your signature cannot be used: %s. */</item>
+        <item>/* Memory: reads with a known write %s; places after which the contents are unknown %s; accesses without an exact address %s; calls that only read %s, that write to known places %s, that write only where they can reach %s. By the calling convention: reads %s, calls %s. */</item>
+        <item>/* Memory: reads with a known write %s; places after which the contents are unknown %s; accesses without an exact address %s; calls that only read %s, that write to known places %s. */</item>
+        <item>/* Memory was not analyzed, so every read and write is shown. */</item>
+        <item>/* Library functions that Mint knows: %s */</item>
+        <item>/* Signatures of the calls come from: the code of the called function %s, the description of the library %s, the bytes taken off the stack %s, the preparation of the call %s. The types tell only the size%s. */</item>
+        <item>/* Signatures of the calls come from: the code of the called function %s, the description of the library %s, the preparation of the call %s. The types tell only the size%s. */</item>
+        <item>"; the order of whole and decimal arguments is not known"</item>
+        <item>/* Types from other functions: arguments %s, results %s, arguments where this function is called %s; contradicting structures left out %s%s. The structures are assumptions. */</item>
+        <item>"; not everything was looked at"</item>
+        <item>/* loops: %s, choices like switch: %s */</item>
+        <item>/* The stack was not analyzed: %s. The addresses stay as they are. */</item>
+        <item>/* Stack: places for variables %s; reads with a known write %s; places after which the contents are unknown %s; accesses without an exact address %s. */</item>
+        <item>/* Exceptions: ways to a handler %s. Their starts are marked. No jump leads there but the mechanism of the exceptions, so there is no try/catch here. */</item>
+        <item>/* Exceptions were not analyzed: %s. */</item>
+        <item>the code that no jump leads to, such as a handler of an exception, is not shown</item>
+        <item>/* This function has no table of exceptions. That does not prove that it throws none. */</item>
+        <item>/* The system fills in the addresses of these functions when it loads the program: %s. */</item>
+        <item>/* This short code only calls %s. The system fills in the address when it loads the program, so another library can replace that function. */</item>
+        <item>/* Jumps whose condition never changes: %s. The code right before them decides that, so the other way is not shown. */</item>
+        <item>/* Your comment: %s</item>
+        <item>/* Source code: %s */</item>
+        <item>/* Windows file (PE): signatures that you have not set are assumptions. Check exceptions and unknown instructions in the listing. */</item>
+        <item>/* Mach-O support is experimental: the data about loading and exceptions are not read completely. */</item>
+        <item>/* The types cannot be written in C. The window with the data types shows them. */</item>
+        <item>/* The way through the code: %s */</item>
+        <item>nearly every way leads back to the choice at %s, as in an interpreter or in code that was mixed up on purpose</item>
+        <item>the condition at %s never changes</item>
+        <item>the loop at %s has no end</item>
+        <item>/* %s: %s (%s) */</item>
+        <item>/* %s: %s */</item>
+        <item>partial</item>
+        <item>not supported</item>
+        <item>stopped at a limit</item>
+        <item>error</item>
+        <item>cancelled</item>
+        <item>the signature of the call comes from the code of the called function</item>
+        <item>the signature of the call comes from the description of the library, which has no types</item>
+        <item>the signature of the call is not verified</item>
+        <item>the signature of a call to a computed address is not known</item>
+        <item>it is not proven which function is called: %s</item>
+        <item>it is not proven where the jump leads: %s</item>
+        <item>the address depends on data that only a running program has</item>
+        <item>the code of the function could not be translated for the check</item>
+        <item>the function is too large, or has too many jumps to computed addresses, to check all its paths</item>
+        <item>the code of the function could not be translated for the check</item>
+        <item>the program has too much code with jumps to computed addresses to check all paths</item>
+        <item>nothing limits the index of the table, so its places in this function (%s) are possible targets, not a proven list</item>
+        <item>the target lies in data, inside another instruction or in code of another mode</item>
+        <item>the code of the cases contradicts what was proven about the table</item>
+        <item>the targets kept changing until the analysis reached its limit</item>
+        <item>there are too many possibilities</item>
+        <item>Mint does not know all effects of the code before it</item>
+        <item>not all ways to this place are known</item>
+        <item>it is not known where a jump to a computed address leads</item>
+        <item>not every way through the function could be followed</item>
+        <item>there are bytes that are no known instruction</item>
+        <item>there is no continuation after a block</item>
+        <item>the handling of exceptions is shown as a jump, without try/catch</item>
+        <item>an instruction could not be translated into intermediate code</item>
+        <item>Mint does not know what this instruction does: %s</item>
+        <item>the value is undefined, or Mint does not know it</item>
+        <item>a call can have more arguments than are shown</item>
+        <item>argument %s of a call is not known, because no value was found in its place</item>
+        <item>it is not known how many bytes the called function takes off the stack, so what is read from the stack after the call can be wrong</item>
+        <item>the function was not read to its end, because the limit of instructions was reached</item>
+        <item>stopped: the called functions were not examined</item>
+        <item>the function changes how the x87 rounds numbers here, but the code shows the usual rounding</item>
+        <item>contradicting assumptions about structures were left out</item>
+        <item>the types of other functions were not looked at completely</item>
+        <item>some values have no line that computes them</item>
+        <item>the result of the function is not proven</item>
+        <item>the arguments of the last call are not proven</item>
+        <item>a register is read that the call before may have changed</item>
+        <item>the calling convention that was set cannot be used</item>
+        <item>the function is too large or too nested to show its structure</item>
+        <item>Mint knows only a part of the instructions of Dalvik</item>
+        <item>the handlers of exceptions are not shown</item>
+        <item>a text is longer than what is shown</item>
+        <item>there is no code like C for this function (%1$s: %2$s). The other windows still show it</item>
+        <item>there is no code like C for this function (%s: %s)</item>
+        <item>File format: %s</item>
+        <item>Processor: %s</item>
+        <item>Name inside of the file: %s</item>
+        <item>Entry point: %s</item>
+        <item>Can be loaded at any address: %s</item>
+        <item>The names of the functions were removed: %s</item>
+        <item>Size in bytes: %s</item>
+        <item>Sections: %s</item>
+        <item>Symbols: %s</item>
+        <item>Addresses that the system corrects when loading: %s</item>
+        <item>Needs the libraries: %s</item>
+        <item>Exports that lead to other libraries: %s</item>
+        <item>Classes: %s</item>
+        <item>Methods: %s</item>
+        <item>yes</item>
+        <item>no</item>
+        <item>none</item>
+        <item>%s</item>
+        <item>File: %s</item>
+        <item>Analysis: %s</item>
+        <item>Debug information: %s</item>
+        <item>Analysis: %s, functions looked at: %s, %s</item>
+        <item>full</item>
+        <item>taken from the project</item>
+        <item>only the changed part</item>
+        <item>not needed</item>
+        <item>not available</item>
+        <item>everything was read anew</item>
+        <item>the saved result fits the file</item>
+        <item>References between addresses: %s; updated groups: %s</item>
+        <item>ready</item>
+        <item>are collected when they are needed</item>
+        <item>Saved analysis: not used, %s</item>
+        <item>there is none yet</item>
+        <item>The saved analysis was removed. The next one starts from the beginning.</item>
+        <item>The analysis was not saved, because some choices like switch are not known completely.</item>
+        <item>the file has none</item>
+        <item>the addresses are those that the file asks for. A PDB file with names has to be added by hand.</item>
+        <item>code that no known way leads to stays undecoded (%s).</item>
+        <item>Project: %s. Undo works for the last %s changes until the program is closed.</item>
+        <item>this file is not saved as a project</item>
+        <item>everything is saved</item>
+    </string-array>
+</resources>

@@ -26,7 +26,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 NDK_SYSROOT="$HOME/Library/Android/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/sysroot"
-DEFAULT_LIB="$NDK_SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so"
+# The runner names its own NDK: this path exists on macOS only.
+DEFAULT_LIB="${MINT_QUALITY_NDK_LIB:-$NDK_SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so}"
 
 if [[ -z "${JAVA_HOME:-}" && -x /usr/libexec/java_home ]]; then
     export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
@@ -103,6 +104,7 @@ run_archive() {
         app/src/main/java/com/ccs/mint/core/*.java \
         app/src/main/java/com/ccs/mint/ui/RawImportConfig.java \
         app/src/main/java/com/ccs/mint/ui/ProjectArchive.java \
+        app/src/main/java/com/ccs/mint/ui/ProjectFiles.java \
         app/hosttest/jni/ArchiveJniProbe.java
     "${JAVA_HOME:+$JAVA_HOME/bin/}java" -Djava.library.path="$archive_build" -cp "$archive_classes" \
         ArchiveJniProbe "$archive_fixtures/stripped.so" "$archive_fixtures/external.debug" \

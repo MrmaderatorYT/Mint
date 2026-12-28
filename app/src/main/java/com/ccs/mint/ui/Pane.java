@@ -21,6 +21,11 @@ final class Pane {
     static final int XREFS = 6;
     static final int STRINGS = 7;
     static final int LOG = 8;
+    // Windows of the Ghidra look, which have no tab.
+    static final int SECTIONS = 9;
+    static final int TYPES = 10;
+    static final int BOOKMARKS = 11;
+    static final int MEMORY = 12;
 
     /** Tab labels, indexed by pane. */
     static final int[] TITLES = {

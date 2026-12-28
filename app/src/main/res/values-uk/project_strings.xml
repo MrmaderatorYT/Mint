@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The projects: the start window, the dialogs about a project and what the workspace says about its file. -->
+<resources>
+    <string name="projects_title">Проєкти</string>
+    <string name="projects_place">Documents/Mint · %1$d</string>
+    <string name="projects_place_private">Лише всередині Mint · %1$d</string>
+    <string name="projects_search">Шукати проєкт</string>
+    <string name="projects_search_close">Закрити пошук</string>
+    <string name="projects_sort">Упорядкувати проєкти</string>
+    <string name="projects_sort_recent">Спершу нещодавні</string>
+    <string name="projects_sort_name">За назвою</string>
+    <string name="projects_sort_size">Спершу найбільші</string>
+    <string name="projects_menu">Навчання, вигляд, мова, налаштування й довідка</string>
+    <string name="projects_help">Довідка</string>
+    <string name="projects_no_picker">На цьому пристрої немає застосунку, щоб вибрати файл.</string>
+    <string name="projects_empty_title">Проєктів ще немає</string>
+    <string name="projects_empty">Виберіть програму, наприклад файл .so, .exe або .dex. Mint проаналізує її один раз і збереже результат разом із вашими назвами й коментарями в одному файлі проєкту в Documents/Mint.</string>
+    <string name="projects_empty_learn">Спершу спробувати приклад</string>
+    <string name="projects_none_found">Жоден проєкт не відповідає запиту «%1$s».</string>
+    <string name="projects_hint">Немає файла, який ви самі поклали в Documents/Mint або який був там до перевстановлення Mint? Android показує Mint лише ті файли, які він записав сам. Торкніться тут, щоб вибрати файл.</string>
+    <string name="projects_permission">Зараз проєкти зберігаються лише всередині Mint. Дозвольте доступ до файлів, і кожен проєкт матиме ще й файл у Documents/Mint, який можна копіювати й передавати.</string>
+    <string name="projects_allow">Дозволити</string>
+
+    <!-- One project in the list. -->
+    <string name="project_analyzed">аналіз збережено</string>
+    <string name="project_not_opened">ще не відкривали</string>
+    <string name="project_in_use">зараз відкрито</string>
+    <string name="project_saving">зберігається…</string>
+    <string name="project_replaced">нова версія файла</string>
+    <string name="project_unreadable">не читається</string>
+    <string name="project_no_file">ще без файла</string>
+    <string name="project_raw">Сирий код</string>
+    <string name="project_today">сьогодні, %1$s</string>
+    <string name="project_yesterday">учора, %1$s</string>
+    <string name="project_share_named">Поділитися: %1$s</string>
+    <string name="project_actions_named">Дії з проєктом %1$s</string>
+
+    <!-- What can be done with a project. -->
+    <string name="project_new">Новий проєкт</string>
+    <string name="project_open_file">Відкрити файл</string>
+    <string name="project_open">Відкрити</string>
+    <string name="project_share">Поділитися проєктом</string>
+    <string name="project_rename">Перейменувати…</string>
+    <string name="project_rename_title">Перейменувати проєкт</string>
+    <string name="project_rename_button">Перейменувати</string>
+    <string name="project_copy">Створити копію</string>
+    <string name="project_copied">Копію створено: %1$s</string>
+    <string name="project_delete">Видалити…</string>
+    <string name="project_delete_title">Видалити «%1$s»?</string>
+    <string name="project_delete_file">Буде видалено файл %1$s з аналізом і всіма вашими назвами, коментарями та змінами. Повернути їх не можна. Програма, з якої ви зробили проєкт, лишиться на місці.</string>
+    <string name="project_delete_private">Буде видалено аналіз і всі ваші назви, коментарі та зміни. Повернути їх не можна. Програма, з якої ви зробили проєкт, лишиться на місці.</string>
+    <string name="project_delete_button">Видалити</string>
+    <string name="project_deleted">Проєкт видалено.</string>
+    <string name="project_deleted_partly">Проєкт видалено. Залишки деяких файлів Mint прибере пізніше.</string>
+    <string name="project_failed">Не вдалося: %1$s</string>
+    <string name="project_open_elsewhere">Цей проєкт зараз відкрито в робочій області. Спершу закрийте його там.</string>
+    <string name="project_unreadable_details">Mint не може прочитати цей проєкт. Він пошкоджений, або його записала новіша версія Mint.</string>
+
+    <!-- The dialog for a new project. -->
+    <string name="project_name">Назва</string>
+    <string name="project_name_empty">Дайте проєкту назву</string>
+    <string name="project_name_taken">Проєкт із такою назвою вже є</string>
+    <string name="project_type">Тип файла</string>
+    <string name="project_type_auto">Визначити автоматично</string>
+    <string name="project_type_raw">Сирий код без формату</string>
+    <string name="project_type_macho">Одна частина файла Mach-O</string>
+    <string name="project_type_raw_details">Для прошивок і знімків пам’яті. Ці значення Mint сам не визначить.</string>
+    <string name="project_processor">Процесор</string>
+    <string name="project_base">Адреса першого байта</string>
+    <string name="project_entry">Адреса, з якої починається код</string>
+    <string name="project_big_endian">Дані в порядку big-endian</string>
+    <string name="project_not_hex">Потрібне шістнадцяткове число, наприклад 0x1000</string>
+    <string name="project_below_base">Код не може починатися раніше за перший байт</string>
+    <string name="project_not_aligned">Для цього процесора адреса має ділитися на %1$d</string>
+    <string name="project_too_large">Цей процесор має лише 32-бітні адреси</string>
+    <string name="project_place">Файл проєкту: Documents/Mint/%1$s.mintproj</string>
+    <string name="project_place_private">Проєкт лишиться всередині Mint</string>
+    <string name="project_exists">Для цього файла вже є проєкт «%1$s». Новий почнеться без його назв, коментарів і змін.</string>
+    <string name="project_exists_open">Відкрити наявний</string>
+    <string name="project_create">Створити</string>
+
+    <!-- What the workspace says about the project file. -->
+    <string name="project_saved">Проєкт збережено: %1$s</string>
+    <string name="project_save_failed">Не вдалося записати файл проєкту: %1$s</string>
+    <string name="project_no_space">Бракує вільного місця. Потрібно %1$s, а вільно %2$s.</string>
+    <string name="project_folder_denied">Android не дозволив Mint писати в Documents/Mint. Проєкт і далі зберігається всередині Mint.</string>
+    <string name="project_lesson">Приклад із навчання не має файла проєкту. Відкрийте власну програму, щоб створити проєкт.</string>
+    <string name="project_newer">Цей проєкт записала новіша версія Mint. Оновіть Mint, щоб відкрити його.</string>
+    <string name="project_open_failed">Файл не відкрився</string>
+    <string name="project_unknown_format">Mint не знає формату цього файла. Він відкриває файли ELF, PE, Mach-O, DEX і Java class.\n\nЯкщо це просто машинний код, наприклад прошивка, створіть новий проєкт і виберіть тип «Сирий код без формату».</string>
+    <string name="project_back_to_list">До проєктів</string>
+    <string name="project_stay">Лишитися тут</string>
+
+    <!-- The topic of the help about projects. Both looks have it: help.xml and ghidra_help.xml. -->
+    <string name="help_projects">Що таке проєкт і де він лежить?</string>
+    <string name="help_projects_body"># Що це\nПроєкт — це програма, яку ви розбираєте, разом з усім, що про неї відомо. Кожен проєкт має один файл: Documents/Mint/назва.mintproj. Проєктів може бути скільки завгодно, навіть кілька для однієї програми.\n\n# Що є у файлі\n• сама програма, тому початковий файл більше не потрібен;\n• збережений аналіз, щоб наступного разу Mint його не повторював;\n• ваші назви, коментарі, закладки, типи й патчі;\n• місце, на якому ви зупинилися.\n\n# Коли Mint його записує\nПісля аналізу, коли ви виходите з програми і коли ви самі зберігаєте проєкт. Крім того, кожну зміну Mint одразу зберігає всередині застосунку, тож нічого не пропаде, якщо він закриється.\n\n# Як передати проєкт іншій людині\nНатисніть «Поділитися» біля проєкту або скопіюйте файл із Documents/Mint. На іншому пристрої його відкриває кнопка «Відкрити файл». Аналіз там не повторюватиметься, якщо версія Mint така сама. Інша версія проаналізує програму ще раз, а ваші зміни залишаться.\n\n# Якщо проєкту немає у списку\nAndroid показує застосунку лише ті файли, які він записав сам. Файл, який ви скопіювали туди самі або який лишився там після перевстановлення Mint, відкрийте кнопкою «Відкрити файл».</string>
+    <string name="help_projects_example">"Documents/Mint\n  libnative.so.mintproj\n  notepad.exe.mintproj\n  notepad.exe (2).mintproj"</string>
+    <string name="help_projects_explanation">Файл проєкту містить саму програму й ваші нотатки. Передавайте його лише тим, кому їх можна бачити.</string>
+</resources>

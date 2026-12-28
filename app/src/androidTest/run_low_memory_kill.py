@@ -8,9 +8,9 @@ ANDROID_SERIAL; nothing runs without it.
 Journey, all through the installed debug build:
 
 1. Seed a raw AArch64 saved project in Mint's private storage (run-as).
-2. Launch Mint from the launcher intent, tap "Continue", confirm a comment in
-   the address dialog and wait for the listing and Pseudo-C to show it. The
-   project file must contain it before anything is killed.
+2. Launch Mint from the launcher intent, tap the project in the list, confirm a
+   comment in the address dialog and wait for the listing and Pseudo-C to show
+   it. The saved Program must contain it before anything is killed.
 3. Open the same Comment dialog again, replace the text and leave it
    unconfirmed. Press Home, open Settings, press Home: Mint becomes a
    background process (previous or cached; the summary records its adj).
@@ -29,7 +29,8 @@ Journey, all through the installed debug build:
    processes, and equivalence with a clean full analysis.
 
 Evidence goes to --evidence (repository-relative paths are fine). Every
-change to Mint's storage is undone at the end.
+change to Mint's storage is undone at the end, and the file of the project in
+Documents/Mint is removed.
 """
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ VERIFY_TEST = "com.ccs.mint.ui.LowMemoryKillDeviceTest#verifyAfterLowMemoryKill"
 HELPER_REMOTE = "/data/local/tmp/mint_memory_pressure"
 UI_DUMP = "/data/local/tmp/mint-low-memory-ui.xml"
 SOURCE = bytes([0xE0, 0x00, 0x80, 0xD2, 0xC0, 0x03, 0x5F, 0xD6])  # mov x0, #7; ret
-PROJECT_NAME = "Low-memory fixture"
+PROJECT_FOLDER = "/sdcard/Documents/Mint"
 SUFFIX = "-raw-aarch64-1000-1000"
 PANE_DISASM = 1
 HERE = Path(__file__).resolve().parent
@@ -324,11 +325,12 @@ def main() -> int:
     work = Path(tempfile.mkdtemp(prefix="mint-low-memory-"))
     token = uuid.uuid4().hex
     project = f"lmk{token[:12]}{SUFFIX}"
+    project_name = f"Low-memory fixture {token[:8]}"
     confirmed = f"lmk_saved_{token[:8]}"
     unconfirmed = f"lmk_unsaved_{token[:8]}"
     project_dir = f"files/projects/{project}"
-    prefs = {"projects": "shared_prefs/projects.xml", "mint": "shared_prefs/mint.xml"}
-    originals: dict[str, bytes | None] = {}
+    notice_prefs = "shared_prefs/mint.xml"
+    original_notice: bytes | None = None
     seeded = False
     had_projects = True
     hog = None
@@ -376,21 +378,17 @@ def main() -> int:
         device.shell(f"am force-stop {PACKAGE}")
         if device.run_as(f"test -e {project_dir} && echo exists || echo free").strip() != "free":
             raise JourneyFailure(f"{project_dir} already exists")
-        for key, path in prefs.items():
-            originals[key] = device.run_as_read(path)
+        original_notice = device.run_as_read(notice_prefs)
         had_projects = device.run_as("test -d files/projects && echo yes || echo no").strip() == "yes"
         seeded = True
         device.run_as(f"mkdir -p {project_dir}")
         device.run_as_write(f"{project_dir}/input.bin", SOURCE)
         device.run_as_write(f"shared_prefs/project-{project}.xml", preference_xml([
-            ("string", "name", PROJECT_NAME), ("string", "raw_arch", "aarch64"),
+            ("string", "name", project_name), ("string", "raw_arch", "aarch64"),
             ("long", "raw_base", 0x1000), ("long", "raw_entry", 0x1000),
             ("long", "selected", 0x1000), ("long", "listing", 0x1000), ("int", "pane", PANE_DISASM)]))
-        data_dir = device.run_as("pwd").strip()
-        device.run_as_write(prefs["projects"], with_string(originals["projects"], "last",
-                                                           f"{data_dir}/{project_dir}/input.bin"))
         # The one-time beta notice would cover the workspace this journey operates.
-        device.run_as_write(prefs["mint"], with_string(originals["mint"], "beta_notice_seen", version_name))
+        device.run_as_write(notice_prefs, with_string(original_notice, "beta_notice_seen", version_name))
 
         device.shell("logcat -b all -c", check=False)
         logcat = subprocess.Popen(["adb", "-s", serial, "logcat", "-b", "main,system,events",
@@ -399,11 +397,11 @@ def main() -> int:
 
         # Open the project through the launcher and confirm a comment.
         device.shell(f"am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {WELCOME}")
-        nodes = ui.wait("Continue on Welcome", lambda n: Ui.find(
-            n, rid=f"{PACKAGE}:id/welcome_resume", text=f"Continue {PROJECT_NAME}") is not None)
-        ui.tap(Ui.find(nodes, rid=f"{PACKAGE}:id/welcome_resume"))
+        nodes = ui.wait("the project in the list", lambda n: Ui.find(
+            n, rid=f"{PACKAGE}:id/project_title", text=project_name) is not None)
+        ui.tap(Ui.find(nodes, rid=f"{PACKAGE}:id/project_title", text=project_name))
         nodes = ui.wait("the workspace listing", lambda n: Ui.find(
-            n, rid=f"{PACKAGE}:id/title", text=PROJECT_NAME) is not None and listing_row(n) is not None)
+            n, rid=f"{PACKAGE}:id/title", text=project_name) is not None and listing_row(n) is not None)
         pids = device.pids()
         if len(pids) != 1:
             raise JourneyFailure(f"expected one Mint process, found {pids}")
@@ -500,7 +498,7 @@ def main() -> int:
         log("cold start: " + "; ".join(line.strip() for line in launch.splitlines()
                                         if line.startswith(("Warning", "LaunchState", "Activity"))))
         nodes = ui.wait("the restored workspace", lambda n: Ui.find(
-            n, rid=f"{PACKAGE}:id/title", text=PROJECT_NAME) is not None and pseudo_c(n) is not None
+            n, rid=f"{PACKAGE}:id/title", text=project_name) is not None and pseudo_c(n) is not None
             and f"User comment: {confirmed}" in pseudo_c(n).text, timeout=60)
         restored = device.pids()
         if len(restored) != 1 or restored[0] == killed_pid:
@@ -522,7 +520,7 @@ def main() -> int:
                     out.write(node.describe() + "\n")
         if problems:
             raise JourneyFailure("restored workspace: " + "; ".join(problems))
-        log(f"restored: pid={restored_pid} title={PROJECT_NAME!r} pane=Pseudo-C, comment shown, "
+        log(f"restored: pid={restored_pid} title={project_name!r} pane=Pseudo-C, comment shown, "
             f"Pseudo-C identical to before the kill, no dialog, unconfirmed text absent")
 
         program = device.run_as_read(f"{project_dir}/program.mint") or b""
@@ -581,11 +579,11 @@ def main() -> int:
             device.run_as(f"rm -rf {project_dir} shared_prefs/project-{project}.xml", check=False)
             if not had_projects:
                 device.run_as("rmdir files/projects", check=False)
-            for key, path in prefs.items():
-                if originals.get(key) is None:
-                    device.run_as(f"rm -f {path}", check=False)
-                else:
-                    device.run_as_write(path, originals[key])
+            device.shell(f"rm -f {shlex.quote(f'{PROJECT_FOLDER}/{project_name}.mintproj')}", check=False)
+            if original_notice is None:
+                device.run_as(f"rm -f {notice_prefs}", check=False)
+            else:
+                device.run_as_write(notice_prefs, original_notice)
         (evidence / "summary.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
         shutil.rmtree(work, ignore_errors=True)
     return result

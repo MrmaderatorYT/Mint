@@ -1,5 +1,7 @@
 package com.ccs.mint.ui;
 
+import androidx.annotation.Nullable;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -31,9 +33,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
-/** Portable authoritative project backup, never native code or an analysis cache.
- * Import is staged, integrity checked, optionally validated by the native engine,
- * and published as a new project; an existing project is never overwritten.
+/** Portable project file, never native code. A backup holds only what Mint cannot
+ * compute again; the file of a project in Documents/Mint ({@link #writeProject}) also
+ * holds the saved analysis, which the engine checks before it uses it and drops when
+ * another build of Mint made it. Import is staged, integrity checked, optionally
+ * validated by the native engine, and published as a new project; an existing project
+ * is never overwritten.
  *
  * <p>Interrupted transfers follow one policy (docs/production/state-transactions.md,
  * section 6): a restore stages under a hidden name that is never a project, writes a
@@ -47,13 +52,18 @@ public final class ProjectArchive {
     static final long MAX_BINARY = 512L * 1024 * 1024;
     static final long MAX_PROGRAM = 16L * 1024 * 1024;
     static final long MAX_DEBUG = 128L * 1024 * 1024;
+    /** AnalysisCache::kMaxFileBytes. A larger one is never written by the engine. */
+    static final long MAX_ANALYSIS = 128L * 1024 * 1024;
     private static final int MAX_MANIFEST = 16384;
-    /** Central directory plus end record for at most five short names is far below this. */
+    /** Central directory plus end record for at most six short names is far below this. */
     private static final int MAX_TRAILER = 65536;
     private static final int END_RECORD = 22;
     static final String RESTORE_STAGING_PREFIX = ".import-project-";
     static final String RESTORE_JOURNAL_SUFFIX = ".target";
     private static final String LEGACY_RESTORE_STAGING = "import-project-[0-9]+";
+    private static final String MANIFEST = "manifest.mint", SAVED_ANALYSIS = "analysis.mint";
+    /** The derived state next to program.mint in the private directory of a project. */
+    static final String ANALYSIS_FILE = "program.mint.analysis";
     static final String BACKUP_STAGING_PREFIX = "mint-project-";
     static final String BACKUP_STAGING_SUFFIX = ".mintproj";
     /** Staging paths owned by a transfer still running in this process. */
@@ -138,6 +148,11 @@ public final class ProjectArchive {
         IncompleteArchive(String detail, Throwable cause) { super("Incomplete project archive: " + detail, cause); }
     }
 
+    /** The manifest is not one that this version of Mint reads. */
+    static final class UnsupportedVersion extends IOException {
+        UnsupportedVersion() { super("Unsupported project archive version"); }
+    }
+
     public static final class Metadata {
         public final String name;
         public final RawImportConfig raw;
@@ -148,12 +163,42 @@ public final class ProjectArchive {
                 throw new IllegalArgumentException("Invalid project metadata");
             this.name = name; this.raw = raw; this.selected = selected; this.listing = listing; this.pane = pane;
         }
+
+        Metadata named(String other) { return new Metadata(other, raw, selected, listing, pane); }
+    }
+
+    /** What a list of projects shows about a file, so that it need not be opened for it. */
+    record Facts(String input, String format, String architecture, long saved) {
+        static final Facts NONE = new Facts("", "", "", 0);
+
+        Facts {
+            if (input.indexOf('\0') >= 0 || input.getBytes(StandardCharsets.UTF_8).length > 4096 || saved < 0 ||
+                    !format.matches(WORD) || !architecture.matches(WORD)) throw new IllegalArgumentException("Invalid project description");
+        }
+
+        private static final String WORD = "[A-Za-z0-9+._:-]{0,32}";
+
+        Facts at(long time) { return new Facts(input, format, architecture, time); }
+
+        /** The same facts with everything left out that a manifest cannot hold. */
+        static Facts of(String input, String format, String architecture, long saved) {
+            return new Facts(input == null || input.indexOf('\0') >= 0 || input.length() > 1024 ? "" : input,
+                    format != null && format.matches(WORD) ? format : "",
+                    architecture != null && architecture.matches(WORD) ? architecture : "", Math.max(0, saved));
+        }
+    }
+
+    /** The first member of a project file: enough for a list, and nothing else was read or checked. */
+    record Header(Metadata metadata, Facts facts, String binary, long binarySize, String edits, boolean analyzed) {
+        /** The same program with the same work in it. */
+        boolean isSameVersion(@Nullable Header other) { return other != null && binary.equals(other.binary) && edits.equals(other.edits); }
     }
 
     public static final class Restored {
         public final File binary;
         public final Metadata metadata;
-        private Restored(File binary, Metadata metadata) { this.binary = binary; this.metadata = metadata; }
+        final Facts facts;
+        private Restored(File binary, Metadata metadata, Facts facts) { this.binary = binary; this.metadata = metadata; this.facts = facts; }
     }
 
     public interface Validator { void validate(File directory, Metadata metadata) throws Exception; }
@@ -192,6 +237,11 @@ public final class ProjectArchive {
         }
         // Account for deflate expansion, the manifest and ZIP headers.
         return size + size / 100 + 65536;
+    }
+
+    /** The same for a file with the saved analysis. Compression makes it smaller, but nobody knows by how much. */
+    static long savedSpaceRequired(File directory) throws IOException {
+        return stagingSpaceRequired(directory) + new File(directory, ANALYSIS_FILE).length();
     }
 
     static void copyToNewDestination(File staged, DestinationReader reader, DestinationWriter writer)
@@ -544,6 +594,163 @@ public final class ProjectArchive {
         write(destination, directory, metadata, cancel, Checkpoint.NONE);
     }
 
+    /** One file of a project, held open. The engine replaces its files by a rename, so an
+     * edit during the write leaves this content as it was when the write began. */
+    private static final class Member implements AutoCloseable {
+        final String name, hash;
+        final long size;
+        private final FileInputStream content;
+
+        Member(String name, File file, long limit, AtomicBoolean cancel) throws IOException {
+            this.name = name;
+            content = new FileInputStream(file);
+            boolean read = false;
+            try {
+                final MessageDigest digest = digest();
+                long total = 0;
+                final byte[] buffer = new byte[65536];
+                for (int count; (count = content.read(buffer)) != -1; ) {
+                    cancelled(cancel);
+                    if ((total += count) > limit) throw new IOException("Project file grew beyond transfer limit");
+                    digest.update(buffer, 0, count);
+                }
+                size = total;
+                hash = hex(digest.digest());
+                read = true;
+            } finally {
+                if (!read) content.close();
+            }
+        }
+
+        void append(ZipOutputStream zip, AtomicBoolean cancel) throws IOException {
+            content.getChannel().position(0);
+            zip.putNextEntry(new ZipEntry(name));
+            final MessageDigest digest = digest();
+            final byte[] buffer = new byte[65536];
+            for (int count; (count = content.read(buffer)) != -1; ) {
+                cancelled(cancel);
+                digest.update(buffer, 0, count);
+                zip.write(buffer, 0, count);
+            }
+            if (!hex(digest.digest()).equals(hash)) throw new IOException("Project changed while it was saved: " + name);
+            zip.closeEntry();
+        }
+
+        byte[] bytes() throws IOException {
+            content.getChannel().position(0);
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            final byte[] buffer = new byte[4096];
+            for (int count; (count = content.read(buffer)) != -1; ) out.write(buffer, 0, count);
+            return out.toByteArray();
+        }
+
+        @Override public void close() throws IOException { content.close(); }
+    }
+
+    /** Tells the versions of a project apart: the hash of the edits, and of the debug information that somebody loaded. */
+    private static String edits(String program, @Nullable String debug) { return debug == null ? program : program + '+' + debug; }
+
+    /** The same for the private directory of a project. */
+    static String edits(File directory) throws IOException {
+        final String program = checksum(ownedFile(directory, "program.mint", MAX_PROGRAM), null);
+        if (!Files.exists(new File(directory, "program.mint.debug").toPath(), LinkOption.NOFOLLOW_LINKS)) return program;
+        final File binding = ownedFile(directory, "program.mint.debug", 256);
+        return edits(program, debugBinding(new String(Files.readAllBytes(binding.toPath()), StandardCharsets.US_ASCII))[1]);
+    }
+
+    /** Writes the file of a project with its saved analysis, when it has one, and returns the
+     * hash of the binary and what the version is known by. Edits that arrive meanwhile are not in the file. */
+    static String[] writeProject(OutputStream destination, File directory, Metadata metadata, Facts facts,
+                                 AtomicBoolean cancel) throws IOException {
+        final List<Member> members = new ArrayList<>();
+        try {
+            final Member program = member(members, "program.mint", ownedFile(directory, "program.mint", MAX_PROGRAM), MAX_PROGRAM, cancel);
+            Member analysis = null, binding = null, debug = null;
+            if (Files.exists(new File(directory, ANALYSIS_FILE).toPath(), LinkOption.NOFOLLOW_LINKS))
+                analysis = member(members, SAVED_ANALYSIS, ownedFile(directory, ANALYSIS_FILE, MAX_ANALYSIS), MAX_ANALYSIS, cancel);
+            final Member binary = member(members, "input.bin", ownedFile(directory, "input.bin", MAX_BINARY), MAX_BINARY, cancel);
+            if (Files.exists(new File(directory, "program.mint.debug").toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                binding = member(members, "debug.metadata", ownedFile(directory, "program.mint.debug", 256), 256, cancel);
+                final String[] identity = debugBinding(new String(binding.bytes(), StandardCharsets.US_ASCII));
+                if (!identity[0].equals(binary.hash)) throw new IOException("External debug source binding mismatch");
+                debug = member(members, "external-debug.bin", ownedFile(directory, "program.mint.debug." + identity[1] + ".bin", MAX_DEBUG), MAX_DEBUG, cancel);
+                if (!debug.hash.equals(identity[1])) throw new IOException("External debug checksum mismatch");
+            }
+            final StringBuilder manifest = new StringBuilder("MINT_PROJECT 2\n").append(manifest(metadata, binary.hash, binary.size, program.hash, program.size));
+            if (binding != null) manifest.append("debug-metadata-sha256=").append(binding.hash).append("\ndebug-metadata-size=").append(binding.size)
+                    .append("\ndebug-sha256=").append(debug.hash).append("\ndebug-size=").append(debug.size).append('\n');
+            manifest.append("input=").append(Base64.getEncoder().encodeToString(facts.input.getBytes(StandardCharsets.UTF_8)))
+                    .append("\nformat=").append(facts.format).append("\narch=").append(facts.architecture).append("\nsaved=").append(facts.saved).append('\n');
+            if (analysis != null) manifest.append("analysis-sha256=").append(analysis.hash).append("\nanalysis-size=").append(analysis.size).append('\n');
+            try (ZipOutputStream zip = new ZipOutputStream(destination)) {
+                // This runs again after every session with changes, so speed matters more than the last percent of size.
+                zip.setLevel(java.util.zip.Deflater.BEST_SPEED);
+                zip.putNextEntry(new ZipEntry(MANIFEST));
+                zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+                for (Member member : new Member[]{binary, program, analysis, binding, debug}) if (member != null) member.append(zip, cancel);
+                cancelled(cancel);
+                zip.finish();
+            }
+            return new String[]{binary.hash, edits(program.hash, debug == null ? null : debug.hash)};
+        } finally {
+            for (Member member : members) member.close();
+        }
+    }
+
+    private static Member member(List<Member> members, String name, File file, long limit, AtomicBoolean cancel) throws IOException {
+        final Member member = new Member(name, file, limit, cancel);
+        members.add(member);
+        return member;
+    }
+
+    /** The lines that every version has. */
+    private static String manifest(Metadata metadata, String binaryHash, long binarySize, String programHash, long programSize) {
+        return "binary-sha256=" + binaryHash + "\nbinary-size=" + binarySize +
+                "\nprogram-sha256=" + programHash + "\nprogram-size=" + programSize +
+                "\nname=" + Base64.getEncoder().encodeToString(metadata.name.getBytes(StandardCharsets.UTF_8)) +
+                "\nraw=" + (metadata.raw == null ? "" : metadata.raw.architecture) +
+                "\nbase=" + Long.toUnsignedString(metadata.raw == null ? 0 : metadata.raw.baseAddress, 16) +
+                "\nentry=" + Long.toUnsignedString(metadata.raw == null ? 0 : metadata.raw.entryAddress, 16) +
+                "\nselected=" + Long.toUnsignedString(metadata.selected, 16) +
+                "\nlisting=" + Long.toUnsignedString(metadata.listing, 16) + "\npane=" + metadata.pane + "\n";
+    }
+
+    /** Reads what a list needs from the front of a project file, or returns null when the
+     * content is something else, for example an APK, which is a ZIP too. */
+    static Header peek(InputStream source) throws IOException {
+        final ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source, 8192));
+        final ByteArrayOutputStream text = new ByteArrayOutputStream();
+        try {
+            final ZipEntry first = zip.getNextEntry();
+            if (first == null || !first.getName().equals(MANIFEST)) return null;
+            final byte[] buffer = new byte[4096];
+            for (int count; (count = zip.read(buffer)) != -1; ) {
+                text.write(buffer, 0, count);
+                if (text.size() > MAX_MANIFEST) throw new IOException("Archive entry exceeds decompressed limit: " + MANIFEST);
+            }
+        } catch (EOFException torn) {
+            throw new IncompleteArchive("it ends inside " + MANIFEST, torn);
+        } catch (java.util.zip.ZipException | IllegalArgumentException other) {
+            return null; // Not a ZIP, or one with names that Mint never writes.
+        }
+        final String[] values = parse(text.toString(StandardCharsets.UTF_8.name()));
+        try {
+            return new Header(metadata(values), facts(values), values[0], Long.parseLong(values[1]), edits(values[2], values[13]), values[ANALYSIS] != null);
+        } catch (NumberFormatException invalid) {
+            throw new IOException("Invalid project size", invalid);
+        }
+    }
+
+    private static Facts facts(String[] values) throws IOException {
+        if (values[INPUT] == null) return Facts.NONE;
+        try {
+            return new Facts(new String(Base64.getDecoder().decode(values[INPUT]), StandardCharsets.UTF_8), values[INPUT + 1], values[INPUT + 2], Long.parseLong(values[INPUT + 3]));
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid project description", invalid);
+        }
+    }
+
     static void write(OutputStream destination, File directory, Metadata metadata,
                       AtomicBoolean cancel, Checkpoint checkpoint) throws IOException {
         File binary = ownedFile(directory, "input.bin", MAX_BINARY);
@@ -558,20 +765,12 @@ public final class ProjectArchive {
             debugHash=checksum(debugBinary,cancel);if(!debugHash.equals(binding[1]))throw new IOException("External debug checksum mismatch");
             metadataHash=checksum(debugMetadata,cancel);
         }
-        String manifest = "MINT_PROJECT 1\n" +
-                "binary-sha256=" + binaryHash + "\nbinary-size=" + binary.length() +
-                "\nprogram-sha256=" + programHash + "\nprogram-size=" + program.length() +
-                "\nname=" + Base64.getEncoder().encodeToString(metadata.name.getBytes(StandardCharsets.UTF_8)) +
-                "\nraw=" + (metadata.raw == null ? "" : metadata.raw.architecture) +
-                "\nbase=" + Long.toUnsignedString(metadata.raw == null ? 0 : metadata.raw.baseAddress, 16) +
-                "\nentry=" + Long.toUnsignedString(metadata.raw == null ? 0 : metadata.raw.entryAddress, 16) +
-                "\nselected=" + Long.toUnsignedString(metadata.selected, 16) +
-                "\nlisting=" + Long.toUnsignedString(metadata.listing, 16) + "\npane=" + metadata.pane + "\n";
+        String manifest = "MINT_PROJECT 1\n" + manifest(metadata, binaryHash, binary.length(), programHash, program.length());
         if(debugMetadata!=null)manifest+="debug-metadata-sha256="+metadataHash+"\ndebug-metadata-size="+debugMetadata.length()+"\ndebug-sha256="+debugHash+"\ndebug-size="+debugBinary.length()+"\n";
         try (ZipOutputStream zip = new ZipOutputStream(destination)) {
-            zip.putNextEntry(new ZipEntry("manifest.mint"));
+            zip.putNextEntry(new ZipEntry(MANIFEST));
             zip.write(manifest.getBytes(StandardCharsets.UTF_8)); zip.closeEntry();
-            checkpoint.reached(Stage.STAGING_ENTRY, "manifest.mint");
+            checkpoint.reached(Stage.STAGING_ENTRY, MANIFEST);
             appendEntry(zip, "input.bin", binary, MAX_BINARY, binaryHash, cancel);
             checkpoint.reached(Stage.STAGING_ENTRY, "input.bin");
             appendEntry(zip, "program.mint", program, MAX_PROGRAM, programHash, cancel);
@@ -581,9 +780,15 @@ public final class ProjectArchive {
         }
     }
 
+    /** The place of the first description and of the hash of the analysis among the values of {@link #parse}. */
+    private static final int INPUT = 15, ANALYSIS = 19;
+
+    /** Version 2 adds a description for lists and, when there is one, the saved analysis. */
     private static String[] parse(String manifest) throws IOException {
-        if (manifest.indexOf('\0') >= 0 || !manifest.startsWith("MINT_PROJECT 1\n")) throw new IOException("Unsupported project archive version");
-        String[] keys = {"binary-sha256", "binary-size", "program-sha256", "program-size", "name", "raw", "base", "entry", "selected", "listing", "pane","debug-metadata-sha256","debug-metadata-size","debug-sha256","debug-size"};
+        final boolean described = manifest.startsWith("MINT_PROJECT 2\n");
+        if (manifest.indexOf('\0') >= 0 || !described && !manifest.startsWith("MINT_PROJECT 1\n")) throw new UnsupportedVersion();
+        String[] keys = {"binary-sha256", "binary-size", "program-sha256", "program-size", "name", "raw", "base", "entry", "selected", "listing", "pane","debug-metadata-sha256","debug-metadata-size","debug-sha256","debug-size",
+                "input", "format", "arch", "saved", "analysis-sha256", "analysis-size"};
         String[] values = new String[keys.length]; Set<String> seen = new HashSet<>();
         String[] lines = manifest.split("\n", -1);
         for (int line = 1; line < lines.length; line++) {
@@ -591,14 +796,20 @@ public final class ProjectArchive {
             int separator = lines[line].indexOf('=');
             if (separator < 0) throw new IOException("Malformed project manifest");
             String key = lines[line].substring(0, separator); int index = -1;
-            for (int i = 0; i < keys.length; i++) if (keys[i].equals(key)) index = i;
+            for (int i = 0; i < (described ? keys.length : INPUT); i++) if (keys[i].equals(key)) index = i;
             if (index < 0 || !seen.add(key)) throw new IOException("Unknown or duplicate project metadata");
             values[index] = lines[line].substring(separator + 1);
         }
         for(int i=0;i<11;i++)if(values[i]==null)throw new IOException("Missing project metadata");
-        if ((seen.size()!=11 && seen.size()!=15) || !values[0].matches("[0-9a-f]{64}") || !values[2].matches("[0-9a-f]{64}") ||
-                (seen.size()==15 && (values[11]==null || values[12]==null || values[13]==null || values[14]==null || !values[11].matches("[0-9a-f]{64}") || !values[13].matches("[0-9a-f]{64}"))))
+        boolean debug = values[11] != null || values[12] != null || values[13] != null || values[14] != null;
+        if (!values[0].matches("[0-9a-f]{64}") || !values[2].matches("[0-9a-f]{64}") ||
+                (debug && (values[11]==null || values[12]==null || values[13]==null || values[14]==null || !values[11].matches("[0-9a-f]{64}") || !values[13].matches("[0-9a-f]{64}"))))
             throw new IOException("Missing project metadata/checksums");
+        if (described) {
+            for (int i = INPUT; i < ANALYSIS; i++) if (values[i] == null) throw new IOException("Missing project metadata");
+            if ((values[ANALYSIS] == null) != (values[ANALYSIS + 1] == null) || values[ANALYSIS] != null && !values[ANALYSIS].matches("[0-9a-f]{64}"))
+                throw new IOException("Missing project metadata/checksums");
+        }
         return values;
     }
     private static String[] debugBinding(String metadata) throws IOException {
@@ -617,11 +828,12 @@ public final class ProjectArchive {
         if (name.isEmpty() || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
                 name.equals(".") || name.equals(".."))
             throw new IOException("Archive entry is not a plain file name: " + name);
-        if (name.equals("manifest.mint")) return MAX_MANIFEST;
+        if (name.equals(MANIFEST)) return MAX_MANIFEST;
         if (name.equals("input.bin")) return MAX_BINARY;
         if (name.equals("program.mint")) return MAX_PROGRAM;
         if (name.equals("debug.metadata")) return 256;
         if (name.equals("external-debug.bin")) return MAX_DEBUG;
+        if (name.equals(SAVED_ANALYSIS)) return MAX_ANALYSIS;
         throw new IOException("Unexpected project archive entry: " + name);
     }
 
@@ -686,7 +898,7 @@ public final class ProjectArchive {
                     // own refusal rather than a last-one-wins policy.
                     if (!entries.add(name)) throw new IOException("Duplicate archive entry: " + name);
                     long limit = entryLimit(name);
-                    File target = name.equals("manifest.mint") ? null : stagedPath(stage, name).toFile();
+                    File target = name.equals(MANIFEST) ? null : stagedPath(stage, name).toFile();
                     // The declared size bounds the read only in the direction it
                     // is trustworthy: it can refuse a decompression bomb before
                     // the first byte, and it is cross-checked against what was
@@ -713,12 +925,13 @@ public final class ProjectArchive {
                     checkpoint.reached(Stage.RESTORE_ENTRY, name);
                     cancelled(cancel);
                 }
-                if (manifest == null || (entries.size() != 3 && entries.size()!=5))
-                    throw new IncompleteArchive("members are missing", null);
+                final int expected = 3 + (entries.contains("debug.metadata") || entries.contains("external-debug.bin") ? 2 : 0)
+                        + (entries.contains(SAVED_ANALYSIS) ? 1 : 0);
+                if (manifest == null || entries.size() != expected) throw new IncompleteArchive("members are missing", null);
                 requireEnd(tail, members);
             }
             String[] values = parse(new String(manifest, StandardCharsets.UTF_8));
-            Metadata metadata = metadata(values);
+            Metadata metadata = metadata(values); Facts facts = facts(values);
             File binary = ownedFile(stage.toFile(), "input.bin", MAX_BINARY), program = ownedFile(stage.toFile(), "program.mint", MAX_PROGRAM);
             try {
                 if (Long.parseLong(values[1]) != binary.length() || Long.parseLong(values[3]) != program.length())
@@ -726,7 +939,16 @@ public final class ProjectArchive {
             } catch (NumberFormatException invalid) { throw new IOException("Invalid project size", invalid); }
             if (!values[0].equals(checksum(binary, cancel)) || !values[2].equals(checksum(program, cancel)))
                 throw new IOException("Project checksum mismatch");
-            if((values[11]!=null)!=(entries.size()==5))throw new IOException("External debug archive metadata mismatch");
+            if((values[11]!=null)!=entries.contains("external-debug.bin"))throw new IOException("External debug archive metadata mismatch");
+            if ((values[ANALYSIS] != null) != entries.contains(SAVED_ANALYSIS)) throw new IOException("Saved analysis does not match the project metadata");
+            if (values[ANALYSIS] != null) {
+                File analysis = ownedFile(stage.toFile(), SAVED_ANALYSIS, MAX_ANALYSIS);
+                try { if (Long.parseLong(values[ANALYSIS + 1]) != analysis.length()) throw new IOException("Saved analysis size mismatch"); }
+                catch (NumberFormatException invalid) { throw new IOException("Invalid saved analysis size", invalid); }
+                if (!values[ANALYSIS].equals(checksum(analysis, cancel))) throw new IOException("Saved analysis checksum mismatch");
+                // Only a place in the project: the engine decides on opening whether it fits the binary, the edits and itself.
+                Files.move(analysis.toPath(), stage.resolve(ANALYSIS_FILE));
+            }
             if(values[11]!=null) {
                 File binding=ownedFile(stage.toFile(),"debug.metadata",256),debug=ownedFile(stage.toFile(),"external-debug.bin",MAX_DEBUG);
                 try{if(Long.parseLong(values[12])!=binding.length() || Long.parseLong(values[14])!=debug.length())throw new IOException("External debug size mismatch");}
@@ -759,12 +981,12 @@ public final class ProjectArchive {
             checkpoint.reached(Stage.RESTORE_PUBLISHED, id);
             try { Files.deleteIfExists(journal); }
             catch (IOException ignored) { /* The next sweep removes a journal of a published project. */ }
-            return new Restored(destination.resolve("input.bin").toFile(), metadata);
+            return new Restored(destination.resolve("input.bin").toFile(), metadata, facts);
         } finally {
             try {
                 if (!published) {
                     // These are the only files we create in the exact owned staging directory.
-                    for (String name : new String[]{"input.bin", "program.mint","debug.metadata","external-debug.bin","program.mint.debug"}) Files.deleteIfExists(stage.resolve(name));
+                    for (String name : new String[]{"input.bin", "program.mint","debug.metadata","external-debug.bin","program.mint.debug",SAVED_ANALYSIS,ANALYSIS_FILE,ProjectFiles.LINK,ProjectFiles.NEXT_LINK}) Files.deleteIfExists(stage.resolve(name));
                     if(restoredDebugName!=null)Files.deleteIfExists(stage.resolve(restoredDebugName));
                     Files.deleteIfExists(stage);
                     if (prepared != null) adoption.abandon(prepared);

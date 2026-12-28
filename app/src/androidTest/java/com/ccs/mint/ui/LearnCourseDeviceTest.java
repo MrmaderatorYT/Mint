@@ -31,6 +31,9 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class LearnCourseDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final SharedPreferences progress = LearnLesson.progress(context);
     private final SharedPreferences app = context.getSharedPreferences("mint", Context.MODE_PRIVATE);
@@ -69,7 +72,7 @@ public final class LearnCourseDeviceTest {
                     assertTrue(count > 0);
                     for (int child = 1; child <= count; ++child) {
                         TextView title = rows.getChildAt(i + child).findViewById(R.id.learn_example_title);
-                        assertTrue(title.getText().toString().endsWith(LearnLesson.values()[total++].text(activity).title));
+                        assertTrue(title.getText().toString().endsWith(LearnLesson.values()[total++].text(activity, WorkspaceLook.of(activity)).title));
                     }
                     assertTrue(rows.getChildAt(i).performClick());
                 }
@@ -86,7 +89,7 @@ public final class LearnCourseDeviceTest {
                 LinearLayout rows = activity.findViewById(R.id.learn_examples);
                 assertEquals(1, rows.getChildCount());
                 TextView result = rows.findViewById(R.id.learn_example_title);
-                assertTrue(result.getText().toString().endsWith(LearnLesson.INVOICE.text(activity).title));
+                assertTrue(result.getText().toString().endsWith(LearnLesson.INVOICE.text(activity, WorkspaceLook.of(activity)).title));
             });
         }
     }
@@ -118,7 +121,7 @@ public final class LearnCourseDeviceTest {
                 waitForGuide(scenario);
                 onView(withId(R.id.learn_inspect)).inRoot(isDialog()).check((view, error) -> {
                     if (error != null) throw error;
-                    assertEquals(lesson.targets[step].label(view.getContext()), ((TextView) view).getText().toString());
+                    assertEquals(lesson.targets[step].label(view.getContext(), WorkspaceLook.of(view.getContext())), ((TextView) view).getText().toString());
                     assertTrue(view.performClick());
                 });
                 waitForGuide(scenario);

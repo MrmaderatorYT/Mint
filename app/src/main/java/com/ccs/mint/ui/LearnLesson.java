@@ -86,11 +86,11 @@ enum LearnLesson {
         final int pane;
         Target(int pane) { this.pane = pane; }
 
-        String label(Context context) {
+        String label(Context context, WorkspaceLook look) {
             if (this == REFERENCES) return context.getString(R.string.lesson_show_references);
             if (this == CALL_GRAPH) return context.getString(R.string.learn_show_calls);
-            if (this == HELPER_DISASM) return context.getString(R.string.learn_show_helper);
-            return context.getString(R.string.lesson_show_panel, context.getString(Pane.TITLES[pane]));
+            if (this == HELPER_DISASM) return context.getString(look.text(R.string.learn_show_helper));
+            return context.getString(R.string.lesson_show_panel, context.getString(look.title(pane)));
         }
     }
 
@@ -149,8 +149,28 @@ enum LearnLesson {
         this.targets = new Target[]{first, second, third};
     }
 
-    Text text(Context context) {
-        return new Text(context.getResources().getStringArray(copy));
+    /** The lessons are written for the tabs. In another look they name the views as they are called there. */
+    Text text(Context context, WorkspaceLook look) {
+        String[] items = context.getResources().getStringArray(copy);
+        if (look == WorkspaceLook.GHIDRA) {
+            String[] tabs = context.getResources().getStringArray(R.array.lesson_view_names);
+            String[] windows = context.getResources().getStringArray(R.array.ghidra_lesson_view_names);
+            for (int i = 0; i < items.length; i++) items[i] = rename(items[i], tabs, windows);
+        }
+        return new Text(items);
+    }
+
+    /** Puts each phrase of {@code to} in the place of the one with the same number in {@code from}. */
+    static String rename(String text, String[] from, String[] to) {
+        if (from.length != to.length) throw new IllegalArgumentException("Unpaired view names");
+        StringBuilder out = new StringBuilder();
+        for (int at = 0; at < text.length(); ) {
+            int found = -1;
+            for (int i = 0; i < from.length && found < 0; i++) if (text.startsWith(from[i], at)) found = i;
+            out.append(found < 0 ? text.substring(at, at + 1) : to[found]);
+            at += found < 0 ? 1 : from[found].length();
+        }
+        return out.toString();
     }
 
     static LearnLesson find(String id) {

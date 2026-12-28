@@ -1,9 +1,16 @@
 # Backup and recovery
 
 Mint keeps authoritative user state in a versioned overlay next to an imported
-copy, both in app-private storage. An uninstall, a storage failure or a device
-change loses it unless you export a project backup: a `.mintproj` archive. This
-page covers what that archive holds, what it refuses, and how recovery degrades
+copy, both in app-private storage. An uninstall or a storage failure loses them.
+Two kinds of `.mintproj` files survive it:
+
+- the **project file** in `Documents/Mint`, which Mint writes by itself and
+  replaces after every session with changes. It holds the analysis too.
+  [Projects and their files](projects.md) describes it;
+- a **backup**, which you make at a moment and in a place of your choice. Mint
+  never touches it again. It has no analysis, and Mint 0.9 can read it.
+
+This page covers what a backup holds, what it refuses, and how recovery degrades
 when the durable copy is stale.
 
 Status of this page: `verified by reading the archive implementation and
@@ -39,7 +46,8 @@ trusted destination, not a public folder, if the input is sensitive.
 
 ## Restore a backup
 
-Welcome → **Import options** → restore project archive, pick the file. Restore:
+On the start screen choose **Open file** and pick the backup; in the workspace,
+**Restore project archive** does the same (**File → Restore Project…**). Restore:
 
 1. rejects directory entries, duplicate names and any entry outside the allowed
    set;
@@ -52,7 +60,9 @@ Welcome → **Import options** → restore project archive, pick the file. Resto
 
 A failure publishes nothing and leaves existing projects alone. There is no
 overwrite mode: a restored project never replaces the one it came from. Restored
-projects use the name from the archive and a separate internal identifier.
+projects use the name from the archive, with a number when it is taken, and a
+separate internal identifier. A file that belongs to a project of the list opens
+that project instead of a second one.
 
 An archive is a backup, not a trust boundary. The manifest is not signed, so a
 tampered archive that also has matching checksums restores without complaint.
@@ -60,18 +70,9 @@ Checksums catch accidents, not an adversary.
 
 ## Manage saved projects
 
-Open **Saved projects** on the Welcome screen. Each entry shows the display
-name, local file size including derived analysis, current state, and the last
-write to the saved Program. Opening a project leaves that date alone unless a
-new Program is saved, for example during migration.
-
-**Open from device** reuses a project for the same input bytes and import
-mapping. **Clone binary** makes a separate project with its own edits. Restoring
-an archive also creates a separate project.
-
-Select an entry, then choose **Delete project** and confirm to remove its local
-copy and edits. Close every workspace using that project first. Exported
-backups and original source files are separate from the project.
+The start screen lists them. [Projects and their files](projects.md) explains how
+to open, rename, copy, share and delete a project. Deleting removes the working
+copy and the project file. Backups that you made and the original binary stay.
 
 ## Names from 0.9
 
@@ -109,8 +110,8 @@ Limits you should know:
 
 `program.mint.analysis` is derived. Delete it, or let reopen reject it, and Mint
 runs full discovery while keeping every user edit. A missing, stale, truncated
-or corrupt snapshot is a diagnostic, never data loss. The Log shows
-`mode=full|restored|incremental` and the reason.
+or corrupt snapshot is a diagnostic, never data loss. The Log (Console in the
+Ghidra-style windows) shows `mode=full|restored|incremental` and the reason.
 
 If reopen still fails, the overlay is suspect rather than the cache: restore the
 backup instead of hand-editing `program.mint`.
@@ -119,25 +120,28 @@ backup instead of hand-editing `program.mint`.
 
 The overlay is bound to the input and configuration fingerprint. To move work:
 
-1. back up the project;
+1. take the project file from `Documents/Mint`, or make a backup;
 2. reinstall or install on the new device;
-3. import the archive — do not copy `files/projects/...` by hand unless you can
-   preserve the whole tree and the app data path.
+3. choose **Open file** and pick it — do not copy `files/projects/...` by hand
+   unless you can preserve the whole tree and the app data path.
 
-A differently signed build is a separate app: uninstall removes the old data, so
-back up first.
+A differently signed build is a separate app: uninstall removes the old private
+data. The files in `Documents/Mint` stay on the device, and the new installation
+opens them with **Open file**.
 
 ## Recover from a lost backup
 
 There is no cloud or account service. What remains is: a saved project in Mint
-(if it still exists), any previously exported patched copy or JSON export
+(if it still exists), its file in `Documents/Mint`, any previously exported
+patched copy or JSON export
 (read-only snapshots, no overlay), and `program.mint` for users who can read
 app-private storage. Re-creating an overlay by hand is possible in principle
 but not a supported workflow; expect to redo names, types and patches.
 
 ## What a backup does not carry
 
-- Derived analysis, and therefore also any restored-cache warm start.
+- Derived analysis, so the program is analysed again when a backup is opened. The
+  project file in `Documents/Mint` has it.
 - Executable plugins you installed; re-load them explicitly and re-trust them.
 - Loaded signature/type libraries are carried inside the Program overlay; a
   library *file* you kept elsewhere is not.

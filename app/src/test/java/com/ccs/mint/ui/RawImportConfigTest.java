@@ -79,4 +79,23 @@ public final class RawImportConfigTest {
     @Test(expected=IllegalArgumentException.class) public void rejectsInvalidCustomDescriptorAlignment() {
         new RawArchitecture("unit-bad", "Bad decoder", 203, 8, 4, 8, 3, false);
     }
+
+    private static void refused(RawImportConfig.AddressProblem problem, boolean base, int alignment, String architecture, String first, String entry) {
+        RawImportConfig.BadAddress wrong = assertThrows(RawImportConfig.BadAddress.class, () -> RawImportConfig.fromHex(architecture, first, entry));
+        assertEquals(problem, wrong.problem);
+        assertEquals(base, wrong.base);
+        assertEquals(alignment, wrong.alignment);
+    }
+
+    /** The dialog shows the reason at the field that has to change. */
+    @Test public void aWrongAddressSaysWhichOneAndWhy() {
+        refused(RawImportConfig.AddressProblem.NOT_HEXADECIMAL, true, 0, "aarch64", "zero", "0x1000");
+        refused(RawImportConfig.AddressProblem.NOT_HEXADECIMAL, false, 0, "aarch64", "0x1000", "");
+        refused(RawImportConfig.AddressProblem.BELOW_BASE, false, 0, "aarch64", "0x1000", "0xfff");
+        refused(RawImportConfig.AddressProblem.NOT_ALIGNED, false, 4, "aarch64", "0x1000", "0x1002");
+        refused(RawImportConfig.AddressProblem.NOT_ALIGNED, false, 2, "riscv64", "0x1000", "0x1001");
+        refused(RawImportConfig.AddressProblem.NOT_ALIGNED, true, 2, "thumb", "0x1001", "0x1002");
+        refused(RawImportConfig.AddressProblem.TOO_LARGE, true, 0, "arm", "0x100000000", "0x100000000");
+        refused(RawImportConfig.AddressProblem.TOO_LARGE, false, 0, "arm", "0x1000", "0x100000000");
+    }
 }

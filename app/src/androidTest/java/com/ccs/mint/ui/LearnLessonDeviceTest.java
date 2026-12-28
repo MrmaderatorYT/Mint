@@ -27,6 +27,9 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class LearnLessonDeviceTest {
+    /** The folder Documents/Mint belongs to the user of the device. */
+    @org.junit.Rule public final ProjectFolderRule projectFolder = new ProjectFolderRule();
+
     @Test public void everyLessonHasTwoCompleteTranslationsAndThreeDifferentChoices() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Configuration language = new Configuration();
@@ -52,14 +55,14 @@ public final class LearnLessonDeviceTest {
     }
 
     private static LearnLesson.Text checkText(LearnLesson lesson, Context context) {
-        LearnLesson.Text text = lesson.text(context);
+        LearnLesson.Text text = lesson.text(context, WorkspaceLook.of(context));
         for (String field : new String[]{text.title, text.summary, text.exercise, text.hint,
                 text.correct, text.wrong, context.getString(lesson.chapter.title)})
             assertFalse(lesson.id, field.trim().isEmpty());
         assertEquals(lesson.id, lesson.targets.length, text.explanations.length);
         for (int i = 0; i < lesson.targets.length; i++) {
             assertFalse(lesson.id, text.explanations[i].trim().isEmpty());
-            assertFalse(lesson.id, lesson.targets[i].label(context).trim().isEmpty());
+            assertFalse(lesson.id, lesson.targets[i].label(context, WorkspaceLook.of(context)).trim().isEmpty());
         }
         assertEquals(lesson.id, 3, text.answers.length);
         assertTrue(lesson.id, lesson.correctAnswer >= 0 && lesson.correctAnswer < text.answers.length);

@@ -31,15 +31,18 @@ final class LearnGuide {
     private final WorkspaceActivity activity;
     private final LearnLesson lesson;
     private final LearnLesson.Text copy;
+    /** The lessons name the views, and those have other names in another look. */
+    private final WorkspaceLook look;
     private final Workspace workspace;
     private final SharedPreferences progress;
     private final MaterialButton guide, next;
     private AlertDialog dialog;
 
-    LearnGuide(WorkspaceActivity activity, LearnLesson lesson, Workspace workspace) {
+    LearnGuide(WorkspaceActivity activity, LearnLesson lesson, WorkspaceLook look, Workspace workspace) {
         this.activity = activity;
         this.lesson = lesson;
-        this.copy = lesson.text(activity);
+        this.copy = lesson.text(activity, look);
+        this.look = look;
         this.workspace = workspace;
         this.progress = LearnLesson.progress(activity);
         guide = activity.findViewById(R.id.learn_guide);
@@ -124,7 +127,7 @@ final class LearnGuide {
         MaterialButton inspect = new MaterialButton(activity);
         body.addView(inspect, layoutParams());
         inspect.setId(R.id.learn_inspect);
-        inspect.setText(target.label(activity));
+        inspect.setText(target.label(activity, look));
         inspect.setOnClickListener(view -> {
             dismiss();
             workspace.inspect(target);
@@ -228,7 +231,7 @@ final class LearnGuide {
         LearnLesson following = done ? lesson.nextIncomplete(progress) : null;
         forward.setVisibility(following == null ? View.GONE : View.VISIBLE);
         if (following != null) {
-            forward.setText(activity.getString(R.string.learn_up_next, following.text(activity).title));
+            forward.setText(activity.getString(R.string.learn_up_next, following.text(activity, look).title));
             forward.setOnClickListener(view -> {
                 dismiss();
                 activity.startActivity(WorkspaceActivity.learnIntent(activity, following.id));
