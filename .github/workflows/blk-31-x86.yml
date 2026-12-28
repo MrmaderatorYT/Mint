@@ -1,0 +1,49 @@
+name: BLK-31 native x86-64
+on:
+  push:
+    branches: ['ci/blk-31-x86-64-rre5zs']
+permissions:
+  contents: read
+jobs:
+  cmpxchg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Confirm x86-64 and prepare the fixture compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          lscpu | grep -E '^(Architecture|Vendor ID|Model name):'
+          git rev-parse HEAD
+          sha256sum app/src/main/cpp/mint/ir/lifter_x86.cpp app/hosttest/x86_instructions_test.py app/hosttest/fixtures/x86_instructions.txt
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          compiler="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          if [[ ! -x "$compiler" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          fi
+          test -x "$compiler"
+          echo "NDK_CLANG=$compiler" >> "$GITHUB_ENV"
+      - name: Build Mint and the instruction interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S app/hosttest -B build/blk31 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG=-g0 -DMINT_HOST_SANITIZE=OFF -DMINT_HOST_CORPUS=OFF
+          python3 tools/mint_build_guard.py run --build-dir build/blk31 -- cmake --build build/blk31 --parallel 4 --target mint_headless mint_machine_execution_test mint_floating_atomic_tests
+      - name: Compare native CMPXCHG with the model, Mint IR and recovered C
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 app/hosttest/x86_instructions_test.py build/blk31/mint_machine_execution_test build/blk31/mint_headless clang "$NDK_CLANG" --require-native --keep build/blk31/check | tee build/blk31/native.log
+          grep -F 'Native linux x86_64:' build/blk31/native.log
+          grep -Fx '6 instructions on 225 operands, 0 problems' build/blk31/native.log
+          build/blk31/mint_machine_execution_test build/blk31/check/x86_64.so build/blk31/check/vectors64.txt
+          ctest --test-dir build/blk31 --no-tests=error -R '^floating_atomic_semantics$' --output-on-failure
+          cat build/blk31/native.log >> "$GITHUB_STEP_SUMMARY"
