@@ -32,7 +32,6 @@ repository README as it stood, `update_0_4.md`, the
 - An edit is refused when the program has changed since you opened its dialog. The dialog names the instruction set and
   what the edit affects.
 - The Ghidra-style windows use the code font and size from the settings, and **Edit** has the line **Settings**.
-- Settings take effect in the open program also when you leave them quickly.
 - Help has four new pages: partial Pseudo-C, evidence, saving and backups, and limits.
 
 ## 0.10 Preview — 2026-12-28
