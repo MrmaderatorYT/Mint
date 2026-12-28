@@ -29,6 +29,8 @@ open. Compiled code does not read this half.
 | BLK-100 | 32-bit ARM: a call through a pointer, or of a function that Mint does not know, shows two arguments as one, such as `op_abi_unpack_uint64_t(0x3e8, 0x7d0)`, and leaves out the one in front of them. | These can be the third and the fourth argument. The second one is then in `r1`, see the listing in front of the call. |
 | BLK-101 | Comparison of two versions of a program for ARM64 or RISC-V: small functions such as `malloc@plt` count as changed, although only their place is another one. | They need no review when both have the same name. |
 | BLK-102 | Windows programs for x64 with Control Flow Guard: a call through a pointer does not say which pointer. It shows a variable or a small function of the runtime instead. The arguments are right. | The pointer is in `rax`, see the listing in front of the call. |
+| BLK-105 | The automatic checks of this repository on GitHub, which run on Linux, have been red since 0.9 Preview. The app is not affected. | Run the checks on macOS with `app/hosttest/run.sh`. |
+| BLK-106 | The test `quality_baseline` fails in another build folder than the one of its samples, although the results are the same. | Ignore its lines `input … differs` when it lists no other difference. |
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -123,6 +125,7 @@ open. Compiled code does not read this half.
 | BLK-97, BLK-98 | The header of a function left a parameter out, or said `(void)`, while its Pseudo-C read a register such as `in_rdi`. The calls missed the argument, too. Two different calls needed the value of the parameter, or only an atomic operation read it, as in the counter of a `std::shared_ptr`. | The header and the calls show it. |
 | BLK-99 | Pseudo-C of a function ended at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | It shows [the call](unknown-and-fallback.md#a-call-through-a-pointer-at-the-end) with its arguments and returns its result. |
 | BLK-103 | A signed release could not be built from the source, because the list of trusted checksums had no entries for lint. | It has them. |
+| BLK-104 | In development builds after 0.9, the check `app/hosttest/run.sh archive` did not compile. | It compiles and passes. |
 
 ## Gaps, not defects
 
