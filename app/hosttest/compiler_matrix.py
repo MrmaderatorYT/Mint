@@ -24,7 +24,10 @@ FUNCTIONS = {"matrix_tag": "0x2437", "matrix_add": " + ", "matrix_xor": " ^ "}
 
 def run(*command):
     result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=90)
-    if result.returncode:
+    # LINK prints its banner and exits 1100 on /? with no input objects.
+    help_banner = (command == ("link.exe", "/?") and result.returncode == 1100
+                   and "Microsoft (R) Incremental Linker Version" in result.stdout + result.stderr)
+    if result.returncode and not help_banner:
         raise RuntimeError(f"{' '.join(map(str, command))} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
     return result.stdout + result.stderr
 
