@@ -1,5 +1,10 @@
 // CodeView facts: Windows integer names, bitfields, classes with virtual tables, methods, enums, lines (DBGDATA-03).
 extern "C" int _fltused = 0;
+#if defined(_MSC_VER) && !defined(__clang__)
+// /O2 makes memset intrinsic. Keep this freestanding definition legal without the CRT.
+extern "C" void* memset(void*, int, decltype(sizeof(0)));
+#pragma function(memset)
+#endif
 extern "C" void* memset(void* to, int value, decltype(sizeof(0)) count) {
     for (auto* at = static_cast<volatile unsigned char*>(to); count; --count) *at++ = (unsigned char)value;
     return to;

@@ -1,14 +1,19 @@
-"""PDB facts agree with llvm-pdbutil for clang-cl output on three machines at two levels (DBGDATA-03)."""
+"""Compare Clang and optional build_msvc_pdb.cmd output with llvm-pdbutil (DBGDATA-03)."""
 
+import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
-TOOL, CLANG, PDBUTIL, FIXTURE = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+for argument in ("mint_headless", "clang", "llvm_pdbutil", "fixture"):
+    parser.add_argument(argument, type=Path)
+parser.add_argument("--msvc", type=Path, help="directory with both x64 EXE/PDB pairs from build_msvc_pdb.cmd")
+args = parser.parse_args()
+TOOL, CLANG, PDBUTIL, FIXTURE = args.mint_headless.resolve(), args.clang, args.llvm_pdbutil, args.fixture.resolve()
 TARGETS = {"x86_64": "x86_64-pc-windows-msvc", "aarch64": "aarch64-pc-windows-msvc", "i386": "i686-pc-windows-msvc"}
 SIZES = {"unsigned long": "u32", "long": "i32", "short": "i16", "unsigned short": "u16", "bool": "bool", "double": "f64", "float": "f32", "wchar_t": "u16",
          "__int64": "i64", "void*": "void*", "char": "char", "int": "i32", "unsigned": "u32", "unsigned char": "u8"}
@@ -75,15 +80,25 @@ def symbols(text, bases):
     return functions, data
 
 
-def one(case, base):
+def one(case, base, msvc=None):
     arch, level = case
-    label = f"{arch}-{level}"
-    source, binary, pdb = base / f"{label}.obj", base / f"{label}.exe", base / f"{label}.pdb"
-    run(CLANG, f"--target={TARGETS[arch]}", f"-{level}", "-g", "-gcodeview", "-fno-rtti", "-fno-stack-protector", "-c", FIXTURE, "-o", source)
-    run(CLANG.parent / "lld", "-flavor", "link", "/debug", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/noimplib", source, f"/out:{binary}", f"/pdb:{pdb}")
+    label = ("msvc-" if msvc else "clang-") + f"{arch}-{level}"
+    folder = msvc or base
+    binary, pdb = folder / f"{label}.exe", folder / f"{label}.pdb"
+    if msvc:
+        check(binary.is_file() and pdb.is_file(), f"{label}: expected {binary} and {pdb}")
+    else:
+        source = base / f"{label}.obj"
+        run(CLANG, f"--target={TARGETS[arch]}", f"-{level}", "-g", "-gcodeview", "-fno-rtti", "-fno-stack-protector", "-c", FIXTURE, "-o", source)
+        run(CLANG.parent / "lld", "-flavor", "link", "/debug", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/noimplib", source, f"/out:{binary}", f"/pdb:{pdb}")
+    dump = run(PDBUTIL, "dump", "-symbols", "-globals", pdb)
+    if msvc:
+        check(re.search(r"machine = intel x86-x64, Ver = Microsoft .*, language = c\+\+", dump),
+              f"{label}: expected an x64 MSVC compilation record", dump[:2000])
     script = base / f"{label}.txt"
     script.write_text(f"import-debug {pdb}\ndwarf\n")
     text = run(TOOL, binary, "--project", base / f"{label}.mint", "--script", script)
+    check("Identity: verified" in text, f"{label}: PE/PDB identity", text[:2000])
     types = run(PDBUTIL, "dump", "-types", pdb)
     headers = re.findall(r"SECTION HEADER #\d+\n.*?(\w+) virtual size\n +(\w+) virtual address", run(PDBUTIL, "dump", "-section-headers", pdb), re.S)
     image = 0x400000 if arch == "i386" else 0x140000000
@@ -106,30 +121,33 @@ def one(case, base):
         counts["fields"] += len(fields)
     ours = Counter({(name, unit, int(first), int(count)): 1 for name, unit, first, count in re.findall(r"(?m)^  bitfield (\w+): (\w+), first bit (\d+), (\d+) bits?$", text)})
     counts["bitfields"] += differ(label, "bitfields", ours, bitfields)
-    functions, data = symbols(run(PDBUTIL, "dump", "-symbols", "-globals", pdb), bases)
+    functions, data = symbols(dump, bases)
     blocks = {match.group(1): match for match in re.finditer(r"(?m)^function (.+) @ 0x[0-9a-f]+\n(?:  ([^\[\n].*)\n)?((?:  \[.*\n)+)", text)}
     ours = Counter()
     for name, match in blocks.items():
         for low, high in re.findall(r"\[0x([0-9a-f]+),0x([0-9a-f]+)\)", match.group(3)):
             ours[name, int(low, 16), int(high, 16)] += 1
     counts["functions"] += differ(label, "functions", ours, Counter(set(functions)))
-    ours = Counter({(name, int(at, 16)): 1 for name, at in re.findall(r"(?m)^variable (\S+): .*PE address 0x([0-9a-f]+)$", text)})
+    ours = Counter({(name, int(at, 16)): 1 for name, at in re.findall(r"(?m)^variable (.+): .*PE address 0x([0-9a-f]+)$", text)})
     missing = {name for name, _ in data} - {name for name, _ in ours}
     check(not missing and set(data) <= set(ours), f"{label}: global data", f"{data}\n{ours}")
     counts["globals"] += len(set(data))
     for name, prototype in PROTOTYPES.items():
+        check(name in blocks, f"{label}: missing function {name}", str(list(blocks)))
         if arch == "i386" and "this_" in prototype:
             check(not (blocks[name].group(2) or ""), f"{label}: {name} has no prototype for thiscall", blocks[name].group(0))
         else:
             check(blocks[name].group(2) == prototype, f"{label}: prototype of {name}", blocks[name].group(0))
             counts["prototypes"] += 1
     rows, wanted = Counter(), Counter()
-    for at, line in re.findall(r"(?m)^0x([0-9a-f]+) \S*pdb_matrix\.cpp:(\d+):\d+$", text):
+    for at, line in re.findall(r"(?im)^0x([0-9a-f]+) .*pdb_matrix\.cpp:(\d+):\d+$", text):
         rows[int(at, 16), int(line)] += 1
     for section, start, body in re.findall(r"(?ms)^ +(\d{4}):([0-9A-F]{8})-[0-9A-F]{8}, line/.*?$(.*?)(?=^ +\d{4}:[0-9A-F]{8}-|^ *\S*pdb_matrix|^ +Mod |\Z)", run(PDBUTIL, "dump", "-l", pdb)):
         for line, offset in re.findall(r"(\d+) ([0-9A-F]{8})", body):
             wanted[bases[int(section)] + int(offset, 16), int(line)] += 1
     counts["rows"] += differ(label, "source lines", rows, wanted)
+    check(all(counts[key] for key in ("types", "fields", "bitfields", "functions", "globals", "prototypes", "rows")),
+          f"{label}: every kind is covered", str(counts))
     counts["files"] += 1
     return counts
 
@@ -137,9 +155,12 @@ def one(case, base):
 def main():
     cases = [(arch, level) for arch in TARGETS for level in ("O0", "O2")]
     with tempfile.TemporaryDirectory(prefix="mint-pdb-") as temporary, ThreadPoolExecutor(3) as pool:
-        total = sum(pool.map(lambda case: one(case, Path(temporary)), cases), Counter())
-    check(all(total[key] for key in ("types", "bitfields", "functions", "globals", "prototypes", "rows")), "every kind is covered", str(total))
-    print("PDB matrix equal to llvm-pdbutil: " + ", ".join(f"{count} {name}" for name, count in total.items()))
+        base = Path(temporary)
+        total = sum(pool.map(lambda case: one(case, base), cases), Counter())
+        print("Clang PDB matrix equal to llvm-pdbutil: " + ", ".join(f"{count} {name}" for name, count in total.items()))
+        if args.msvc:
+            total = sum((one(("x86_64", level), base, args.msvc.resolve()) for level in ("Od", "O2")), Counter())
+            print("MSVC PDB matrix equal to llvm-pdbutil: " + ", ".join(f"{count} {name}" for name, count in total.items()))
 
 
 main()
