@@ -42,7 +42,7 @@ void deriveNoReturn(const CodeMap& code, std::vector<Function>* functions, const
                     const std::unordered_map<Address, Address>& definitions = {});
 
 /// True for a break point: a debugger goes on behind it, and so does the host of a semihosting call.
-bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address);
+bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address, bool includeSemihosting = true);
 
 /// Ends a block at a call `noReturn` accepts, given its target and its own address, and turns a
 /// branch that leaves the body for such a function into that call. Blocks only the removed path

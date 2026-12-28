@@ -17,9 +17,8 @@ from semantic_differential_test import run
 
 FLAGS = ["-fno-builtin", "-ffreestanding", "-fno-stack-protector", "-w"]
 IMPORTS = ("watch", "find")
-# Two versions are compared for these. Elsewhere a stub needs two instructions for the address of its word, and moved ones
-# count as changed.
-VERSIONS = ("i686", "x86_64", "arm", "thumb")
+# These stubs compute the address of their slot in more than one instruction (BLK-101).
+SPLIT_SLOT = ("aarch64", "riscv32", "riscv64")
 # What the pointer gets: a number where the source has one.
 CALLS = {
     "by_parameter": [None, 1700], "last_parameter": [1800, None], "same_arguments": [None, None], "without_arguments": [],
@@ -62,19 +61,55 @@ def build(arguments, system, target, level, whole, names, directory, version=())
 
 def compare_versions(arguments, counts, target, directory):
     """The stubs of two versions belong together, although they and the words that they read have moved."""
-    images, stubs = [], []
-    for version, more in (("old", []), ("new", ["-DNEWER"])):
-        place = directory / f"versions-{target}-{version}"
-        place.mkdir()
-        images.append(build(arguments, "Linux", target, "O2", False, counts, place, more)[0])
-        lines = [line.split("\t") for line in run(arguments.tool, images[-1], "functions").splitlines() if "@plt\t" in line]
-        stubs.append({plain(line[1]): line[0] for line in lines})
-    script = directory / f"versions-{target}.txt"
-    script.write_text(f"compare-open {images[1]}\n", encoding="utf-8")
-    same = set(re.findall(r"(?m)^(0x[0-9a-f]+) -> (0x[0-9a-f]+) \[(?:exact|normalized)\]", run(arguments.tool, images[0], "--script", script)))
-    old, new = stubs
-    found = [f"{name} is not the same stub in both versions" for name in old if (old[name], new.get(name)) not in same]
-    return found if set(old) == {"plus", "times", *IMPORTS} and any(old[name] != new.get(name) for name in old) else [*found, f"stubs: {stubs}"]
+    def version(label, *more):
+        place = directory / f"versions-{target}-{label}"
+        place.mkdir(parents=True)
+        image = build(arguments, "Linux", target, "O2", False, counts, place, more)[0]
+        lines = [line.split("\t") for line in run(arguments.tool, image, "functions").splitlines() if line.startswith("0x")]
+        return image, {line[1]: line[0] for line in lines}
+
+    original, old = version("old")
+    newer, new = version("new", "-DNEWER")
+
+    def matches(other, edits=""):
+        script = other.parent / "compare.txt"
+        script.write_text(f"{edits}compare-open {other}\n", encoding="utf-8")
+        options = ["--project", original.with_suffix(".mint"), "--allow-edits"] if edits else []
+        report = run(arguments.tool, original, *options, "--script", script)
+        return dict(re.findall(r"(?m)^(0x[0-9a-f]+) -> (0x[0-9a-f]+) \[(?:exact|normalized)\]", report))
+
+    same = matches(newer)
+    stubs = [name for name in old if name.endswith("@plt")]
+    found = [f"{name} is not the same stub in both versions" for name in stubs if name not in new or same.get(old[name]) != new[name]]
+    if set(stubs) != {f"{name}@plt" for name in ("plus", "times", *IMPORTS)} or not any(old[name] != new.get(name) for name in stubs):
+        return [*found, f"expected four stubs that move between versions, found {stubs}"]
+    if target not in SPLIT_SLOT:
+        return found
+
+    # Same instructions, another binding. No candidate by body alone.
+    other, renamed = version("renamed", "-Dwatch=other")
+    if renamed.get("other@plt") != old["watch@plt"]:
+        found.append("the replacement import has moved")
+    elif old["watch@plt"] in matches(other):
+        found.append("the replacement import still matches")
+
+    # Change one low bit of the address in a stub (the ADD alone on AArch64)
+    # and in a regular function with a similar address calculation.
+    def change(address, mnemonic):
+        listing = run(arguments.tool, original, "listing", address)
+        match = re.search(rf"(?m)^(0x[0-9a-f]+)\t((?:[0-9a-f]{{2}} ){{4}}) +{mnemonic} ", listing)
+        if not match:
+            raise RuntimeError(f"{target} has no {mnemonic} at {address}")
+        at, code = match.groups()
+        word = int.from_bytes(bytes.fromhex(code), "little") ^ (1 << (10 if target == "aarch64" else 20))
+        return f"edit {at} patch {word.to_bytes(4, 'little').hex(' ')}\n"
+
+    load = {"aarch64": "ldr", "riscv32": "lw", "riscv64": "ld"}[target]
+    edits = change(old["plus@plt"], "add" if target == "aarch64" else load) + change(old["by_variable"], load)
+    edited = matches(original, edits)
+    if old["plus@plt"] in edited or old["by_variable"] in edited or edited.get(old["times@plt"]) != old["times@plt"]:
+        found.append("the two changed instructions must matter, and the next stub must still match")
+    return found
 
 
 def problems_of_call(shown, wanted, remark):
@@ -172,7 +207,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mint-pointers-") as temporary, ThreadPoolExecutor(4) as pool:
         directory = arguments.keep or Path(temporary)
         results = list(pool.map(lambda job: check(arguments, counts, *job, directory), jobs))
-        versions = [target for target in VERSIONS if arguments.only is None or arguments.only in f"Linux-{target}-versions"]
+        versions = [target for target in LINUX if arguments.only is None or arguments.only in f"Linux-{target}-versions"]
         moved = list(pool.map(lambda target: compare_versions(arguments, counts, target, directory), versions))
     count = 0
     for target, problems in zip(versions, moved):

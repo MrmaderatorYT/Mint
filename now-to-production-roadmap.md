@@ -144,7 +144,7 @@ Production-рівень означає перевірений контракт, 
 
 - [x] **DBGDATA-01 / P0:** Перевіряти identity external debug objects: build IDs, debuglink CRC, split-unit IDs, PDB GUID/age та доступні інші ознаки. Реальний mismatch не обходиться підтвердженням користувача про відсутній ID.
 - [x] **DBGDATA-02 / P1:** DWARF: optimized locations, ranges, inlining, type references, compressed/external/split дані, DWARF32/64 і byte order у production-матриці. Непідтримані expressions або supplementary references лишають часткові дані з причиною.
-- [ ] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
+- [x] **DBGDATA-03 / P1:** PDB/CodeView: поширені MSVC/clang-cl types, prototypes, bitfields, source lines, address mappings та optimized builds. OMAP не інвертувати без доказу однозначності.
 - [x] **DBGDATA-04 / P1:** C++ inventory має коректно представляти підтримані primary/secondary vtables, base offsets, this adjustments і RTTI. Не змішувати construction tables з остаточним layout; dynamic virtual bases лишають symbolic offsets.
 - [x] **DBGDATA-05 / P0:** Exception/unwind control flow не губиться при звичайній структуризації. Якщо try/catch reconstruction не доведена, зберігати низькорівневі landing-pad/exception edges та межі підтримки.
 - [x] **DBGDATA-06 / P1:** Source navigation має працювати з відсутнім source file, кількома compilation units і неоднозначними line ranges. Не відкривати довільні шляхи з metadata автоматично; користувач задає source roots/remapping.
@@ -178,7 +178,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **UX-06 / P1:** Analysis status: стадія, partial results, cancellation, resource limit, retry/reanalyze. Не використовувати безкінечний spinner як універсальний стан; не показувати 100% до завершення публікації.
 - [ ] **UX-07 / P1:** Великі listing/graphs/search results пагінуються або віртуалізуються. Для надто великого CFG є bounded view/filter/explicit export; не створювати всі UI nodes без обмеження.
 - [ ] **UX-08 / P1:** Touch і physical keyboard: selection/copy, довгі імена, адреси, zoom/scroll, доступність labels, font scaling, contrast, portrait/landscape. Перевірити українські/англійські тексти, відсутність обрізаних критичних повідомлень.
-- [ ] **UX-09 / P1:** Вбудована довідка відповідає фактичній версії, пояснює unknown/fallback, типи evidence, save/backup та limits. Жодних мертвих кнопок або команд, що завершуються лише загальним «not implemented» у production flow.
+- [x] **UX-09 / P1:** Вбудована довідка відповідає фактичній версії, пояснює unknown/fallback, типи evidence, save/backup та limits. Жодних мертвих кнопок або команд, що завершуються лише загальним «not implemented» у production flow.
 
 **Обов’язкові acceptance journeys на пристрої:**
 
@@ -199,7 +199,7 @@ Production-рівень означає перевірений контракт, 
 - [ ] **PERF-02 / P1:** Профілювати cold import, discovery, first decompile, warm reopen, search/xrefs, patches/reanalysis, serialization, JNI copies та UI rendering. Вимірювати wall time, CPU, peak native/Java/PSS memory, temporary disk і cancellation latency.
 - [ ] **PERF-03 / P1:** Lazy analysis/indexing і bounded caches: не тримати SSA всіх функцій одночасно; контрольований eviction; background work не витісняє foreground navigation.
 - [ ] **PERF-04 / P1:** Розширювати incremental reanalysis лише зі збереженням equivalence з full. Full fallback прийнятний, якщо він видимий, cancellable і вкладається в задекларований профіль.
-- [ ] **PERF-05 / P0:** Cancellation доходить до довгих native loops, imports і parser work. Якщо окремий stage не може бути перерваний у встановлений час, потрібна bounded chunking або worker-process boundary.
+- [x] **PERF-05 / P0:** Cancellation доходить до довгих native loops, imports і parser work. Якщо окремий stage не може бути перерваний у встановлений час, потрібна bounded chunking або worker-process boundary.
 - [ ] **PERF-06 / P1:** Коректний memory-pressure режим: зменшення caches, відмова від важкого запиту до OOM, збереження роботи. Відмова «цей файл перевищує підтриманий профіль» краща за падіння процесу.
 
 ### Початкові числові вимоги, які треба виміряти й зафіксувати
@@ -214,7 +214,7 @@ Production-рівень означає перевірений контракт, 
 
 Спільні цілі: UI input response p95 ≤ 100 мс поза системними діалогами; cancellation p95 ≤ 2 с і max ≤ 5 с у підтриманому профілі; peak PSS ≤ 25% RAM reference device у звичайному та великому профілях; відсутні ANR у приймальних сценаріях. Для операцій із менше ніж 20 вимірюваннями публікувати всі значення, а не статистично слабкий p95.
 
-**PERF-07 / P1:** На етапі baseline визначити точні device models, Android builds, thermal/battery conditions, corpus manifest та заморожені thresholds. Якщо наведені початкові цілі потребують зміни, рішення з причиною приймається до RC, а не після проваленого release test. Підвищення лімітів без контролю пам’яті не є оптимізацією.
+- [x] **PERF-07 / P1:** На етапі baseline визначити точні device models, Android builds, thermal/battery conditions, corpus manifest та заморожені thresholds. Якщо наведені початкові цілі потребують зміни, рішення з причиною приймається до RC, а не після проваленого release test. Підвищення лімітів без контролю пам’яті не є оптимізацією.
 
 **Приймання:** не менше 20 повторів ключових latency-сценаріїв після контрольованого warm-up; cold/warm дані окремо; тривала сесія щонайменше 2 години з повторними edits/decompile/reopen без необмеженого росту пам’яті. Перевірити нижню межу Android API 26, актуальну підтриману версію на момент RC і проміжні API з релевантними storage/lifecycle змінами.
 
@@ -239,13 +239,13 @@ Production-рівень означає перевірений контракт, 
 - [x] **DYN-02 / P0:** Явний address mapping/ASLR та identity процесу/образу; switch process/exec/reconnect скидає старі mappings і register layouts. Read/write/patch адреси не переносяться між процесами за одним TID.
 - [ ] **DYN-03 / P1:** Qualification на реальних GDB-compatible server і LLDB-DAP, а не лише mocks: attach, disconnect, target exit, concurrent events, protocol truncation/timeouts. Публікувати конкретні перевірені backend versions.
 - [ ] **DYN-04 / P1:** Runtime evidence має timestamp/process/module identity та статус observed. Один побачений indirect target не доводить повноту static CFG; запис у target memory інвалідує відповідні observations.
-- [ ] **DYN-05 / P0:** Interpreter має точні stop reasons, budgets, memory permissions і external-effect boundaries. Tail transfer не виконує зайві stack push/pop. Непідтримана інструкція не стає no-op.
+- [x] **DYN-05 / P0:** Interpreter має точні stop reasons, budgets, memory permissions і external-effect boundaries. Tail transfer не виконує зайві stack push/pop. Непідтримана інструкція не стає no-op.
 
 Portable stack unwinding, non-stop/fork debugging і повна OS emulation можуть залишатися поза production-контрактом 1.0. Усі shipping debugger actions мають пройти своє приймання; «experimental» не виправдовує запис за неправильною адресою.
 
 ### SDK та plugins
 
-- [ ] **SDK-01 / P1:** Version negotiation, struct sizes, ownership/lifetimes, threading/reentrancy, cancellation і error contracts у C SDK. Несумісний plugin відхиляється до виклику його hooks.
+- [x] **SDK-01 / P1:** Version negotiation, struct sizes, ownership/lifetimes, threading/reentrancy, cancellation і error contracts у C SDK. Несумісний plugin відхиляється до виклику його hooks.
 - [ ] **SDK-02 / P1:** Приклади command/pass/decoder/lifter/ABI extension збираються як незалежні зовнішні projects у CI. Conformance tests перевіряють limits, неправильні outputs і invalidation.
 - [x] **SDK-03 / P0:** Plugin-produced IR/types/targets проходять ту саму верифікацію. Trusted native plugin може зламати процес, тому recovery не повинен вимагати знову автоматично його завантажувати.
 
@@ -253,9 +253,9 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 
 ### Headless, automation та version tracking
 
-- [ ] **AUTO-01 / P1:** Стабільні versioned JSON schemas, exit codes, machine-readable partial/error/limit statuses, deterministic ordering і compatibility policy. Human pseudo-C не є стабільним API schema.
-- [ ] **AUTO-02 / P0:** Batch checkpoint/resume прив’язаний до input snapshot, tool/engine/options/environment та artifacts. Input mutation під час роботи дає явний failure/retry, не змішаний звіт.
-- [ ] **AUTO-03 / P1:** Керування child lifetime/process groups, timeout, output caps, memory limits для підтриманого host runner. Після kill runner не лишаються неконтрольовані descendants; платформені обмеження описані явно.
+- [x] **AUTO-01 / P1:** Стабільні versioned JSON schemas, exit codes, machine-readable partial/error/limit statuses, deterministic ordering і compatibility policy. Human pseudo-C не є стабільним API schema.
+- [x] **AUTO-02 / P0:** Batch checkpoint/resume прив’язаний до input snapshot, tool/engine/options/environment та artifacts. Input mutation під час роботи дає явний failure/retry, не змішаний звіт.
+- [x] **AUTO-03 / P1:** Керування child lifetime/process groups, timeout, output caps, memory limits для підтриманого host runner. Після kill runner не лишаються неконтрольовані descendants; платформені обмеження описані явно.
 - [ ] **DIFF-01 / P1:** Matching розрізняє candidate, ambiguous, confirmed; semantic diff стійкий до register allocation та простих compiler transformations у прийнятому corpus. Не називати byte difference семантичним доказом.
 - [x] **DIFF-02 / P0:** Annotation transfer має preview, identity binding, conflicts і атомарне apply/undo. Не переносити types/patches на приблизний match без окремого доведеного контракту.
 
@@ -266,8 +266,8 @@ Marketplace, кілька language bindings та portable sandbox не є умо
 - [x] **QA-01 / P0:** Створити єдиний quality entry point і CI на обраному сервісі. Сьогодні наявність окремих test tools не означає, що всі вони обов’язково виконуються на кожному release.
 - [x] **QA-02 / P1:** Розділити fast PR checks, nightly corpus/sanitizers/fuzz та release qualification. Timeout/skipped/unavailable toolchain не вважаються passed; є звіт про непокриті платформи.
 - [x] **QA-03 / P1:** Зберігати manifest corpus: origin/license, checksum, ISA/ABI/format, compiler/linker versions/options, debug/stripped status, expected properties, limits і причина включення. Закриті/користувацькі binaries не потрапляють у публічні artifacts.
-- [ ] **QA-04 / P1:** Початковий мінімум production corpus: 200 різних source programs/projects; принаймні 60 для кожної основної ISA та 10 для кожної додаткової production format/ISA/ABI-комбінації. Один source у 20 optimization variants рахується як одна програма; перетини підмножин у manifest позначаються явно. За потреби загальна кількість зростає, щоб виконати всі квоти.
-- [ ] **QA-05 / P1:** Окремо compiler matrix: щонайменше два сімейства compiler/linker для основних production цілей, де вони реально доступні; `O0/O1/O2/O3/Os`, LTO і без LTO, PIE/shared, stripped/debug. Для Android/Linux це включає Clang та GCC corpus; для qualified Windows — MSVC/clang-cl.
+- [x] **QA-04 / P1:** Початковий мінімум production corpus: 200 різних source programs/projects; принаймні 60 для кожної основної ISA та 10 для кожної додаткової production format/ISA/ABI-комбінації. Один source у 20 optimization variants рахується як одна програма; перетини підмножин у manifest позначаються явно. За потреби загальна кількість зростає, щоб виконати всі квоти.
+- [x] **QA-05 / P1:** Окремо compiler matrix: щонайменше два сімейства compiler/linker для основних production цілей, де вони реально доступні; `O0/O1/O2/O3/Os`, LTO і без LTO, PIE/shared, stripped/debug. Для Android/Linux це включає Clang та GCC corpus; для qualified Windows — MSVC/clang-cl.
 - [x] **QA-06 / P0:** Semantic suite охоплює branch/phi/loop/switch edge effects, signed widths, ABI spill/exhaustion, alias, recursion, unknown calls, exceptions/fallback, patches і resource limits. Новий pass не приймається лише за snapshot тексту.
 - [x] **QA-07 / P0:** Stateful Program suite: редагування, prototype/type changes, code/table patches, undo/redo, cache corruptions, migration, archive/reopen та incremental-vs-full equivalence.
 - [ ] **QA-08 / P1:** Android unit/JNI/instrumentation та physical-device matrix; обидва shipping app ABIs (`arm64-v8a`, `x86_64`) проходять build/native smoke, ARM64 — фізичні acceptance journeys. Emulated target ISA не плутати з ABI самого Android-застосунку.

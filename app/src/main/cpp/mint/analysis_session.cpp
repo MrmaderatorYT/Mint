@@ -1,6 +1,10 @@
 #include "mint/session.h"
+#include "mint/base/analysis_budget.h"
 #include "mint/db/analysis_cache.h"
 #include "mint_analysis_engine_id.h"
+#ifdef MINT_HOST_TEST_SESSION_EDIT
+#include "session_edit_test_hook.h"
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -23,13 +27,17 @@ constexpr size_t artifactIndex(invalidation::Artifact artifact) { return static_
 
 CodeAnalyzer::Options Session::analysisOptions() {
     CodeAnalyzer::Options options;
+    options.maxInstructions=budget::limits().instructions;
+    options.maxFunctions=budget::limits().functions;
     options.cancel=&cancel_;
     options.progress=&progress_;
     options.followCalls=analysisOption("follow-calls");
     options.linearSweepFallback=analysisOption("linear-sweep");
-    for(const auto& function:debugInfo_.functions)
+    for(const auto& function:debugInfo_.functions) {
+        cancellation::tick();
         if(!function.declaration && function.entry!=kNoAddress && image_.memory().isExecutable(function.entry))
             options.debugFunctionEntries.push_back(function.entry);
+    }
     for(const auto& entry:program_.annotations()) {
         if(entry.kind=="function" && entry.value=="code") options.userFunctionEntries.push_back(entry.address);
         if(entry.kind=="data") {
@@ -105,12 +113,6 @@ void Session::invalidateArtifacts(const std::string& kind, Address address, size
         }
         if(functions.empty() || covered<end) edit=invalidation::EditClass::kTablePatch;
     }
-    const auto evictOwned=[&functions](auto& cache) {
-        for(auto it=cache.begin();it!=cache.end();) {
-            if(std::binary_search(functions.begin(),functions.end(),it->first.second)) it=cache.erase(it);
-            else ++it;
-        }
-    };
     for(size_t i=0;i<invalidation::kArtifactCount;++i) {
         const auto artifact=static_cast<invalidation::Artifact>(i);
         const auto extent=invalidation::extentOf(edit,artifact);
@@ -121,15 +123,18 @@ void Session::invalidateArtifacts(const std::string& kind, Address address, size
         artifactCause_[i]=invalidation::row(edit).name;
         artifactStaleAt_[i]=program_.revision();
         if(extent==invalidation::Extent::kProgram || functions.empty()) {
+            if(artifact==invalidation::Artifact::kIr) renderedIr_.clear();
+            if(artifact==invalidation::Artifact::kPseudoC) renderedReports_.clear();
+            if(artifact==invalidation::Artifact::kCfg) renderedCfg_.clear();
             ++artifactEpoch_[i];
             artifactStaleFunctions_[i].clear();
             continue;
         }
         // A rebuild clears the stale flag for the owner, so every cached
         // address for that owner must independently miss on its next read.
-        if(artifact==invalidation::Artifact::kIr) evictOwned(renderedIr_);
-        if(artifact==invalidation::Artifact::kPseudoC) evictOwned(renderedReports_);
-        if(artifact==invalidation::Artifact::kCfg) evictOwned(renderedCfg_);
+        if(artifact==invalidation::Artifact::kIr) renderedIr_.eraseOwners(functions);
+        if(artifact==invalidation::Artifact::kPseudoC) renderedReports_.eraseOwners(functions);
+        if(artifact==invalidation::Artifact::kCfg) renderedCfg_.eraseOwners(functions);
         auto& stale=artifactStaleFunctions_[i];
         for(const Address function:functions)
             if(std::find(stale.begin(),stale.end(),function)==stale.end()) stale.push_back(function);
@@ -157,7 +162,7 @@ void Session::invalidateAllArtifacts(const std::string& cause) {
         artifactCause_[i]=cause;
         artifactStaleAt_[i]=program_.revision();
     }
-    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();dropDerivedBodies();
+    trimDerivedMemory();
     markArtifactCurrent(invalidation::Artifact::kCalleeFacts);
 }
 
@@ -212,7 +217,10 @@ std::string Session::analysisDependencyKey() const {
     u64 model=14695981039346656037ull;
     auto byte=[&](u8 value){model^=value;model*=1099511628211ull;};
     auto number=[&](u64 value){for(unsigned i=0;i<8;++i)byte(static_cast<u8>(value>>(i*8)));};
-    auto string=[&](const std::string& value){number(value.size());for(unsigned char c:value)byte(c);};
+    auto string=[&](const std::string& value){
+        number(value.size());
+        for(unsigned char c:value) { cancellation::tick(); byte(c); }
+    };
     string(externalDebugDigest_);
     for(const auto& entry:program_.annotations()) if(invalidation::invalidatesReferences(entry.kind)) {
         number(entry.address);string(entry.kind);string(entry.value);
@@ -220,11 +228,14 @@ std::string Session::analysisDependencyKey() const {
     for(const auto& block:image_.memory().segments()) {
         number(block.start);number(block.size);number(block.flags);number(block.data.size());string(block.name);
     }
-    const CodeAnalyzer::Options defaults;
+    const auto& limits=budget::limits();
     // The effective values, not the defaults: an option the session overrides has
     // to change the key or a cache written under the other value would restore.
     number(analysisOption("follow-calls"));number(analysisOption("linear-sweep"));
-    number(defaults.maxInstructions);number(defaults.maxFunctions);
+    number(budget::elfLimits().symbols);number(budget::elfLimits().relocations);
+    number(limits.instructions);number(limits.functions);number(limits.edges);
+    number(limits.discoveryIterations);number(limits.ssaLinks);number(limits.ssaIterations);
+    number(limits.livenessBytes);number(limits.typeDepth);number(limits.typeIterations);
     std::ostringstream key;
     key<<"mint-native-analysis-1|"<<MINT_ANALYSIS_ENGINE_ID<<"|"<<program_.get(0,"source")<<"|"<<std::hex<<model;
     return key.str();
@@ -234,11 +245,13 @@ bool Session::restoreAnalysisCache(const CodeAnalyzer::Options& options) {
     if(analysisCachePath_.empty() || !allowCacheRestore_) return false;
     if(static_cast<u8>(image_.arch())>=static_cast<u8>(Arch::kPluginFirst))return false;
     CachedAnalysis cached;
+    cancellation::checkpoint();
     auto status=AnalysisCache::load(analysisCachePath_,analysisDependencyKey(),&cached);
     if(!status.ok()) {analysisCacheDiagnostic_="cache not used: "+status.toString();return false;}
     // References are derived, never authoritative user state. Reject impossible
     // source addresses before adopting any part of a cached snapshot.
     for(const auto& reference:cached.references) {
+        cancellation::tick();
         if(!image_.memory().isMapped(reference.from) || reference.kind.empty()) {
             analysisCacheDiagnostic_="cache not used: invalid reference source";return false;
         }
@@ -248,20 +261,32 @@ bool Session::restoreAnalysisCache(const CodeAnalyzer::Options& options) {
     // A group must belong to this snapshot and every retained dependency must
     // remain mapped. A bad dependency cache is a miss, not trusted user state.
     std::set<Address> owners;std::vector<Program::Reference> flattened;
+    flattened.reserve(cached.references.size());
     for(const auto& group:cached.referenceGroups) {
+        cancellation::tick();
         if(group.owner!=kNoAddress && !analyzer_.functionAt(group.owner))return false;
         owners.insert(group.owner);
         for(const auto& range:group.dependencies) {
+            cancellation::tick();
             const auto* segment=image_.memory().segmentAt(range.start);
             if(!segment || range.end>segment->end())return false;
         }
-        for(const auto& reference:group.references)if(!image_.memory().isMapped(reference.from))return false;
-        flattened.insert(flattened.end(),group.references.begin(),group.references.end());
+        for (const auto& reference : group.references) {
+            cancellation::tick();
+            if (!image_.memory().isMapped(reference.from)) return false;
+            flattened.push_back(reference);
+        }
     }
     if(cached.referencesReady && !cached.referenceGroups.empty()) {
         if(!owners.count(kNoAddress))return false;
-        for(const auto& function:analyzer_.functions())if(!owners.count(function.entry))return false;
-        auto key=[](const auto& reference){return std::tie(reference.from,reference.to,reference.kind);};
+        for (const auto& function : analyzer_.functions()) {
+            cancellation::tick();
+            if (!owners.count(function.entry)) return false;
+        }
+        auto key=[](const auto& reference){
+            cancellation::tick();
+            return std::tie(reference.from,reference.to,reference.kind);
+        };
         std::sort(flattened.begin(),flattened.end(),[&](const auto& a,const auto& b){return key(a)<key(b);});
         flattened.erase(std::unique(flattened.begin(),flattened.end(),[&](const auto& a,const auto& b){return key(a)==key(b);}),flattened.end());
         if(flattened.size()!=cached.references.size())return false;
@@ -286,9 +311,29 @@ void Session::saveAnalysisCache() {
         return;
     }
     CachedAnalysis cached;
+    cancellation::checkpoint();
     cached.analysis=analyzer_.snapshot();
+    cancellation::checkpoint();
     cached.referencesReady=program_.referencesReady();
-    if(cached.referencesReady) {cached.references=program_.references();cached.referenceGroups=program_.referenceGroups();}
+    if (cached.referencesReady) {
+        const auto copy = [](const auto& source, auto& target) {
+            target.reserve(source.size());
+            for (const auto& item : source) {
+                cancellation::tick();
+                target.push_back(item);
+            }
+        };
+        copy(program_.references(), cached.references);
+        cached.referenceGroups.reserve(program_.referenceGroups().size());
+        for (const auto& group : program_.referenceGroups()) {
+            cancellation::tick();
+            auto& target = cached.referenceGroups.emplace_back();
+            target.owner = group.owner;
+            target.conservative = group.conservative;
+            copy(group.dependencies, target.dependencies);
+            copy(group.references, target.references);
+        }
+    }
     const auto status=AnalysisCache::save(analysisCachePath_,analysisDependencyKey(),cached);
     if(!status.ok()) analysisCacheDiagnostic_="derived cache could not be saved: "+status.toString();
 }
@@ -308,6 +353,31 @@ Status Session::discardDerivedCache() {
 
 std::string Session::analysisStatusText() const {
     std::string out="mode="+analysisMode_+" functions="+std::to_string(analysisFunctionsUpdated_)+" reason="+analysisReason_+"\n";
+    const auto& limits=budget::limits();
+    const auto stats=isDexLike()?CodeAnalyzer::Stats{}:analyzer_.stats();
+    const auto usage=[](size_t used,size_t maximum) { return std::to_string(used)+"/"+std::to_string(maximum); };
+    size_t edges=stats.edges;
+    if (!isDexLike()) for (const auto& function:analyzer_.functions())
+        if (!function.exceptionRegions.empty()) edges+=function.cfg.exceptionEdgeCount();
+    out+="Analysis budgets (used/limit): mapped bytes "+usage(file_.size(),limits.mappedBytes)+
+        ", extracted bytes "+usage(dexStorage_.size(),limits.extractedBytes)+
+        ", functions "+usage(stats.functions,limits.functions)+", instructions "+usage(stats.instructions,limits.instructions)+
+        ", CFG edges "+usage(edges,limits.edges)+"\n";
+    if (!isDexLike() && (image_.format()==ImageFormat::kElf32 || image_.format()==ImageFormat::kElf64)) {
+        const auto& elf=budget::elfLimits();
+        out+="ELF symbols "+usage(image_.symbols().size(),elf.symbols)+
+            ", ELF relocations "+usage(image_.relocations().size(),elf.relocations)+"\n";
+    }
+    out+="Stage limits: discovery iterations "+std::to_string(limits.discoveryIterations)+
+        ", SSA links "+std::to_string(limits.ssaLinks)+", liveness bytes "+std::to_string(limits.livenessBytes)+
+        ", SSA iterations "+std::to_string(limits.ssaIterations)+", type depth "+std::to_string(limits.typeDepth)+
+        ", type iterations "+std::to_string(limits.typeIterations)+", JSON or pseudo-C bytes "+std::to_string(limits.outputBytes)+
+        ", DWARF bytes "+std::to_string(std::min(budget::dwarfBytes,limits.extractedBytes))+
+        ", Mach-O names bytes "+std::to_string(std::min(budget::machNamesBytes,limits.extractedBytes))+"\n";
+    if (stats.reachedInstructionLimit) out+="Discovery budget exhausted: instructions\n";
+    if (!isDexLike()) for (const auto* warnings : {&image_.warnings(), &analyzer_.warnings()})
+        for (const auto& warning : *warnings)
+            if (warning.rfind(budget::prefix,0)==0) out+=warning+"\n";
     out+="Derived references: "+std::string(program_.referencesReady()?"ready":"lazy / not built")+"; groups updated="+std::to_string(referenceGroupsUpdated_)+"\n";
     if(!analysisCacheDiagnostic_.empty()) out+=analysisCacheDiagnostic_+"\n";
     if (analyzed_ && !analysisCachePath_.empty() && analyzer_.discardedSwitchProposals()) {
@@ -361,32 +431,70 @@ Status Session::updateAfterEdit(const std::vector<ProgramAnnotation>& before,Elf
         prepared=&trial;
     }
     image_=std::move(*prepared);program_.bindMemory(image_.memory());
-    program_.invalidateReferences(onlyPatches);analyzed_=false;cancel_.store(false);
+    program_.invalidateReferences(onlyPatches);analyzed_=false;
     analysisCacheDiagnostic_.clear();
+    // Retain the old state by move, only when discovery is about to replace
+    // it. A user stop must not trigger another full discovery during rollback.
+    CodeAnalyzer previousAnalysis;
+    auto previousFindings=std::move(detectorFindings_);
+    const auto previousMode=analysisMode_, previousReason=analysisReason_;
+    const auto previousUpdated=analysisFunctionsUpdated_;
+    const auto reject=[&](Status failure) {
+        if(previousAnalysis.hasState_) analyzer_.adoptState(std::move(previousAnalysis));
+        detectorFindings_=std::move(previousFindings);
+        analysisMode_=previousMode;analysisReason_=previousReason;analysisFunctionsUpdated_=previousUpdated;
+        // A reference group may already contain results for the abandoned edit.
+        program_.invalidateReferences();referenceGroupsUpdated_=0;
+        analyzed_=hadAnalysis;
+        clearCancel();
+        progress_.store(0);analysisPhase_.store(AnalysisPhase::kIdle);
+        return failure;
+    };
     if(hadAnalysis && onlyPatches && !dirty.empty()) {
         CodeAnalyzer::IncrementalResult result;
-        const auto status=analyzer_.reanalyzeChanged(image_,analysisOptions(),dirty,&result);
-        if(!status.ok()) return status;
-        analyzed_=true;analysisMode_=result.used?"incremental":"full";
-        analysisFunctionsUpdated_=result.functionsReanalyzed;analysisReason_=result.reason;
-        if(result.used) refreshReferences(dirty);
-        else {
-            // Full discovery can change functions outside the dirty ranges.
-            invalidateAllArtifacts(discoveryCause);
-            program_.invalidateReferences();
+        try {
+#ifdef MINT_HOST_TEST_SESSION_EDIT
+            cancellation::Scope scope(cancel_,testing::sessionEditHooks().stopRefresh);
+#else
+            cancellation::Scope scope(cancel_);
+#endif
+            progress_.store(0);analysisPhase_.store(AnalysisPhase::kDiscovering);
+            cancellation::checkpoint();
+            const auto status=analyzer_.reanalyzeForEdit(image_,analysisOptions(),dirty,&result,&previousAnalysis);
+            cancellation::checkpoint();
+            if(!status.ok()) return reject(status);
+            analysisPhase_.store(AnalysisPhase::kFinalizing);
+            analyzed_=true;analysisMode_=result.used?"incremental":"full";
+            analysisFunctionsUpdated_=result.functionsReanalyzed;analysisReason_=result.reason;
+            if(result.used) refreshReferences(dirty);
+            else {
+                // Full discovery can change functions outside the dirty ranges.
+                invalidateAllArtifacts(discoveryCause);
+                program_.invalidateReferences();
+            }
+            cancellation::checkpoint();
+            if(image_.format()==ImageFormat::kElf64) detectorFindings_=runDetectors(image_);
+            cancellation::checkpoint();
+            markAnalysisArtifactsCurrent();
+            if(!analysisCachePath_.empty() && !analyzer_.discardedSwitchProposals())
+                analysisPhase_.store(AnalysisPhase::kSavingCache);
+            saveAnalysisCache();
+            cancellation::checkpoint();
+            scope.finish();
+            analysisPhase_.store(AnalysisPhase::kReady);
+            return Status::success();
+        } catch(const cancellation::Stopped&) {
+            const std::string message=!result.used && !result.reason.empty()
+                ? "full fallback cancelled: "+result.reason : "patch reanalysis cancelled";
+            return reject(Status::error(ErrorCode::kCancelled,message));
         }
-        detectorFindings_.clear();
-        if(image_.format()==ImageFormat::kElf64) detectorFindings_=runDetectors(image_);
-        markAnalysisArtifactsCurrent();
-        saveAnalysisCache();
-        return Status::success();
     }
     invalidateAllArtifacts(discoveryCause);
+    if(hadAnalysis) previousAnalysis.adoptState(std::move(analyzer_));
     const bool previous=allowCacheRestore_;allowCacheRestore_=false;
     auto status=analyze();allowCacheRestore_=previous;
-    if(status.ok()) {
-        analysisReason_=cause+" changed the code, boundaries or type model; full discovery";
-    }
+    if(!status.ok()) return reject(status);
+    analysisReason_=cause+" changed the code, boundaries or type model; full discovery";
     return status;
 }
 Status Session::rollbackEdit(const Program::Checkpoint& checkpoint,Status cause) {
@@ -412,7 +520,13 @@ Status Session::rollbackEdit(const Program::Checkpoint& checkpoint,Status cause)
     // the failed revision.
     auto recovery=applyUserModel();
     analysisCacheDiagnostic_.clear();
-    if(recovery.ok() && !analyzed_) {
+    if(recovery.ok() && analyzed_ && analysisPhase()==AnalysisPhase::kIdle) {
+        // The pre-edit analysis is usable again only after both the Program
+        // and the mapped image refer to the previous revision.
+        invalidateAllArtifacts("rollback");
+        markAnalysisArtifactsCurrent();
+        progress_.store(100);analysisPhase_.store(AnalysisPhase::kReady);
+    } else if(recovery.ok() && !analyzed_ && cause.code()!=ErrorCode::kCancelled) {
         // The failed revision had already invalidated the analysis (or replaced
         // the image). Recompute the previous one from scratch: a restored
         // overlay next to the analyzer state of the failed revision is the

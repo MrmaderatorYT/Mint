@@ -2,6 +2,8 @@
 #include "mint/analysis/address_entries.h"
 #include "mint/analysis/callee_cleanup.h"
 #include "mint/analysis/no_return.h"
+#include "mint/base/cancellation.h"
+#include "mint/base/analysis_budget.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -14,8 +16,8 @@
 namespace mint {
 namespace {
 
-constexpr size_t kMaxRecords = 4000000;
-constexpr size_t kMaxFunctions = 200000;
+constexpr size_t kMaxRecords = budget::defaults.instructions;
+constexpr size_t kMaxFunctions = budget::defaults.functions;
 constexpr size_t kMaxMemberships = 8000000;
 constexpr size_t kMaxRelations = 4000000;
 
@@ -65,6 +67,7 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
         (image.arch() == Arch::kAArch64 || image.arch() == Arch::kArm32 || image.arch() == Arch::kThumb);
     if (armElf) {
         for (const auto& symbol : image.symbols()) {
+            cancellation::tick();
             if (symbol.undefined || !symbol.isMappingSymbol() || symbol.sectionIndex >= sections.size()) continue;
             const auto& section = sections[symbol.sectionIndex];
             if (!section.allocated() || !section.executable() || symbol.value < section.addr ||
@@ -163,10 +166,19 @@ Status CodeAnalyzer::prepareState(const ElfImage& image, const Options& options,
 
 CodeAnalyzer::Snapshot CodeAnalyzer::snapshot() const {
     Snapshot result;
-    result.instructions = code_.instructions();
-    result.functions = functions_;
-    // CFG is derived and is intentionally not a persisted part of the model.
-    for (Function& function : result.functions) {
+    const auto& records = code_.instructions();
+    result.instructions.reserve(records.size());
+    for (size_t i = 0; i < records.size();) {
+        cancellation::checkpoint();
+        const size_t end = std::min(i + 4096, records.size());
+        result.instructions.insert(result.instructions.end(), records.begin() + i, records.begin() + end);
+        i = end;
+    }
+    // Discard derived CFG data before copying the next function.
+    result.functions.reserve(functions_.size());
+    for (const Function& source : functions_) {
+        cancellation::checkpoint();
+        Function& function = result.functions.emplace_back(source);
         function.cfg = ControlFlowGraph{};
         function.tailCalls.clear();
         // Exception regions come from the LSDA and are re-derived with the CFG.
@@ -209,6 +221,8 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     indirectFlowReports_ = std::move(state.indirectFlowReports_);
     addressEvidence_ = std::move(state.addressEvidence_);
     labels_ = std::move(state.labels_);
+    unwindStarts_ = std::move(state.unwindStarts_);
+    unwindMarks_ = std::move(state.unwindMarks_);
     unwindExtents_ = std::move(state.unwindExtents_);
     symbolExtents_ = std::move(state.symbolExtents_);
     foundedEntries_ = std::move(state.foundedEntries_);
@@ -216,6 +230,10 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     written_ = std::move(state.written_);
     exceptionEvidence_ = std::move(state.exceptionEvidence_);
     exceptionFrames_ = std::move(state.exceptionFrames_);
+    answersFromRuns_ = state.answersFromRuns_;
+    decidesBranches_ = state.decidesBranches_;
+    decidedBranches_ = std::move(state.decidedBranches_);
+    openBranches_ = std::move(state.openBranches_);
     noReturn_ = std::move(state.noReturn_);
     leavingJumps_ = std::move(state.leavingJumps_);
     followsEnds_ = state.followsEnds_;
@@ -228,7 +246,8 @@ void CodeAnalyzer::adoptState(CodeAnalyzer&& state) {
     stats_ = state.stats_;
 }
 
-Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, const Snapshot& state) {
+Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, const Snapshot& state) try {
+    budget::GraphScope edges;
     if (state.instructions.size() > std::min(kMaxRecords, options.maxInstructions) ||
         state.functions.size() > std::min(kMaxFunctions, options.maxFunctions) ||
         state.functionBoundaries.size() > kMaxRecords || state.warnings.size() > 256) {
@@ -263,6 +282,7 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
             return invalidState("function architecture/membership is incompatible with image");
         modeMemberships += function.instructions.size();
         for (Address address : function.instructions) {
+            cancellation::tick();
             const auto previous = prepared.instructionArchitectures_.emplace(address, function.decodeArch);
             if (!previous.second && previous.first->second != function.decodeArch) return invalidState("shared instruction has conflicting decode modes");
         }
@@ -490,12 +510,14 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
         };
         std::unordered_set<Address> owned(function.instructions.begin(), function.instructions.end());
         while (!pending.empty()) {
+            cancellation::tick();
             const Address address = pending.back(); pending.pop_back();
             if (owned.count(address) == 0) continue; // neighbours are followed by their own body
             if (!reached.insert(address).second) continue;
             const InsnRecord& record = *prepared.code_.find(address);
             if ((record.flow == FlowKind::kJump || record.flow == FlowKind::kCondJump) && record.hasKnownTarget()) prepared.noteImportThunk(image, record.target);
             switch (record.flow) {
+                case FlowKind::kBreakpoint:
                 case FlowKind::kNormal: case FlowKind::kCondReturn: follow(record.next()); break;
                 case FlowKind::kCondJump:
                     follow(record.next());
@@ -574,16 +596,28 @@ Status CodeAnalyzer::restore(const ElfImage& image, const Options& options, cons
     adoptState(std::move(prepared));
     if (options.progress) options.progress->store(100, std::memory_order_relaxed);
     return Status::success();
+} catch (const budget::Exceeded& excess) {
+    return excess.status();
 }
 
 Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& options,
                                       const std::vector<AddressRange>& dirtyRanges,
                                       IncrementalResult* result) {
+    return reanalyzeForEdit(image, options, dirtyRanges, result, nullptr);
+}
+
+Status CodeAnalyzer::reanalyzeForEdit(const ElfImage& image, const Options& options,
+                                     const std::vector<AddressRange>& dirtyRanges,
+                                     IncrementalResult* result, CodeAnalyzer* previous) try {
     IncrementalResult local;
     if (result == nullptr) result = &local;
     *result = {};
+    std::unique_ptr<CodeAnalyzer> trial;
     auto fallback = [&](const std::string& reason) {
         result->reason = reason; result->used = false;
+        // Release the abandoned trial before allocating a full replacement.
+        trial.reset();
+        if (previous) previous->adoptState(std::move(*this));
         const Status status = analyze(image, options);
         result->functionsReanalyzed = functions_.size();
         return status;
@@ -591,7 +625,8 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     if (!hasState_ || !code_.finalized() || imageArch_ != image.arch()) return fallback("no compatible prior analysis");
     if (stats_.reachedInstructionLimit || functions_.size() >= options.maxFunctions) return fallback("prior analysis reached a resource limit");
     if (dirtyRanges.empty() || dirtyRanges.size() > 100000) return fallback("no bounded instruction patch range");
-    CodeAnalyzer prepared;
+    trial = std::make_unique<CodeAnalyzer>();
+    auto& prepared = *trial;
     prepared.labels_ = labels_;
     prepared.answersFromRuns_ = answersFromRuns_;
     prepared.noReturn_ = noReturn_;
@@ -610,12 +645,17 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     std::sort(dirty.begin(), dirty.end(), [](const AddressRange& a, const AddressRange& b) { return a.start < b.start; });
     std::vector<AddressRange> merged;
     for (const auto& range : dirty) {
+        cancellation::tick();
         if (!merged.empty() && merged.back().end >= range.start) merged.back().end = std::max(merged.back().end, range.end);
         else merged.push_back(range);
     }
-    for (const ElfRelocation& relocation : image.relocations())
-        if (!relocation.symbolName.empty()) for (const auto& range : merged)
+    for (const ElfRelocation& relocation : image.relocations()) {
+        cancellation::tick();
+        if (!relocation.symbolName.empty()) for (const auto& range : merged) {
+            cancellation::tick();
             if (relocation.offset < range.end && range.start < relocation.offset + image.pointerSize()) return fallback("patch includes the slot of an import");
+        }
+    }
     std::unordered_set<Address> changedInstructions;
     auto knownData = [&](Address start, Address end) {
         if (start >= end) return true;
@@ -631,6 +671,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         Address covered = range.start;
         const Address earliest = range.start > 24 ? range.start - 24 : 0;
         for (size_t i = code_.lowerBound(earliest); i < code_.size(); ++i) {
+            cancellation::tick();
             const InsnRecord& record = code_.instructions()[i];
             if (record.address >= range.end) break;
             if (record.next() <= range.start) continue;
@@ -643,6 +684,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     std::unordered_set<Address> affected;
     for (const Function& function : functions_) {
         for (Address address : function.instructions) {
+            cancellation::tick();
             if (changedInstructions.count(address)) { affected.insert(function.entry); break; }
         }
     }
@@ -651,6 +693,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     for (const auto& item : branchModeHints_) prepared.branchModeHints_.emplace(item);
     size_t reproofInstructions = 0;
     for (const Function& function : functions_) {
+        cancellation::tick();
         const auto saved = indirectFlowReports_.find(function.entry);
         // A failed table proof has no complete dependency set. In particular,
         // undo can repair an invalid entry outside all known instructions.
@@ -659,16 +702,26 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         bool unknownExit = (function.decodeArch == Arch::kX86_64 || function.decodeArch == Arch::kAArch64) &&
             function.indirectJumps > function.resolvedIndirectJumps.size();
         if(function.decodeArch==Arch::kX86_64)for(auto address:function.instructions) {
+            cancellation::tick();
             const auto* insn=code_.find(address);
             if(insn && insn->flow==FlowKind::kJump && insn->target!=function.entry && functionBoundaries_.count(insn->target) &&
                 std::none_of(function.tailCalls.begin(),function.tailCalls.end(),[&](const auto& tail){return tail.branch==address;}))unknownExit=true;
         }
         if (saved == indirectFlowReports_.end() && !unknownExit) continue;
         bool dependent = affected.count(function.entry) != 0 || unknownExit;
-        if (!dependent && saved != indirectFlowReports_.end()) for (const auto& site : saved->second.sites) for (const auto& dependency : site.dependencies)
-            for (const auto& range : merged) if (dependency.start < range.end && range.start < dependency.end) dependent = true;
-        if (!dependent && saved != indirectFlowReports_.end()) for(const auto& dependency:saved->second.tailDependencies)
-            for(const auto& range:merged)if(dependency.start<range.end&&range.start<dependency.end)dependent=true;
+        const auto overlaps = [&](const auto& dependency) {
+            cancellation::tick();
+            const auto range = std::lower_bound(merged.begin(), merged.end(), dependency.start,
+                [](const auto& item, Address start) { return item.end <= start; });
+            return range != merged.end() && range->start < dependency.end;
+        };
+        if (!dependent && saved != indirectFlowReports_.end()) {
+            for (const auto& site : saved->second.sites) {
+                if (std::any_of(site.dependencies.begin(), site.dependencies.end(), overlaps)) { dependent = true; break; }
+            }
+            const auto& tails = saved->second.tailDependencies;
+            if (!dependent) dependent = std::any_of(tails.begin(), tails.end(), overlaps);
+        }
         if (!dependent) continue;
         if (cancelled(options)) return Status::error(ErrorCode::kCancelled, "incremental indirect proof cancelled");
         if (function.instructions.size() > 1000000 - reproofInstructions) return fallback("incremental indirect proof budget exceeded");
@@ -681,6 +734,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     }
     const auto preparedFunction = [&](Address entry) -> const Function* {
         for (const Function& function : prepared.functions_) {
+            cancellation::tick();
             if (function.entry == entry) return &function;
         }
         return nullptr;
@@ -724,6 +778,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     bool localBranchesChanged = false;
     for (const Function& function : prepared.functions_) {
         for (Address address : function.instructions) {
+            cancellation::tick();
             const InsnRecord* old = code_.find(address);
             const InsnRecord* replacement = prepared.code_.find(address);
             if (old == nullptr || replacement == nullptr) return fallback("instruction membership changed");
@@ -752,6 +807,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         std::map<Address, std::vector<Address>> saved;
         for (const auto& jump : function.resolvedIndirectJumps) saved.emplace(jump.branch, jump.targets);
         for (Address address : function.instructions) {
+            cancellation::tick();
             const InsnRecord* old = code_.find(address);
             if (old->flow != FlowKind::kIndirectCall && !isIndirectJump(old->flow)) continue;
             InsnRecord current;
@@ -767,6 +823,7 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     }
     CodeMap combined;
     for (const InsnRecord& old : code_.instructions()) {
+        cancellation::tick();
         const InsnRecord* replacement = prepared.code_.find(old.address);
         combined.insert(replacement ? *replacement : old);
     }
@@ -774,15 +831,27 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     std::unordered_map<Address, Function> replacements;
     for (Function& function : prepared.functions_) replacements.emplace(function.entry, std::move(function));
     prepared.code_ = std::move(combined);
-    prepared.functions_ = functions_;
-    for (const auto& item : instructionArchitectures_) prepared.instructionArchitectures_.emplace(item);
+    prepared.functions_.clear();
+    prepared.functions_.reserve(functions_.size());
+    for (const auto& function : functions_) {
+        cancellation::tick();
+        prepared.functions_.push_back(function);
+    }
+    for (const auto& item : instructionArchitectures_) {
+        cancellation::tick();
+        prepared.instructionArchitectures_.emplace(item);
+    }
+    budget::GraphScope edges;
     for (Function& function : prepared.functions_) {
+        cancellation::tick();
         const auto replacement = replacements.find(function.entry);
         if (replacement != replacements.end()) {
             const ControlFlowGraph cfg = function.cfg;
             function = std::move(replacement->second);
             function.cfg = localBranchesChanged ? ControlFlowGraph::build(prepared.code_,function.instructions,function.entry,function.resolvedIndirectJumps,function.exceptionRegions) : cfg;
         }
+        if (!localBranchesChanged || replacement == replacements.end())
+            budget::GraphScope::charge(function.cfg.edgeCount() + function.cfg.exceptionEdgeCount());
         prepared.knownEntries_.insert(function.entry); prepared.analyzed_.insert(function.entry);
     }
     prepared.warnings_ = warnings_;
@@ -812,6 +881,8 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
     // The inherited list is already canonical, but publishing is the contract, not
     // the copy: this keeps an incremental result ordered the same way.
     prepared.publishWarnings();
+    cancellation::checkpoint();
+    if (previous) previous->adoptState(std::move(*this));
     adoptState(std::move(prepared));
     result->used = true; result->functionsReanalyzed = affected.size();
     result->reason = affected.empty() ? "authoritative data-only patch with unchanged indirect-flow dependencies" :
@@ -819,6 +890,8 @@ Status CodeAnalyzer::reanalyzeChanged(const ElfImage& image, const Options& opti
         "instruction-only patch with unchanged flow topology";
     if (options.progress) options.progress->store(100, std::memory_order_relaxed);
     return Status::success();
+} catch (const budget::Exceeded& excess) {
+    return excess.status();
 }
 
 }  // namespace mint

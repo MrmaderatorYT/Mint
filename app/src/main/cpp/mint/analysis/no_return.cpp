@@ -4,6 +4,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "mint/base/cancellation.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/stack_analysis.h"
 #include "mint/ssa/ssa_reduce.h"
@@ -29,6 +30,7 @@ public:
             if (const auto own = definitions_.find(functions[i].entry); own != definitions_.end()) uses(own->second);
         }
         while (!work.empty()) {
+            cancellation::checkpoint();
             const size_t current = work.back();
             work.pop_back();
             if (!candidate_[current] || !returns(functions[current])) continue;
@@ -71,6 +73,7 @@ private:
             if (block < seen.size() && !seen[block]) { seen[block] = 1; stack.push_back(block); }
         };
         while (!stack.empty()) {
+            cancellation::checkpoint();
             const BasicBlock& block = blocks[stack.back()];
             stack.pop_back();
             for (const ExceptionCfgEdge& edge : block.exceptionSuccessors) visit(edge.target);
@@ -241,7 +244,7 @@ bool endsOwnProcess(const ElfImage& image, const SsaFunction& function, u32 tran
     return value.def == SsaDef::kInsn && value.storage.offset == x86::kRax && function.insns[value.defIndex].dest != process && names(value.defIndex, "GetCurrentProcess");
 }
 
-bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address) {
+bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address, bool includeSemihosting) {
     const ByteView bytes = image.memory().viewAt(address, 8);
     u8 first = 0, second = 0, third = 0;
     u16 half = 0;
@@ -252,7 +255,8 @@ bool resumesAfterBreakpoint(const ElfImage& image, Arch arch, Address address) {
         case Arch::kX86_32: case Arch::kX86_64:
             return bytes.read(0, &first) && first == 0xcc && !(bytes.read(1, &second) && bytes.read(2, &third) && second == 0x0f && third == 0x0b);
         case Arch::kAArch64:
-            return ((word & 0xffe0001fu) == 0xd4200000u && ((word >> 5) & 0xffffu) == 0xf000u && (next & 0xffe0001fu) != 0xd4400000u) || word == 0xd45e0000u;
+            return (word == 0xd43e0000u && (next & 0xffe0001fu) != 0xd4400000u) ||
+                   (includeSemihosting && word == 0xd45e0000u);
         case Arch::kArm32: return (word & 0x0ff000f0u) == 0x01200070u && (next & 0xfff000f0u) != 0xe7f000f0u;
         case Arch::kThumb: return (half & 0xff00u) == 0xbe00u && ((word >> 16) & 0xff00u) != 0xde00u;
         case Arch::kRiscV32: case Arch::kRiscV64: return word == 0x00100073u || half == 0x9002u;

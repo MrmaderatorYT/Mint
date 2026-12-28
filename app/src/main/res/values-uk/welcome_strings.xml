@@ -4,7 +4,7 @@
     <string name="welcome_open">Відкрити з пристрою</string>
     <string name="welcome_clone">Клонувати бінарний файл</string>
     <string name="welcome_clone_info">Створіть окремий проєкт Mint із файла, щоб редагувати його незалежно.</string>
-    <string name="welcome_learn_info">Читайте й патчіть вбудовані приклади.</string>
+    <string name="welcome_learn_info">Опануйте статичний аналіз на 25 прикладах із підказками.</string>
     <string name="welcome_import_options">Параметри імпорту</string>
     <string name="welcome_resume">Продовжити %1$s</string>
     <string name="welcome_saved">Збережені проєкти</string>

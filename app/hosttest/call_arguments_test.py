@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 
+from jump_arguments_test import reports as project_reports
 from semantic_differential_test import HELPERS, IMAGE_BASE, KEPT, PRELUDE, driver, mapped_image, recovered_unit, run
 
 LEVELS = ("O0", "O1", "O2", "Os")
@@ -105,6 +106,8 @@ UNKNOWN = {
     "ends_with_one_of": ("wwww", ["ww"]), "ends_with_result": ("ww", ["w", "ww"]),
 }
 IMPORTS = ("goes_outside", "straight", "filled", "beside_single")
+ARM_PAIRS = ("untouched", "ends_untouched", "shared_word", "imported_words", "written_word", "target_is_word", "wide_pair")
+PAIR_REASON = "r1 may be an argument. r2 and r3 may hold one 64-bit argument or two 32-bit arguments"
 # Nothing reads one of the parameters here. Where it stays in its register, only the header can say that it may be there.
 UNREAD = ("of_object", "real_goes_on", "straight")
 KINDS = {"uint32_t": "w", "uint64_t": "W", "double": "d", "float": "f"}
@@ -292,6 +295,48 @@ def compare_unknown(target, name, report):
     return problems
 
 
+def compare_pair(name, report):
+    """An unknown ARM callee can take either four words or a word and a double word (BLK-100)."""
+    calls = list(CALL.finditer(report))
+    if len(calls) != 1:
+        return [f"{name}: expected a single call"]
+    call = calls[0]
+    args = arguments_at(report, call.end())
+    if call[3] == "call":
+        args = args[1:]
+    if not args or (name != "shared_word" and args[0] != "0x5"):
+        return [f"{name}: missing first argument: {args}"]
+    paired = args[1:] == ["op_abi_unpack_uint64_t(0x3e8, 0x7d0)"]
+    separate = len(args) == 4 and "op_undefined" not in args[1] and args[2:] == ["0x3e8", "0x7d0"]
+    if not (paired or separate) or (name == "written_word" and paired) or (name == "wide_pair" and separate):
+        return [f"{name}: wrong arguments: {args}"]
+    note = f"/* {PAIR_REASON}. */"
+    previous = report[:call.start()].rsplit("\n", 2)[-2]
+    reason = re.search(rf"partial: {re.escape(PAIR_REASON)} \(0x[0-9a-f]+\) \[analysis=abi .*action=review-prototype\]", report)
+    if paired and (not reason or note not in previous):
+        return [f"{name}: nothing at the call says that the two words can be separate"]
+    if separate and PAIR_REASON in report:
+        return [f"{name}: four separate words are unambiguous"]
+    return []
+
+
+def declared_pair(tool, image):
+    """Either declaration resolves the same register layout, including after a project reopen."""
+    symbols = dict(reversed(line.split("\t")[:2]) for line in run(tool, image, "functions").splitlines() if line.startswith("0x"))
+    project = image.with_suffix(".mint")
+    listed = {"imported_words": symbols["imported_words"]}
+    for count, parameters in ((4, "uint32_t b, uint32_t c, uint32_t d"), (2, "uint64_t b")):
+        edit = f"edit {symbols['outside4@plt']} prototype uint32_t(uint32_t a, {parameters})"
+        for stage, edits in (("edited", [edit]), ("reopened", [])):
+            report = project_reports(tool, image, listed, project, edits)["imported_words"]
+            call = CALL.search(report)
+            args = arguments_at(report, call.end()) if call else []
+            expected = "a_r1" if count == 4 else "op_abi_unpack_uint64_t(0x3e8, 0x7d0)"
+            if PAIR_REASON in report or len(args) != count or expected not in args[1]:
+                return [f"{image.stem} {stage}: {count} declared arguments expected: {args}"]
+    return []
+
+
 def build(clang, fixture, target, level, directory, *options, suffix=""):
     image = directory / f"{target}-{level}{suffix}.so"
     base = [f"-Wl,--image-base={IMAGE_BASE:#x}"] if target in EXECUTED else []
@@ -404,11 +449,16 @@ def main():
             problems, executed = [], 0
             # Nothing is declared here, as in a file somebody just opened.
             wanted = [name for name in dict.fromkeys((*CALLERS, *CALLEES, "collect", *UNKNOWN)) if not args.kept or name not in NOT_KEPT.get(target, ())]
+            if target in ARM:
+                wanted.extend(ARM_PAIRS)
             undeclared = reports_of(args.tool, image, (), wanted)
             # Most files have no symbols either. Then only the code shows where a function that ends with a jump is over.
             stripped, named = without_symbols(args.clang, args.fixture, target, level, directory)
             for label, reports in ((level, undeclared), (f"{level} stripped", reports_of(args.tool, stripped, (), wanted, named))):
                 for name, report in reports.items():
+                    if name in ARM_PAIRS:
+                        problems += [f"{target} {label} {row}" for row in compare_pair(name, report)]
+                        continue
                     if name in UNKNOWN:
                         # Without the driver for Linux a RISC-V program calls no function of another file.
                         if name not in IMPORTS or not target.startswith("riscv") or reports is not undeclared:
@@ -424,6 +474,8 @@ def main():
                     found = reasons_of(report)
                     if found - required - possible or required - found:
                         problems.append(f"{target} {label} {name}: reasons {sorted(found)}")
+            if target in ARM and level == "O2" and not args.kept:
+                problems += declared_pair(args.tool, image)
             if target in EXECUTED:
                 declared = reports_of(args.tool, image, CALLERS, CALLERS)
                 # A call that says it is incomplete is not run.

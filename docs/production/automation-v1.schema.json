@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mint automation reports v1",
+  "oneOf": [
+    {"$ref": "#/$defs/export"},
+    {"$ref": "#/$defs/completeness"},
+    {"$ref": "#/$defs/batch"},
+    {"$ref": "#/$defs/merge"}
+  ],
+  "$defs": {
+    "version": {"type": "integer", "const": 1},
+    "uint64": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "hex": {"type": "string", "pattern": "^0x[0-9a-f]{1,16}$"},
+    "state": {"enum": ["complete", "partial", "unsupported", "budget-exhausted", "cancelled", "error"]},
+    "scope": {
+      "type": "object",
+      "required": ["state", "analysis", "profile", "cell", "contract"],
+      "properties": {
+        "state": {"$ref": "#/$defs/state"},
+        "analysis": {"type": "string"},
+        "profile": {"type": "string"},
+        "cell": {"type": "string"},
+        "contract": {"enum": ["production", "experimental", "outside-1.0", "unlisted"]},
+        "reason": {"type": "string"}
+      }
+    },
+    "verdict": {"$ref": "#/$defs/scope", "required": ["reason"]},
+    "completeness": {
+      "$ref": "#/$defs/scope",
+      "required": ["schema", "usable", "entries"],
+      "oneOf": [{"required": ["address"]}, {"required": ["error_code"]}],
+      "properties": {
+        "schema": {"$ref": "#/$defs/version"},
+        "address": {"$ref": "#/$defs/uint64"},
+        "error_code": {"type": "string"},
+        "usable": {"type": "boolean"},
+        "entries": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/verdict"}}
+      }
+    },
+    "export": {
+      "type": "object",
+      "required": ["schema", "completeness"],
+      "oneOf": [
+        {"required": ["arch", "format", "data_byte_order", "revision", "functions", "userAnnotations"]},
+        {"required": ["error"]}
+      ],
+      "properties": {
+        "schema": {"$ref": "#/$defs/version"},
+        "completeness": {"$ref": "#/$defs/verdict"},
+        "arch": {"type": "string"},
+        "format": {"type": "string"},
+        "data_byte_order": {"enum": ["little", "big"]},
+        "revision": {"$ref": "#/$defs/uint64"},
+        "functions": {"type": "array", "items": {"$ref": "#/$defs/function"}},
+        "userAnnotations": {"type": "array", "items": {"$ref": "#/$defs/annotation"}},
+        "error": {"type": "string"},
+        "error_code": {"type": "string"}
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["index", "entry", "size", "instructions", "blocks", "incomplete", "name", "displayName",
+                   "origin", "entryEvidence", "completeness", "calls", "exitsTo"],
+      "properties": {
+        "index": {"$ref": "#/$defs/uint64"},
+        "entry": {"$ref": "#/$defs/uint64"},
+        "size": {"$ref": "#/$defs/uint64"},
+        "instructions": {"$ref": "#/$defs/uint64"},
+        "blocks": {"$ref": "#/$defs/uint64"},
+        "incomplete": {"type": "boolean"},
+        "name": {"type": "string"},
+        "displayName": {"type": "string"},
+        "origin": {"type": "string"},
+        "entryEvidence": {"type": "string"},
+        "completeness": {"$ref": "#/$defs/scope"},
+        "calls": {"type": "array", "items": {"$ref": "#/$defs/uint64"}},
+        "exitsTo": {"type": "array", "items": {"$ref": "#/$defs/uint64"}}
+      }
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["address", "kind", "value"],
+      "properties": {
+        "address": {"$ref": "#/$defs/uint64"},
+        "kind": {"type": "string"},
+        "value": {"type": "string"}
+      }
+    },
+    "batch": {
+      "type": "object",
+      "required": ["schema_version", "command", "jobs", "timeout_seconds", "results"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "command": {"type": "string"},
+        "jobs": {"type": "integer", "minimum": 1, "maximum": 64},
+        "timeout_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "max_memory_bytes": {"type": ["integer", "null"], "minimum": 1},
+        "address": {"$ref": "#/$defs/hex"},
+        "results": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/job"}}
+      }
+    },
+    "job": {
+      "type": "object",
+      "required": ["input", "output", "stderr", "status", "exit_code", "elapsed_seconds"],
+      "properties": {
+        "input": {"type": "string"},
+        "output": {"type": ["string", "null"]},
+        "stderr": {"type": ["string", "null"]},
+        "status": {"enum": ["ok", "failed", "timeout", "cancelled", "output_limit"]},
+        "analysis_status": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/state"}]},
+        "exit_code": {"type": ["integer", "null"]},
+        "elapsed_seconds": {"type": "number", "minimum": 0},
+        "error": {"type": "string"},
+        "limit": {"const": "memory"},
+        "peak_memory_bytes": {"$ref": "#/$defs/uint64"}
+      }
+    },
+    "merge": {
+      "type": "object",
+      "required": ["schema_version", "source_identity", "ready", "published", "changes", "conflicts"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "source_identity": {"type": "string"},
+        "ready": {"type": "boolean"},
+        "published": {"type": "boolean"},
+        "output": {"type": "string"},
+        "changes": {"type": "array", "items": {"$ref": "#/$defs/mergeRow", "required": ["before", "after"]}},
+        "conflicts": {"type": "array", "items": {"$ref": "#/$defs/mergeRow", "required": ["reason"]}}
+      }
+    },
+    "mergeRow": {
+      "type": "object",
+      "required": ["address", "kind"],
+      "properties": {
+        "address": {"$ref": "#/$defs/hex"},
+        "kind": {"type": "string"},
+        "reason": {"type": "string"},
+        "before": {"type": ["string", "null"]},
+        "after": {"type": ["string", "null"]},
+        "base": {"type": ["string", "null"]},
+        "ours": {"type": ["string", "null"]},
+        "theirs": {"type": ["string", "null"]},
+        "name": {"type": "string"},
+        "other_address": {"$ref": "#/$defs/hex"}
+      }
+    }
+  }
+}

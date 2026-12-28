@@ -14,6 +14,7 @@
  * the target: op_undefined, op_trap, op_tail_transfer, op_unmapped_abi_call,
  * op_abi_hidden_result_pointer, op_abi_stack_argument. In a landing pad,
  * op_exception_object and op_exception_selector are what the unwinder passes in.
+ * Supply op_breakpoint to choose whether a debugger resumes execution.
  * op_abi_unpack_T and op_abi_aggregate_result_T put a structure T of your own together
  * from its registers or stack words, so they need its definition.
  */
@@ -30,6 +31,7 @@
 #endif
 
 uint64_t op_undefined();
+void op_breakpoint(void);
 
 #define MINT_OP static inline __attribute__((unused))
 

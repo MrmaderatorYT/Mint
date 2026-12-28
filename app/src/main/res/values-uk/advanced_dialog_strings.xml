@@ -81,4 +81,12 @@
     <string name="advanced_types_merge_help">ABI та розрядність вказівників мають відповідати поточній програмі. Імпорт зберігається як одна правка, яку можна відкотити. Типи з файла замінюють однойменні визначення. Імпорт сигнатур замінює попередню бібліотеку. Явно задані прототипи функцій мають пріоритет.</string>
     <string name="advanced_types_preview_truncated">[Попередній перегляд скорочено]</string>
     <string name="advanced_debug_pc_not_synced">PC не синхронізовано: %1$s</string>
+    <string name="debug_needs_connection">Спершу під’єднайте налагоджувач</string>
+    <string name="debug_needs_adapter">Потрібен LLDB-DAP без під’єднаного процесу</string>
+    <string name="debug_needs_running">Процес має виконуватися</string>
+    <string name="debug_no_wait">Немає очікуваної події зупинки</string>
+    <string name="debug_needs_stop">Процес має бути призупинено</string>
+    <string name="debug_not_advertised">Бекенд не надає або не оголосив цю можливість</string>
+    <string name="debug_needs_map">Спершу зіставте адреси поточного образу</string>
+    <string name="debug_needs_thread">Спершу виберіть зупинений потік</string>
 </resources>

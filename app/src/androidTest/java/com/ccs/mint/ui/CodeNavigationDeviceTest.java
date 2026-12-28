@@ -183,6 +183,42 @@ public final class CodeNavigationDeviceTest {
         }
     }
 
+    @Test public void settingsReturnToTheSameCodeWithLinksWhenColorsAreOff() throws Exception {
+        SharedPreferences preferences = UiSettings.preferences(target);
+        boolean hadColors = preferences.contains(UiSettings.COLORS);
+        boolean colors = preferences.getBoolean(UiSettings.COLORS, true);
+        preferences.edit().putBoolean(UiSettings.COLORS, true).apply();
+        try (ActivityScenario<WorkspaceActivity> scenario = open(UPDATE, STORE)) {
+            String settings = label(scenario, R.string.settings_title);
+            String codeTab = label(scenario, R.string.settings_code);
+            String highlighting = label(scenario, R.string.settings_colors);
+            onView(withId(R.id.project_actions)).perform(click());
+            press(withText(settings));
+            onView(withText(codeTab)).perform(click());
+            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(highlighting))
+                    .check((view, missing) -> {
+                        if (missing != null) throw missing;
+                        view.performClick();
+                        assertFalse(((android.widget.CompoundButton) view).isChecked());
+                    });
+            androidx.test.espresso.Espresso.pressBack();
+            awaitText(scenario, STORE);
+            scenario.onActivity(activity -> {
+                assertFalse(activity.uiSettings().syntaxColors());
+                TextView text = activity.findViewById(R.id.text);
+                Spanned code = (Spanned) text.getText();
+                int at = code.toString().indexOf(STORE) + STORE.length() - 2;
+                ClickableSpan[] links = code.getSpans(at, at, ClickableSpan.class);
+                assertEquals(1, links.length);
+                links[0].onClick(text);
+            });
+            awaitView(withText(containsString("00004328  ")), false);
+        } finally {
+            if (hadColors) preferences.edit().putBoolean(UiSettings.COLORS, colors).apply();
+            else preferences.edit().remove(UiSettings.COLORS).apply();
+        }
+    }
+
     @Test public void aSourceLineOpensOnlyFromAFolderThatTheUserChose() throws Exception {
         StringBuilder source = new StringBuilder();
         for (int line = 1; line <= 40; line++) source.append("source text ").append(line).append('\n');

@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
         const Arch arch = body.function->decodeArch;
         Emulator emulator(arch);
         InterpState& state = emulator.state();
-        state.memory().map(session.image().memory());
+        state.memory().map(session.image().memory(), InterpMemory::Outside::Scratch);
         for (const ElfRelocation& relocation : session.image().relocations())
             if (Address pointer = 0; session.image().resolvePointer(relocation.offset, &pointer))
                 state.memory().write(relocation.offset, InterpValue::concrete(pointer, session.image().pointerSize()), session.image().pointerSize());

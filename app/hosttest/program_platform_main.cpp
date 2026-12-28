@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "mint/session.h"
+#include "mint/types/runtime_observation.h"
 
 using namespace mint;
 
@@ -204,6 +205,14 @@ bool tests() {
     if (!check(session.program().referencesReady() &&
                references.find("1040") != std::string::npos && references.find("call") != std::string::npos,
                "reference index includes direct caller with navigable source") ||
+        !check(session.searchText("0X1004").find("1004\taddress") == 0 &&
+               session.searchText("0x123456").empty() &&
+               session.searchText("0x10000000000000000").find("exceeds") != std::string::npos &&
+               session.searchText("MiNt").find("1030\tstring mint") != std::string::npos &&
+               session.searchText("bytes: 00", 1).find('\n') == session.searchText("bytes: 00", 1).size() - 1 &&
+               session.searchText("entry_demo", 500, []{return true;}).empty() &&
+               session.searchText("bytes: 6d 69 6e 74", 500, []{return true;}).empty(),
+               "bounded address, string and cancelled searches") ||
         !check(session.searchText("entry_demo").find("1000") != std::string::npos &&
                session.searchText("review this data").find("1004") != std::string::npos &&
                session.searchText("bytes: 6d 69 6e 74").find("1030") != std::string::npos,
@@ -501,12 +510,82 @@ bool cancelledAnalysis() {    TemporaryFiles temporary;
                  "explicit full retry clears cancellation");
 }
 
+// Passive metadata only. The snapshot and the supplied change span are local
+// values and no debugger transport is created by these checks.
+bool observationScope() {
+    DebuggerSnapshot first;
+    first.identityEstablished = true;
+    first.state = DebuggerState::kStopped;
+    first.targetGeneration = 7;
+    first.processId = 112;
+    first.activeMappings = 1;
+    first.imageId.assign(64, 'a');
+    constexpr auto active = DebuggerAddressMappingState::kActive;
+    const auto sample = observationDependencies(first, active, 0x5000, 1785000000000);
+    if (!check(sample == std::vector<std::string>{"run:7@5000", "status:observed",
+               "target-module:" + first.imageId, "target-pid:112", "time-unix-ms:1785000000000"},
+               "the local snapshot contributes its explicit process and image identity")) return false;
+    auto second = first;
+    second.targetGeneration++;
+    second.processId = 113;
+    second.imageId.assign(64, 'b');
+    const auto later = observationDependencies(second, active, 0x5000, 1785000000001);
+    DataTypeManager manager;
+    if (!success(manager.observe("Word=u32", sample, 80), "first isolated observation") ||
+        !success(manager.observe("Word=u32", later, 98), "same value observed in another process") ||
+        !success(manager.observe("Word=u32", sample, 85), "a duplicate sample can strengthen its confidence")) return false;
+    DataTypeManager restored;
+    if (!success(restored.deserialize(manager.serialize()), "read the two independent observations")) return false;
+    const auto& facts = restored.provenance().facts();
+    if (!check(facts.size() == 2 && facts[0].dependencies == sample && facts[0].confidence == 85 &&
+               facts[1].dependencies == later && facts[1].confidence == 98 && !restored.provenance().proven("Word"),
+               "time, process and module remain associated with the right run after reopen")) return false;
+
+    auto applies = [&](const DebuggerSnapshot& snapshot, Address changed, u64 bytes) {
+        return observationStillApplies(facts[0], snapshot, active, 0x5000, 4, changed, bytes);
+    };
+    if (!check(applies(first, 0x4ffc, 4) && applies(first, 0x5004, 1) && applies(first, 0x5000, 0),
+               "adjacent and empty changes preserve the sample") ||
+        !check(!applies(first, 0x4fff, 2) && !applies(first, 0x5003, 1) && !applies(first, kNoAddress - 1, 4),
+               "a change crossing either boundary or a wrapping span rejects the sample")) return false;
+    auto other = first;
+    other.processId++;
+    if (!check(!applies(other, 0, 0), "a different process cannot reuse a sample")) return false;
+    other = first;
+    other.imageId = second.imageId;
+    if (!check(!applies(other, 0, 0), "a different module cannot reuse a sample")) return false;
+    other = first;
+    other.targetGeneration++;
+    if (!check(!applies(other, 0, 0), "a later generation of the same process cannot reuse a sample")) return false;
+    auto incomplete = facts[0];
+    incomplete.dependencies.back() = "time-unix-ms:9223372036854775808";
+    if (!check(!observationStillApplies(incomplete, first, active, 0x5000, 4, 0, 0),
+               "overflow in a supplied timestamp rejects the sample")) return false;
+    incomplete.dependencies = {"run:7@5000"};
+    if (!check(!observationStillApplies(incomplete, first, active, 0x5000, 4, 0, 0),
+               "legacy samples lack the identity required for reuse")) return false;
+    TypeProvenance bounded;
+    if (!success(bounded.deserialize("A;da,b,c,d,e,f,g,h Proof=u32\n"), "load a full dependency set")) return false;
+    const auto before = bounded.serialize();
+    if (!check(!bounded.add("Proof", "u32", TypeProvenanceRank::kAnalysisEvidence, kCaveatNone, 10, {"i"}).ok() &&
+               bounded.serialize() == before && !bounded.deserialize("A;di Proof=u32\n").ok() &&
+               bounded.serialize() == before, "an oversized evidence merge is rejected atomically")) return false;
+    other = first;
+    other.imageId = "/private/local-name";
+    return check(observationDependencies(other, active, 0x5000, 1)[2] == "target-module:unknown" &&
+                 observationDependencies(first, DebuggerAddressMappingState::kStale, 0x5000, 1)[2] == "target-module:unknown" &&
+                 !observationStillApplies(facts[0], first, DebuggerAddressMappingState::kUnmapped, 0x5000, 4, 0, 0),
+                 "missing or stale mapping never labels arbitrary module text as a digest");
+}
+
 /// CORE-05: a runtime observation is stored as a sampled fact naming the run and
 /// address it came from, ranks below analysis evidence, and survives undo, redo,
 /// reopen and JSON export instead of living only in memory.
 bool typeObservationProvenance() {
     TemporaryFiles temporary;
-    const auto source = temporary.create(fixture());
+    auto input = fixture();
+    store<u32>(&input, 0, 0xd61f0000); // br x0, no statically known target.
+    const auto source = temporary.create(input);
     const auto project = temporary.create({}, true);
     if (source.empty() || project.empty()) return false;
     Session session;
@@ -516,6 +595,13 @@ bool typeObservationProvenance() {
     // No debugger is attached. Opening still advanced the generation, so the
     // observation records the live generation counter and address it was taken
     // at — never only a value. It is asserted against the snapshot, not a literal.
+    const auto unresolved = [](const Session& current) {
+        const auto& reports = current.analyzer().indirectFlowReports();
+        const auto found = reports.find(0x1000);
+        return found != reports.end() && !found->second.sites.empty() &&
+               !found->second.sites.front().complete && found->second.sites.front().targets.empty();
+    };
+    if (!check(unresolved(session), "the fixture begins with an unresolved indirect transfer")) return false;
     const auto dependency = "run:" + std::to_string(session.debuggerSnapshot().targetGeneration) + "@1020";
     if (!success(session.observeType(0x1020, "Snapshot=struct{magic:u32}", 80),
                  "record a runtime observation")) return false;
@@ -525,10 +611,13 @@ bool typeObservationProvenance() {
                "the sample keeps the runtime-observation origin") ||
         !check(sample->bound() == TypeProofBound::kSampled && !provenance.proven("Snapshot"),
                "one observed run is sampled, not proof") ||
-        !check(sample->dependencies == std::vector<std::string>{dependency},
-               "the observation names its generation and address: " +
-                   (sample->dependencies.empty() ? std::string("<empty>") : sample->dependencies[0]) +
-                   " expected " + dependency)) return false;
+        !check(sample->dependencies.size() == 5 && sample->dependencies[0] == dependency &&
+               sample->dependencies[1] == "status:observed" && sample->dependencies[2] == "target-module:unknown" &&
+               sample->dependencies[3] == "target-pid:unknown" &&
+               sample->dependencies[4].find("time-unix-ms:") == 0 && sample->dependencies[4] != "time-unix-ms:unknown",
+               "a disconnected caller records time and address without inventing a target") ||
+        !check(unresolved(session), "a sampled type cannot close a static indirect target set")) return false;
+    const auto recorded = sample->dependencies;
     DataTypeLayout layout;
     if (!success(session.program().types().resolve("Snapshot", &layout), "resolve the observation") ||
         !check(layout.size == 4, "the observed layout is usable")) return false;
@@ -541,8 +630,7 @@ bool typeObservationProvenance() {
 
     // Analysis evidence outranks the sample, and the sample stays retrievable.
     if (!success(session.editAnnotation(0, "type-library",
-                                        "MINT_TYPES 3 8\nA Snapshot=struct{magic:u32;value:u64}\n"
-                                        "O;c80;d" + dependency + " Snapshot=struct{magic:u32}\n"),
+                                        session.program().types().serialize() + "A Snapshot=struct{magic:u32;value:u64}\n"),
                  "analysis evidence over the observation")) return false;
     if (!success(session.program().types().resolve("Snapshot", &layout), "resolve the winner")) return false;
     const auto conflictView = session.typesText();
@@ -567,16 +655,16 @@ bool typeObservationProvenance() {
         !success(reopened.attachProject(project), "reopen observation project") ||
         !success(reopened.analyze(), "analyze restored observation")) return false;
     const auto reopenedFacts = reopened.program().types().provenance().facts();
-    const bool sampleSurvived = std::any_of(reopenedFacts.begin(), reopenedFacts.end(), [](const auto& fact) {
+    const bool sampleSurvived = std::any_of(reopenedFacts.begin(), reopenedFacts.end(), [&](const auto& fact) {
         return fact.rank == TypeProvenanceRank::kRuntimeObservation && fact.confidence == 80 &&
-               !fact.dependencies.empty() && fact.dependencies[0].rfind("run:", 0) == 0;
+               fact.dependencies == recorded;
     });
-    if (!check(sampleSurvived && reopenedFacts.size() == 2, "the sampled fact and its evidence survive reopen") ||
+    if (!check(sampleSurvived && reopenedFacts.size() == 2 && unresolved(reopened), "the sampled fact and its evidence survive reopen") ||
         !check(reopened.typesText().find("conflict  runtime observation: Snapshot=struct{magic:u32} [sampled] "
                                          "(outranked by a stronger origin)") != std::string::npos,
                "the conflict reason survives reopen")) return false;
     const auto json = reopened.exportJsonText();
-    return check(json.find("O;c80;drun:") != std::string::npos, "the observation, its confidence and dependency "
+    return check(json.find("O;c80;drun:") != std::string::npos && json.find(recorded.back()) != std::string::npos, "the observation, its confidence and dependency "
                                                                 "survive the JSON export");
 }
 
@@ -584,7 +672,7 @@ bool typeObservationProvenance() {
 
 int main() {
     if (!constantReturnRegression() || !tests() || !completenessScope() ||
-        !typeProvenanceRetention() || !typeObservationProvenance() || !secondaryProfileScope() ||
+        !typeProvenanceRetention() || !observationScope() || !typeObservationProvenance() || !secondaryProfileScope() ||
         !cancelledAnalysis()) return 1;
     std::cout << "Program/Session/type/data/function/patch/reopen/export integration tests passed\n";
     return 0;

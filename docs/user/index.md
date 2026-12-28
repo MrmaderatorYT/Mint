@@ -5,7 +5,7 @@ Entry point for the `docs/user/` tree. Engineering references live under
 source.
 
 Mint is an Android binary-analysis workspace for native binaries, currently a
-`0.9 Preview`. This tree describes what the shipped build does today, including
+`0.11 Preview`. This tree describes what the shipped build does today, including
 the parts that are partial, experimental or absent.
 
 ## Status markers
@@ -28,6 +28,8 @@ status, only the [support matrix](../production/support-matrix.json) counts.
 | --- | --- | --- |
 | [Installation and prerequisites](installation.md) | What to install, where data lives, how to upgrade | `documented, unverified here` |
 | [Quick start](quick-start.md) | One supported file from import to a first patch, Android and host | `mixed` |
+| [Статичний аналіз у Mint](learn-uk.md) | Як пройти 25 уроків, знайти потрібну вкладку та перевірити висновок | `verified here` |
+| [Settings and battery rules](settings.md) | Fonts, themes, workspace power profiles and automatic overrides | `mixed` |
 | [Tutorials](tutorials.md) | Four guided exercises: read, edit, back up, automate | `mixed` |
 | [How to read the support matrix](support-matrix.md) | Which cells are production, exactly, and why partial is not complete | `documented from the matrix` |
 | [Unknown and fallback behaviour](unknown-and-fallback.md) | What partial, unsupported, budget-exhausted, cancelled and error look like | `verified here` |

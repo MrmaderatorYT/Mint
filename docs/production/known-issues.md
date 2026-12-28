@@ -180,19 +180,27 @@ their limits are in [the other x86 instructions](semantic-suite.md#the-other-x86
 Regressions: `x86_instructions`, `native_isa`, `floating_atomic_semantics`, `computed_transfers`, `indirect_flow`,
 `machine_execution`, `semantic_differential`, `compiler_idioms`, `stack_analysis`, `stack_room`, `isa_inventory`.
 
-**BLK-31 is corrected in the development tree and stays open, because one check is missing.** `cmpxchg` writes one of its
-two places: the destination when the values are equal, the accumulator when they are not. The 32-bit register that it does
-not write keeps its upper half, also with `lock` and for `cmpxchg8b`.
+**BLK-31 is fixed and verified on native x86-64.** When a 32-bit `cmpxchg` succeeds, the upper half of `rax` stays
+intact unless the destination is `eax` itself. On failure the write to `eax` clears that half and a register
+destination keeps all its bits.
 
-- **What is missing.** The rule follows the Intel manual for the accumulator. For a register as the destination the text of
-  the manual is not clear, so the rule follows QEMU and Bochs. The cases for it in `x86_instructions` need an x86-64
-  processor. They have not run yet: Rosetta clears the upper half in every case, so they are left out on a Mac with
-  Apple silicon, and the output says so.
+- **What is checked.** The interpreter and the recovered C agree with a separate model on 225 inputs to six
+  functions. The inputs include the reported [successful comparison](https://gitlab.com/qemu-project/qemu/-/issues/508)
+  and [failed register comparison](https://community.intel.com/t/pseudocode-inconsistency-cmpxchg-assigns-a-register-destination-on-a-failed-comparison/145508)
+  on x86-64. Both forms of `cmpxchg8b` now have a match with nonzero upper halves and a mismatch in each word.
+- **Native verification.** On 2026-12-28 the [GitHub Actions run](https://github.com/MrmaderatorYT/Mint/actions/runs/52299514205/job/161742603700)
+  at [`6e34dbd`](https://github.com/MrmaderatorYT/Mint/commit/6e34dbd720a158690ce4b2f4b8dc5e5100011406) used
+  `--require-native` on an AMD EPYC 9V74 running Linux x86-64. The processor, model, interpreter and recovered C
+  agreed on all 225 inputs. Memory with and without `lock` and a register destination each had 37 inputs, the
+  accumulator as destination had 36, and each form of `cmpxchg8b` had 39. No input was skipped or unknown.
+  `floating_atomic_semantics` passed in the same job. The [verification record](../../quality/qualification/blk-31-x86-64.md)
+  lists the counts, source hashes and a separate AArch64 corpus build failure.
 - **Text.** Code that reads only the lower half is as short as before. A choice between two values that are equal, or whose
   condition was already tested on the way, is not shown. This also shortened other code: of 14,446 functions of 14
   libraries 1,397 have another text, and all texts together lost 61,039 characters. No status changed.
 
-Regressions: `floating_atomic_semantics`, `x86_instructions`, `expression_reduction`, `compiler_idioms`.
+Regressions include `floating_atomic_semantics`, [`x86_cmpxchg`](semantic-suite.md#the-other-x86-instructions),
+`x86_instructions`, `expression_reduction` and `compiler_idioms`.
 
 **BLK-26 is fixed in the development tree, and so are BLK-59 to BLK-61 and BLK-63, which were found on the way.** The
 pseudo-C and the list of texts read a text by the same rules now.
@@ -638,8 +646,35 @@ the target, the text ended there. Now it shows the call through the pointer and 
 Regressions: `pointer_exits` compiles 26 functions for ten targets at four levels, compares each call with the source, opens
 the project again and compares two versions of the file. `call_arguments` has five more such functions. `function_results`
 checks the result of one that calls on one of its ways only. `indirect_flow` has the single cases. `x86_pic_switch`,
-`arm64_guarded_switch`, `computed_transfers`, `switch_matrix` and `headless_script` check what stays a jump. BLK-100 to
-BLK-102 were found on the way and are open.
+`arm64_guarded_switch`, `computed_transfers`, `switch_matrix` and `headless_script` check what stays a jump.
+
+**BLK-100 to BLK-102 are fixed in the development tree.** All three were reproduced on the revision that fixed BLK-99.
+
+- **BLK-100.** On ARM and Thumb an unknown call can use `r1` and pass two words in `r2` and `r3`, or pass one
+  aligned 64-bit argument there. Clang at `-O2` produces identical instructions for `target_is_word` and `wide_pair`.
+  The ABI report and the comment at the call now give both readings. The call remains partial. A declaration
+  selects the right list and removes the warning. `call_signatures`, `call_arguments` and `call_arguments_kept`
+  cover untouched and shared values, a tail call, stripped files and a change of declaration followed by reopen.
+  In two builds of the bundled Lua 5.5.1 (NDK r28c, ARM and Thumb, `-O2 -Bsymbolic`) the only changes across
+  1,324 function texts were the new diagnostics in `dumpFunction` and `luaM_growaux_` in each build.
+- **BLK-101.** Before the fix, 11 of the 12 moved stubs for AArch64, RV32 and RV64 in `pointer_exits` counted as
+  changed. Now four stubs on each of seven ELF targets match. Mint checks the current instructions and the binding
+  of the slot before ignoring the address operands. A different import, a changed address calculation in ordinary
+  code and a stub whose instructions disagree with its slot still count as changes. `loader_depth` also checks
+  edits to the slot and the required library and symbol version.
+- **BLK-102.** For Windows x64, `in_middle` now shows `call(a_rcx, (uint32_t)a_rdx, 0x708)` without the function
+  cast, then adds one to the result. The dispatch slot can be read directly or through a register. The address
+  initially stored there supplies no evidence of the callback. `guard_dispatch` builds 16 DLLs at four optimization
+  levels and checks ordinary calls, tail calls, two callbacks in succession, a pointer read from an object, a
+  check-only slot, argument edits and project reopen. The [ABI contract](abi-binding-contract.md#transfers-that-leave-a-function)
+  describes how Mint identifies the slot.
+
+**BLK-42 is fixed in the development tree.** A breakpoint with a readable continuation shows
+`op_breakpoint()` and the code that runs if the debugger resumes without edits. The status is `partial`.
+The [flow rules](abi-binding-contract.md#transfers-that-leave-a-function) keep a terminal trap, undecodable
+bytes or a neighbouring function from becoming a continuation. In `no_return`, `broken` used to lose its second
+store and return. The test now checks the whole body in stripped ELF and PE images, restores saved analysis,
+and checks raw bytes and function boundaries separately.
 
 ## Reproduced findings
 

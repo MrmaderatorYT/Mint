@@ -278,7 +278,12 @@ enum class MintOp : u8 {
     /// 0 nearest with ties to even, 1 down, 2 up, 3 toward zero, 4 nearest with ties away.
     /// Only the x87 takes it from a register, and then it is one of the first four.
     kFloatRound,
+    kBreakpoint, ///< Execution may continue if the debugger resumes without edits.
 };
+
+inline bool isOrderingFence(MintOp op) {
+    return op == MintOp::kMemoryFence || op == MintOp::kBreakpoint;
+}
 
 /// How much is known about one dimension of an opcode's effect.
 ///

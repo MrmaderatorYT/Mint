@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="lesson_orient">
+        <item>Find your first function</item>
+        <item>Find a game setting and read its value without running the game.</item>
+        <item>In Functions, type lives in the filter. Find starting_lives. The number on the left is the address of its first instruction. Tap the row to open Disasm.</item>
+        <item>Find mov in Disasm. It puts the number after # into w0, a small storage location called a register. The next instruction, ret, returns to the caller. Here the caller gets the value in w0.</item>
+        <item>In Pseudo-C, look for return. Mint expresses the instructions as code that resembles C. Compare the returned number with the one after # in Disasm. A leading 0x means the number is written in hexadecimal.</item>
+        <item>How many lives does starting_lives give a player?</item>
+        <item>Look for the last value written to w0 before ret.</item>
+        <item>0</item>
+        <item>3</item>
+        <item>2</item>
+        <item>mov writes 3 into w0. The function returns that value immediately.</item>
+        <item>The left column tells you where the code lives. Look beside mov to see what it stores.</item>
+    </string-array>
+
+    <string-array name="lesson_registers">
+        <item>Follow a copied value</item>
+        <item>Track a score through three registers and separate an intermediate value from the final total.</item>
+        <item>Open Disasm and find mov w1, w0. The destination comes first. The score arrives in w0 and mov copies it to w1. Write down the same starting score for both registers.</item>
+        <item>Open Pseudo-C and find the return expression. Mint may combine several operations into one expression. Look for the extra two points even if the register names have disappeared.</item>
+        <item>Return to Disasm. Find the two add instructions. The first adds 2 to w1 and puts the result in w2. The second adds w2 and the original w1, writing the final score to w0.</item>
+        <item>The starting score is 4. What is in w2 just before the second add?</item>
+        <item>Stop after the instruction whose first register is w2.</item>
+        <item>6</item>
+        <item>10</item>
+        <item>4</item>
+        <item>w1 holds 4. The first add writes 4 + 2 = 6 to w2. Only the next add produces 10.</item>
+        <item>Check which register each add writes. w1 holds the input, w2 holds the partial sum and w0 receives the final total.</item>
+    </string-array>
+
+    <string-array name="lesson_immediate">
+        <item>Read constants in order</item>
+        <item>Reconstruct a seat count using two fixed numbers and one input.</item>
+        <item>In Disasm, scan for #. It marks a number built into an instruction. In spare_seats, mov puts 9 in w1. The number of occupied seats arrives in w0.</item>
+        <item>Find sub w1, w1, w0. Read the two inputs from left to right. Subtract w0 from the old w1 and put the difference back in w1. Now follow the add that includes the two extra seats.</item>
+        <item>Open Pseudo-C and compare the formula with your notes. Mint can combine the fixed numbers. Test your reading on paper with one occupied seat. Nine minus one plus two gives ten free seats.</item>
+        <item>If four seats are occupied, how many free seats does spare_seats return?</item>
+        <item>Keep the original 9, subtract the occupied seats, then include the extra seats.</item>
+        <item>5</item>
+        <item>3</item>
+        <item>7</item>
+        <item>sub leaves 9 − 4 = 5 in w1. The last add writes 5 + 2 = 7 to w0.</item>
+        <item>Check the instruction after sub. Its destination is w0, so it still changes the value the caller receives.</item>
+    </string-array>
+
+    <string-array name="lesson_shift">
+        <item>Count complete boxes</item>
+        <item>Recognize division by four in a right shift and work out what happens to the remainder.</item>
+        <item>In Functions, filter by boxes and tap full_boxes. Its name suggests it counts complete boxes. Check the instructions to learn how many items fit in one box.</item>
+        <item>In Disasm, find lsr w0, w0, #2. This logical shift moves the bits two places to the right and fills the left with zeros. For an unsigned count, each place halves the number and drops any fraction.</item>
+        <item>In Pseudo-C, trace the input to return. The symbol &gt;&gt; means a right shift. With two positions, a full group has 2 × 2 = 4 items. Try 11 items on paper. Only two boxes are full.</item>
+        <item>How many full boxes does full_boxes report for 19 items?</item>
+        <item>Halve the count twice. Keep only whole units at each step.</item>
+        <item>9</item>
+        <item>4</item>
+        <item>5</item>
+        <item>19 shifts to 9 and then to 4. The remaining three items cannot fill another box.</item>
+        <item>The 2 counts bit positions. Work through both shifts and count only full boxes.</item>
+    </string-array>
+
+    <string-array name="lesson_mask">
+        <item>Pick one color channel</item>
+        <item>Read a bit mask and locate the blue component of an RGB color.</item>
+        <item>In Disasm, look for and in blue_channel. The value in w0 has the form 0xRRGGBB. Each pair of hexadecimal digits represents one byte of color. The final pair gives the blue component.</item>
+        <item>Open Pseudo-C. A single &amp; between numbers means bitwise AND. The mask chooses which bits survive. A one keeps the matching input bit and a zero clears it.</item>
+        <item>Back in Disasm, read the mask after #. The value 0xff equals 255, or eight one bits. Align it under the last two digits of the color. The higher bits become zero.</item>
+        <item>What does blue_channel return for the color 0x12AB34?</item>
+        <item>Split the six digits into three pairs and keep the lowest byte.</item>
+        <item>0x12</item>
+        <item>0xAB</item>
+        <item>0x34</item>
+        <item>The mask keeps the rightmost pair, 34. The resulting value is 0x34.</item>
+        <item>Write the mask as 0x0000FF below the input. Which pair of digits lines up with FF?</item>
+    </string-array>
+
+    <string-array name="lesson_combine">
+        <item>Recover a formula from two inputs</item>
+        <item>Use the listing and graph to check how a function combines width and height.</item>
+        <item>In Disasm, read the first line of perimeter. Width arrives in w0 and height in w1. The instruction add w2, w0, w1 puts their sum in w2. Find where the next instruction reads w2.</item>
+        <item>Open CFG for perimeter. Each box shows a block of instructions that run in sequence. This function has a single block, so the shift always follows the addition. There is no second path to check.</item>
+        <item>In Pseudo-C, find the returned expression. Compare it with lsl w0, w2, #1 in Disasm. A shift left by one doubles the entire sum for these small dimensions. Sketch the four sides of a rectangle to check the formula.</item>
+        <item>A rectangle is 7 units wide and 4 units high. What does perimeter return?</item>
+        <item>Calculate w2 first. Then apply the shift to that value.</item>
+        <item>22</item>
+        <item>11</item>
+        <item>28</item>
+        <item>The sum in w2 is 7 + 4 = 11. Doubling the sum gives 22, the length of all four sides.</item>
+        <item>Check the input to lsl. It is the sum in w2. Apply the shift before reading the result in w0.</item>
+    </string-array>
+</resources>

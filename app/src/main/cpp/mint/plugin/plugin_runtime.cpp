@@ -3,6 +3,7 @@
 #include "mint/plugin/plugin_diagnostics.h"
 #include "mint/session.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
@@ -59,11 +60,27 @@ struct Context {
     Session& session;bool allowEdits;std::string& output;std::string error;unsigned calls=0;
     const char* fatal=nullptr;
     int fail(const std::string& message){error=message;return -1;}
-    bool budget(){if(++calls>1000){fail("plugin native call budget exceeded");return false;}return true;}
+    bool budget(){if(calls>=1000){fail("plugin native call budget exceeded");return false;}++calls;return true;}
 };
-int count(void* opaque,uint64_t* output){auto& c=*static_cast<Context*>(opaque);if(!output || !c.budget())return -1;*output=c.session.analyzer().functions().size();return 0;}
+thread_local Context* activeContext = nullptr;
+struct Invocation {
+    explicit Invocation(Context& context) { activeContext = &context; }
+    ~Invocation() { activeContext = nullptr; }
+};
+// A plugin cannot unload its own library, recursively run a hook or race the
+// current invocation. Never block a second caller waiting on plugin code.
+struct Activity {
+    std::atomic_bool& busy;
+    const bool acquired;
+    explicit Activity(std::atomic_bool& flag) : busy(flag), acquired(!activeContext && !busy.exchange(true)) {}
+    ~Activity() { if (acquired) busy.store(false); }
+};
+Status busyStatus() { return Status::error(ErrorCode::kUnsupported,"plugin manager is already active"); }
+Status cancelled() { return Status::error(ErrorCode::kCancelled,"plugin invocation cancelled"); }
+int count(void* opaque,uint64_t* output){auto& c=*static_cast<Context*>(opaque);if(!c.budget())return -1;if(!output)return c.fail("missing function count output");*output=c.session.analyzer().functions().size();return 0;}
 int function(void* opaque,uint64_t index,MintPluginFunctionV1* output) {
-    auto& c=*static_cast<Context*>(opaque);if(!output || !c.budget())return -1;
+    auto& c=*static_cast<Context*>(opaque);if(!c.budget())return -1;
+    if(!output)return c.fail("missing function output");
     const auto& functions=c.session.analyzer().functions();if(index>=functions.size())return c.fail("function index is out of range");
     const auto& source=functions[index];MintPluginFunctionV1 candidate{};candidate.entry=source.entry;candidate.instruction_count=source.instructions.size();
     candidate.origin=static_cast<uint32_t>(source.origin);candidate.incomplete=source.incomplete;
@@ -71,22 +88,28 @@ int function(void* opaque,uint64_t index,MintPluginFunctionV1* output) {
 }
 int read(void* opaque,uint64_t address,void* output,size_t size) {
     auto& c=*static_cast<Context*>(opaque);if(!c.budget())return -1;
-    if(!output || size>65536)return c.fail("read must use a caller buffer of at most64 KiB");
+    if(!output || size>65536)return c.fail("read must use a caller buffer of at most 64 KiB");
+    if(!size)return 0;
     std::vector<u8> candidate(size);
     if(!c.session.image().memory().read(address,candidate.data(),size))return c.fail("read crosses unmapped memory");
     std::memcpy(output,candidate.data(),size);return 0;
 }
 int query(void* opaque,uint32_t kind,uint64_t address,const char* argument,char* output,size_t capacity,size_t* needed) {
-    auto& c=*static_cast<Context*>(opaque);if(!c.budget())return -1;
+    auto& c=*static_cast<Context*>(opaque);
+    if(kind==MINT_QUERY_CHECKPOINT) {
+        if(!needed || capacity || output || !argument || *argument || address)return c.fail("invalid cancellation checkpoint");
+        *needed=0;return 0;
+    }
+    if(!c.budget())return -1;
     if(!needed || !bounded(argument,65536) || capacity>kMaxText+1 || (capacity && !output))return c.fail("invalid text query buffer");
     std::string text;
     switch(kind) {
         case MINT_QUERY_ANNOTATION:text=c.session.annotation(address,argument);break;
         case MINT_QUERY_REFERENCES:text=c.session.referencesText(address);break;
         case MINT_QUERY_SEARCH:text=c.session.searchText(argument);break;
-        case MINT_QUERY_DECOMPILE:text=c.session.decompiledCFor(address);break;
-        case MINT_QUERY_IR:text=c.session.irTextFor(address);break;
-        case MINT_QUERY_CFG:text=c.session.cfgTextFor(address);break;
+        case MINT_QUERY_DECOMPILE:text=c.session.decompiledCFor(address, RenderUse::kBackground);break;
+        case MINT_QUERY_IR:text=c.session.irTextFor(address, RenderUse::kBackground);break;
+        case MINT_QUERY_CFG:text=c.session.cfgTextFor(address, RenderUse::kBackground);break;
         case MINT_QUERY_TYPES:text=c.session.typesText();break;
         case MINT_QUERY_MEMORY:text=c.session.memoryBlocksText();break;
         case MINT_QUERY_DWARF:text=c.session.debugInfoText();break;
@@ -121,9 +144,16 @@ int output(void* opaque,const char* bytes,size_t length) {
     if(!bytes || length>kMaxText-c.output.size())return c.fail("plugin output exceeds1 MiB");
     c.output.append(bytes,length);return 0;
 }
-const char* error(void* opaque){const auto& c=*static_cast<Context*>(opaque);return c.fatal?c.fatal:c.error.c_str();}
+const char* error(void* opaque) noexcept {
+    if(!activeContext || opaque!=activeContext)return "host API outside the invoking thread";
+    if(activeContext->session.cancellationRequested())return "plugin invocation cancelled";
+    return activeContext->fatal?activeContext->fatal:activeContext->error.c_str();
+}
 template<class Function> int guarded(void* opaque,Function call) noexcept {
-    try{return call();}catch(...){static_cast<Context*>(opaque)->fatal="host callback failed (allocation or native exception)";return -1;}
+    if(!activeContext || opaque!=activeContext)return -1;
+    if(activeContext->session.cancellationRequested())return MINT_PLUGIN_CANCELLED;
+    if(activeContext->fatal || !activeContext->error.empty())return -1;
+    try{return call();}catch(...){activeContext->fatal="host callback failed (allocation or native exception)";return -1;}
 }
 int safeCount(void* c,uint64_t* out) noexcept{return guarded(c,[&]{return count(c,out);});}
 int safeFunction(void* c,uint64_t i,MintPluginFunctionV1* out) noexcept{return guarded(c,[&]{return function(c,i,out);});}
@@ -132,6 +162,22 @@ int safeQuery(void* c,uint32_t k,uint64_t a,const char* arg,char* out,size_t cap
 int safeEdit(void* c,uint64_t a,const char* k,const char* value) noexcept{return guarded(c,[&]{return edit(c,a,k,value);});}
 int safeType(void* c,const char* text) noexcept{return guarded(c,[&]{return type(c,text);});}
 int safeOutput(void* c,const char* text,size_t n) noexcept{return guarded(c,[&]{return output(c,text,n);});}
+template<class Hook>
+Status invoke(Context& context,const std::string& label,const char* kind,Hook hook) {
+    if(context.session.cancellationRequested())return cancelled();
+    const MintPluginHostV1 api{MINT_PLUGIN_ABI_V1,sizeof(MintPluginHostV1),&context,
+        safeCount,safeFunction,safeRead,safeQuery,safeEdit,safeType,safeOutput,error,context.allowEdits?1u:0u};
+    int code=-1;
+    Invocation scope(context);
+    try { code=hook(&api); }
+    catch(const std::exception& failure){context.error=label+" threw: "+failure.what();}
+    catch(...){context.error=label+" threw an exception";}
+    if(context.session.cancellationRequested())return cancelled();
+    if(!code && !context.fatal && context.error.empty())return Status::success();
+    const std::string message=context.fatal?context.fatal:context.error.empty()?label+" failed ("+std::to_string(code)+")":context.error;
+    notePluginRejection(kind,label+": "+message);
+    return Status::error(ErrorCode::kBadFormat,message);
+}
 }
 struct PluginManager::Impl {
     struct Command {std::string title;MintPluginRunV1 run;};
@@ -146,13 +192,14 @@ struct PluginManager::Impl {
         // Commands are the only hook with an isolated command-mode equivalent.
         bool inProcessOnly() const {return passes||observer||decoders||lifters;}
     };
-    struct Trusted {void* library=nullptr;std::string path;Hooks hooks;std::string permissions;};
+    struct Trusted {void* library=nullptr;std::string path;Hooks hooks;std::string permissions;std::string extensionId;};
     struct Preview {std::string path,id,title,permissions;std::vector<std::string> commandIds,passIds;};
-    std::map<std::string,Command> commands;std::map<std::string,std::string> plugins;std::vector<void*> libraries;
+    std::map<std::string,Command> commands;std::map<std::string,std::string> plugins;
     std::map<std::string,Pass> passes;std::map<std::string,Observer> observers;
     std::map<std::string,Trusted> trusted;        // by plugin ID
     std::map<std::string,Preview> previewed;      // by path, forgotten on trust
-    bool dispatching=false;
+    std::atomic_bool busy{false};
+    Status run(Session&,const std::string&,const std::string&,bool,std::string*,bool);
     // crash record. A trusted native plugin runs inside this process and can take
     // the whole process down, so the project it was loaded for keeps a small
     // sibling file naming the libraries that were live. The record only *names*
@@ -160,7 +207,7 @@ struct PluginManager::Impl {
     // project is bound, and marked clean when the Session is destroyed, so a
     // killed process leaves the record behind saying it never shut down.
     std::string recordPath;std::vector<std::string> loaded,skipped;bool recordedDeath=false;
-    ~Impl(){for(auto library:libraries)dlclose(library);}
+    ~Impl(){for(const auto& item:trusted)if(item.second.library)dlclose(item.second.library);}
     // live   - libraries were loaded and this process has not exited yet
     // skipped- an earlier death was reported already; they are still not loaded
     // clean  - the user opted out of all of them, nothing to report
@@ -256,14 +303,25 @@ PluginManager::~PluginManager()=default;
 PluginManager::PluginManager(PluginManager&&) noexcept=default;
 PluginManager& PluginManager::operator=(PluginManager&&) noexcept=default;
 Status PluginManager::registerBuiltin(const MintPluginV1* descriptor) {
+    Activity activity(impl_->busy);if(!activity.acquired)return busyStatus();
     std::map<std::string,Impl::Command> commands;std::map<std::string,std::string> plugins;
     try {const auto status=impl_->prepare(descriptor,&commands,&plugins);if(!status.ok())return status;}
     catch(...){return Status::error(ErrorCode::kInternalError,"plugin command registration allocation failed");}
     impl_->commands.swap(commands);impl_->plugins.swap(plugins);return Status::success();
 }
-Status PluginManager::registerBuiltinArchitecture(const MintArchitecturePluginV1* descriptor) { return registerArchitecturePlugin(descriptor); }
-Status PluginManager::registerBuiltinExtension(const MintPluginExtensionV2* descriptor){std::map<std::string,Impl::Pass> passes;std::map<std::string,Impl::Observer> observers;std::map<std::string,std::string> plugins;try{auto status=impl_->prepareExtension(descriptor,&passes,&observers,&plugins);if(!status.ok())return status;}catch(...){return Status::error(ErrorCode::kInternalError,"plugin extension preparation allocation failed");}impl_->passes.swap(passes);impl_->observers.swap(observers);impl_->plugins.swap(plugins);return Status::success();}
+Status PluginManager::registerBuiltinArchitecture(const MintArchitecturePluginV1* descriptor) {
+    Activity activity(impl_->busy);if(!activity.acquired)return busyStatus();
+    return registerArchitecturePlugin(descriptor);
+}
+Status PluginManager::registerBuiltinExtension(const MintPluginExtensionV2* descriptor){
+    Activity activity(impl_->busy);if(!activity.acquired)return busyStatus();
+    std::map<std::string,Impl::Pass> passes;std::map<std::string,Impl::Observer> observers;std::map<std::string,std::string> plugins;
+    try{auto status=impl_->prepareExtension(descriptor,&passes,&observers,&plugins);if(!status.ok())return status;}
+    catch(...){return Status::error(ErrorCode::kInternalError,"plugin extension preparation allocation failed");}
+    impl_->passes.swap(passes);impl_->observers.swap(observers);impl_->plugins.swap(plugins);return Status::success();
+}
 Status PluginManager::load(const std::string& path,bool trustNativeCode,int descriptor) {
+    Activity activity(impl_->busy);if(!activity.acquired)return busyStatus();
     // A refusal is a fact about a file the user picked, so it is recorded even
     // when it never reaches the loader.
     const auto refuse=[&](ErrorCode code,const std::string& reason) {
@@ -289,6 +347,7 @@ Status PluginManager::load(const std::string& path,bool trustNativeCode,int desc
 #endif
     } else library=dlopen(path.c_str(),RTLD_NOW|RTLD_LOCAL);
     if(!library){const char* failure=dlerror();return Status::error(ErrorCode::kUnsupported,failure?failure:"cannot load plugin for this host ABI");}
+    const auto requirements=reinterpret_cast<MintPluginRequirementsEntryV1>(dlsym(library,"mint_plugin_requirements_v1"));
     const auto entry=reinterpret_cast<MintPluginEntryV1>(dlsym(library,"mint_plugin_v1"));
     const auto architectureEntry=reinterpret_cast<MintArchitecturePluginEntryV1>(dlsym(library,"mint_architecture_plugin_v1"));
     const auto semanticEntry=reinterpret_cast<MintArchitecturePluginEntryV2>(dlsym(library,"mint_architecture_plugin_v2"));
@@ -297,29 +356,63 @@ Status PluginManager::load(const std::string& path,bool trustNativeCode,int desc
     Status status;
     std::map<std::string,Impl::Command> commands;std::map<std::string,std::string> plugins;
     std::map<std::string,Impl::Pass> passes;std::map<std::string,Impl::Observer> observers;std::map<std::string,std::string> extensionPlugins;
-    Impl::Hooks hooks;std::string permissions,pluginId,pluginTitle;
+    Impl::Hooks hooks;std::string permissions,pluginId,pluginTitle,extensionId;
+    std::map<std::string,Impl::Trusted> trusted;
     try {
-        // Prepare every allocation before decoder publication. After a permanent
-        // callback is visible, only noexcept swaps/ownership transfer remain.
-        const MintPluginV1* commandsDescriptor=nullptr;
-        const MintPluginExtensionV2* extensionDescriptor=nullptr;
-        if(entry){commandsDescriptor=entry();if(commandsDescriptor){hooks.commands=commandsDescriptor->command_count;pluginId=commandsDescriptor->id?commandsDescriptor->id:"";pluginTitle=commandsDescriptor->title?commandsDescriptor->title:"";}}
-        if(extensionEntry){extensionDescriptor=extensionEntry();if(extensionDescriptor){hooks.passes=extensionDescriptor->pass_count;hooks.observer=extensionDescriptor->observe!=nullptr;if(pluginId.empty()){pluginId=extensionDescriptor->id?extensionDescriptor->id:"";pluginTitle=extensionDescriptor->title?extensionDescriptor->title:"";}}}
-        if(entry)status=impl_->prepare(commandsDescriptor,&commands,&plugins);
-        if(status.ok()&&extensionEntry){status=impl_->prepareExtension(extensionDescriptor,&passes,&observers,&extensionPlugins);if(status.ok()&&entry){for(const auto& item:plugins){const auto original=impl_->plugins.find(item.first);if(original==impl_->plugins.end()&&!extensionPlugins.emplace(item).second){status=Status::error(ErrorCode::kBadFormat,"plugin: command and extension IDs must be distinct");break;}}}}
-        if(status.ok()&&extensionEntry&&extensionPlugins.size()>32)status=Status::error(ErrorCode::kTooLarge,"combined command/extension plugin count exceeds32");
-        if(status.ok() && (architectureEntry||semanticEntry)) {
-            const MintArchitecturePluginV1* decoderTable=nullptr;const MintArchitecturePluginV2* semantics=nullptr;
-            if(semanticEntry){semantics=semanticEntry();if(semantics){decoderTable=semantics->decoders;hooks.decoders=semantics->decoders->architecture_count;hooks.lifters=semantics->semantics_count;if(pluginId.empty()&&semantics->decoders&&semantics->decoders->id[0]){pluginId=semantics->decoders->id;pluginTitle=semantics->decoders->title;}}}
-            else {const MintArchitecturePluginV1* table=architectureEntry();decoderTable=table;if(table){hooks.decoders=table->architecture_count;if(pluginId.empty()&&table->id[0]){pluginId=table->id;pluginTitle=table->title;}}}
-            // The same validation a registration runs, with nothing published
-            // and no pin taken: an untrusted plugin describes itself without
-            // becoming callable, and a refused preview changes no registry.
-            status=trustNativeCode?semantics?registerArchitecturePluginV2(semantics,library):registerArchitecturePlugin(decoderTable,library)
-                                  :validateArchitecturePlugin(decoderTable,semantics);
+        // Validate every ABI prefix before reading a single trailing field.
+        if (requirements) {
+            const auto* r = requirements();
+            if (!r || r->abi_version != MINT_PLUGIN_ABI_V1 || r->struct_size != sizeof(*r) ||
+                !r->minimum_host_abi || r->minimum_host_abi > MINT_PLUGIN_ABI_V1 ||
+                r->maximum_host_abi < MINT_PLUGIN_ABI_V1 || r->host_size != sizeof(MintPluginHostV1) ||
+                r->function_size != sizeof(MintPluginFunctionV1) || r->event_size != sizeof(MintPluginEventV2) ||
+                (r->required_features & ~MINT_PLUGIN_FEATURE_CHECKPOINT))
+                status = Status::error(ErrorCode::kUnsupported,"incompatible plugin host ABI, layout or required features");
         }
-        if(status.ok())permissions=Impl::permissionText(pluginId,pluginTitle,hooks);
-        if(status.ok() && trustNativeCode && !hooks.decoders && !hooks.lifters)impl_->libraries.reserve(impl_->libraries.size()+1);
+        if (status.ok() && entry) {
+            const auto* table = entry();
+            status = impl_->prepare(table,&commands,&plugins);
+            if (status.ok()) {
+                hooks.commands=table->command_count;
+                pluginId=table->id;pluginTitle=table->title;
+            }
+        }
+        if (status.ok() && extensionEntry) {
+            const auto* table = extensionEntry();
+            status=impl_->prepareExtension(table,&passes,&observers,&extensionPlugins);
+            if (status.ok()) {
+                hooks.passes=table->pass_count;hooks.observer=table->observe!=nullptr;
+                if (!entry) {pluginId=table->id;pluginTitle=table->title;}
+                else {
+                    extensionId=table->id;
+                    if (!extensionPlugins.emplace(pluginId,pluginTitle).second)
+                        status=Status::error(ErrorCode::kBadFormat,"plugin: command and extension IDs must be distinct");
+                }
+                if (extensionPlugins.size()>32) status=Status::error(ErrorCode::kTooLarge,"combined command/extension plugin count exceeds 32");
+            }
+        }
+        const MintArchitecturePluginV1* decoders=nullptr;
+        const MintArchitecturePluginV2* semantics=nullptr;
+        if (status.ok() && (semanticEntry || architectureEntry)) {
+            if (semanticEntry) semantics=semanticEntry();
+            else decoders=architectureEntry();
+            status=validateArchitecturePlugin(decoders,semantics);
+            if (status.ok()) {
+                if (semantics) {decoders=semantics->decoders;hooks.lifters=semantics->semantics_count;}
+                hooks.decoders=decoders->architecture_count;
+                if (pluginId.empty()) {pluginId=decoders->id;pluginTitle=decoders->title;}
+            }
+        }
+        if (status.ok()) permissions=Impl::permissionText(pluginId,pluginTitle,hooks);
+        if (status.ok() && trustNativeCode) {
+            // The library has one owner even when it exports both command and
+            // extension IDs. Prepare all allocations before permanent publication.
+            trusted=impl_->trusted;
+            if (!trusted.emplace(pluginId,Impl::Trusted{decoders?nullptr:library,path,hooks,permissions,extensionId}).second)
+                status=Status::error(ErrorCode::kBadFormat,"duplicate trusted plugin ID");
+            if (status.ok() && decoders)
+                status=semantics?registerArchitecturePluginV2(semantics,library):registerArchitecturePlugin(decoders,library);
+        }
     } catch(...){status=Status::error(ErrorCode::kBadFormat,"plugin entry or preparation threw an exception");}
     if(!status.ok()){
         dlclose(library);
@@ -332,8 +425,8 @@ Status PluginManager::load(const std::string& path,bool trustNativeCode,int desc
         // would make a trusted and an untrusted load indistinguishable.
         Impl::Preview preview;preview.path=path;preview.id=pluginId;preview.title=pluginTitle;preview.permissions=permissions;
         try {
-            for(const auto& item:commands)preview.commandIds.push_back(item.first);
-            for(const auto& item:passes)preview.passIds.push_back(item.first);
+            for(const auto& item:commands)if(!impl_->commands.count(item.first))preview.commandIds.push_back(item.first);
+            for(const auto& item:passes)if(!impl_->passes.count(item.first))preview.passIds.push_back(item.first);
             impl_->previewed[path]=std::move(preview);
         } catch(...) {impl_->previewed.erase(path);dlclose(library);return Status::error(ErrorCode::kInternalError,"plugin preview allocation failed");}
         dlclose(library);
@@ -341,14 +434,8 @@ Status PluginManager::load(const std::string& path,bool trustNativeCode,int desc
     }
     if(entry){impl_->commands.swap(commands);impl_->plugins.swap(plugins);}
     if(extensionEntry){impl_->passes.swap(passes);impl_->observers.swap(observers);impl_->plugins.swap(extensionPlugins);}
-    if(!architectureEntry&&!semanticEntry)impl_->libraries.push_back(library);
-    // Trust bookkeeping: the permission record travels with the registrations
-    // that a revocation has to take back again.
-    try {
-        const bool pinned=architectureEntry||semanticEntry;
-        impl_->trusted[pluginId]=Impl::Trusted{pinned?nullptr:library,path,hooks,permissions};
-        impl_->previewed.erase(path);
-    } catch(...) {}
+    impl_->trusted.swap(trusted);
+    impl_->previewed.erase(path);
     // An explicit load is the opt-in: the path stops being "skipped" and becomes
     // part of the crash record for the bound project.
     try {
@@ -360,6 +447,7 @@ Status PluginManager::load(const std::string& path,bool trustNativeCode,int desc
     return Status::success();
 }
 Status PluginManager::unload(const std::string& id) {
+    Activity activity(impl_->busy);if(!activity.acquired)return busyStatus();
     if(id.empty())return Status::error(ErrorCode::kBadFormat,"plugin unload needs a plugin ID");
     const auto plugin=impl_->plugins.find(id);
     if(plugin==impl_->plugins.end()) {
@@ -369,18 +457,24 @@ Status PluginManager::unload(const std::string& id) {
             return Status::error(ErrorCode::kUnsupported,"architecture decoders and lifters stay pinned for the process lifetime");
         return Status::error(ErrorCode::kNotFound,"unknown plugin ID");
     }
-    const std::string prefix=id+"/";
-    // Registrations first, close second: a callback must not outlive its DSO.
-    for(auto item=impl_->commands.begin();item!=impl_->commands.end();)item=item->first.compare(0,prefix.size(),prefix)==0?impl_->commands.erase(item):std::next(item);
-    for(auto item=impl_->passes.begin();item!=impl_->passes.end();)item=item->first.compare(0,prefix.size(),prefix)==0?impl_->passes.erase(item):std::next(item);
-    impl_->observers.erase(id);
-    impl_->plugins.erase(plugin);
+    const auto trusted=std::find_if(impl_->trusted.begin(),impl_->trusted.end(),[&](const auto& item) {
+        return item.first==id || item.second.extensionId==id;
+    });
+    const auto removeHooks=[&](const std::string& owner) {
+        const std::string prefix=owner+"/";
+        for(auto item=impl_->commands.begin();item!=impl_->commands.end();)item=item->first.compare(0,prefix.size(),prefix)==0?impl_->commands.erase(item):std::next(item);
+        for(auto item=impl_->passes.begin();item!=impl_->passes.end();)item=item->first.compare(0,prefix.size(),prefix)==0?impl_->passes.erase(item):std::next(item);
+        impl_->observers.erase(owner);
+        impl_->plugins.erase(owner);
+    };
     std::string path;
-    if(const auto trusted=impl_->trusted.find(id);trusted!=impl_->trusted.end()) {
+    if(trusted!=impl_->trusted.end()) {
         path=trusted->second.path;
+        removeHooks(trusted->first);
+        if(!trusted->second.extensionId.empty())removeHooks(trusted->second.extensionId);
         if(trusted->second.library)dlclose(trusted->second.library);
         impl_->trusted.erase(trusted);
-    }
+    } else removeHooks(id);
     try {
         if(!path.empty()) {
             impl_->loaded.erase(std::remove(impl_->loaded.begin(),impl_->loaded.end(),path),impl_->loaded.end());
@@ -445,44 +539,53 @@ std::string PluginManager::commandsText() const {
     if(const auto rejected=diagnosticsText();!rejected.empty())result+="last rejected plugin facts:\n"+rejected;
     return result;
 }
-Status PluginManager::run(Session& session,const std::string& command,const std::string& arguments,bool allowEdits,std::string* result) {
-    if(impl_->passes.count(command))return runAnalyzer(session,command,arguments,allowEdits,result);
-    const auto found=impl_->commands.find(command);
+Status PluginManager::Impl::run(Session& session,const std::string& id,const std::string& arguments,bool allowEdits,
+                                std::string* result,bool passOnly) {
+    Activity activity(busy);
+    if(!activity.acquired)return busyStatus();
     if(!result || !session.analyzed() || session.isDexLike() || arguments.size()>65536 || arguments.find('\0')!=std::string::npos)
         return Status::error(ErrorCode::kBadFormat,"plugin command requires a native Program, bounded arguments and output");
-    if(found==impl_->commands.end()) {
-        // Same id, different trust state: name the step that is missing instead
-        // of "unknown command".
-        for(const auto& preview:impl_->previewed) {
-            for(const auto& id:preview.second.commandIds)if(id==command)return Status::error(ErrorCode::kUnsupported,"plugin command is previewed only; load it with explicit native trust");
-            for(const auto& id:preview.second.passIds)if(id==command)return Status::error(ErrorCode::kUnsupported,"analysis pass is previewed only; load it with explicit native trust");
-        }
-        return Status::error(ErrorCode::kNotFound,"unknown plugin command");
+    result->clear();
+    Context context{session,allowEdits,*result,{},0};
+    if(const auto pass=passes.find(id);pass!=passes.end())
+        return invoke(context,"analysis pass","pass",[&](const auto* api){
+            return pass->second.run(pass->second.context,api,arguments.c_str());
+        });
+    if(!passOnly) {
+        if(const auto command=commands.find(id);command!=commands.end())
+            return invoke(context,"plugin command","command",[&](const auto* api){
+                return command->second.run(api,arguments.c_str());
+            });
     }
-    result->clear();Context context{session,allowEdits,*result,{},0};
-    const MintPluginHostV1 api{MINT_PLUGIN_ABI_V1,sizeof(MintPluginHostV1),&context,safeCount,safeFunction,safeRead,safeQuery,safeEdit,safeType,safeOutput,error,allowEdits?1u:0u};
-    int code=-1;
-    // The native message is worth more than a generic one to the author; a
-    // non-std exception still gets the generic sentence.
-    try{code=found->second.run(&api,arguments.c_str());}
-    catch(const std::exception& failure){context.error=std::string("plugin command threw: ")+failure.what();}
-    catch(...){context.error="plugin command threw an exception";}
-    if(context.fatal){notePluginRejection("command",context.fatal);return Status::error(ErrorCode::kBadFormat,context.fatal);}
-    if(code || !context.error.empty()){const std::string message=context.error.empty()?"plugin command failed":context.error;notePluginRejection("command",message);return Status::error(ErrorCode::kBadFormat,message);}
+    for(const auto& preview:previewed) {
+        for(const auto& item:preview.second.commandIds)if(item==id)return Status::error(ErrorCode::kUnsupported,"plugin command is previewed only; load it with explicit native trust");
+        for(const auto& item:preview.second.passIds)if(item==id)return Status::error(ErrorCode::kUnsupported,"analysis pass is previewed only; load it with explicit native trust");
+    }
+    return Status::error(ErrorCode::kNotFound,passOnly?"unknown native analysis pass":"unknown plugin command");
+}
+Status PluginManager::run(Session& session,const std::string& id,const std::string& arguments,bool allowEdits,std::string* result) {
+    return impl_->run(session,id,arguments,allowEdits,result,false);
+}
+Status PluginManager::runAnalyzer(Session& session,const std::string& id,const std::string& arguments,bool allowEdits,std::string* result) {
+    return impl_->run(session,id,arguments,allowEdits,result,true);
+}
+Status PluginManager::dispatchEvent(Session& session,const MintPluginEventV2& event,std::string* result) {
+    // An edit or a query inside a hook can itself generate a lifecycle event.
+    // Never recursively enter plugin code on the same invocation.
+    if(activeContext && &activeContext->session==&session)return Status::success();
+    Activity activity(impl_->busy);
+    if(!activity.acquired)return busyStatus();
+    if(!result || !session.analyzed() || session.isDexLike() || event.struct_size!=sizeof(event) ||
+       event.kind<MINT_EVENT_ANALYSIS_COMPLETED || event.kind>MINT_EVENT_AFTER_DECOMPILE || !bounded(event.detail,65536))
+        return Status::error(ErrorCode::kBadFormat,"invalid native lifecycle event");
+    result->clear();
+    for(const auto& observer:impl_->observers) {
+        Context context{session,false,*result,{},0};
+        const auto status=invoke(context,"observer "+observer.first,"observer",[&](const auto* api){
+            return observer.second.run(observer.second.context,api,&event);
+        });
+        if(!status.ok())return status;
+    }
     return Status::success();
-}
-Status PluginManager::runAnalyzer(Session& session,const std::string& id,const std::string& arguments,bool allowEdits,std::string* result){
-    if(!result||!session.analyzed()||session.isDexLike()||arguments.size()>65536||arguments.find('\0')!=std::string::npos)return Status::error(ErrorCode::kBadFormat,"analysis pass requires native analyzed Program and bounded arguments");const auto found=impl_->passes.find(id);if(found==impl_->passes.end())return Status::error(ErrorCode::kNotFound,"unknown native analysis pass");result->clear();Context context{session,allowEdits,*result,{},0};const MintPluginHostV1 api{MINT_PLUGIN_ABI_V1,sizeof(MintPluginHostV1),&context,safeCount,safeFunction,safeRead,safeQuery,safeEdit,safeType,safeOutput,error,allowEdits?1u:0u};int code=-1;
-    try{code=found->second.run(found->second.context,&api,arguments.c_str());}
-    catch(const std::exception& failure){context.error=std::string("analysis pass threw: ")+failure.what();}
-    catch(...){context.error="analysis pass threw an exception";}if(code||context.fatal||!context.error.empty()){const std::string message=context.fatal?context.fatal:context.error.empty()?"analysis pass failed":context.error;notePluginRejection("pass",message);return Status::error(ErrorCode::kBadFormat,message);}return Status::success();
-}
-Status PluginManager::dispatchEvent(Session& session,const MintPluginEventV2& event,std::string* result){
-    if(!result||!session.analyzed()||session.isDexLike()||event.struct_size!=sizeof(event)||event.kind<MINT_EVENT_ANALYSIS_COMPLETED||event.kind>MINT_EVENT_AFTER_DECOMPILE||!bounded(event.detail,65536))return Status::error(ErrorCode::kBadFormat,"invalid native lifecycle event");result->clear();
-    if(impl_->dispatching)return Status::success();impl_->dispatching=true;struct Guard{bool& value;~Guard(){value=false;}}guard{impl_->dispatching};
-    for(const auto& observer:impl_->observers){Context context{session,false,*result,{},0};const MintPluginHostV1 api{MINT_PLUGIN_ABI_V1,sizeof(MintPluginHostV1),&context,safeCount,safeFunction,safeRead,safeQuery,safeEdit,safeType,safeOutput,error,0};int code=-1;
-            try{code=observer.second.run(observer.second.context,&api,&event);}
-            catch(const std::exception& failure){context.error=std::string("native observer threw: ")+failure.what();}
-            catch(...){context.error="native observer threw an exception";}if(code||context.fatal||!context.error.empty()){const std::string message="observer "+observer.first+": "+(context.fatal?context.fatal:context.error.empty()?"failed":context.error);notePluginRejection("observer",message);return Status::error(ErrorCode::kBadFormat,message);}}return Status::success();
 }
 } // namespace mint

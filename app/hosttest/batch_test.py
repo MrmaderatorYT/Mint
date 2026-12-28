@@ -1,4 +1,5 @@
 """CLI contracts for the batch orchestrator; no Android SDK required."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,30 @@ class BatchTest(unittest.TestCase):
         self.tool.write_text(f"#!{sys.executable}\n" + '''import json, os, subprocess, sys, time
 from pathlib import Path
 name = Path(sys.argv[1]).name
+if name.startswith('tree-'):
+    import fcntl
+    path = Path(sys.argv[1])
+    lock = path.with_suffix('.lock').open('a')
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    code = """import fcntl, sys, time
+from pathlib import Path
+path = Path(sys.argv[1])
+lock = path.with_suffix('.lock').open('a')
+fcntl.flock(lock, fcntl.LOCK_SH)
+path.with_suffix('.ready').touch()
+time.sleep(20)
+"""
+    subprocess.Popen([sys.executable, '-c', code, str(path)])
+    while not path.with_suffix('.ready').exists():
+        time.sleep(0.01)
+    if name == 'tree-finished':
+        print('{}')
+        sys.exit(0)
+    if name == 'tree-limit':
+        print('x' * 10000, flush=True)
+    if name == 'tree-memory':
+        allocation = b'x' * (80 * 1024 * 1024)
+    time.sleep(20)
 if name == 'slow':
     print('partial', flush=True)
     time.sleep(30)
@@ -45,6 +70,14 @@ if name == 'held-pipe':
     sys.exit(0)
 if name == 'crashslow':
     time.sleep(2)
+if name == 'change':
+    trigger = Path(sys.argv[1]).with_name('change-file')
+    if trigger.exists():
+        target = trigger.parent / trigger.read_text()
+        target.write_bytes(b'changed')
+if name == 'edit-stream':
+    output = Path(sys.argv[1]).with_name('results')
+    next(output.glob('*.stderr.txt')).write_text('not from the child pipe')
 if name == 'rewritten':
     path = Path(sys.argv[1])
     initial = path.stat()
@@ -92,7 +125,7 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         self.tool.chmod(0o700)
         self.output = self.root / "results"
 
-    def run_batch(self, *inputs, options=(), environment=None, create_inputs=True):
+    def run_batch(self, *inputs, options=(), environment=None, create_inputs=True, cwd=None):
         if create_inputs:
             for name in inputs:
                 path = self.root / name
@@ -101,7 +134,7 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         return subprocess.run([sys.executable, str(RUNNER),
                                *[str(self.root / name) for name in inputs],
                                "--tool", str(self.tool), "--output", str(self.output),
-                               *options], capture_output=True, text=True, timeout=15, env=environment)
+                               *options], capture_output=True, text=True, timeout=15, env=environment, cwd=cwd)
 
     def report(self):
         return json.loads((self.output / "report.json").read_text())["results"]
@@ -263,10 +296,76 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
 
     def test_invalid_resource_limits_rejected_before_output(self):
         for option, value in (("--jobs", "0"), ("--jobs", "65"),
-                              ("--timeout", "nan"), ("--timeout", "inf"), ("--timeout", "-1")):
+                              ("--timeout", "nan"), ("--timeout", "inf"), ("--timeout", "-1"),
+                              ("--max-memory-bytes", "0"), ("--max-memory-bytes", "-1"),
+                              ("--max-memory-bytes", str(sys.maxsize + 1))):
             with self.subTest(option=option, value=value):
                 self.assertEqual(self.run_batch("input", options=(option, value)).returncode, 2)
                 self.assertFalse(self.output.exists())
+
+    def assert_group_stopped(self, name):
+        # Both the tool and its child hold independent shared locks. Exclusive
+        # acquisition works only after both are gone, including on zombie PIDs.
+        self.assertTrue((self.root / (name + ".ready")).exists())
+        with (self.root / (name + ".lock")).open("r+") as lock:
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    time.sleep(0.02)
+            self.fail(f"{name} still has live group members")
+
+    def test_group_cleanup_after_leader_exit_timeout_and_output_limit(self):
+        for name, status, options in (("tree-finished", "ok", ("--timeout", "3")),
+                                      ("tree-timeout", "timeout", ("--timeout", "2")),
+                                      ("tree-limit", "output_limit", ("--max-output-bytes", "512"))):
+            with self.subTest(status=status):
+                self.output = self.root / (name + "-results")
+                result = self.run_batch(name, options=options)
+                self.assertEqual(result.returncode, int(status != "ok"), result.stderr)
+                self.assertEqual(self.report()[0]["status"], status)
+                self.assert_group_stopped(name)
+
+    def test_hard_kill_of_runner_stops_two_active_groups(self):
+        names = ("tree-one", "tree-two")
+        for name in names:
+            (self.root / name).touch()
+        command = [sys.executable, str(RUNNER), *[str(self.root / name) for name in names],
+                   "--tool", str(self.tool), "--output", str(self.output), "--jobs", "2"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as runner:
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if all((self.root / (name + ".ready")).exists() for name in names):
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("both tools and descendants did not start")
+            finally:
+                runner.kill()
+                runner.wait(timeout=5)
+        for name in names:
+            self.assert_group_stopped(name)
+        self.assertFalse((self.output / "report.json").exists())
+
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "requires RSS accounting")
+    def test_memory_budget_stops_group_and_other_jobs_continue(self):
+        budget = 48 * 1024 * 1024
+        options = ("--max-memory-bytes", str(budget))
+        result = self.run_batch("tree-memory", "stable", options=options)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first, second = self.report()
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(first["limit"], "memory")
+        self.assertGreater(first["peak_memory_bytes"], budget)
+        self.assertTrue(first["output"].endswith(".partial"))
+        self.assert_group_stopped("tree-memory")
+        self.assertEqual(second["status"], "ok")
+        changed = self.run_batch("tree-memory", "stable", options=("--resume",))
+        self.assertEqual(changed.returncode, 2)
+        self.assertEqual(self.report()[1], second)
 
     def test_cancellation_publishes_report(self):
         for name in ("slow", "queued"):
@@ -341,6 +440,94 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         initial = self.report()[0]["output"]
         self.assertEqual(self.run_batch("first", options=("--resume",), environment=second).returncode, 0)
         self.assertNotEqual(self.report()[0]["output"], initial)
+        updated = self.report()[0]["output"]
+        self.assertEqual(self.run_batch("first", options=("--resume",), environment=second,
+                                        cwd=self.root).returncode, 0)
+        self.assertNotEqual(self.report()[0]["output"], updated)
+        self.assertNotIn(b"MINT_TEST_WRAPPER_MODE", (self.output / "checkpoint.sqlite3").read_bytes())
+
+    def test_later_job_invalidates_reused_input_and_retries_only_stale_row(self):
+        options = ("--command", "decompile", "--address", "0")
+        self.assertEqual(self.run_batch("first", "change", options=options).returncode, 0)
+        original = self.report()[0]["output"]
+        (self.root / "change").write_text("retry")
+        (self.root / "change-file").write_text("first")
+        resumed = self.run_batch("first", "change", options=(*options, "--resume"))
+        self.assertEqual(resumed.returncode, 1, resumed.stderr)
+        first, second = self.report()
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(first["error"], "input changed during batch")
+        self.assertIsNone(first["output"])
+        self.assertIsNone(first["analysis_status"])
+        self.assertTrue((self.output / original).is_file())
+        self.assertEqual(second["status"], "ok")
+        retry = self.run_batch("first", "change", options=(*options, "--resume"))
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertNotEqual(self.report()[0]["output"], original)
+        self.assertEqual(self.report()[1]["output"], second["output"])
+
+    def test_changed_queued_input_never_launches(self):
+        (self.root / "change-file").write_text("queued")
+        result = self.run_batch("change", "queued")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first, second = self.report()
+        self.assertEqual(first["status"], "ok")
+        self.assertEqual(second["error"], "input changed while queued")
+        self.assertIsNone(second["exit_code"])
+        self.assertIsNone(second["output"])
+        self.assertEqual(self.run_batch("change", "queued", options=("--resume",)).returncode, 0)
+
+    def test_changed_library_rejects_completed_and_queued_jobs(self):
+        trigger = self.root / "change-file"
+        trigger.write_text("libmint_engine.so")
+        result = self.run_batch("first", "change", "queued")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for row in self.report():
+            self.assertEqual(row["status"], "failed")
+            self.assertEqual(row["error"], "tool or engine changed during batch")
+            self.assertIsNone(row["output"])
+        self.assertEqual(len(list(self.output.glob("*.json.partial"))), 2)
+        self.assertIsNone(self.report()[-1]["exit_code"])
+        trigger.unlink()
+        self.assertEqual(self.run_batch("first", "change", "queued", options=("--resume",)).returncode, 0)
+        previous = self.report()
+        (self.root / "libmint_engine.so").write_text("new version")
+        self.assertEqual(self.run_batch("first", "change", "queued", options=("--resume",)).returncode, 0)
+        self.assertTrue(all(a["output"] != b["output"] for a, b in zip(previous, self.report())))
+
+    def test_artifact_changed_before_commit_does_not_acquire_a_new_hash(self):
+        result = self.run_batch("edit-stream")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row = self.report()[0]
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["error"], "artifact changed during batch")
+        self.assertIsNone(row["stderr"])
+        self.assertEqual(len(list(self.output.glob("*.json.partial"))), 1)
+
+    def test_artifact_modified_after_reuse_fails_publication(self):
+        self.assertEqual(self.run_batch("first", "change").returncode, 0)
+        original = self.report()[0]["stderr"]
+        (self.root / "change").write_text("retry")
+        (self.root / "change-file").write_text("results/" + original)
+        result = self.run_batch("first", "change", options=("--resume",))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first, second = self.report()
+        self.assertEqual(first["error"], "artifact changed during batch")
+        self.assertIsNone(first["output"])
+        self.assertIsNone(first["stderr"])
+        self.assertEqual(second["status"], "ok")
+        self.assertEqual(self.run_batch("first", "change", options=("--resume",)).returncode, 0)
+        self.assertNotEqual(original, self.report()[0]["stderr"])
+
+    def test_duplicate_path_checkpoint_requires_matching_attempt(self):
+        self.assertEqual(self.run_batch("first", "first").returncode, 0)
+        first, second = self.report()
+        # Both files have the same bytes and hashes. A crossed reference is still stale.
+        with sqlite3.connect(self.output / "checkpoint.sqlite3") as db:
+            db.execute("UPDATE jobs SET result=? WHERE idx=0", (json.dumps(second),))
+        self.assertEqual(self.run_batch("first", "first", options=("--resume",)).returncode, 0)
+        self.assertNotIn(self.report()[0]["output"], (first["output"], second["output"]))
+        self.assertEqual(self.report()[1]["output"], second["output"])
 
     def test_resume_after_kill_preserves_completed_job(self):
         for name in ("first", "crashslow"):
@@ -414,10 +601,57 @@ print(json.dumps({'input': sys.argv[1], 'args': sys.argv[2:]}))
         (self.root / "first").write_text("one")
         self.assertEqual(self.run_batch("first").returncode, 0)
         before = (self.output / "report.json").read_bytes()
-        self.assertEqual(self.run_batch("first", options=("--resume", "--command", "summary")).returncode, 2)
+        for change in (("--command", "summary"), ("--timeout", "2"), ("--max-output-bytes", "100"),
+                       ("--raw", "x86-64", "0", "0"), ("--macho", "aarch64")):
+            with self.subTest(change=change):
+                self.assertEqual(self.run_batch("first", options=("--resume", *change)).returncode, 2)
+                self.assertEqual((self.output / "report.json").read_bytes(), before)
         (self.output / "checkpoint.sqlite3").write_bytes(b"broken")
         self.assertEqual(self.run_batch("first", options=("--resume",)).returncode, 2)
         self.assertEqual((self.output / "report.json").read_bytes(), before)
+
+    @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "requires RSS accounting")
+    def test_real_engine_memory_limit_never_publishes_a_usable_result(self):
+        self.tool = Path(os.environ["MINT_BATCH_TOOL"]).resolve()
+        (self.root / "tiny").write_bytes(bytes.fromhex("b8 2a 00 00 00 c3"))
+        options = ("--raw", "x86-64", "0x1000", "0x1000", "--command", "decompile", "--address", "4096")
+        result = self.run_batch("tiny", options=(*options, "--max-memory-bytes", "1"))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row = self.report()[0]
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["limit"], "memory")
+        self.assertGreater(row["peak_memory_bytes"], 1)
+        self.assertIsNone(row["analysis_status"])
+        self.assertTrue(row["output"].endswith(".partial"))
+        self.output = self.root / "normal-budget"
+        retry = self.run_batch("tiny", options=options)
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(self.report()[0]["analysis_status"], "complete")
+
+    @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
+    def test_real_engine_resume_verifies_file_identity_and_both_streams(self):
+        self.tool = Path(os.environ["MINT_BATCH_TOOL"]).resolve()
+        names = ("stable", "replaced", "deleted-output", "changed-stderr")
+        for name in names:
+            (self.root / name).write_bytes(bytes.fromhex("b8 2a 00 00 00 c3"))  # mov eax,42; ret
+        options = ("--raw", "x86-64", "0x1000", "0x1000", "--command", "decompile", "--address", "4096")
+        result = self.run_batch(*names, options=options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        previous = self.report()
+        replacement = self.root / "replacement"
+        replacement.write_bytes((self.root / "replaced").read_bytes())
+        replacement.replace(self.root / "replaced")
+        (self.output / previous[2]["output"]).unlink()
+        (self.output / previous[3]["stderr"]).write_text("stale")
+        resumed = self.run_batch(*names, options=(*options, "--jobs", "2", "--resume"))
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(self.report()[0], previous[0])
+        for old, new in zip(previous[1:], self.report()[1:]):
+            self.assertNotEqual(old["output"], new["output"])
+            self.assertEqual(new["analysis_status"], "complete")
+            self.assertEqual((self.output / new["output"]).read_bytes(),
+                             (self.output / previous[0]["output"]).read_bytes())
 
     @unittest.skipUnless(os.environ.get("MINT_BATCH_TOOL"), "requires built mint_headless")
     def test_real_engine_address_commands(self):

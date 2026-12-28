@@ -49,7 +49,13 @@
       "updated": "2026-12-21T18:29:27+00:00"
     },
     "C": {
-      "status": "open"
+      "evidence": [
+        "quality/releases/phase-c/report.md",
+        "quality/roadmap/evidence/QA-04/ghidra.md"
+      ],
+      "note": "45/45 closed. Production profile quotas and coverage checked, 1190 semantic matches with 10 explicit unknown-call partials and zero wrong results. Baseline comparison found no differences in 13 coverage inputs, six cost rows and 24 reviewed bodies.",
+      "status": "pass",
+      "updated": "2026-12-28T15:39:04+00:00"
     },
     "D": {
       "status": "open"
@@ -64,8 +70,8 @@
       "status": "open"
     }
   },
-  "revision": 287,
-  "roadmap_sha256": "2493a22592d1947c6e9e97db8253af5e17204909c85bfbd58f1ca81328c2ca3b",
+  "revision": 343,
+  "roadmap_sha256": "4b6728647b982ee58b71edcec70877285e82ef2fc9bb8339845ab9f495792d24",
   "schema_version": 1,
   "tasks": {
     "ABI-01": {
@@ -202,24 +208,76 @@
     },
     "AUTO-01": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/AUTO-01/report.md",
+        "app/hosttest/automation_json_test.py",
+        "docs/production/automation-v1.schema.json"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T16:07:10+00:00",
+          "note": "",
+          "owner": "batch_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Versioned JSON contract, deterministic order, structured error and limit statuses and invalid UTF-8 handling verified by seven independent consumer cases and ten passing host suites.",
+      "owner": "batch_validation",
+      "status": "done"
     },
     "AUTO-02": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/AUTO-02/report.md",
+        "app/hosttest/batch_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:42:29+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T15:50:29+00:00",
+          "note": "",
+          "owner": "batch_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Verified input and engine identity before dispatch and publication, environment and option binding, stream digests, interrupted resume and retry. All 36 batch cases passed including seven compiled-host cases.",
+      "owner": "batch_validation",
+      "status": "done"
     },
     "AUTO-03": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/AUTO-03/report.md",
+        "app/hosttest/batch_test.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:50:17+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T15:59:23+00:00",
+          "note": "",
+          "owner": "batch_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "macOS arm64 host runner supervisor reaps POSIX tool groups on runner death and enforces output, timeout and sampled RSS budgets. All 40 batch tests, ten kill repetitions and 360 short jobs passed. Detached sessions and hard aggregate memory limits excluded.",
+      "owner": "batch_validation",
+      "status": "done"
     },
     "CFG-01": {
       "blocked_by": [],
@@ -598,7 +656,14 @@
     },
     "DBGDATA-03": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/DBGDATA-03/report.md",
+        "app/hosttest/build_msvc_pdb.cmd",
+        "app/hosttest/pdb_matrix_test.py",
+        "app/hosttest/fixtures/pdb_matrix.cpp",
+        "app/hosttest/pdb_omap_main.cpp",
+        ".github/workflows/phase-c-compilers.yml"
+      ],
       "history": [
         {
           "at": "2026-12-22T23:39:06+00:00",
@@ -611,11 +676,29 @@
           "note": "",
           "owner": "pdb_matrix",
           "status": "in_progress"
+        },
+        {
+          "at": "2026-12-28T14:25:58+00:00",
+          "note": "Code is done and equals llvm-pdbutil on clang output. No PDB written by MSVC is available to check against. See quality/roadmap/evidence/DBGDATA-03/report.md",
+          "owner": "pdb_matrix",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-28T14:25:58+00:00",
+          "note": "GitHub Actions Windows runners are available for MSVC PDB qualification on the repository fixture.",
+          "owner": "pdb_matrix",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T14:38:48+00:00",
+          "note": "GitHub Actions Windows runners are available for MSVC PDB qualification on the repository fixture.",
+          "owner": "pdb_matrix",
+          "status": "in_progress"
         }
       ],
-      "note": "Code is done and equals llvm-pdbutil on clang output. No PDB written by MSVC is available to check against. See quality/roadmap/evidence/DBGDATA-03/report.md",
+      "note": "Actions 52316619299 and local Mint matched llvm-pdbutil on MSVC x64 /Od and /O2 plus six Clang PDBs. Source prototypes and 178 OMAP checks passed.",
       "owner": "pdb_matrix",
-      "status": "blocked"
+      "status": "done"
     },
     "DBGDATA-04": {
       "blocked_by": [],
@@ -717,9 +800,17 @@
     "DIFF-01": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "diff_validation",
+      "status": "in_progress"
     },
     "DIFF-02": {
       "blocked_by": [],
@@ -749,9 +840,17 @@
     "DYN-01": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "DYN-02": {
       "blocked_by": [],
@@ -782,23 +881,56 @@
     "DYN-03": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "DYN-04": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "DYN-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/DYN-05/report.md",
+        "app/hosttest/interpreter_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:42:28+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T15:54:39+00:00",
+          "note": "",
+          "owner": "interpreter_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Instruction and memory budgets, permissions, explicit unsupported and external stops and tail-transfer invariants verified in 188 boundary checks and 14 host suites. Interpreter remains experimental.",
+      "owner": "interpreter_validation",
+      "status": "done"
     },
     "FMT-01": {
       "blocked_by": [],
@@ -1254,44 +1386,134 @@
     "PERF-01": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "PERF-02": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:53+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "PERF-03": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "PERF-04": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "PERF-05": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/PERF-05/report.md",
+        "quality/roadmap/evidence/PERF-05/cancel-to-idle.csv",
+        "app/src/main/cpp/mint/base/cancellation.h",
+        "app/src/main/java/com/ccs/mint/ui/CancellableInput.java",
+        "app/hosttest/analysis_cancellation_main.cpp",
+        "app/hosttest/headless_cancel_test.py",
+        "app/hosttest/bounded_inflate_main.cpp",
+        "app/src/test/java/com/ccs/mint/ui/ProjectImportCancellationTest.java",
+        "app/src/androidTest/java/com/ccs/mint/ui/NativeOpenCancellationDeviceTest.java",
+        "app/src/androidTest/java/com/ccs/mint/ui/ProjectImportCancellationDeviceTest.java"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T14:40:08+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T14:56:24+00:00",
+          "note": "User explicitly requested early PERF-05 work while phase C remains open. No phase waiver.",
+          "owner": "analysis_cancellation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "User-authorized early implementation in phase D. Bounded import, native parser, discovery and cache cancellation. SM-T720 ARM64 optimized native debug passed 80 cancel-to-idle trials across four stages, worst 44.369 ms. Separate release and device gates stay open.",
+      "owner": "analysis_cancellation",
+      "status": "done"
     },
     "PERF-06": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
+    },
+    "PERF-07": {
+      "blocked_by": [],
+      "evidence": [
+        "quality/performance/phase-d.json",
+        "quality/roadmap/evidence/PERF-07/report.md",
+        "tools/tests/test_phase_d_baseline.py"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:53+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T16:03:24+00:00",
+          "note": "",
+          "owner": "phase_d",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Restored the missing phase-D checkbox. Pinned SM-T720 and Pixel 7a builds, thermal and power rules, five fixture hashes and existing section 9 SLOs. Two baseline tests pass. Device acceptance and external approval remain phase gates.",
+      "owner": "phase_d",
+      "status": "done"
     },
     "QA-01": {
       "blocked_by": [],
@@ -1375,7 +1597,14 @@
     },
     "QA-04": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/QA-04/report.md",
+        "quality/roadmap/evidence/QA-04/results.json",
+        "quality/roadmap/evidence/QA-04/ghidra.md",
+        "quality/roadmap/evidence/QA-04/ghidra.json",
+        "quality/corpus/production_size.py",
+        "tools/tests/test_mint_production_size.py"
+      ],
       "history": [
         {
           "at": "2026-12-22T23:39:07+00:00",
@@ -1388,15 +1617,38 @@
           "note": "",
           "owner": "corpus_size",
           "status": "in_progress"
+        },
+        {
+          "at": "2026-12-28T14:59:46+00:00",
+          "note": "The corpus has 7 different programs, the task needs 200. Needs permission to download about 200 licensed source projects. See quality/roadmap/evidence/QA-04/report.md",
+          "owner": "corpus_size",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-28T14:59:50+00:00",
+          "note": "One pinned archive of standalone C programs (TheAlgorithms/C e5dad3fa, GPLv3) is staged locally. NDK and local scratch space are available for bounded builds, with no device inputs or binary redistribution.",
+          "owner": "corpus_size",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T15:39:04+00:00",
+          "note": "One pinned archive of standalone C programs (TheAlgorithms/C e5dad3fa, GPLv3) is staged locally. NDK and local scratch space are available for bounded builds, with no device inputs or binary redistribution.",
+          "owner": "corpus_validation",
+          "status": "in_progress"
         }
       ],
-      "note": "The corpus has 7 different programs, the task needs 200. Needs permission to download about 200 licensed source projects. See quality/roadmap/evidence/QA-04/report.md",
-      "owner": "corpus_size",
-      "status": "blocked"
+      "note": "Qualified 200 distinct standalone programs, 200 per core ELF64 profile and 10 on each of 13 additional profiles. Two builds reproduced 530 static checks. Ghidra 12.2 found and decompiled all 530 focus functions. Reviewed 18 structural differences in six programs.",
+      "owner": "corpus_validation",
+      "status": "done"
     },
     "QA-05": {
       "blocked_by": [],
-      "evidence": [],
+      "evidence": [
+        "quality/roadmap/evidence/QA-05/report.md",
+        "app/hosttest/compiler_matrix.py",
+        "app/hosttest/fixtures/compiler_matrix.c",
+        ".github/workflows/phase-c-compilers.yml"
+      ],
       "history": [
         {
           "at": "2026-12-22T23:39:07+00:00",
@@ -1409,11 +1661,29 @@
           "note": "",
           "owner": "compiler_matrix",
           "status": "in_progress"
+        },
+        {
+          "at": "2026-12-28T14:25:58+00:00",
+          "note": "Only Clang/LLD binaries. GCC and MSVC are not available here. See quality/roadmap/evidence/QA-05/report.md",
+          "owner": "compiler_matrix",
+          "status": "blocked"
+        },
+        {
+          "at": "2026-12-28T14:25:58+00:00",
+          "note": "GitHub Actions has been enabled for GCC/Linux and MSVC/Windows compiler qualification.",
+          "owner": "compiler_matrix",
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T14:38:48+00:00",
+          "note": "GitHub Actions has been enabled for GCC/Linux and MSVC/Windows compiler qualification.",
+          "owner": "compiler_matrix",
+          "status": "in_progress"
         }
       ],
-      "note": "Only Clang/LLD binaries. GCC and MSVC are not available here. See quality/roadmap/evidence/QA-05/report.md",
+      "note": "Actions 52316619299 and local Mint passed 240 GCC, Clang, MSVC and clang-cl build variants and 720 static function checks across Linux ELF64 and Windows x64 PE32+. QA-04 remains separate.",
       "owner": "compiler_matrix",
-      "status": "blocked"
+      "status": "done"
     },
     "QA-06": {
       "blocked_by": [],
@@ -1783,17 +2053,42 @@
     },
     "SDK-01": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/SDK-01/report.md",
+        "app/hosttest/sdk_contract_main.cpp"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:50:17+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T16:04:20+00:00",
+          "note": "",
+          "owner": "interpreter_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "C contract now checks compatibility before registration, documents ownership and cooperative cancellation and guards reentry. Three local DSO suites passed 339 checks on macOS arm64.",
+      "owner": "interpreter_validation",
+      "status": "done"
     },
     "SDK-02": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:54:32+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "SDK-03": {
       "blocked_by": [],
@@ -2592,66 +2887,147 @@
     "UX-01": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-02": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-03": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-04": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-05": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-06": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-07": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:52+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-08": {
       "blocked_by": [],
       "evidence": [],
+      "history": [
+        {
+          "at": "2026-12-28T15:45:53+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        }
+      ],
       "note": "",
-      "owner": null,
-      "status": "pending"
+      "owner": "phase_d",
+      "status": "in_progress"
     },
     "UX-09": {
       "blocked_by": [],
-      "evidence": [],
-      "note": "",
-      "owner": null,
-      "status": "pending"
+      "evidence": [
+        "quality/roadmap/evidence/UX-09/report.md",
+        "app/src/androidTest/java/com/ccs/mint/ui/WorkspaceHelpDeviceTest.java"
+      ],
+      "history": [
+        {
+          "at": "2026-12-28T15:43:06+00:00",
+          "note": "",
+          "owner": null,
+          "status": "pending"
+        },
+        {
+          "at": "2026-12-28T16:03:24+00:00",
+          "note": "",
+          "owner": "help_validation",
+          "status": "in_progress"
+        }
+      ],
+      "note": "Updated 24 English and Ukrainian topics and installed-version label. English device test navigated every topic and answer. Course, lesson and JVM resource tests passed, forward disabled without history. Full release journeys tracked separately.",
+      "owner": "help_validation",
+      "status": "done"
     }
   },
-  "updated": "2026-12-23T12:53:33+00:00"
+  "updated": "2026-12-28T16:07:10+00:00"
 }

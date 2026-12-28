@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "mint/base/cancellation.h"
+
 namespace mint {
 
 bool CodeMap::insert(const InsnRecord& record) {
@@ -18,10 +20,14 @@ bool CodeMap::contains(Address addr) const {
 
 void CodeMap::finalize() {
     if (finalized_) return;
+    // Millions of decoded records can make this the longest single step of discovery.
+    size_t comparisons = 0;
     std::sort(records_.begin(), records_.end(),
-              [](const InsnRecord& a, const InsnRecord& b) {
+              [&](const InsnRecord& a, const InsnRecord& b) {
+                  cancellation::poll(comparisons++);
                   return a.address < b.address;
               });
+    cancellation::checkpoint();
     records_.shrink_to_fit();
 
     // Release the discovery-time index; from here the sorted vector answers

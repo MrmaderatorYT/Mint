@@ -1,0 +1,19 @@
+// Opt-in local device tests only. Keep both installs independent of the user's Mint.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.androidComponents.finalizeDsl { dsl ->
+            dsl.buildTypes.debug.applicationIdSuffix = '.prod006test'
+            if (project.providers.gradleProperty('mintTestOptimized').orNull == 'true') {
+                dsl.buildTypes.unsignedRelease.applicationIdSuffix = '.phasequal'
+                dsl.buildTypes.unsignedRelease.signingConfig = dsl.signingConfigs.debug
+                dsl.testBuildType = 'unsignedRelease'
+                // Use platform instrumentation so shrinking AndroidX in the app cannot
+                // remove a class that AndroidJUnitRunner expects to load from it.
+                dsl.defaultConfig.testInstrumentationRunner = 'com.ccs.mint.qualification.ReleaseWorkspaceTest'
+                def tests = dsl.sourceSets.androidTest
+                tests.java.setSrcDirs(['src/qualification/java', 'src/androidTest/java/com/ccs/mint/provider'])
+                tests.assets.srcDir('build/qualificationAssets')
+            }
+        }
+    }
+}

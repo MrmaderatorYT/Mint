@@ -14,6 +14,12 @@
 
 namespace mint {
 namespace {
+// A decoder or lifter must not reenter this bridge while its mutex is held.
+thread_local bool inArchitectureHook = false;
+struct ArchitectureHook {
+    ArchitectureHook() { inArchitectureHook = true; }
+    ~ArchitectureHook() { inArchitectureHook = false; }
+};
 struct Decoder { MintArchitectureDescriptorV1 descriptor{};MintArchitectureSemanticsV2 semantics{};std::vector<MintArchitectureRegisterV2> registers; std::mutex mutex; };
 struct Registry {
     std::mutex mutex;
@@ -34,6 +40,8 @@ template<size_t N> bool text(const char (&value)[N], bool identifier = false) {
 template<size_t N> bool zero(const uint8_t (&value)[N]) { return std::all_of(value, value + N, [](uint8_t c) { return c == 0; }); }
 bool adapt(size_t index, Address address, ByteView code, DecodedInsn* output) {
     if (!output || index >= state().decoders.size()) return false;
+    if (inArchitectureHook) {notePluginRejection("decode","recursive architecture callback");return false;}
+    if (cancellation::Scope::requested()) return false;
     std::shared_ptr<Decoder> decoder;
     { std::lock_guard<std::mutex> guard(state().mutex); decoder = state().decoders[index]; }
     if (!decoder) return false;
@@ -45,8 +53,14 @@ bool adapt(size_t index, Address address, ByteView code, DecodedInsn* output) {
     if (address % descriptor.instruction_alignment) return refuse("instruction address violates the declared alignment");
     MintArchitectureInstructionV1 raw{}; raw.struct_size = sizeof(raw); raw.address = address; raw.target = MINT_ARCHITECTURE_NO_TARGET;
     int result = -1;
-    try { std::lock_guard<std::mutex> guard(decoder->mutex); result = descriptor.decode(descriptor.context, address, code.data(), std::min<size_t>(code.size(), descriptor.maximum_instruction_size), &raw); }
+    try {
+        std::lock_guard<std::mutex> guard(decoder->mutex);
+        if (cancellation::Scope::requested()) return false;
+        ArchitectureHook active;
+        result = descriptor.decode(descriptor.context, address, code.data(), std::min<size_t>(code.size(), descriptor.maximum_instruction_size), &raw);
+    }
     catch (...) { return refuse("decoder threw a native or allocation exception"); }
+    if (cancellation::Scope::requested()) return false;
     if (result) return refuse("decoder reported the bytes as undecodable");
     if (raw.struct_size != sizeof(raw)) return refuse("decoder changed struct_size");
     if (raw.address != address) return refuse("decoder changed the instruction address");
@@ -124,7 +138,14 @@ namespace {
 // checks run before either publication or preview touches the staged decoders.
 Status checkArchitectureSemantics(const MintArchitecturePluginV2* plugin) {
     if(!plugin||plugin->abi_version!=MINT_ARCHITECTURE_ABI_V2||plugin->struct_size!=sizeof(*plugin)||!plugin->decoders||!plugin->semantics_count||plugin->semantics_count>8||!plugin->semantics)return bad("invalid semantics ABI2 table");
-    if(!plugin->decoders->architectures||plugin->decoders->architecture_count>8)return bad("invalid decoder table for semantics");std::set<u8> architectures;
+    const auto* table=plugin->decoders;
+    if(table->abi_version!=MINT_ARCHITECTURE_ABI_V1 || table->struct_size!=sizeof(*table) ||
+       !table->architectures || !table->architecture_count || table->architecture_count>8)return bad("invalid decoder table for semantics");
+    for(u32 i=0;i<table->architecture_count;++i) {
+        const auto& decoder=table->architectures[i];
+        if(decoder.abi_version!=MINT_ARCHITECTURE_ABI_V1 || decoder.struct_size!=sizeof(decoder))return bad("invalid decoder layout for semantics");
+    }
+    std::set<u8> architectures;
     for(u32 i=0;i<plugin->semantics_count;++i){const auto& sem=plugin->semantics[i];if(sem.abi_version!=MINT_ARCHITECTURE_ABI_V2||sem.struct_size!=sizeof(sem)||sem.architecture<128||sem.architecture==255||!architectures.insert(sem.architecture).second||!zero(sem.reserved)||!sem.lift||!sem.registers||!sem.register_count||sem.register_count>1024||!sem.register_file_bytes||sem.register_file_bytes>65536||sem.argument_count>16)return bad("invalid semantic architecture");
         const MintArchitectureDescriptorV1* desc=nullptr;for(u32 j=0;j<plugin->decoders->architecture_count;++j)if(plugin->decoders->architectures[j].architecture==sem.architecture)desc=&plugin->decoders->architectures[j];if(!desc||sem.pointer_size!=desc->pointer_size)return bad("semantics must match a decoder and its pointer width");
         std::set<std::string> names;for(u32 j=0;j<sem.register_count;++j){const auto& reg=sem.registers[j];if(!zero(reg.reserved)||!text(reg.name)||!names.insert(reg.name).second||(reg.width!=1&&reg.width!=2&&reg.width!=4&&reg.width!=8&&reg.width!=16)||reg.width>sem.register_file_bytes||reg.byte_offset>sem.register_file_bytes-reg.width)return bad("invalid semantic register layout");}
@@ -146,7 +167,14 @@ bool architecturePluginHasLifter(Arch arch){return architecturePluginAbi(arch,nu
 u32 liftArchitecturePlugin(Arch arch,Address address,ByteView bytes,IrBuilder* builder){
     if(!builder)return 0;const auto id=static_cast<u8>(arch);if(id<128||id==255)return 0;std::shared_ptr<Decoder> decoder;{std::lock_guard<std::mutex> guard(state().mutex);decoder=state().decoders[id-128];}if(!decoder||!decoder->semantics.lift)return 0;
     DecodedInsn decoded;if(!adapt(id-128,address,bytes,&decoded)){notePluginRejection("lift","instruction could not be re-decoded for lifting");return 0;}
-    MintSemanticFragmentV2 raw{};raw.struct_size=sizeof(raw);raw.instruction_size=decoded.record.size;int result=-1;try{std::lock_guard<std::mutex> guard(decoder->mutex);result=decoder->semantics.lift(decoder->semantics.context,address,bytes.data(),decoded.record.size,&raw);}catch(...){result=-1;}
+    MintSemanticFragmentV2 raw{};raw.struct_size=sizeof(raw);raw.instruction_size=decoded.record.size;int result=-1;
+    try {
+        std::lock_guard<std::mutex> guard(decoder->mutex);
+        if(cancellation::Scope::requested())return 0;
+        ArchitectureHook active;
+        result=decoder->semantics.lift(decoder->semantics.context,address,bytes.data(),decoded.record.size,&raw);
+    } catch(...){result=-1;}
+    if(cancellation::Scope::requested())return 0;
     auto reject=[&](){builder->setAddress(address);builder->emitIntrinsic(decoded.record.id);return static_cast<u32>(decoded.record.size);};
     // A rejected fragment is replaced by one intrinsic so analysis can continue,
     // but the author needs the reason: nothing else reports it.

@@ -5,6 +5,8 @@
 #include <unordered_set>
 
 #include "mint/analysis/code_map.h"
+#include "mint/base/cancellation.h"
+#include "mint/base/analysis_budget.h"
 
 namespace mint {
 
@@ -48,6 +50,7 @@ void ControlFlowGraph::addEdge(u32 from, u32 to, EdgeKind kind) {
     for (CfgEdge& edge : blocks_[from].successors) {
         if (edge.target == to) return;
     }
+    budget::GraphScope::charge();
     blocks_[from].successors.push_back(CfgEdge{to, kind});
 }
 
@@ -74,7 +77,12 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
     std::sort(addresses.begin(), addresses.end());
     addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
 
-    const std::unordered_set<Address> owned(addresses.begin(), addresses.end());
+    std::unordered_set<Address> owned;
+    owned.reserve(addresses.size());
+    for (size_t i = 0; i < addresses.size(); ++i) {
+        cancellation::poll(i);
+        owned.insert(addresses[i]);
+    }
 
     // A leader starts a basic block. Four things make an address a leader: it is
     // the function entry, it is branched to, it follows an instruction that ends a
@@ -98,6 +106,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
     }
 
     for (size_t i = 0; i < addresses.size(); ++i) {
+        cancellation::poll(i);
         const InsnRecord* insn = code.find(addresses[i]);
         if (insn == nullptr) continue;
         if (insn->decided) cfg.decidedJumps_.push_back({insn->address, !insn->neverTaken()});
@@ -143,6 +152,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
         size_t j = i;
         const InsnRecord* last = first;
         while (j < addresses.size()) {
+            cancellation::poll(j);
             const InsnRecord* insn = code.find(addresses[j]);
             if (insn == nullptr) break;
             last = insn;
@@ -172,6 +182,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
 
     // Now that every block exists, wire the edges.
     for (BasicBlock& block : cfg.blocks_) {
+        cancellation::poll(block.id);
         const InsnRecord* last = lasts[block.id];
         const u32 from = block.id;
         switch (last->flow) {
@@ -192,6 +203,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 }
                 break;
             }
+            case FlowKind::kBreakpoint:
             case FlowKind::kNormal:
             case FlowKind::kCall:
             case FlowKind::kIndirectCall: {
@@ -254,6 +266,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
             return bytes;
         };
         for (auto block = overlap; block != cfg.blocks_.end() && block->start < region.end; ++block) {
+            cancellation::checkpoint();
             code.follow(block->start, block->insnCount, [&](const InsnRecord& insn) {
                 if (insn.address >= region.end) return false;
                 if (insn.next() <= region.start) return true;
@@ -295,6 +308,7 @@ ControlFlowGraph ControlFlowGraph::build(const CodeMap& code,
                 break;
             }
             if (!duplicate) {
+                budget::GraphScope::charge();
                 cfg.blocks_[from].exceptionSuccessors.push_back(ExceptionCfgEdge{to, region.actions, calls});
                 cfg.blocks_[to].exceptionPredecessors.push_back(from);
             }
@@ -347,6 +361,7 @@ std::vector<Address> detachEntryCuts(const CodeMap& code,
         work.push_back(*root);
     }
     while (!work.empty()) {
+        cancellation::checkpoint();
         const Address addr = work.back();
         work.pop_back();
         if (cutSet.count(addr) != 0 || owned.count(addr) == 0) continue;
@@ -355,6 +370,7 @@ std::vector<Address> detachEntryCuts(const CodeMap& code,
         const InsnRecord* insn = code.find(addr);
         if (insn == nullptr) continue;
         switch (insn->flow) {
+            case FlowKind::kBreakpoint:
             case FlowKind::kNormal:
             case FlowKind::kCondReturn:
             case FlowKind::kCall:

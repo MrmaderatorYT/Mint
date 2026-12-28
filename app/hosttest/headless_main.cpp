@@ -1,6 +1,7 @@
 // Native CodeBrowser automation, deliberately a bounded command DSL rather
 // than arbitrary shell execution. One process owns one serialized Session.
 #include "mint/session.h"
+#include "mint/base/analysis_budget.h"
 #include "mint/analysis/cxx_metadata.h"
 #include "mint/script/lua_runtime.h"
 #ifdef MINT_HOST_TEST_PROGRAM_SAVE
@@ -17,19 +18,19 @@
 
 using namespace mint;
 namespace {
-volatile std::sig_atomic_t luaInterrupted = 0;
-void cancelLua(int) { luaInterrupted = 1; }
+volatile std::sig_atomic_t interrupted = 0;
+void requestStop(int) { interrupted = 1; }
 
-class LuaInterruptScope {
+class InterruptScope {
 public:
-    LuaInterruptScope() {
-        luaInterrupted = 0;
-        previous_ = std::signal(SIGINT, cancelLua);
-        if (previous_ == SIG_ERR) throw std::runtime_error("cannot install Lua interrupt handler");
+    InterruptScope() {
+        interrupted = 0;
+        previous_ = std::signal(SIGINT, requestStop);
+        if (previous_ == SIG_ERR) throw std::runtime_error("cannot install interrupt handler");
     }
-    ~LuaInterruptScope() { std::signal(SIGINT, previous_); }
-    LuaInterruptScope(const LuaInterruptScope&) = delete;
-    LuaInterruptScope& operator=(const LuaInterruptScope&) = delete;
+    ~InterruptScope() { std::signal(SIGINT, previous_); }
+    InterruptScope(const InterruptScope&) = delete;
+    InterruptScope& operator=(const InterruptScope&) = delete;
 private:
     void (*previous_)(int);
 };
@@ -51,6 +52,27 @@ void checked(Status status) {
     if (!status.ok())
         throw CommandFailure(status.code() == ErrorCode::kCancelled ? 130 : 1, status.toString());
 }
+
+// A standalone JSON request still has an outcome when opening or analyzing
+// the input fails. Do not invent a support cell before analysis is available.
+void checkedInput(const Status& status, const std::string& request) {
+    if (!status.ok() && !request.empty()) {
+        const char* code = errorCodeName(status.code());
+        const char* state = status.code() == ErrorCode::kCancelled ? "cancelled" :
+                            status.code() == ErrorCode::kTooLarge ? "budget-exhausted" :
+                            status.code() == ErrorCode::kUnsupported ? "unsupported" : "error";
+        const std::string scope = std::string("\"state\":\"") + state + "\",\"analysis\":\"" +
+            (request == "json" ? "export-json" : "decompile") +
+            "\",\"profile\":\"unlisted\",\"cell\":\"unlisted\",\"contract\":\"unlisted\"";
+        const std::string verdict = "{" + scope + ",\"reason\":\"" + code + "\"}";
+        std::cout << "{\"schema\":" << Session::kJsonSchema << ",\"error_code\":\"" << code << "\",";
+        if (request == "json")
+            std::cout << "\"completeness\":" << verdict << ",\"error\":\"" << code << "\"}\n";
+        else
+            std::cout << scope << ",\"usable\":false,\"entries\":[" << verdict << "]}\n";
+    }
+    checked(status);
+}
 std::string remainder(std::istringstream& input) {std::string value;std::getline(input,value);if(!value.empty() && value[0]==' ')value.erase(0,1);return value;}
 std::string joined(const std::string& first,std::istringstream& input) {auto rest=remainder(input);return first+(rest.empty()?"":" "+rest);}
 void command(Session& session,const std::string& line,bool allowEdits=false,bool acceptCandidates=false) {
@@ -62,7 +84,8 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
             const char* format = session.kind() == Session::InputKind::kApk ? "APK (classes.dex)" : "DEX";
             std::cout << "Format: " << format << " | Dalvik\n"
                       << "Classes: " << session.dex().classes().size() << '\n'
-                      << "Methods: " << session.dex().methods().size() << '\n';
+                      << "Methods: " << session.dex().methods().size() << '\n'
+                      << session.analysisStatusText();
         } else {
             std::cout << session.memoryBlocksText();
         }
@@ -158,8 +181,8 @@ void command(Session& session,const std::string& line,bool allowEdits=false,bool
         std::cout << session.completenessJsonText(address(arg));
     }
     else if (op == "json") {
-        std::cout << session.exportJsonText();
-        const auto verdict = session.exportCompleteness();
+        Completeness verdict;
+        std::cout << budget::exportJson(session, verdict);
         if (!decompileStatusUsable(verdict.state))
             throw CommandFailure(verdict.state == DecompileStatus::kCancelled ? 130 : 1,
                 std::string("json export: ") + decompileStatusName(verdict.state) +
@@ -236,8 +259,22 @@ int main(int argc,char** argv) {
             if(arch==Arch::kUnknown)throw std::runtime_error("unknown raw architecture (see mint.architectures() in Lua; load its explicitly trusted decoder first)");
         }
         if(rawOrderSet && (rawName.empty() || macho))throw std::runtime_error("--raw-endian requires --raw");
-        checked(rawName.empty()?session.openPath(argv[1]):macho?session.openMachOPath(argv[1],arch):session.openRawPath(argv[1],arch,base,entry,rawOrder));
-        if(!project.empty())checked(session.attachProject(project));checked(session.analyze());
+        {
+            // The handler only sets a signal-safe flag. Session checkpoints
+            // unwind worker state and transactions on the ordinary call stack.
+            InterruptScope interrupt;
+            const auto stop = [] { return interrupted != 0; };
+            std::string request;
+            if (lua.empty() && script.empty() && i < argc) {
+                if (i + 1 == argc && std::string(argv[i]) == "json") request = "json";
+                if (i + 2 == argc && std::string(argv[i]) == "completeness") request = "completeness";
+            }
+            checkedInput(rawName.empty() ? session.openPath(argv[1], stop)
+                    : macho ? session.openMachOPath(argv[1], arch, stop)
+                            : session.openRawPath(argv[1], arch, base, entry, rawOrder, stop), request);
+            if (!project.empty()) checkedInput(session.attachProject(project, stop), request);
+            checkedInput(session.analyze(stop), request);
+        }
         if(!lua.empty()) {
             std::ifstream file(lua,std::ios::binary);if(!file)throw std::runtime_error("cannot read Lua script");
             std::string source;char bytes[4096];
@@ -247,8 +284,8 @@ int main(int argc,char** argv) {
             }
             if(!file.eof())throw std::runtime_error("cannot read complete Lua script");
             ScriptOptions options;options.allowEdits=allowEdits;std::string output;
-            LuaInterruptScope interrupt;
-            options.cancellationRequested = [] { return luaInterrupted != 0; };
+            InterruptScope interrupt;
+            options.cancellationRequested = [] { return interrupted != 0; };
             auto status=runLuaScript(session,source,options,&output);std::cout<<output;checked(status);
         }
         if(!script.empty()) {

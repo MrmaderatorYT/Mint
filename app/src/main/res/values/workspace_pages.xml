@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="page_previous_glyph" translatable="false">←</string>
+    <string name="page_next_glyph" translatable="false">→</string>
+    <string name="page_previous">Previous page</string>
+    <string name="page_next">Next page</string>
+    <string name="page_listing">Page %1$d · %2$d rows</string>
+    <string name="page_listing_failed">Could not load listing. %1$s</string>
+    <string name="page_graph">Nodes %1$d–%2$d of %3$d · Only links within this page</string>
+    <string name="page_graph_filtered">Nodes %1$d–%2$d of %3$d · %4$d outgoing links hidden</string>
+    <string name="page_cfg_empty">No basic blocks were recovered. Check Disasm or IR.</string>
+</resources>

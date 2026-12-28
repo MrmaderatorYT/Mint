@@ -132,6 +132,7 @@ const char* flowKindName(FlowKind kind) {
         case FlowKind::kReturn: return "return";
         case FlowKind::kCondReturn: return "cond-return";
         case FlowKind::kTrap: return "trap";
+        case FlowKind::kBreakpoint: return "breakpoint";
         case FlowKind::kInvalid: return "invalid";
     }
     return "?";

@@ -18,6 +18,8 @@ struct SessionEditHooks {
     /// covers every record of one atomic step, so the hook has to refuse all of
     /// them at once — a batch never publishes record by record.
     std::function<bool(const std::string& stage)> beforeRefresh;
+    /// Runs at real cancellation checkpoints in patch discovery and publication.
+    std::function<bool()> stopRefresh = {};
 };
 
 void setSessionEditHooks(SessionEditHooks hooks);

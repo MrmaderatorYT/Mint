@@ -1,0 +1,27 @@
+37: -- The C compiler identification is AppleClang 17.0.0.17000013
+37: Standalone SDK project command built and installed
+37: -- The C compiler identification is AppleClang 17.0.0.17000013
+37: Standalone SDK project pass built and installed
+37: -- The C compiler identification is AppleClang 17.0.0.17000013
+37: Standalone SDK project decoder built and installed
+37: -- The C compiler identification is AppleClang 17.0.0.17000013
+37: Standalone SDK project lifter built and installed
+37: -- The C compiler identification is AppleClang 17.0.0.17000013
+37: Standalone SDK project abi built and installed
+37: 68 external SDK checks passed
+1/1 Test #37: sdk_external_examples ............   Passed    2.80 sec
+100% tests passed, 0 tests failed out of 1
+
+37: -- The C compiler identification is Clang 23.1.8
+37: Standalone SDK project command built and installed
+37: -- The C compiler identification is Clang 23.1.8
+37: Standalone SDK project pass built and installed
+37: -- The C compiler identification is Clang 23.1.8
+37: Standalone SDK project decoder built and installed
+37: -- The C compiler identification is Clang 23.1.8
+37: Standalone SDK project lifter built and installed
+37: -- The C compiler identification is Clang 23.1.8
+37: Standalone SDK project abi built and installed
+37: 68 external SDK checks passed
+1/1 Test #37: sdk_external_examples ............   Passed    4.28 sec
+100% tests passed, 0 tests failed out of 1

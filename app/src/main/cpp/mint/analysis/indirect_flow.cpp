@@ -1,5 +1,6 @@
 #include "mint/analysis/indirect_flow.h"
 #include "mint/analysis/no_return.h"
+#include "mint/base/cancellation.h"
 #include "mint/disasm/disassembler.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/stack_analysis.h"
@@ -242,6 +243,7 @@ bool Recovery::fromPointers(SsaId target,IndirectFlowSources* from) {
 }
 bool Recovery::readOnly(Address address,u8 width,u64* output,bool* relocated){
     if(!width || width>8 || address>std::numeric_limits<Address>::max()-width)return false;
+    if(address==image_.memory().guardDispatchSlot())return false;
     const auto* segment=image_.memory().segmentAt(address);
     if(!segment || segment->writable() || image_.memory().hasOverlaps() || image_.memory().viewAt(address,width).size()!=width)return false;
     *relocated=false;
@@ -344,6 +346,7 @@ void Recovery::need(SsaId id){
     const auto ask=[&](SsaId from){if(from<needed_.size() && !needed_[from]){needed_[from]=stale_[from]=1;open.push_back(from);}};
     ask(id);
     while(!open.empty()){
+        cancellation::tick();
         const auto& value=f_.values[open.back()];open.pop_back();
         if(value.def==SsaDef::kPhi && value.defIndex<f_.phis.size())for(SsaId argument:f_.phis[value.defIndex].args)ask(argument);
         if(value.def==SsaDef::kInsn && value.defIndex<f_.insns.size())for(SsaId operand:f_.insns[value.defIndex].use)ask(operand);
@@ -352,6 +355,7 @@ void Recovery::need(SsaId id){
 template<class Next> bool Recovery::sweep(const Next& next){
     bool changed=false;
     for(SsaId id=0;id<facts_.size();++id){
+        cancellation::poll(id);
         if(!stale_[id])continue;
         if(!work())break;
         stale_[id]=0;Fact fact=next(id);
@@ -378,6 +382,7 @@ Status Recovery::run(IndirectFlowReport* output){
     report.converged=settle(&report.iterations);
     for(const auto& instruction:f_.insns){
         if(instruction.dead || (instruction.op!=MintOp::kBranchInd && instruction.op!=MintOp::kCallInd))continue;
+        cancellation::checkpoint();
         if(report.sites.size()>=o_.maxSites)return Status::error(ErrorCode::kTooLarge,"too many indirect-flow sites");
         IndirectFlowSite site;site.address=instruction.address;site.call=instruction.op==MintOp::kCallInd;
         Fact fact=value(instruction.use[0]);Fact tagged=fact;

@@ -248,7 +248,8 @@ void release09Shapes(const Function& function, Address entry, const CodeAnalyzer
             behind.insert(behind.end(), {record.next(), record.target});
         }
         // Some traps were nothing special for 0.9, and neither was `loop`.
-        const bool another = record.flow == FlowKind::kTrap || (onX86 && record.flow == FlowKind::kCondJump);
+        const bool another = record.flow == FlowKind::kTrap || record.flow == FlowKind::kBreakpoint ||
+                             (onX86 && record.flow == FlowKind::kCondJump);
         if (another && (former.isOpen() || former.open(decoded, true).ok())) {
             record = decodeAt(image, record.address, &former);
             if (record.flow == FlowKind::kNormal) behind.push_back(record.next());

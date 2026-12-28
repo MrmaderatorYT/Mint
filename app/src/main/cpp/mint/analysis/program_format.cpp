@@ -1,6 +1,7 @@
 #include "mint/analysis/program_format.h"
 
 #include "mint/analysis/user_prototype.h"
+#include "mint/base/cancellation.h"
 
 namespace mint {
 namespace program_format {
@@ -33,6 +34,7 @@ Status bad(const Revision& revision, const std::string& message) {
 // which is what keeps a MINTPR04 file validated rather than trusted.
 Status checkEach(const Revision& from, const Revision& to, const State& state) {
     for (const auto& entry : state) {
+        cancellation::tick();
         const auto& kind = entry.first.second;
         const auto& value = entry.second;
         if (kind.size() > kMaxKind) return bad(from, "record kind exceeds 32 bytes");

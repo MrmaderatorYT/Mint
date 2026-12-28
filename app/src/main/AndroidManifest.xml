@@ -19,6 +19,8 @@
             android:exported="false" android:isolatedProcess="true"
             android:process=":mint_plugin_sandbox" />
         <activity android:name=".ui.WorkspaceActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsActivity" android:exported="false"
+            android:label="@string/settings_title" />
         <activity
             android:name=".ui.WelcomeActivity"
             android:exported="true">

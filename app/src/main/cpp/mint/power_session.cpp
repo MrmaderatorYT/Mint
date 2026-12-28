@@ -20,6 +20,10 @@ Status Session::connectDebugger(const std::string& host,u32 port,bool dap,bool a
 Status Session::debuggerCommand(const std::string& operation,Address address,u64 value,std::string* output) {
     if(!output)return Status::error(ErrorCode::kInternalError,"missing debugger output");
     Status status=Status::success();std::ostringstream text;
+    if (operation == "ui-capabilities") {
+        *output = debugger_.actionFlags();
+        return Status::success();
+    }
     if(operation=="disconnect")debugger_.disconnect();
     else if(operation=="status"){}
     else if(operation=="attach")status=debugger_.attachProcess(value);

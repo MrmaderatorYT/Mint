@@ -1,4 +1,69 @@
-# Production ELF64 corpus
+# Production corpus
+
+## Size and coverage across profiles
+
+The [standalone manifest](programs.json) pins 190 independent C programs from
+[TheAlgorithms/C](https://github.com/TheAlgorithms/C/tree/e5dad3fa8def3726ec850ca66a7f51521f8ad393).
+Each has its own source, entry point and build. Only one solution per Project
+Euler problem is included. The [ten portable programs](portable/README.md)
+are original Mint sources. Both cohorts use GPLv3. Every profile in each
+manifest contains every source in that manifest.
+
+| Cohort | Distinct programs | Profiles per program | Inspected images |
+| --- | ---: | ---: | ---: |
+| Standalone Android ELF64 | 190 | 2 | 380 |
+| Portable | 10 | 15 | 150 |
+| Combined | 200 | 15 in the union | 530 |
+
+AArch64 and x86-64 each get all 200 programs on little-endian ELF64.
+The same ten portable sources cover all 13 other profiles, including both
+raw mappings, ARM and Thumb separately. Source digests are counted once
+across builds. Earlier small, upstream and compiler suites below do not
+contribute to these counts.
+
+The default CTest `production_corpus_size_evidence` checks the
+[recorded measurements](../roadmap/evidence/QA-04/results.json) offline.
+It detects missing, duplicate, relabelled, failed or skipped measurements,
+source and manifest drift, unexplained partial results and profile changes.
+A historical audit alone cannot qualify another engine build.
+
+For a fresh run, use macOS, Apple ld with i386 support, Android NDK r28c and
+a host build of `mint_headless`. Set `NDK` to its installation root. The only
+download is an explicit source archive. Keep these data under the ignored
+build directory. Do not publish archives, generated code or binaries.
+
+```sh
+mkdir -p build/qa04
+curl -fL --max-filesize 52428800 https://codeload.github.com/TheAlgorithms/C/tar.gz/e5dad3fa8def3726ec850ca66a7f51521f8ad393 -o build/qa04/c.tar.gz
+python3 quality/corpus/production_size.py --archive build/qa04/c.tar.gz \
+  --mint build/fast/mint_headless --ndk "$NDK" --output build/qa04/run
+python3 quality/corpus/production_size.py --check build/qa04/run/results.json
+python3 -m unittest tools.tests.test_mint_production_size quality.corpus.portable.test_qualify
+```
+
+Alternatively configure the host build with
+`-DMINT_PROGRAMS_ARCHIVE="$PWD/build/qa04/c.tar.gz"` to enable
+`production_corpus_size_rebuild` in CTest. A missing archive or tool fails
+that test. [Ghidra comparison](ghidra/README.md) uses those same images.
+
+The archive and license must match their SHA-256 digests. Only the named
+regular files are read. No upstream build script or sample is run. A changed
+archive needs a review of the revision, license and every selected file.
+The analyzer and library must stay unchanged and the engine identity must
+match the checked-out sources. The resulting report records the actual
+toolchain, image digests, selected addresses and measurements.
+
+For the 380 unstripped PIE images, [programs.py](programs.py) compares
+`main` with LLVM nm and checks all CFG block boundaries and the instruction
+count against LLVM objdump within the symbol. Each entry must make a call
+or have multiple blocks. The IR must have no unmodelled instructions.
+A partial decompilation requires a usable body and a named reason.
+For the portable images the loop helper must decompile completely.
+These checks measure static coverage. The independent
+[semantic suite](../../docs/production/semantic-suite.md) checks behavior
+on source fixtures with defined semantics.
+
+## Core ELF64 fixtures
 
 This set covers two different programs on AArch64 and x86-64 for the two
 declared toolchains, Android NDK and Linux GNU. Every tuple is built as an
@@ -66,7 +131,8 @@ manifest as long as the sources stay in place.
 
 The Android half links against the NDK sysroot as usual. The Linux half is an
 LLVM `aarch64-linux-gnu`/`x86_64-linux-gnu` freestanding build: no glibc headers
-and no dynamic glibc linkage. [linux_include/string.h](linux_include/string.h)
+and no dynamic glibc linkage. Both Linux targets set `-ffreestanding` so Clang uses
+its own `stdint.h` even on a glibc host. [linux_include/string.h](linux_include/string.h)
 declares the single libc function the sample calls, and
 `-fno-builtin-memcmp` keeps that call visible instead of folding it to `bcmp`, so
 the loader still has an unresolved external symbol to report. A glibc-sysroot

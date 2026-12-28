@@ -3,6 +3,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "mint/base/cancellation.h"
 #include "mint/base/types.h"
 #include "mint/disasm/instruction.h"
 
@@ -58,6 +59,7 @@ public:
     /// the same bytes from an address between them. Requires finalize().
     template <class Visit> void follow(Address start, size_t count, Visit visit) const {
         for (size_t n = lowerBound(start); count != 0 && n < records_.size() && records_[n].address <= start; ++n) {
+            cancellation::poll(n);
             if (records_[n].address != start) continue;
             if (!visit(records_[n])) return;
             start = records_[n].next();

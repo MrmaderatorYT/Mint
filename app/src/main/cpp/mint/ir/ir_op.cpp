@@ -115,6 +115,12 @@ constexpr OpEffects fenceEffects() {
     return effects;
 }
 
+constexpr OpEffects breakpointEffects() {
+    OpEffects effects = fenceEffects();
+    effects.mayTrap = kMay;
+    return effects;
+}
+
 /// A store that also orders.
 constexpr OpEffects orderedStoreEffects() {
     OpEffects effects = storeEffects();
@@ -267,10 +273,11 @@ constexpr OpInfo kTable[] = {
     {"bswap", 1, true, false, pureEffects()},
     {"bitrev", 1, true, false, pureEffects()},
     {"fround", 2, true, false, pureEffects()},
+    {"breakpoint", 0, false, false, breakpointEffects()},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) ==
-                  static_cast<size_t>(MintOp::kFloatRound) + 1,
+                  static_cast<size_t>(MintOp::kBreakpoint) + 1,
               "the opcode table must have exactly one entry per MintOp");
 
 }  // namespace

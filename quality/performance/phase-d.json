@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "roadmap": "now-to-production-roadmap.md",
+  "protocol": {
+    "host_abi": "arm64-v8a",
+    "physical": true,
+    "usb_powered": true,
+    "min_charge_percent": 50,
+    "battery_celsius": [20, 32],
+    "thermal_status": 0,
+    "warmup_per_case": 1,
+    "minimum_samples_per_case": 20,
+    "percentile": "nearest-rank",
+    "soak_minutes": 120,
+    "minimum_android_api": 26,
+    "ui_p95_ms": 100,
+    "cancel_p95_ms": 2000,
+    "cancel_max_ms": 5000,
+    "max_anrs": 0
+  },
+  "devices": {
+    "tablet": {"model": "SM-T720", "ram_class_gib": 4, "api": 35, "build": "lineage_gts4lvwifi-userdebug 15 BP1A.250505.005 11b124b69c", "baseline": "quality/performance/sm-t720.md"},
+    "phone": {"model": "Pixel 7a", "ram_class_gib": 8, "api": 37, "build": "CP3A.261005.002.A1 / 16269273", "baseline": "quality/performance/pixel-7a.md"}
+  },
+  "profiles": {
+    "ordinary": {"device": "tablet", "max_mib": 10, "instructions": 100000, "ir_ops": 2000, "import_ms": 15000, "first_decompile_ms": 3000, "warm_ms": 3000, "max_pss_percent": 25, "allow_partial": false},
+    "large": {"device": "phone", "max_mib": 50, "instructions": 1000000, "ir_ops": 10000, "import_ms": 120000, "first_decompile_ms": 10000, "warm_ms": 10000, "max_pss_percent": 25, "allow_partial": true},
+    "stress": {"device": "phone", "max_mib": 200, "require": ["bounded", "cancel", "retry", "preserve_edits"]}
+  },
+  "fixtures": [
+    {"id": "workspace-demo-aarch64-debug", "profile": "ordinary", "bytes": 9432, "sha256": "23ce9292a771d34e1b0e79873fe26a4164779dfcf084eb35746e990d1b3da278", "entry": "4848", "origin": "quality/corpus/manifest.json"},
+    {"id": "workspace-demo-x86_64-debug", "profile": "ordinary", "bytes": 9312, "sha256": "5244684e48dbe23eddb72d7d9a7624968c85043073adcc9e9b238a18e036d293", "entry": "48e0", "origin": "quality/corpus/manifest.json"},
+    {"id": "libc++_shared-aarch64", "profile": "large", "bytes": 9236352, "sha256": "ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2", "entry": "b8600", "origin": "quality/performance/sm-t720.md"},
+    {"id": "libc++_shared-x86_64", "profile": "large", "bytes": 8808664, "sha256": "e4cd73c8a3607269f3be58d15c21f78bff112e27f9398d6261e5f965668f8746", "entry": "b4500", "origin": "quality/performance/sm-t720.md"},
+    {"id": "40000-functions-aarch64", "profile": "stress", "bytes": 4644904, "sha256": "d3a235b73bf5d5cf8f542bba572a21489e2b202f1248fdaa70b2f2264abf7fae", "entry": "2826ec", "origin": "app/hosttest/long_functions_test.py"}
+  ]
+}

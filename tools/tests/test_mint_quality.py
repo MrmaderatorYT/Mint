@@ -26,13 +26,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools/mint_quality.py"
 MANIFEST = ROOT / "quality/levels.json"
-ENGINE_ID_INPUTS = (
-    "src/main/cpp/mint/*.cpp",
-    "src/main/cpp/mint/*.h",
-    "third_party/capstone/*.h",
-    "third_party/capstone/*.c",
-    "third_party/capstone/*.inc",
-)
 MISSING_TOOL = "mint-quality-absent-tool"
 HOST_OS = sys.platform
 HOST_ARCH = os.uname().machine
@@ -143,15 +136,29 @@ class QualityEntryPointTest(unittest.TestCase):
         result = self.invoke(manifest([level("good")]))
         self.assertEqual(result.returncode, 0, result.stderr)
         matches = []
-        for pattern in ENGINE_ID_INPUTS:
-            matches.extend((ROOT / "app").glob(pattern))
-        self.assertTrue(matches)
+        # Mirror GLOB_RECURSE independently. A flat glob misses whole engine subsystems.
+        for directory, extensions in (("src/main/cpp/mint", {".cpp", ".h"}),
+                                      ("third_party/capstone", {".h", ".c", ".inc"})):
+            base = ROOT / "app" / directory
+            files = [path for path in base.rglob("*") if path.is_file() and path.suffix in extensions]
+            self.assertTrue(any(path.parent != base for path in files))
+            matches.extend(files)
         content = "mint-derived-analysis-contract-1\n"
-        for path in sorted(matches, key=lambda item: str(item.relative_to(ROOT / "app"))):
+        for path in sorted(matches, key=lambda item: item.relative_to(ROOT / "app").as_posix()):
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            content += f"{path.relative_to(ROOT / 'app')}:{digest}\n"
+            content += f"{path.relative_to(ROOT / 'app').as_posix()}:{digest}\n"
         expected = hashlib.sha256(content.encode()).hexdigest()
         self.assertEqual(self.report()["identity"]["engine_identity"], expected)
+
+    def test_explicit_engine_build_cannot_silently_fall_back_to_another_tree(self):
+        build = self.root / "selected"
+        header = build / "generated/mint_analysis_engine_id.h"
+        header.parent.mkdir(parents=True)
+        header.write_text('#define MINT_ANALYSIS_ENGINE_ID "' + ("0" * 64) + '"')
+        result = self.invoke(manifest([level("good")]), "--engine-build", str(build))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing or stale engine header", result.stderr)
+        self.assertFalse((self.reports / "run" / "report.json").exists())
 
     def test_successful_artefact_is_recorded_with_copy(self):
         handle = self.root / "artifact.bin"

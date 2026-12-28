@@ -1,4 +1,5 @@
 #include "mint/ir/interprocedural_types.h"
+#include "mint/base/analysis_budget.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/dominance.h"
 #include "mint/ir/memory_model.h"
@@ -542,7 +543,7 @@ private:
     // missing because of a bound: the cut could hide the edge that closes a recursion.
     void discover(Address entry,size_t depth) {
         if(nodes.count(entry))return;
-        if(nodes.size()>=std::min<size_t>(options_.maxFunctions,64)||depth>=std::min<size_t>(options_.maxDepth,16)||!tick()){limited=true;return;}
+        if(nodes.size()>=std::min<size_t>(options_.maxFunctions,64)||depth>=std::min(options_.maxDepth,budget::limits().typeDepth)||!tick()){limited=true;return;}
         const auto own=std::make_shared<Node>();auto& node=*own;auto& member=nodes[entry];member.node=own;
         try {node.owner=entry==root_.entry?std::shared_ptr<const SsaFunction>(&root_,[](const SsaFunction*){}):functions_(entry);}catch(...){return;}
         node.body=node.owner.get();
@@ -842,7 +843,7 @@ private:
         const bool once=component.size()==1&&std::none_of(alone.calls.begin(),alone.calls.end(),[&](const MemoryCallInputs& call){return call.target==component[0];});
         // What still grows when every field had time to reach every argument has no end. Then only
         // this object loses its fields.
-        const size_t rounds=std::min<size_t>(options_.maxIterations,64),enough=std::min(rounds*3/4,2*(kPositions+1)*component.size());
+        const size_t rounds=std::min(options_.maxIterations,budget::limits().typeIterations),enough=std::min(rounds*3/4,2*(kPositions+1)*component.size());
         bool converged=false;
         for(size_t round=0;round<rounds;++round) {
             auto next=current;bool changed=false;

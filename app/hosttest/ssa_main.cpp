@@ -116,7 +116,7 @@ void emit(IrFunction* function, MintOp op, const Varnode& dest = Varnode::invali
 /// read as "nothing happens". If someone adds an opcode and forgets its row, this
 /// fails rather than letting the default silence pass as a proof.
 bool checkEffectTable() {
-    if (!expectEffect(opCount() == unsigned(MintOp::kFloatRound) + 1,
+    if (!expectEffect(opCount() == unsigned(MintOp::kBreakpoint) + 1,
                       "effect table must stay in step with the opcode enum"))
         return false;
     for (unsigned index = 0; index < opCount(); ++index) {
@@ -161,6 +161,11 @@ bool checkEffectTable() {
     const OpEffects& call = opEffects(MintOp::kCall);
     const OpEffects& intrinsic = opEffects(MintOp::kIntrinsic);
     const OpEffects& fence = opEffects(MintOp::kMemoryFence);
+    const OpEffects& breakpoint = opEffects(MintOp::kBreakpoint);
+    if (!expectEffect(hasSideEffect(MintOp::kBreakpoint) && breakpoint.mayTrap == Effect::kMay &&
+                      breakpoint.ordering == Effect::kMay && breakpoint.control == ControlFlow::kFallsThrough,
+                      "a breakpoint is visible and may resume"))
+        return false;
     const OpEffects& atomicAdd = opEffects(MintOp::kAtomicAdd);
     const OpEffects& divide = opEffects(MintOp::kDivU);
     for (const OpEffects* pure : {&copy, &add}) {

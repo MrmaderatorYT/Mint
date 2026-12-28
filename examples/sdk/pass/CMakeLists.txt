@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(mint_example_pass LANGUAGES C)
+
+set(MINT_SDK_INCLUDE "" CACHE PATH "Directory containing mint/plugin/sdk.h")
+if(NOT EXISTS "${MINT_SDK_INCLUDE}/mint/plugin/sdk.h")
+    message(FATAL_ERROR "Set MINT_SDK_INCLUDE to the SDK include directory")
+endif()
+add_library(pass_example MODULE pass.c)
+target_compile_features(pass_example PRIVATE c_std_11)
+target_include_directories(pass_example PRIVATE "${MINT_SDK_INCLUDE}")
+set_target_properties(pass_example PROPERTIES C_VISIBILITY_PRESET hidden)
+install(TARGETS pass_example LIBRARY DESTINATION plugins)

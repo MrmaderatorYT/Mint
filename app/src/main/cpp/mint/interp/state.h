@@ -14,6 +14,7 @@ public:
     explicit InterpState(Arch arch = Arch::kUnknown);
 
     void reset(Arch arch);
+    void invalidateRegisters();
     Arch arch() const { return arch_; }
 
     InterpValue read(const Varnode& node) const;

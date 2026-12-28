@@ -1,0 +1,77 @@
+name: Phase C compilers
+
+on:
+  push:
+    branches: ['ci/phase-c-compilers-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build MSVC CodeView samples and x64 MSVC and clang-cl matrices
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          where cl && where link || exit /b 1
+          call app\hosttest\build_msvc_pdb.cmd || exit /b 1
+          where clang-cl && where lld-link || exit /b 1
+          python app/hosttest/compiler_matrix.py windows out/compiler
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-fixtures
+          path: |
+            out/pdb
+            out/compiler/windows
+          if-no-files-found: error
+          retention-days: 3
+
+  verify:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-fixtures
+          path: out
+      - name: Prepare compilers and reference tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm lld ninja-build zlib1g-dev gcc gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          clang --version
+          llvm-pdbutil --version
+      - name: Build x86-64 and AArch64 GCC and Clang matrices
+        run: python3 app/hosttest/compiler_matrix.py linux out/compiler
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-fixtures
+          path: out/compiler/linux
+          if-no-files-found: error
+          retention-days: 3
+      - name: Build Mint and OMAP test
+        id: build
+        run: |
+          cmake -S app/hosttest -B build/host -G Ninja -DMINT_HOST_SANITIZE=OFF -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG=-O0 -DCMAKE_CXX_FLAGS_DEBUG=-O0
+          cmake --build build/host -j 4 --target mint_headless mint_pdb_omap_test
+      - name: Compare clang-cl and MSVC PDBs with llvm-pdbutil (DBGDATA-03)
+        run: |
+          ctest --test-dir build/host --output-on-failure --no-tests=error -R '^pdb_omap_mapping$'
+          python3 app/hosttest/pdb_matrix_test.py build/host/mint_headless "$(command -v clang)" "$(command -v llvm-pdbutil)" app/hosttest/fixtures/pdb_matrix.cpp --msvc out/pdb
+      - name: Check all GCC, Clang, MSVC and clang-cl images in Mint (QA-05)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 app/hosttest/compiler_matrix.py verify out/compiler build/host/mint_headless

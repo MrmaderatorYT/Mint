@@ -38,7 +38,11 @@ void block(const u8* bytes, std::array<u32, 8>* state) {
 std::string sha256(ByteView bytes) {
     std::array<u32, 8> state{{0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19}};
     size_t offset = 0;
-    while (bytes.size() - offset >= 64) { block(bytes.data() + offset, &state); offset += 64; }
+    while (bytes.size() - offset >= 64) {
+        cancellation::poll(offset / 64);
+        block(bytes.data() + offset, &state);
+        offset += 64;
+    }
     u8 tail[128] = {}; const size_t count = bytes.size() - offset;
     if (count) std::memcpy(tail, bytes.data() + offset, count); tail[count] = 0x80;
     const size_t end = count >= 56 ? 128 : 64; const u64 bits = static_cast<u64>(bytes.size()) * 8;

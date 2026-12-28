@@ -206,3 +206,16 @@ typedef struct closure { u32 (*code)(void *, u32); void *state; } closure;
 EXPORT u32 starts(const closure *c, u32 n) { return c->code(c->state, n + 1) + 1; }
 EXPORT u32 result_goes_on(u32 a, fn1 *f, fn1 *g) { return (*g)((*f)(a ^ 5)) + 1; }
 EXPORT double real_goes_on(u32 a, double x, double (**f)(u32, double)) { return (*f)(a + 1, x) + 1.0; }
+#if defined(__arm__)
+/* On ARM r1 can be an argument even when it is untouched, read elsewhere, or holds the callee (BLK-100). */
+typedef u32 (*four)(u32, u32, u32, u32);
+EXPORT u32 untouched(four f, u32 a) { return f(5, a, 1000, 2000) + 1; }
+EXPORT u32 ends_untouched(four f, u32 a) { return f(5, a, 1000, 2000); }
+EXPORT u32 shared_word(four f, u32 a) { u32 v = a + 1; return f(v * 5, v, 1000, 2000) + 1; }
+EXPORT u32 imported_words(u32 x, u32 a) { return outside4(5, a, 1000, 2000) + 1; }
+EXPORT u32 written_word(four f, u32 a) { return f(5, a + 10, 1000, 2000) + 1; }
+/* Clang at -O2 emits identical instructions for these, including blx r1. */
+typedef u32 (*with_target)(u32, void (*)(void), u32, u32);
+EXPORT u32 target_is_word(with_target f) { return f(5, (void (*)(void))f, 1000, 2000) + 1; }
+EXPORT u32 wide_pair(u32 (*f)(u32, u64)) { return f(5, 0x7d0000003e8ULL) + 1; }
+#endif

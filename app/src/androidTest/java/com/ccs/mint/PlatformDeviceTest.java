@@ -91,7 +91,10 @@ public class PlatformDeviceTest {
                 session.edit(0x1000, "comment", "Збережений коментар");
                 session.defineType("Packet=struct{length:u32;flags:u32}");
                 assertTrue(session.typesCHeader().contains("Packet"));
+                assertTrue(session.search("device_entry", new java.util.concurrent.atomic.AtomicBoolean(true)).isEmpty());
                 assertTrue(session.search("device_entry").contains("device_entry"));
+                assertTrue(session.search("0x1000").startsWith("1000\taddress"));
+                assertTrue(session.search("коментар").contains("1000\tcomment"));
                 assertTrue(session.runScript("print(mint.decompile('0x1000'))", false).contains("device_entry"));
                 assertEquals("00 01 80 d2", session.assemble(0x1000, "mov x0, #8", false));
                 assertTrue(session.annotation(0x1000, "patch").isEmpty());

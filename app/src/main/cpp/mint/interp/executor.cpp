@@ -283,6 +283,20 @@ u32 blockForAddress(const IrFunction& function, Address address) {
     return ~u32(0);
 }
 
+const char* faultReason(InterpMemory::Fault fault) {
+    using Fault = InterpMemory::Fault;
+    switch (fault) {
+        case Fault::None: return nullptr;
+        case Fault::Width: return "invalid memory width";
+        case Fault::Wrap: return "memory address overflow";
+        case Fault::Unmapped: return "unmapped memory";
+        case Fault::Read: return "read denied";
+        case Fault::Write: return "write denied";
+        case Fault::Execute: return "execute denied";
+    }
+    return "memory fault";
+}
+
 }  // namespace
 
 Status executeIr(const IrFunction& function, InterpState* state,
@@ -290,7 +304,35 @@ Status executeIr(const IrFunction& function, InterpState* state,
     if (!state || !result) return Status::error(ErrorCode::kInternalError, "null interpreter output");
     *result = {};
     if (function.blocks.empty()) return Status::error(ErrorCode::kBadFormat, "IR function has no blocks");
-    if (state->arch() != function.arch) state->reset(function.arch);
+    const auto stop = [&](const char* reason) {
+        result->stopReason = reason;
+        return Status::success();
+    };
+    const auto limit = [&]() {
+        result->hitCycleLimit = true;
+        return stop("step limit");
+    };
+    const auto fault = [&](Address address, u8 width, u32 permissions) {
+        Address failed = address;
+        const char* reason = faultReason(state->memory().check(address, width, permissions, &failed));
+        if (reason) result->faultAddress = failed;
+        return reason;
+    };
+    u32 blockId = blockForAddress(function, function.entry);
+    result->stopAddress = function.entry;
+    if (blockId == ~u32(0)) return stop("unresolved entry");
+    if (options.maxSteps == 0) return limit();
+    if (state->arch() != function.arch) {
+        // First use of a default-constructed emulator must retain a map the
+        // caller installed. Never downgrade a mapped run to free scratch.
+        if (state->arch() == Arch::kUnknown) {
+            auto memory = std::move(state->memory());
+            state->reset(function.arch);
+            state->memory() = std::move(memory);
+        } else if (state->memory().mapped()) return stop("architecture mismatch");
+        else state->reset(function.arch);
+    }
+    if (!options.preserveTemporaries) state->temporaries().clear();
     state->memory().setByteOrder(function.byteOrder);
     // The caller's explicit default-FP assumption applies at function entry.
     // Known rounding modes (including those established by a preceding caller)
@@ -300,26 +342,54 @@ Status executeIr(const IrFunction& function, InterpState* state,
     if (options.assumeDefaultFloatingPoint && (function.arch==Arch::kX86_32 || function.arch==Arch::kX86_64) &&
         state->registerValue(x86::kFpuControl,2).isUnknown()) state->setRegister(x86::kFpuControl,0x37f,2);
 
-    u32 blockId = 0;
-    for (const IrBlock& block : function.blocks) if (block.start == function.entry) { blockId = block.id; break; }
-    u32 steps = 0;
-    while (steps++ < options.maxSteps && blockId < function.blocks.size()) {
+    while (true) {
+        if (blockId >= function.blocks.size()) return stop("invalid successor");
         const IrBlock& block = function.blocks[blockId];
+        if (block.id != blockId || block.firstInsn > function.insns.size() ||
+            block.insnCount > function.insns.size() - block.firstInsn) return stop("invalid block");
+        const auto* first = block.insnCount ? &function.insns[block.firstInsn] : nullptr;
+        result->stopAddress = first ? first->address : block.start;
+        if (result->steps == options.maxSteps) return limit();
         if (options.enteredBlocks != nullptr) options.enteredBlocks->insert(static_cast<u32>(blockId));
+        if (!first) ++result->steps;
         bool advanced = false;
         for (u32 i = 0; i < block.insnCount; ++i) {
-            const IrInsn& insn = function.insns[block.firstInsn + i];
+            const IrInsn& insn = first[i];
+            result->stopAddress = insn.address;
+            if (result->steps == options.maxSteps) return limit();
+            ++result->steps;
+            if (const char* error = fault(insn.address, 1, kMemExec)) return stop(error);
+            if (insn.dest.isTemp() && insn.dest.offset >= options.maxTemporaries) return stop("temporary limit");
+            if (!validCallInputs(insn.op, insn.callInputs.size())) return stop("invalid call inputs");
+            if ((insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kTailCall) &&
+                result->calls.size() >= options.maxCalls) return stop("call limit");
             const InterpValue a = state->read(insn.a);
             const InterpValue b = state->read(insn.b);
             const InterpValue c = state->read(insn.c);
             InterpValue value = unknownLike(insn.dest);
+            const bool load = insn.op == MintOp::kLoad || insn.op == MintOp::kVectorLoad || insn.op == MintOp::kAtomicLoad;
+            const bool store = insn.op == MintOp::kStore || insn.op == MintOp::kVectorStore || insn.op == MintOp::kAtomicStore;
+            if (load || store || isAtomicRmw(insn.op)) {
+                // Preflight the entire access, including BOTH permissions for
+                // an atomic read-modify-write, before touching any destination.
+                const u8 width = store ? insn.b.size : insn.dest.size;
+                const u32 required = load ? kMemRead : store ? kMemWrite : kMemRead | kMemWrite;
+                if (!a.concreteLike()) {
+                    if (state->memory().mapped()) return stop("unknown memory address");
+                } else if (a.width == 4 && width && a.bits > std::numeric_limits<u32>::max() - (width - 1)) {
+                    result->faultAddress = a.bits;
+                    return stop("memory address overflow");
+                } else if (const char* error = fault(a.bits, width, required)) return stop(error);
+            }
             switch (insn.op) {
                 case MintOp::kCopy: value = a; break;
                 case MintOp::kLoad:
+                case MintOp::kVectorLoad:
                 case MintOp::kAtomicLoad:
                     value = a.concreteLike() ? state->memory().read(a.bits, insn.dest.size) : unknownLike(insn.dest);
                     break;
                 case MintOp::kStore:
+                case MintOp::kVectorStore:
                 case MintOp::kAtomicStore:
                     if (a.concreteLike()) state->memory().write(a.bits, b, insn.b.size);
                     else state->memory().clear(); // Unknown address may alias any known byte.
@@ -374,8 +444,11 @@ Status executeIr(const IrFunction& function, InterpState* state,
                 case MintOp::kVectorExtendU:case MintOp::kVectorExtendS:case MintOp::kVectorShuffle:
                 case MintOp::kVectorPackS:case MintOp::kVectorPackU:case MintOp::kVectorMulWideU:case MintOp::kVectorMulWideS:
                     value=vector(insn.op,a,b,c,insn.laneWidth,insn.dest.size);break;
-                case MintOp::kVectorLoad:value=a.concreteLike()?state->memory().read(a.bits,insn.dest.size):unknownLike(insn.dest);break;
-                case MintOp::kVectorStore:if(a.concreteLike())state->memory().write(a.bits,b,insn.b.size);else state->memory().clear();break;
+                case MintOp::kTrap: return stop("trap");
+                case MintOp::kBreakpoint:
+                    if (!options.resumeBreakpoints) return stop("breakpoint");
+                    ++result->resumedBreakpoints;
+                    break;
                 case MintOp::kMemoryFence:break;
                 case MintOp::kAtomicExchange:case MintOp::kAtomicAdd:case MintOp::kAtomicCompareExchange: {
                     if(!a.concreteLike()){state->memory().clear();break;}
@@ -471,8 +544,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
                     InterpCall call;
                     call.target = a.concreteLike() ? a.bits : kNoAddress;
                     call.address = insn.address;
-                    call.arguments.push_back(state->registerValue(0, 8));
-                    call.arguments.push_back(state->registerValue(8, 8));
+                    for (const auto& input : insn.callInputs) call.arguments.push_back(state->read(input));
                     result->calls.push_back(call);
                     if (options.stopOnCall) {
                         result->stoppedOnCall = true; result->stopReason = "call"; return Status::success();
@@ -513,7 +585,7 @@ Status executeIr(const IrFunction& function, InterpState* state,
                     u32 target = b.concreteLike() ? blockForAddress(function, b.bits) : ~u32(0);
                     if (known && take && target != ~u32(0)) blockId = target;
                     else if (known && !take && !block.successors.empty()) blockId = block.successors.back();
-                    else if (!known && !block.successors.empty()) { result->hitUnknownBranch = true; blockId = block.successors.back(); }
+                    else if (!known) { result->hitUnknownBranch = true; return stop("unknown branch condition"); }
                     else { result->stopReason = "unresolved conditional branch"; return Status::success(); }
                     advanced = true; break;
                 }
@@ -532,30 +604,28 @@ Status executeIr(const IrFunction& function, InterpState* state,
                         result->stopReason = "unmodeled intrinsic";
                         return Status::success();
                     }
-                    // An intrinsic "may read and write anything", so the concrete
-                    // bytes cannot survive it — the same reason an opaque call
-                    // clears memory. Registers stay: a modeled instruction that
-                    // writes one says so through its destination.
+                    // No ABI preservation rule applies to unknown instructions.
+                    // Only snapshots already saved as IR temporaries survive.
+                    ++result->skippedIntrinsics;
                     state->memory().clear();
+                    state->invalidateRegisters();
                     break;
                 case MintOp::kUndefined:
                     // An architecturally undefined result (typically a flag)
                     // is unknown data, not a fault or a coverage gap.
                     value=unknownLike(insn.dest);
                     break;
-                default: break;
+                default: return stop("unsupported operation");
             }
             if (insn.dest.valid() && insn.dest.space != Space::kInvalid && insn.op != MintOp::kStore) state->write(insn.dest, value);
             if (advanced) break;
         }
         if (!advanced) {
             if (block.successors.empty()) { result->stopReason = "block exit"; return Status::success(); }
+            if (block.successors.size() != 1) return stop("ambiguous block exit");
             blockId = block.successors.front();
         }
     }
-    result->hitCycleLimit = true;
-    result->stopReason = "step limit";
-    return Status::success();
 }
 
 }  // namespace mint

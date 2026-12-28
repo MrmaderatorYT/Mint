@@ -1,4 +1,6 @@
 #include "mint/loader/elf_image.h"
+#include "mint/base/analysis_budget.h"
+#include "mint/base/cancellation.h"
 #include "mint/loader/elf_reader.h"
 
 #include <algorithm>
@@ -26,10 +28,12 @@ namespace {
 /// is an attempt to exhaust memory rather than something to analyse.
 constexpr u64 kMaxSections = 65535;
 constexpr u64 kMaxSegments = 4096;
-constexpr u64 kMaxSymbols = 4000000;
-constexpr u64 kMaxRelocations = 8000000;
 constexpr u64 kMaxNeeded = 4096;
 constexpr u64 kMaxInitializers = 65536;
+
+bool relocationLimitReached(size_t used, std::vector<std::string>& warnings) {
+    return !budget::elfRows(used, 1, budget::elfLimits().relocations, "ELF relocations", warnings);
+}
 
 u32 segmentFlagsToMemoryFlags(u32 pFlags) {
     u32 flags = 0;
@@ -580,6 +584,7 @@ void ElfImage::readDynamicTable(ByteView file) {
 void ElfImage::indexRelocations() {
     relocationByOffset_.reserve(relocations_.size());
     for (size_t i = 0; i < relocations_.size(); ++i) {
+        cancellation::poll(i);
         // Multiple records can name a slot. Keep the first recorded entry so
         // every consumer applies the same precedence.
         const auto placed = relocationByOffset_.emplace(relocations_[i].offset, i);
@@ -590,8 +595,11 @@ void ElfImage::indexRelocations() {
     }
     relocationOrder_.resize(relocations_.size());
     std::iota(relocationOrder_.begin(), relocationOrder_.end(), 0u);
-    std::stable_sort(relocationOrder_.begin(), relocationOrder_.end(),
-                     [&](u32 a, u32 b) { return relocations_[a].offset < relocations_[b].offset; });
+    size_t comparisons = 0;
+    std::stable_sort(relocationOrder_.begin(), relocationOrder_.end(), [&](u32 a, u32 b) {
+        cancellation::poll(++comparisons);
+        return relocations_[a].offset < relocations_[b].offset;
+    });
 }
 
 std::vector<const ElfRelocation*> ElfImage::relocationsIn(Address start, Address end) const {
@@ -608,6 +616,10 @@ const ElfRelocation* ElfImage::relocationAt(Address address) const {
 }
 
 bool ElfImage::importAt(Address slot, ImportBinding* out) const {
+    return slotBinding(slot, kNoAddress, out);
+}
+
+bool ElfImage::slotBinding(Address slot, Address local, ImportBinding* out) const {
     const ElfRelocation* record = relocationAt(slot);
     if (out == nullptr || record == nullptr || record->symbolName.empty() || contestedSlots_.count(slot)) return false;
     if (!patchStorage_.empty()) {
@@ -622,7 +634,10 @@ bool ElfImage::importAt(Address slot, ImportBinding* out) const {
         if (type_ == kEtRel || record->symbolIndex >= dynsymCount_) return false;
         const ElfSymbol& symbol = symbols_[dynsymBegin_ + record->symbolIndex];
         // An exported function called through its own slot can be this image's.
-        if (!symbol.undefined || symbol.name != record->symbolName) return false;
+        if (symbol.name != record->symbolName) return false;
+        if (local == kNoAddress) {
+            if (!symbol.undefined) return false;
+        } else if (symbol.undefined || !symbol.isFunction() || canonicalAddress(symbol.value) != local) return false;
         u32 jump = 0, global = 0, word = 0;
         switch (arch_) {
             case Arch::kAArch64: jump = kRAArch64JumpSlot; global = kRAArch64GlobDat; word = kRAArch64Abs64; break;
@@ -689,6 +704,17 @@ bool ElfImage::importedCallee(Address target, ImportBinding* out) const {
     target = canonicalAddress(target);
     if (const Address behind = linkerThunkTarget(target); behind != 0) target = behind;
     return stubSlot(target, &slot, &length) && importBehind(slot, out);
+}
+
+bool ElfImage::pltBinding(Address stub, ImportBinding* out) const {
+    const auto name = pltStubs_.find(stub);
+    Address slot = 0;
+    u64 length = 0;
+    ImportBinding binding;
+    if (out == nullptr || name == pltStubs_.end() || !stubSlot(stub, &slot, &length, true) ||
+        !slotBinding(slot, linkedFunction(stub), &binding) || binding.variable || binding.name != name->second) return false;
+    *out = std::move(binding);
+    return true;
 }
 
 Address ElfImage::linkedFunction(Address stub) const {
@@ -829,6 +855,7 @@ void ElfImage::resolvePointerArrays() {
 
         const u64 count = std::min<u64>(arraySize / width, kMaxInitializers);
         for (u64 i = 0; i < count; ++i) {
+            cancellation::poll(i);
             Address target = 0;
             if (resolvePointer(arrayAddr + i * width, &target)) {
                 out->push_back(target);
@@ -847,6 +874,7 @@ void ElfImage::resolvePointerArrays() {
             const u64 count =
                 std::min<u64>(section->size / width, kMaxInitializers);
             for (u64 i = 0; i < count; ++i) {
+                cancellation::poll(i);
                 Address target = 0;
                 if (resolvePointer(section->addr + i * width, &target)) {
                     initializers_.push_back(target);
@@ -859,13 +887,11 @@ void ElfImage::resolvePointerArrays() {
 void ElfImage::readSymbolTable(ByteView table, ByteView strings, bool fromDynsym) {
     if (table.empty()) return;
 
-    const u64 count = std::min<u64>(table.size() / sizeof(Sym), kMaxSymbols);
-    if (symbols_.size() + count > kMaxSymbols) {
-        addWarning("symbol tables exceed the supported entry count; truncated");
-    }
+    const u64 count = budget::elfRows(symbols_.size(), table.size() / sizeof(Sym),
+                                      budget::elfLimits().symbols, "ELF symbols", warnings_);
 
     for (u64 i = 0; i < count; ++i) {
-        if (symbols_.size() >= kMaxSymbols) break;
+        cancellation::poll(i);
 
         Sym entry{};
         if (!readElfRecord(table, i * sizeof(Sym), &entry)) break;
@@ -902,10 +928,12 @@ void ElfImage::readSymbolTable(ByteView table, ByteView strings, bool fromDynsym
 
 u64 ElfImage::hashedSymbolCount(Address sysvHash, Address gnuHash) const {
     u32 count = 0;
-    if (sysvHash && memory_.readInt(sysvHash + 4, &count) && count && count <= kMaxSymbols) return count;
+    const u64 limit = budget::elfLimits().symbols;
+    if (sysvHash && memory_.readInt(sysvHash + 4, &count) && count) return count;
     u32 buckets = 0, first = 0, bloom = 0;
     if (!gnuHash || !memory_.readInt(gnuHash, &buckets) || !memory_.readInt(gnuHash + 4, &first) ||
-        !memory_.readInt(gnuHash + 8, &bloom) || buckets > 1000000 || bloom > 1000000 || first > kMaxSymbols) return 0;
+        !memory_.readInt(gnuHash + 8, &bloom) || buckets > 1000000 || bloom > 1000000) return 0;
+    if (first > limit) return first;
     const Address bucketTable = gnuHash + 16 + u64{bloom} * pointerSize();
     u32 last = 0;
     for (u32 i = 0; i < buckets; ++i) {
@@ -915,12 +943,12 @@ u64 ElfImage::hashedSymbolCount(Address sysvHash, Address gnuHash) const {
     }
     if (last == 0) return first;  // Imports only.
     if (last < first) return 0;
-    for (u64 index = last; index < kMaxSymbols; ++index) {
+    for (u64 index = last; index < limit; ++index) {
         u32 chain = 0;
         if (!memory_.readInt(bucketTable + u64{buckets} * 4 + (index - first) * 4, &chain)) return 0;
         if (chain & 1) return index + 1;
     }
-    return 0;
+    return limit + 1;  // The chain extends beyond the symbol allowance.
 }
 
 void ElfImage::readSymbolVersions() {
@@ -1007,8 +1035,9 @@ void ElfImage::parseSymbolTables(ByteView file) {
             if (entry.tag == kDtGnuHash) gnuHash = entry.value;
         }
         const u64 count = hashedSymbolCount(sysvHash, gnuHash);
-        ByteView counted = count ? memory_.viewAt(dynSymTabAddr_, count * sizeof(Sym)) : ByteView{};
-        if (count && counted.size() == count * sizeof(Sym)) {
+        const auto allowed = budget::elfRows(symbols_.size(), count, budget::elfLimits().symbols, "ELF symbols", warnings_);
+        ByteView counted = allowed ? memory_.viewAt(dynSymTabAddr_, allowed * sizeof(Sym)) : ByteView{};
+        if (allowed && counted.size() == allowed * sizeof(Sym)) {
             readSymbolTable(counted, strings, /*fromDynsym=*/true);
         } else if (dynStrTabAddr_ > dynSymTabAddr_) {
             const u64 span = dynStrTabAddr_ - dynSymTabAddr_;
@@ -1032,7 +1061,8 @@ void ElfImage::parseSymbolTables(ByteView file) {
 void ElfImage::readRelaArray(ByteView data, ElfRelocation::Source source) {
     const u64 count = data.size() / sizeof(Rela);
     for (u64 i = 0; i < count; ++i) {
-        if (relocations_.size() >= kMaxRelocations) return;
+        cancellation::poll(i);
+        if (relocationLimitReached(relocations_.size(), warnings_)) return;
         Rela entry{};
         if (!readElfRecord(data, i * sizeof(Rela), &entry)) return;
 
@@ -1050,7 +1080,8 @@ void ElfImage::readRelaArray(ByteView data, ElfRelocation::Source source) {
 void ElfImage::readRelArray(ByteView data, ElfRelocation::Source source) {
     const u64 count = data.size() / sizeof(Rel);
     for (u64 i = 0; i < count; ++i) {
-        if (relocations_.size() >= kMaxRelocations) return;
+        cancellation::poll(i);
+        if (relocationLimitReached(relocations_.size(), warnings_)) return;
         Rel entry{};
         if (!readElfRecord(data, i * sizeof(Rel), &entry)) return;
 
@@ -1091,9 +1122,12 @@ void ElfImage::readAndroidPackedRelocations(ByteView data) {
     Address offset = static_cast<Address>(firstOffset);
     i64 addend = 0;
 
-    if (!cursor.ok() || totalCount < 0 || firstOffset < 0 ||
-        static_cast<u64>(totalCount) > kMaxRelocations) {
+    if (!cursor.ok() || totalCount < 0 || firstOffset < 0) {
         addWarning("packed relocation header is malformed");
+        return;
+    }
+    if (static_cast<u64>(totalCount) > budget::elfLimits().relocations) {
+        budget::note(warnings_, "ELF relocations " + std::to_string(budget::elfLimits().relocations));
         return;
     }
 
@@ -1124,6 +1158,7 @@ void ElfImage::readAndroidPackedRelocations(ByteView data) {
         }
 
         for (i64 i = 0; i < groupSize && cursor.ok(); ++i) {
+            cancellation::poll(emitted);
             const i64 delta = (groupFlags & kGroupedByOffsetDelta) ? groupOffsetDelta : cursor.nextSleb128();
             if ((delta >= 0 && offset > std::numeric_limits<Address>::max() - static_cast<u64>(delta)) ||
                 (delta < 0 && offset < static_cast<u64>(-(delta + 1)) + 1)) {
@@ -1146,7 +1181,7 @@ void ElfImage::readAndroidPackedRelocations(ByteView data) {
                 addend = 0;
             }
 
-            if (!cursor.ok() || relocations_.size() >= kMaxRelocations) return;
+            if (!cursor.ok() || relocationLimitReached(relocations_.size(), warnings_)) return;
             if (format_ == ImageFormat::kElf32 && (offset > 0xffffffff || info > 0xffffffff)) {
                 addWarning("packed ELF32 relocation address/info exceeds 32-bit width"); return;
             }
@@ -1183,12 +1218,13 @@ void ElfImage::readRelrRelocations(ByteView data) {
     constexpr u64 kBitmapWords = 63;
 
     for (u64 i = 0; i < count; ++i) {
+        cancellation::poll(i);
         u64 entry = 0;
         if (!readElfRecord(data, i * sizeof(u64), &entry)) return;
 
         if ((entry & 1) == 0) {
             where = entry;
-            if (relocations_.size() >= kMaxRelocations) return;
+            if (relocationLimitReached(relocations_.size(), warnings_)) return;
             ElfRelocation reloc;
             reloc.offset = where;
             reloc.type = arch_ == Arch::kAArch64 ? kRAArch64Relative : (arch_ == Arch::kRiscV64 ? 3 : kRX86_64Relative);
@@ -1211,7 +1247,7 @@ void ElfImage::readRelrRelocations(ByteView data) {
         Address bitmapBase = where;
         for (int bit = 1; bit < 64; ++bit) {
             if ((entry & (static_cast<u64>(1) << bit)) == 0) continue;
-            if (relocations_.size() >= kMaxRelocations) return;
+            if (relocationLimitReached(relocations_.size(), warnings_)) return;
             ElfRelocation reloc;
             reloc.offset = bitmapBase + static_cast<Address>(bit - 1) * sizeof(u64);
             reloc.type = arch_ == Arch::kAArch64 ? kRAArch64Relative : (arch_ == Arch::kRiscV64 ? 3 : kRX86_64Relative);
@@ -1290,7 +1326,7 @@ void ElfImage::parseRelocations(ByteView file) {
     }
 }
 
-bool ElfImage::stubSlot(Address at, Address* slot, u64* length) const {
+bool ElfImage::stubSlot(Address at, Address* slot, u64* length, bool checkAddress) const {
     if (arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32) {
         u8 code[12] = {};  // The last stub may end the segment.
         if (!memory_.isExecutable(at) || (!memory_.read(at, code, sizeof code) && !memory_.read(at, code, 6))) return false;
@@ -1336,6 +1372,9 @@ bool ElfImage::stubSlot(Address at, Address* slot, u64* length) const {
             return false;
         }
         if ((page & 0x9f00001f) != 0x90000010 || (load & 0xffc003ff) != 0xf9400211 || (add & 0xffc003ff) != 0x91000210) return false;
+        // The load alone tells us where the jump goes. For equivalence the ADD must
+        // also hand that very address to the resolver.
+        if (checkAddress && ((add >> 10) & 0xfff) != ((load >> 10) & 0xfff) * 8) return false;
         const unsigned jump = word[start + 3] == 0xd503219f ? start + 4 : start + 3;
         if (jump > 5 || word[jump] != 0xd61f0220) return false;
         i64 pages = static_cast<i64>(((page >> 5) & 0x7ffff) << 2 | ((page >> 29) & 3));
@@ -1388,7 +1427,11 @@ void ElfImage::reconstructPlt() {
     const u64 step = format_ == ImageFormat::kMachO64 && arch_ != Arch::kAArch64 ? 2 : arch_ == Arch::kX86_64 || arch_ == Arch::kX86_32 ? 8 : 4;
     const auto search = [&](Address start, u64 size) {
         // Stubs are aligned, the first byte of a segment need not be.
-        for (u64 at = (step - start % step) % step; at + (step == 2 ? 6 : 12) <= size;) { const u64 length = name(start + at); at += length ? length : step; }
+        for (u64 at = (step - start % step) % step; at + (step == 2 ? 6 : 12) <= size;) {
+            cancellation::tick();
+            const u64 length = name(start + at);
+            at += length ? length : step;
+        }
     };
     if (sections_.empty()) {
         for (const MemorySegment& segment : memory_.segments()) if (segment.executable()) search(segment.start, segment.data.size());
@@ -1411,6 +1454,7 @@ void ElfImage::reconstructPlt() {
 
     std::vector<const ElfRelocation*> jumpSlots;
     for (const ElfRelocation& reloc : relocations_) {
+        cancellation::tick();
         if (reloc.type == jumpSlot && !reloc.symbolName.empty()) {
             jumpSlots.push_back(&reloc);
         }
@@ -1463,6 +1507,7 @@ void ElfImage::reconstructPlt() {
 
     pltStride_ = chosen->stride;
     for (u64 i = 0; i < slots; ++i) {
+        cancellation::poll(i);
         pltStubs_[plt->addr + chosen->header + i * chosen->stride] =
             jumpSlots[i]->symbolName;
     }
@@ -1486,6 +1531,7 @@ void ElfImage::keepStubModes() {
 void ElfImage::indexSymbols() {
     symbolByName_.reserve(symbols_.size());
     for (size_t i = 0; i < symbols_.size(); ++i) {
+        cancellation::poll(i);
         const ElfSymbol& symbol = symbols_[i];
         if (symbol.name.empty()) continue;
         // First definition wins, and a defined symbol always beats an undefined
@@ -1514,6 +1560,7 @@ void ElfImage::buildAddressIndex() {
     exactSymbolByAddress_.clear();
     addressIntervals_.reserve(symbols_.size());
     for (size_t i = 0; i < symbols_.size(); ++i) {
+        cancellation::poll(i);
         const ElfSymbol& symbol = symbols_[i];
         if (symbol.undefined || symbol.name.empty() || symbol.value == 0 ||
             symbol.isMappingSymbol()) {
@@ -1528,8 +1575,10 @@ void ElfImage::buildAddressIndex() {
         if (end <= symbol.value) continue;
         addressIntervals_.push_back(AddressInterval{symbol.value, end, i});
     }
+    size_t comparisons = 0;
     std::sort(addressIntervals_.begin(), addressIntervals_.end(),
               [&](const AddressInterval& a, const AddressInterval& b) {
+                  cancellation::poll(++comparisons);
                   if (a.start != b.start) return a.start < b.start;
                   if (a.end != b.end) return a.end < b.end;
                   return a.symbolIndex < b.symbolIndex;
@@ -1537,6 +1586,7 @@ void ElfImage::buildAddressIndex() {
     intervalPrefixMaxEnd_.resize(addressIntervals_.size(), 0);
     Address maxEnd = 0;
     for (size_t i = 0; i < addressIntervals_.size(); ++i) {
+        cancellation::poll(i);
         maxEnd = std::max(maxEnd, addressIntervals_[i].end);
         intervalPrefixMaxEnd_[i] = maxEnd;
     }

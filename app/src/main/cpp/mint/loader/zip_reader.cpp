@@ -1,12 +1,13 @@
 #include "mint/loader/zip_reader.h"
+#include "mint/base/cancellation.h"
+#include "mint/base/analysis_budget.h"
 
 #include <algorithm>
-#include <cstring>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
 
-#include <zlib.h>
+#include "mint/loader/bounded_inflate.h"
 
 namespace mint {
 namespace {
@@ -18,7 +19,6 @@ constexpr u32 kCentralSignature = 0x05054b50;
 constexpr u64 kEndRecordSize = 22;
 constexpr u64 kCentralHeaderSize = 46;
 constexpr u64 kLocalHeaderSize = 30;
-constexpr u64 kMaxExtractedBytes = 256ull * 1024 * 1024;
 
 bool read16(ByteView view, u64 offset, u16* value) { return view.read(offset, value); }
 bool read32(ByteView view, u64 offset, u32* value) { return view.read(offset, value); }
@@ -67,6 +67,7 @@ Status ZipReader::open(ByteView file) {
     std::unordered_set<std::string_view> names;
     u64 cursor = 0;
     for (u32 i = 0; i < count; ++i) {
+        cancellation::poll(i);
         u32 signature = 0, crc = 0, compressed = 0, uncompressed = 0, local = 0;
         u16 nameSize = 0, extraSize = 0, commentSize = 0, method = 0, localDisk = 0;
         if (!central.covers(cursor, kCentralHeaderSize) ||
@@ -137,29 +138,35 @@ Status ZipReader::extract(const ZipEntry& entry, std::vector<u8>* output) const 
     if ((flags & 1) || (method != 0 && method != 8))
         return Status::error(ErrorCode::kUnsupported, "ZIP encryption or compression method unsupported");
     const u64 dataOffset = nameOffset + fieldsSize;
-    if (!payload.covers(dataOffset, entry.compressedSize) || entry.uncompressedSize > kMaxExtractedBytes)
-        return Status::error(ErrorCode::kTooLarge, "invalid or oversized ZIP entry");
+    if (entry.uncompressedSize > budget::limits().extractedBytes)
+        return budget::Exceeded{"ZIP extracted bytes", budget::limits().extractedBytes}.status();
+    if (!payload.covers(dataOffset, entry.compressedSize))
+        return Status::error(ErrorCode::kTruncated, "ZIP data outside archive");
     if (method == 0 && entry.compressedSize != entry.uncompressedSize)
         return Status::error(ErrorCode::kBadFormat, "stored ZIP size mismatch");
     const ByteView compressed = payload.subview(dataOffset, entry.compressedSize);
-    std::vector<u8> decoded(static_cast<size_t>(entry.uncompressedSize));
+    constexpr size_t chunk = 64 * 1024;
+    std::vector<u8> decoded;
     if (method == 0) {
-        if (!decoded.empty()) std::memcpy(decoded.data(), compressed.data(), compressed.size());
+        decoded.reserve(compressed.size());
+        for (size_t at = 0; at < compressed.size(); at += chunk) {
+            cancellation::checkpoint();
+            const size_t count = std::min<size_t>(chunk, compressed.size() - at);
+            decoded.insert(decoded.end(), compressed.data() + at, compressed.data() + at + count);
+        }
     } else {
-        u8 empty = 0;
-        z_stream stream{};
-        stream.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(compressed.data()));
-        stream.avail_in = static_cast<uInt>(compressed.size());
-        stream.next_out = decoded.empty() ? &empty : decoded.data();
-        stream.avail_out = static_cast<uInt>(decoded.empty() ? 1 : decoded.size());
-        if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return Status::error(ErrorCode::kInternalError, "zlib initialization failed");
-        const int code = inflate(&stream, Z_FINISH);
-        inflateEnd(&stream);
-        if (code != Z_STREAM_END || stream.total_out != decoded.size() ||
-            stream.total_in != compressed.size())
+        const auto result = boundedInflate(compressed, -MAX_WBITS, entry.uncompressedSize, true, &decoded);
+        if (result == InflateResult::kInitFailed)
+            return Status::error(ErrorCode::kInternalError, "zlib initialization failed");
+        if (result != InflateResult::kSuccess)
             return Status::error(ErrorCode::kBadFormat, "invalid deflated ZIP entry");
     }
-    if (crc32(0, decoded.data(), static_cast<uInt>(decoded.size())) != entry.crc32)
+    uLong crc = crc32(0, Z_NULL, 0);
+    for (size_t at = 0; at < decoded.size(); at += chunk) {
+        cancellation::checkpoint();
+        crc = crc32(crc, decoded.data() + at, static_cast<uInt>(std::min(chunk, decoded.size() - at)));
+    }
+    if (crc != entry.crc32)
         return Status::error(ErrorCode::kBadFormat, "ZIP entry checksum mismatch");
     *output = std::move(decoded);
     return Status::success();

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "mint/base/cancellation.h"
 #include "mint/ssa/ssa_function.h"
 
 namespace mint {
@@ -21,6 +22,7 @@ std::vector<u32> postorder(const BlockLists& graph) {
     state[0] = 1;
 
     while (!stack.empty()) {
+        cancellation::tick();
         auto& [block, next] = stack.back();
         const BlockLists::List successors = graph[block];
         if (next < successors.size()) {
@@ -117,11 +119,13 @@ Dominance dominanceOf(size_t count, const std::vector<u32>& from, const std::vec
 
     bool changed = true;
     while (changed) {
+        cancellation::checkpoint();
         changed = false;
         for (u32 block : result.rpo) {
             if (block == entry) continue;
             u32 candidate = Dominance::kUnreachable;
             for (u32 predecessor : result.predecessors[block]) {
+                cancellation::tick();
                 if (result.idom[predecessor] == Dominance::kUnreachable) continue;
                 candidate = candidate == Dominance::kUnreachable
                                 ? predecessor
@@ -166,6 +170,7 @@ Dominance dominanceOf(size_t count, const std::vector<u32>& from, const std::vec
             if (!result.reachable(predecessor)) continue;
             u32 runner = predecessor;
             while (runner != result.idom[block] && runner != Dominance::kUnreachable) {
+                cancellation::tick();
                 if (latest[runner] == block) break;  // Another predecessor has come this way.
                 latest[runner] = block;
                 owners.push_back(runner);

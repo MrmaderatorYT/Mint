@@ -77,7 +77,7 @@ private:
                 // Physical machine effects remain relevant even when register
                 // DCE has no ordinary SSA consumer for the original assignment.
                 if(insn.op==MintOp::kCall||insn.op==MintOp::kCallInd||insn.op==MintOp::kTailCall||
-                   insn.op==MintOp::kIntrinsic||insn.op==MintOp::kMemoryFence||isAtomicMemory(insn.op)||insn.op==MintOp::kTrap)
+                   insn.op==MintOp::kIntrinsic||isOrderingFence(insn.op)||isAtomicMemory(insn.op)||insn.op==MintOp::kTrap)
                     return fail("unknown call, ordering or register effect reaches the tail exit");
                 if(insn.op!=MintOp::kStore&&insn.op!=MintOp::kVectorStore)continue;
                 if(!valid(insn.use[0])||!valid(insn.use[1]))return fail("unresolved memory write reaches the tail exit");

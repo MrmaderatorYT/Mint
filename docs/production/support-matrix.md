@@ -49,8 +49,9 @@ Three places carry the cell. All three use the same resolved row, so they cannot
 
 Because the sentences come from the file, a cell can hold both `production` and `experimental`
 lines at once. For example `elf64-a64-le` is `production_1_0`, but its `interpreter` cell is
-`experimental` and reads *Native host test harness for modeled IR semantics. No general Android
-workspace/headless emulation action, process emulation, or proof about unsupported intrinsics…*
+`experimental` and reads *The native host harness runs modeled IR with step, call and temporary limits.
+Imported maps enforce data permissions and check each instruction address for execution…*
+The [interpreter contract](interpreter.md) describes its stop reasons and host assumptions.
 
 ## Worked cases
 

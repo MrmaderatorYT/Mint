@@ -153,10 +153,17 @@ run_ci() {
     MINT_STATE_CORPUS=ON MINT_STATE_DEVICE=0 run_state "$build" 2>&1 | tee "$logs/state.log"
     guarded_build "$build" --parallel "${MINT_STATE_JOBS:-4}" \
         --target mint_elf64_semantics_fixtures mint_control_flow_ast_test mint_feature_test mint_ssa_test mint_platform_extensions_test mint_lua_test \
+        mint_floating_atomic_tests mint_machine_execution_test mint_headless \
         2>&1 | tee "$logs/headless-build.log"
     ctest --test-dir "$build" --output-on-failure --no-tests=error \
-        -R '^(control_flow_ast|ssa_opaque_join|platform_extensions|lua|headless_script|headless_batch|project_process_death|invalidation_headless|production_support_matrix|production_elf64_corpus|elf64_(production_semantics|reproducibility|semantics)_(aarch64|x86_64)|feature_demo)$' \
+        -R '^(control_flow_ast|ssa_opaque_join|platform_extensions|lua|headless_script|headless_batch|project_process_death|invalidation_headless|production_support_matrix|production_elf64_corpus|elf64_(production_semantics|reproducibility|semantics)_(aarch64|x86_64)|feature_demo|floating_atomic_semantics)$' \
         --output-junit "$logs/headless.xml" 2>&1 | tee "$logs/headless.log"
+    # BLK-31. Every host checks the IR above. The x86-64 runner must also
+    # compare it and the recovered C with the processor, with no skipped cases.
+    local require_native=0
+    if [[ "$(uname -m)" == x86_64 || "${RUNNER_ARCH:-}" == X64 ]]; then require_native=1; fi
+    MINT_X86_REQUIRE_NATIVE="$require_native" ctest --test-dir "$build" --verbose --no-tests=error \
+        -R '^x86_cmpxchg$' --output-junit "$logs/x86-cmpxchg.xml" 2>&1 | tee "$logs/x86-cmpxchg.log"
     PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH" \
         python3 -m unittest discover -v -s tools/tests -p test_mint_release.py \
         2>&1 | tee "$logs/release-guard.log"

@@ -22,7 +22,7 @@ SLOT = 16  # Bytes for each operand and each result.
 SLOTS = 3
 # What a mark of a case asks of the processor, with an instruction that needs it.
 FEATURES = {"bmi": "blsi eax, ecx", "bmi2": "rorx eax, ecx, 3", "adx": "adcx eax, ecx", "movbe": "movbe eax, dword ptr [rdi]", "cx16": "cmpxchg16b xmmword ptr [rdi]"}
-# What a program that is translated for another processor gets wrong. Rosetta always writes the accumulator of cmpxchg.
+# The upper halves after cmpxchg need a native processor as the reference.
 UNTRANSLATED = "real"
 WIDTHS = {"b": 1, "w": 2, "i": 4, "q": 8, "f": 4, "d": 8, "t": 10, "x": 16, "v": 16, "u": 16, "n": 16}
 INTEGERS = {bits: [0, 1, 2, 7, (1 << (bits - 1)) - 1, 1 << (bits - 1), (1 << (bits - 1)) + 1, (1 << bits) - 1, (1 << bits) - 2,
@@ -94,7 +94,18 @@ class Case:
         pairs = [(a, b) for i, a in enumerate(tables[0]) for j, b in enumerate(tables[1]) if (i * 3 + j) % 4 == 0 or i == j]
         if len(tables) == 2:
             return pairs
-        return [(*pair, tables[2][n * 5 % len(tables[2])]) for n, pair in enumerate(pairs)]
+        triples = [(*pair, tables[2][n * 5 % len(tables[2])]) for n, pair in enumerate(pairs)]
+        # Published x86-64 observations, linked in the semantic suite (BLK-31).
+        if self.name in ("cmpxchg_upper", "lock_cmpxchg_upper"):
+            triples.append((0x1234567812345678, 0x12345678, 0x77777777))
+        if self.name == "cmpxchg_registers":
+            triples.append((0xaaaaaaaa00000001, 0xbbbbbbbb00000002, 3))
+        if self.name in ("cmpxchg8b_upper", "lock_cmpxchg8b_upper"):
+            # The generic triples only match with zero upper halves. Compare EDX:EAX
+            # with memory once exactly, then with one bit different in each word.
+            memory, rax, rdx = 0x1122334455667788, 0xaaaaaaaa55667788, 0xbbbbbbbb11223344
+            triples += [(memory, rax, rdx), (memory, rax ^ 1, rdx), (memory, rax, rdx ^ 1)]
+        return triples
 
 
 def cases():
@@ -107,7 +118,30 @@ def assembly(chosen, wide, prefix="", elf=True):
     return ".intel_syntax noprefix\n.text\n" + names + "\n".join(case.text(wide, prefix) for case in chosen)
 
 
-def runner(chosen, calls, setup=""):
+def cmpxchg_rows(chosen):
+    """Independent 32-bit write rules. No translated instructions serve as a CPU reference."""
+    def slots(values):
+        return b"".join(value.to_bytes(SLOT, "little") for value in values).ljust(SLOT * SLOTS, b"\0")
+
+    mask = 0xffffffff
+    for case in chosen:
+        for vector in case.vectors():
+            if case.name in ("cmpxchg8b_upper", "lock_cmpxchg8b_upper"):
+                memory, rax, rdx = vector
+                equal = memory == (((rdx & mask) << 32) | (rax & mask))
+                outputs = (0x600000005, rax, rdx) if equal else (memory, memory & mask, memory >> 32)
+            elif case.name == "cmpxchg_self":
+                outputs = (vector[1] & mask, 1)
+            elif case.name in ("cmpxchg_registers", "cmpxchg_upper", "lock_cmpxchg_upper"):
+                rax, dest, src = vector
+                outputs = (rax, src & mask, 1) if (rax & mask) == (dest & mask) else (dest & mask, dest, 0)
+            else:
+                raise ValueError(f"missing cmpxchg model for {case.name}")
+            data = slots(vector)
+            yield f"{case.name} v p0 p{SLOT * SLOTS:x} = 0 {(data + slots(())).hex()} {(data + slots(outputs)).hex()}"
+
+
+def runner(chosen, calls, setup="", portable=False):
     """C that runs every case on every vector and prints the memory before and after it."""
     size = SLOT * SLOTS * 2
     rows, table = [], []
@@ -116,20 +150,24 @@ def runner(chosen, calls, setup=""):
             data = b"".join(value.to_bytes(WIDTHS[kind], "little").ljust(SLOT, b"\0") for kind, value in zip(case.inputs, vector))
             table.append("{" + str(index) + ', "' + "".join(f"\\x{byte:02x}" for byte in data) + '"}')
         rows.append(calls[index])
+    # Only the x86 harness needs low addresses for 32-bit pointers and x87 / direction flag resets.
+    storage = (f"  _Alignas(16) unsigned char m[{size}];\n" if portable else
+               "  unsigned char *m = mmap((void *)0x50000000, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);\n"
+               "  if (m != (unsigned char *)0x50000000) { perror(\"mmap\"); return 1; }\n")
+    init = "" if portable else '__asm__ volatile("fninit");'
+    reset = "" if portable else '__asm__ volatile("fninit\\n\\tcld");'
     return ("#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/mman.h>\n" + setup +
             f"static const struct {{ unsigned index; unsigned char data[{SLOT * SLOTS + 1}]; }} table[] = {{{', '.join(table)}}};\n"
             f"static const char *const names[] = {{{', '.join(chr(34) + case.name + chr(34) for case in chosen)}}};\n"
             "static void show(const unsigned char *m) { for (int n = 0; n < " + str(size) + "; ++n) printf(\"%02x\", m[n]); }\n"
-            # Recovered 32-bit code keeps addresses in 32 bits.
-            "int main(void) {\n  unsigned char *m = mmap((void *)0x50000000, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);\n"
-            "  if (m != (unsigned char *)0x50000000) { perror(\"mmap\"); return 1; }\n"
+            "int main(void) {\n" + storage +
             "  setvbuf(stdout, 0, _IOLBF, 1 << 16);\n"  # After a crash the last line tells how far it came.
             "  for (unsigned n = 0; n < sizeof table / sizeof *table; ++n) {\n"
             f"    memset(m, 0, {size}); memcpy(m, table[n].data, {SLOT * SLOTS});\n"
-            f"    printf(\"%s v p0 p{SLOT * SLOTS:x} = 0 \", names[table[n].index]); show(m); __asm__ volatile(\"fninit\");\n"
+            f"    printf(\"%s v p0 p{SLOT * SLOTS:x} = 0 \", names[table[n].index]); show(m); {init}\n"
             f"    unsigned char *o = m + {SLOT * SLOTS};\n    switch (table[n].index) {{\n" +
             "".join(f"      case {index}: {call}; break;\n" for index, call in enumerate(rows)) +
-            "    }\n    __asm__ volatile(\"fninit\\n\\tcld\"); printf(\" \"); show(m); printf(\"\\n\");\n  }\n  return 0;\n}\n")
+            "    }\n    " + reset + " printf(\" \"); show(m); printf(\"\\n\");\n  }\n  return 0;\n}\n")
 
 
 def is_nan(kind, value):
@@ -158,10 +196,12 @@ def native_command(compiler):
     return None
 
 
-def missing_features(native, directory):
+def missing_features(native, directory, needed):
     """The marks whose instruction this processor does not run."""
     missing = set()
     for name, code in FEATURES.items():
+        if name not in needed:
+            continue
         source = directory / f"has-{name}.c"
         # Without the handler the system writes a report about a crash each time.
         source.write_text('#include <signal.h>\n#include <unistd.h>\nstatic void stop(int number) { _exit(1); }\nint main(void) { signal(SIGILL, stop); '
@@ -170,8 +210,6 @@ def missing_features(native, directory):
         run(*native, "-w", "-masm=intel", source, "-o", source.with_suffix(""))
         if subprocess.run([str(source.with_suffix(""))], capture_output=True, timeout=60, check=False).returncode != 0:
             missing.add(name)
-    if sys.platform == "darwin" and run("sysctl", "-in", "hw.optional.arm64").strip() == "1":
-        missing.add(UNTRANSLATED)
     return missing
 
 
@@ -179,7 +217,7 @@ def missing_features(native, directory):
 LOW = ["-Wl,-pagezero_size,0x4000"] if sys.platform == "darwin" else []
 
 
-def recovered(tool, elf, chosen, wide, directory):
+def recovered(tool, elf, chosen, wide, directory, portable=False):
     """The text of every case, and the ones that say of themselves that they are not complete."""
     listed = dict(line.split("\t")[1::-1] for line in run(tool, elf, "functions").splitlines() if line.startswith("0x"))
     script = directory / f"{elf.stem}.txt"
@@ -196,7 +234,9 @@ def recovered(tool, elf, chosen, wide, directory):
             incomplete.append(f"{case.name}: the text claims to know the result")
         elif status != "complete" and not case.rounding and not ((case.open or case.unknown) and "value is undefined" in report):
             incomplete.append(f"{case.name}: {status}: {report.split(chr(10), 2)[1][:160]}")
-        report = re.sub(rf"(?m)^    (uint\w+_t) {pointer};$", rf"    \1 {pointer} = (\1)0x50008000;", report)
+        stack = ("    uint64_t scratch[2];\n    uintptr_t in_rsp = (uintptr_t)&scratch[1];" if portable
+                 else rf"    \1 {pointer} = (\1)0x50008000;")
+        report = re.sub(rf"(?m)^    (uint\w+_t) {pointer};$", stack, report)
         report = report.replace("    uint16_t in_fpcw;\n", "    uint16_t in_fpcw = 0x37f;\n")
         # What the caller has in the registers that a function saves is of no interest.
         report = re.sub(r"(?m)^    (uint\w+_t) (in_[er](?:bx|bp|si|di|ax|cx|dx));$", r"    \1 \2 = 0x5a5a;", report)
@@ -208,31 +248,66 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("execution"); parser.add_argument("tool"); parser.add_argument("compiler"); parser.add_argument("clang")
     parser.add_argument("--only", help="a pattern for the names of the cases")
+    parser.add_argument("--require-native", action="store_true", default=os.getenv("MINT_X86_REQUIRE_NATIVE") == "1",
+                        help="run only the cases marked real and fail if a native x86-64 processor is unavailable")
+    parser.add_argument("--cmpxchg", action="store_true", help="check cmpxchg on every host, using a portable reference")
     parser.add_argument("--keep", type=Path)
     args = parser.parse_args()
-    native = native_command(args.compiler)
+    focused = args.require_native or args.cmpxchg
+    chosen = [case for case in cases() if (not args.only or re.search(args.only, case.name))
+              and (not focused or UNTRANSLATED in case.needs)]
+    if not chosen:
+        parser.error("no instruction cases match the selection")
+    # Python itself may be running under Rosetta and report x86_64.
+    translated = platform.machine() not in ("x86_64", "AMD64") or (
+        sys.platform == "darwin" and "1" in run("sysctl", "-in", "hw.optional.arm64", "sysctl.proc_translated").split())
+    if args.require_native and translated:
+        parser.error("these cases require native x86-64 hardware")
+    if translated and not focused:
+        filtered = [case for case in chosen if UNTRANSLATED not in case.needs]
+        if len(filtered) != len(chosen):
+            print(f"{len(chosen) - len(filtered)} instructions not checked, native x86-64 hardware required")
+        if not filtered:
+            return SKIPPED
+        chosen = filtered
+    native = [args.compiler] if focused else native_command(args.compiler)
     if native is None:
         print("skipped: this computer does not run x86-64 code")
         return SKIPPED
-    chosen = [case for case in cases() if not args.only or re.search(args.only, case.name)]
     problems = []
     with tempfile.TemporaryDirectory(prefix="mint-x86-") as temporary:
         directory = args.keep or Path(temporary)
         directory.mkdir(parents=True, exist_ok=True)
-        missing = missing_features(native, directory)
+        missing = missing_features(native, directory, {feature for case in chosen for feature in case.needs})
         left_out = [case for case in chosen if case.needs & missing]
         chosen = [case for case in chosen if not case.needs & missing]
-        # On the processor.
-        underscore = "_" if sys.platform == "darwin" else ""
-        (directory / "native.s").write_text(assembly(chosen, True, underscore, False), encoding="utf-8")
-        declarations = "".join(f"void {case.name}(void *, void *);\n" for case in chosen)
-        (directory / "native.c").write_text(runner(chosen, [f"{case.name}(m, o)" for case in chosen], declarations), encoding="utf-8")
-        run(*native, "-O1", "-w", *LOW, directory / "native.c", directory / "native.s", "-o", directory / "native")
-        rows = run(directory / "native").splitlines()
+        for name in sorted(missing):
+            print(f"{sum(name in case.needs for case in left_out)} instructions not checked, this processor has no {name}")
+        if left_out and focused:
+            parser.error("required native cases cannot be skipped")
+        if not chosen:
+            return SKIPPED
+        if focused and translated:
+            print("Portable cmpxchg model, no hardware comparison")
+            rows = list(cmpxchg_rows(chosen))
+        else:
+            underscore = "_" if sys.platform == "darwin" else ""
+            (directory / "native.s").write_text(assembly(chosen, True, underscore, False), encoding="utf-8")
+            declarations = "".join(f"void {case.name}(void *, void *);\n" for case in chosen)
+            (directory / "native.c").write_text(runner(chosen, [f"{case.name}(m, o)" for case in chosen], declarations), encoding="utf-8")
+            run(*native, "-O1", "-w", *LOW, directory / "native.c", directory / "native.s", "-o", directory / "native")
+            rows = run(directory / "native").splitlines()
         (directory / "vectors.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
         by_name = {case.name: case for case in chosen}
         expected = [(row.split()[0], results(by_name[row.split()[0]], row)) for row in rows]
         count = {case.name: sum(name == case.name for name, _ in expected) for case in chosen}
+        if focused and not translated:
+            print(f"Native {sys.platform} {platform.machine()}: " + ", ".join(f"{name} ({n})" for name, n in count.items()))
+            if rows != list(cmpxchg_rows(chosen)):
+                problems.append("native cmpxchg results differ from the portable model")
+            for case in chosen:
+                if count[case.name] != len(case.vectors()):
+                    raise SystemExit(f"{case.name}: incomplete native results")
         # Every target has its own answer to a number that does not fit an integer, and the operation has none.
         lanes = {kind: LANES.get(kind, (kind, 1))[0] for kind in WIDTHS}
         lowest = {case.name: {f"{1 << (WIDTHS[lanes[kind]] * 8 - 1):#x}" for kind in case.outputs if lanes[kind] in "wiq" and {lanes[kind] for kind in case.inputs} & set("fdt")} | {"nan"} for case in chosen}
@@ -240,6 +315,8 @@ def main():
 
         def one(wide):
             bits, found, mine = 64 if wide else 32, [], [case for case in chosen if wide or not case.wide]
+            if not mine:
+                return []
             source, elf = directory / f"x86_{bits}.s", directory / f"x86_{bits}.so"
             source.write_text(assembly(mine, wide), encoding="utf-8")
             target = "x86_64-linux-android28" if wide else "i686-linux-android28"
@@ -249,25 +326,28 @@ def main():
             vectors.write_text("\n".join(row for row in rows if row.split()[0] in names) + "\n", encoding="utf-8")
             # In the interpreter.
             seen = set()
-            for line in run(args.execution, elf, vectors, check=False).splitlines():
+            for line in run(args.execution, elf, vectors, check=focused).splitlines():
                 name, state, *rest = line.split("\t")
                 if name not in names:
                     continue
                 seen.add(name)
                 unknown = int(rest[1]) if state == "equal" else count[name]
+                if state == "equal" and int(rest[0]) + unknown != count[name]:
+                    found.append(f"x86-{bits} {name}: incomplete interpreter results")
                 if state not in ("equal", "unknown") or unknown > undefined[name] or (by_name[name].unknown and unknown != count[name]):
                     found.append(f"x86-{bits} {name}: {state} {' '.join(rest)}")
             found += [f"x86-{bits} {name}: no answer" for name in names - seen]
             # As text.
             (directory / f"x86_{bits}.mint").unlink(missing_ok=True)
-            units, incomplete = recovered(args.tool, elf, mine, wide, directory)
+            units, incomplete = recovered(args.tool, elf, mine, wide, directory, portable=focused)
             found += [f"x86-{bits} text of {line}" for line in incomplete]
             text = directory / f"text{bits}.c"
             text.write_text(SUPPORT.read_text(encoding="utf-8") + "\nuint64_t op_undefined() { return 0xdeadbeefcafef00dull; }\n" + "\n".join(units), encoding="utf-8")
             program = directory / f"text{bits}-main.c"
             program.write_text(runner(mine, [f"((void (*)(uintptr_t, uintptr_t))text_{case.name})((uintptr_t)m, (uintptr_t)o)" for case in mine],
-                                      "".join(f"void text_{case.name}();\n" for case in mine)), encoding="utf-8")
-            run(*native, "-std=gnu11", "-O1", "-w", "-ffp-contract=off", "-fno-strict-aliasing", *LOW, text, program, "-o", directory / f"text{bits}")
+                                      "".join(f"void text_{case.name}();\n" for case in mine), portable=focused), encoding="utf-8")
+            low = [] if focused else LOW
+            run(*native, "-std=gnu11", "-O1", "-w", "-ffp-contract=off", "-fno-strict-aliasing", *low, text, program, "-o", directory / f"text{bits}")
             answers = [row for row in run(directory / f"text{bits}").splitlines()]
             wanted = [row for row in expected if row[0] in names]
             different = {}
@@ -282,9 +362,6 @@ def main():
         with ThreadPoolExecutor(2) as pool:
             for found in pool.map(one, (True, False)):
                 problems += found
-    for name in sorted(missing):
-        reason = "this is no real x86 processor" if name == UNTRANSLATED else f"this processor has no {name}"
-        print(f"{sum(name in case.needs for case in left_out)} instructions not checked, {reason}")
     print(f"{len(chosen)} instructions on {len(expected)} operands, {len(problems)} problems")
     print("\n".join(problems))
     return 1 if problems else 0

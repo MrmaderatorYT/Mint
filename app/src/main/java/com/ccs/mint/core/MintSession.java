@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * An open binary and the analysis derived from it.
@@ -73,8 +74,14 @@ public final class MintSession implements Closeable {
      */
     @NonNull
     public static MintSession open(@NonNull String path) throws IOException {
+        return open(path, null);
+    }
+
+    /** The token is borrowed only during parsing, before a handle is available to cancelAnalysis. */
+    @NonNull
+    public static MintSession open(@NonNull String path, @Nullable AtomicBoolean cancel) throws IOException {
         NativeCore.load();
-        long handle = nativeOpenPath(path);
+        long handle = nativeOpenPath(path, cancel);
         if (handle == 0) {
             throw new IOException("could not open " + path);
         }
@@ -82,12 +89,27 @@ public final class MintSession implements Closeable {
     }
     @NonNull
     public static MintSession openRaw(String path,String architecture,long base,long entry) throws IOException {
-        NativeCore.load();long handle=nativeOpenRaw(path,architecture,base,entry);
+        return openRaw(path, architecture, base, entry, null);
+    }
+
+    @NonNull
+    public static MintSession openRaw(String path, String architecture, long base, long entry,
+                                      @Nullable AtomicBoolean cancel) throws IOException {
+        NativeCore.load();
+        long handle = nativeOpenRaw(path, architecture, base, entry, cancel);
         if(handle==0)throw new IOException("could not import raw binary");
         return new MintSession(handle);
     }
     public static MintSession openMachO(String path,String architecture)throws IOException {
-        NativeCore.load();long handle=nativeOpenMachO(path,architecture);if(handle==0)throw new IOException("Cannot open selected Mach-O slice");return new MintSession(handle);
+        return openMachO(path, architecture, null);
+    }
+
+    @NonNull
+    public static MintSession openMachO(String path, String architecture, @Nullable AtomicBoolean cancel) throws IOException {
+        NativeCore.load();
+        long handle = nativeOpenMachO(path, architecture, cancel);
+        if (handle == 0) throw new IOException("Cannot open selected Mach-O slice");
+        return new MintSession(handle);
     }
 
     /**
@@ -125,6 +147,18 @@ public final class MintSession implements Closeable {
      * worker that is currently using it has returned. */
     public void cancelAnalysis() {
         if (handle != 0) nativeCancel(handle);
+    }
+
+    /** On the serial worker, after detaching the stop control from a completed edit. */
+    public void finishEditCancellation() {
+        checkOpen();
+        nativeFinishEditCancellation(handle);
+    }
+
+    /** Drop cached renderings on the session worker, keeping the project and edit history. */
+    public void trimDerivedMemory() {
+        checkOpen();
+        nativeTrimDerivedMemory(handle);
     }
 
     /** Analysis progress from 0 to 100; safe to poll while analyze() runs. */
@@ -194,9 +228,7 @@ public final class MintSession implements Closeable {
     /**
      * The MintIR listing for the function containing {@code address}.
      *
-     * <p>Lifted on demand rather than cached: one function costs well under a
-     * millisecond, while IR for a whole library would be tens of megabytes of heap
-     * for something only one screen reads.
+     * <p>Lifted on demand. Only the rendered text stays in a bounded cache.
      */
     @NonNull
     public String functionIr(long address) {
@@ -473,7 +505,11 @@ public final class MintSession implements Closeable {
     }
 
     /** Calls must use the workspace's serial worker, as with analysis/listing. */
-    public void attachProject(String path) { checkOpen(); nativeProject(handle,path); }
+    public void attachProject(String path) { attachProject(path, null); }
+    public void attachProject(String path, @Nullable AtomicBoolean cancel) {
+        checkOpen();
+        nativeProject(handle, path, cancel);
+    }
     public void edit(long address,String kind,String value) { checkOpen(); nativeEdit(handle,address,kind,value); }
     public String annotation(long address,String kind) { checkOpen(); return nativeAnnotation(handle,address,kind); }
     public void undoEdit(boolean redo) { checkOpen(); nativeUndo(handle,redo); }
@@ -491,6 +527,9 @@ public final class MintSession implements Closeable {
     public int redoDepth() { checkOpen(); return nativeHistoryDepth(handle,true); }
     public long programRevision() { checkOpen(); return nativeProgramRevision(handle); }
     public long canonicalAddress(long address) { checkOpen(); return nativeCanonicalAddress(handle, address); }
+    public String architectureAt(long address) { checkOpen(); return nativeArchitectureAt(handle, address); }
+    /** Zero for data, unknown bytes or an address inside an instruction. */
+    public int instructionWidth(long address) { checkOpen(); return nativeInstructionWidth(handle, address); }
     /** Entry and half-open extent of the analyzed function owning this address. */
     @Nullable
     public long[] functionRangeAt(long address) { checkOpen(); return nativeFunctionRangeAt(handle, address); }
@@ -498,7 +537,11 @@ public final class MintSession implements Closeable {
         checkOpen();
         return nativePatchReviewBytes(handle, address, length);
     }
-    public String search(String query) { checkOpen(); return nativeSearch(handle,query); }
+    public String search(String query) { return search(query, null); }
+    public String search(String query, @Nullable AtomicBoolean cancel) {
+        checkOpen();
+        return nativeSearch(handle, query, cancel);
+    }
     public String references(long address) { checkOpen(); return nativeReferences(handle,address); }
     public String types() { checkOpen(); return nativeProgramInfo(handle,0,0); }
     public String memoryBlocks() { checkOpen(); return nativeProgramInfo(handle,1,0); }
@@ -552,8 +595,8 @@ public final class MintSession implements Closeable {
     /** Drops the rebuildable analysis cache; the next analysis is a full one. */
     public void discardDerivedCache() { checkOpen(); nativeDiscardDerivedCache(handle); }
     public void exportPatchedCopy(String newPath) throws IOException { checkOpen(); nativeExportPatched(handle,newPath); }
-    private static native long nativeOpenRaw(String path,String arch,long base,long entry);
-    private static native long nativeOpenMachO(String path,String architecture);
+    private static native long nativeOpenRaw(String path,String arch,long base,long entry, AtomicBoolean cancel);
+    private static native long nativeOpenMachO(String path,String architecture, AtomicBoolean cancel);
     private static native String[] nativeRawArchitectures();
     private static native String nativeProgramInfo(long handle,int kind,long address);
     private static native void nativeSetSourceRoot(long handle,String from,String folder);
@@ -564,7 +607,7 @@ public final class MintSession implements Closeable {
     private static native void nativeReanalyze(long handle);
     private static native void nativeDiscardDerivedCache(long handle);
     private static native void nativeExportPatched(long handle,String path);
-    private static native void nativeProject(long handle,String path);
+    private static native void nativeProject(long handle,String path, AtomicBoolean cancel);
     private static native void nativeEdit(long handle,long address,String kind,String value);
     private static native void nativeEditBatch(long handle,String spec);
     private static native String nativeAnnotation(long handle,long address,String kind);
@@ -572,11 +615,13 @@ public final class MintSession implements Closeable {
     private static native int nativeHistoryDepth(long handle,boolean redo);
     private static native long nativeProgramRevision(long handle);
     private static native long nativeCanonicalAddress(long handle,long address);
+    private static native String nativeArchitectureAt(long handle,long address);
+    private static native int nativeInstructionWidth(long handle,long address);
     private static native long[] nativeFunctionRangeAt(long handle,long address);
     private static native String nativePatchReviewBytes(long handle,long address,int length);
-    private static native String nativeSearch(long handle,String query);
+    private static native String nativeSearch(long handle,String query, AtomicBoolean cancel);
     private static native String nativeReferences(long handle,long address);
-    private static native long nativeOpenPath(String path);
+    private static native long nativeOpenPath(String path, AtomicBoolean cancel);
 
     private static native long nativeOpenFd(int fd);
 
@@ -584,6 +629,8 @@ public final class MintSession implements Closeable {
 
     private static native boolean nativeAnalyze(long handle);
 
+    private static native void nativeFinishEditCancellation(long handle);
+    private static native void nativeTrimDerivedMemory(long handle);
     private static native void nativeCancel(long handle);
 
     private static native int nativeProgress(long handle);

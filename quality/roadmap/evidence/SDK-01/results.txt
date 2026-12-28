@@ -1,0 +1,7 @@
+35: Plugin SDK: 98 checks, passed
+1/3 Test #35: plugin_sdk .......................   Passed    0.50 sec
+36: 96 SDK contract checks passed
+2/3 Test #36: sdk_contract .....................   Passed    0.20 sec
+37: Architecture C SDK: 145 checks; passed
+3/3 Test #37: architecture_sdk .................   Passed    0.15 sec
+100% tests passed, 0 tests failed out of 3

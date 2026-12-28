@@ -52,7 +52,10 @@
     <string name="ws_choose_file">Choose file</string>
     <string name="ws_go_to_hint">Hex address, e.g. 0x1000</string>
     <string name="ws_go">Go</string>
-    <string name="ws_search_hint">Symbol, comment, bookmark, string, or bytes: 7f 45 4c 46</string>
+    <string name="ws_search_hint">Symbol, comment, bookmark, string, address (0x1000), or bytes: 7f 45 4c 46</string>
+    <string name="ws_searching">Searching…</string>
+    <string name="ws_search_cancelled">Search cancelled</string>
+    <string name="ws_search_limit">First 500 matches · refine the search to see more</string>
     <string name="ws_search_title">Global search (up to 500 hits)</string>
     <string name="ws_search_button">Search</string>
     <string name="ws_project_title">Project</string>
@@ -254,4 +257,7 @@
     <string name="ws_ir_block">This instruction has no IR of its own. Its block starts at line %1$d</string>
     <string name="ws_cfg_no_mapping">No basic block contains this address.</string>
     <string name="ws_cfg_blocks">Basic block: %1$s</string>
+    <string name="ws_low_memory">Not enough memory to open this file. Free memory and try again. The saved project is unchanged.</string>
+    <string name="ws_edit_analyzing">Updating project analysis…</string>
+    <string name="ws_edit_stopped">Update cancelled. The previous revision is still open. You can retry.</string>
 </resources>

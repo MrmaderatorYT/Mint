@@ -256,6 +256,9 @@ public:
     /// The import a direct call to `target` reaches, read from the instructions of the stub there or of the
     /// linker's thunk in front of it. A name recovered only from the order of the stubs does not qualify.
     bool importedCallee(Address target, ImportBinding* out) const;
+    /// A PLT entry whose current code and loader slot agree with its name. Unlike an
+    /// import, this may name a function the same library exports.
+    bool pltBinding(Address stub, ImportBinding* out) const;
     /// The function of this file that the stub of its own linkage table leads to, or kNoAddress. Another library can
     /// replace it, but not what the callers of the stub count on.
     Address linkedFunction(Address stub) const;
@@ -361,9 +364,12 @@ private:
     /// True when nobody but the loader writes the pointer at `slot`.
     bool loaderFills(Address slot) const;
 
+    /// A defined ELF symbol is allowed only at the requested local function address.
+    bool slotBinding(Address slot, Address local, ImportBinding* out) const;
+
     /// The import slot a PLT stub at `at` jumps through, read from its instructions.
     /// `length` receives the bytes of the stub.
-    bool stubSlot(Address at, Address* slot, u64* length) const;
+    bool stubSlot(Address at, Address* slot, u64* length, bool checkAddress = false) const;
 
     /// DT_VERSYM and DT_VERNEED: which library and version each dynamic symbol needs.
     void readSymbolVersions();

@@ -26,8 +26,8 @@ android {
         applicationId "com.ccs.mint"
         minSdk 26
         targetSdk 36
-        versionCode 9
-        versionName "0.9 Preview"
+        versionCode 11
+        versionName "0.11 Preview"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -87,6 +87,8 @@ android {
     // splits from a single AAB anyway, so the bundle is the shipping artefact.
     bundle {
         abi { enableSplit = true }
+        // Both interface languages must be available offline, even after a Play install.
+        language { enableSplit = false }
     }
 
     compileOptions {

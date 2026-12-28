@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +18,7 @@ import android.text.method.LinkMovementMethod;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.LinearLayout;
@@ -44,7 +44,6 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -73,6 +72,7 @@ public final class WorkspaceActivity extends MintActivity {
     private static final String EXTRA_INPUT = "input_uri";
     private static final String EXTRA_ID = "project_id";
     private static final String STATE_PROJECT = "opened_project_id";
+    private static final String STATE_OPEN_FUNCTIONS = "open_function_entries";
 
     static Intent openFileIntent(Context context, Uri uri) {
         return inputIntent(context, Intent.ACTION_VIEW, uri);
@@ -108,8 +108,6 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private static final int PAGE = 512;
-    private static final int LISTING_LIMIT = 4096;
-    private static final int MAX_LISTING_PAGES = 16384;
     private static final int OPEN_REQUEST = 1;
     private static final int EXPORT_REQUEST = 2;
     private static final int SCRIPT_REQUEST = 3;
@@ -133,24 +131,10 @@ public final class WorkspaceActivity extends MintActivity {
     private com.ccs.mint.plugin.SandboxPluginClient sandboxPlugin;
     private boolean sandboxPreparing;
     private java.util.concurrent.atomic.AtomicBoolean sandboxCopyCancelled;
+    private java.util.concurrent.atomic.AtomicBoolean searchCancel;
     private java.util.concurrent.atomic.AtomicBoolean scriptCancel;
     private RawImportConfig pendingRawImport;
     private long viewGeneration;
-
-    /**
-     * How much of the image the program-wide listing will render before stopping.
-     * A large library holds hundreds of thousands of instructions, and formatting
-     * every one costs seconds and hundreds of megabytes to show a view nobody
-     * scrolls to the end of. The Functions pane is how you reach a specific place.
-     */
-    private static final int PROGRAM_LISTING_LIMIT = 20_000;
-
-    /**
-     * Largest call graph that gets drawn. Beyond this the highest-degree functions
-     * are kept and the rest dropped — with a line in the log saying so, because a
-     * silently truncated graph reads as a complete one.
-     */
-    private static final int CALL_GRAPH_LIMIT = 6_000;
 
     private ExecutorService worker;
     private WorkspaceViewModel model;
@@ -162,6 +146,7 @@ public final class WorkspaceActivity extends MintActivity {
     /// Functions the user has open, in the order they were opened. `selected` is
     /// always one of these, or null when none are.
     private final List<FunctionRow> openFunctions = new ArrayList<>();
+    @Nullable private long[] pendingOpenFunctions;
     /// The Log pane text. Bounded: a long session must not grow this without limit.
     private final LogRing logRing = new LogRing();
     private String log = "";
@@ -173,6 +158,7 @@ public final class WorkspaceActivity extends MintActivity {
     private TextView openingPhase;
     private int openingPhaseLabel;
     private boolean paneBusy;
+    private int pendingProjectTasks;
     private TextView title;
     private TextView subtitle;
     private TextView supportStatus;
@@ -180,14 +166,15 @@ public final class WorkspaceActivity extends MintActivity {
     private String supportDetails;
     private EditText filter;
     private RecyclerView list;
+    private RecyclerView.ItemAnimator listAnimator;
     private TextView text;
-    private View textScroll;
+    private ScrollView textScroll;
     private MaterialButton pseudoDiagnostics;
     private androidx.appcompat.app.AlertDialog pseudoDiagnosticsDialog;
     private GraphView graph;
     private View cancel;
     private View returnToWelcome;
-    private View learnGuideButton;
+    private View learnControls;
     private LearnLesson lesson;
     private LearnGuide learnGuide;
     private boolean showGuideOnOpen;
@@ -249,7 +236,7 @@ public final class WorkspaceActivity extends MintActivity {
                 openingPhase.setText(label);
                 openingPhaseLabel = label;
             }
-            main.postDelayed(this, 120);
+            main.postDelayed(this, uiSettings().progressIntervalMs());
         }
     };
 
@@ -296,11 +283,14 @@ public final class WorkspaceActivity extends MintActivity {
         listingAddress = model.listingAddress();
         if (state != null) {
             // A replacement may have completed after this Activity saved its prior project.
-            if (model.openedProjectId() == null) {
+            String currentProject = model.openedProjectId();
+            if (currentProject == null) {
                 pane = state.getInt("pane", pane);
                 pendingAddress = state.getLong("selected", pendingAddress);
                 listingAddress = state.getLong("listing", listingAddress);
                 model.rememberWorkspace(pendingAddress, listingAddress, pane);
+            } else if (currentProject.equals(state.getString(STATE_PROJECT))) {
+                pendingOpenFunctions = state.getLongArray(STATE_OPEN_FUNCTIONS);
             }
             String rawArch = state.getString("pendingRawArch");
             if (rawArch != null) {
@@ -312,7 +302,7 @@ public final class WorkspaceActivity extends MintActivity {
         // drawn underneath the status bar clock, which is what the old layout did.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_workspace);
-        highlighter = new Highlighter(this);
+        highlighter = new Highlighter(this, uiSettings().syntaxColors());
         patchDialogCode = new PatchDialogCode(this, highlighter);
         dimColour = androidx.core.content.ContextCompat.getColor(
                 this, R.color.syn_address);
@@ -328,14 +318,22 @@ public final class WorkspaceActivity extends MintActivity {
         supportStatus.setOnClickListener(view -> showSupportDetails());
         filter = findViewById(R.id.filter);
         list = findViewById(R.id.list);
+        listAnimator = list.getItemAnimator();
+        if (uiSettings().reduceMotion()) list.setItemAnimator(null);
         text = findViewById(R.id.text);
+        uiSettings().applyCode(text);
         text.setMovementMethod(LinkMovementMethod.getInstance());
         textScroll = findViewById(R.id.text_scroll);
+        if (!uiSettings().wrapLines()) {
+            textScroll.removeView(text);
+            addWideCode(textScroll, text);
+        }
         pseudoDiagnostics = findViewById(R.id.pseudo_diagnostics);
         graph = findViewById(R.id.graph);
+        graph.setCodeFont(uiSettings().codeTypeface(), uiSettings().codeSize());
         cancel = findViewById(R.id.cancel_analysis);
         returnToWelcome = findViewById(R.id.return_to_welcome);
-        learnGuideButton = findViewById(R.id.learn_guide);
+        learnControls = findViewById(R.id.learn_controls);
         configureLesson(state == null);
         nav = findViewById(R.id.nav);
         openChips = findViewById(R.id.open_functions);
@@ -350,6 +348,7 @@ public final class WorkspaceActivity extends MintActivity {
         });
 
         list.setLayoutManager(new LinearLayoutManager(this));
+        adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         list.setAdapter(adapter);
 
         findViewById(R.id.open).setOnClickListener(v -> pickFile());
@@ -360,7 +359,12 @@ public final class WorkspaceActivity extends MintActivity {
         findViewById(R.id.project_actions).setOnClickListener(v -> showProjectActions());
         findViewById(R.id.try_example).setOnClickListener(v -> returnToWelcome(true));
         cancel.setOnClickListener(v -> {
-            if (scriptCancel != null) {
+            if (model.cancelEdit()) {
+                cancel.setEnabled(false);
+            } else if (searchCancel != null) {
+                searchCancel.set(true);
+                cancel.setEnabled(false);
+            } else if (scriptCancel != null) {
                 scriptCancel.set(true);
                 cancel.setEnabled(false);
             } else if (model.isOpening()) model.cancel();
@@ -371,10 +375,13 @@ public final class WorkspaceActivity extends MintActivity {
         filter.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { applyFilter(); }
+            @Override public void afterTextChanged(Editable s) {
+                if (pane == Pane.FUNCTIONS) applyFilter();
+            }
         });
 
         for (int title : Pane.TITLES) nav.addTab(nav.newTab().setText(title));
+        uiSettings().applyInterface(nav);
         nav.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(@NonNull TabLayout.Tab tab) {
                 pane = tab.getPosition();
@@ -394,6 +401,7 @@ public final class WorkspaceActivity extends MintActivity {
             if (node.address != -1) jumpTo(node.address,Pane.GRAPH);
         });
 
+        model.editing().observe(this, ignored -> updateBusy());
         model.state().observe(this, current -> {
             MintSession active = model.session();
             if (active != null && !model.isOpening() && !betaNoticeConsidered) {
@@ -471,6 +479,59 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     @Override
+    protected void onPowerProfileChanged() {
+        if (list == null) return;
+        RecyclerView.ItemAnimator animator = uiSettings().reduceMotion() ? null : listAnimator;
+        if (list.getItemAnimator() != animator) list.setItemAnimator(animator);
+        updateBusy();
+    }
+
+    @Override
+    protected boolean allowVisualRefresh() {
+        // Recreating the activity cancels work owned by the current screen.
+        return !paneBusy && pendingProjectTasks == 0 && searchCancel == null && scriptCancel == null && !sandboxPreparing && sandboxPlugin == null
+                && model != null && !model.isOpening();
+    }
+
+    /** Switching panes clears paneBusy even when a project edit or export is still queued. */
+    @androidx.annotation.MainThread
+    private void submitProjectTask(Runnable task) {
+        worker.execute(() -> {
+            try {
+                task.run();
+            } finally {
+                // This follows the task's result callback on the same main queue, even on failure.
+                main.post(() -> {
+                    if (--pendingProjectTasks == 0) retryVisualRefresh();
+                });
+            }
+        });
+        // Only count accepted submissions. Both counter updates run on the main thread.
+        ++pendingProjectTasks;
+    }
+
+    private void addWideCode(ScrollView scroll, TextView view) {
+        HorizontalScrollView wide = new HorizontalScrollView(this);
+        wide.addView(view, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scroll.addView(wide);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (model == null || level < TRIM_MEMORY_RUNNING_LOW) return;
+        // UI_HIDDEN is also delivered when a document picker covers the app.
+        model.trimMemory(level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_MODERATE,
+                getString(R.string.ws_low_memory));
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        if (model != null) model.trimMemory(true, getString(R.string.ws_low_memory));
+    }
+
+    @Override
     protected void onStop() {
         main.removeCallbacks(progressPoll);
         super.onStop();
@@ -486,6 +547,7 @@ public final class WorkspaceActivity extends MintActivity {
         betaNotice = null;
         super.onDestroy();
         if(sandboxCopyCancelled!=null)sandboxCopyCancelled.set(true);
+        if (searchCancel != null) searchCancel.set(true);
         if (scriptCancel != null) scriptCancel.set(true);
         if(sandboxPlugin!=null){sandboxPlugin.close();sandboxPlugin=null;}
         // The ViewModel owns both the worker and native handle. onDestroy is also
@@ -498,6 +560,13 @@ public final class WorkspaceActivity extends MintActivity {
         out.putLong("selected", model.selectedAddress());
         out.putLong("listing", model.listingAddress());
         out.putString(STATE_PROJECT, model.openedProjectId());
+        if (pendingOpenFunctions != null) {
+            out.putLongArray(STATE_OPEN_FUNCTIONS, pendingOpenFunctions);
+        } else if (!openFunctions.isEmpty()) {
+            long[] entries = new long[openFunctions.size()];
+            for (int i = 0; i < entries.length; ++i) entries[i] = openFunctions.get(i).entry;
+            out.putLongArray(STATE_OPEN_FUNCTIONS, entries);
+        }
         out.putString(STATE_SOURCE_FILE, pendingSourceFile);
         out.putLong(STATE_SOURCE_ADDRESS, pendingSourceAddress);
         if(pendingRawImport!=null){out.putString("pendingRawArch",pendingRawImport.architecture);out.putLong("pendingRawBase",pendingRawImport.baseAddress);out.putLong("pendingRawEntry",pendingRawImport.entryAddress);}
@@ -516,29 +585,21 @@ public final class WorkspaceActivity extends MintActivity {
         if (launch == null || !ACTION_LEARN.equals(launch.getAction())) return;
         lesson = LearnLesson.find(launch.getStringExtra(EXTRA_ID));
         if (lesson == null) return;
-        showGuideOnOpen = firstOpen && !lesson.isComplete(LearnLesson.progress(this));
+        showGuideOnOpen = firstOpen;
         learnGuide = new LearnGuide(this, lesson, new LearnGuide.Workspace() {
-            @Override public void inspect(int step) {
+            @Override public void inspect(LearnLesson.Target target) {
                 if (!isLessonActive()) return;
-                switch (step) {
-                    case 0:
-                        jumpTo(lesson.entry, Pane.DISASM);
-                        break;
-                    case 1:
-                        jumpTo(lesson.entry, lesson == LearnLesson.STRINGS ? Pane.STRINGS : Pane.C);
-                        break;
-                    case 2:
-                        if (lesson == LearnLesson.STRINGS) {
-                            showReferences(LearnLesson.PRACTICE_LABEL_ADDRESS);
-                        } else if (lesson == LearnLesson.CALLS) {
-                            clearSelection();
-                            if (pane != Pane.GRAPH) selectPane(Pane.GRAPH);
-                        } else {
-                            jumpTo(lesson.entry, Pane.GRAPH);
-                        }
-                        break;
-                    default:
-                        break;
+                switch (target) {
+                    case REFERENCES -> showReferences(LearnLesson.PRACTICE_LABEL_ADDRESS);
+                    case CALL_GRAPH -> {
+                        clearSelection();
+                        if (pane != Pane.GRAPH) selectPane(Pane.GRAPH);
+                    }
+                    case HELPER_DISASM -> jumpTo(lesson.helperEntry, Pane.DISASM);
+                    default -> {
+                        if (target == LearnLesson.Target.FUNCTIONS) filter.setText("");
+                        jumpTo(lesson.entry, target.pane);
+                    }
                 }
             }
 
@@ -574,8 +635,11 @@ public final class WorkspaceActivity extends MintActivity {
                 returnToWelcome(true);
             }
         });
-        learnGuideButton.setOnClickListener(view -> {
+        findViewById(R.id.learn_guide).setOnClickListener(view -> {
             if (isLessonActive()) learnGuide.show();
+        });
+        findViewById(R.id.learn_step_next).setOnClickListener(view -> {
+            if (isLessonActive()) learnGuide.advance();
         });
     }
 
@@ -587,7 +651,7 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void showInitialLessonGuide() {
         if (!showGuideOnOpen || isFinishing() || isDestroyed() || !isLessonActive()
-                || learnGuideButton.getVisibility() != View.VISIBLE
+                || learnControls.getVisibility() != View.VISIBLE
                 || (betaNotice != null && betaNotice.isShowing())) return;
         showGuideOnOpen = false;
         learnGuide.show();
@@ -678,8 +742,7 @@ public final class WorkspaceActivity extends MintActivity {
         }
         TextView view = new TextView(this);
         view.setText(text);
-        view.setTypeface(Typeface.MONOSPACE);
-        view.setTextSize(11);
+        uiSettings().applyCode(view);
         view.setTextIsSelectable(true);
         final int padding = Math.round(16 * getResources().getDisplayMetrics().density);
         view.setPadding(padding, padding, padding, padding);
@@ -783,7 +846,7 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void resetReplacedWorkspace() {
         advanceViewGeneration();
-        learnGuideButton.setVisibility(View.GONE);
+        learnControls.setVisibility(View.GONE);
         sourceListing = null;
         restoreSourceScroll = null;
         reverseListing = null;
@@ -795,6 +858,7 @@ public final class WorkspaceActivity extends MintActivity {
         adapter.submit(new ArrayList<>());
         graph.setNodes(new ArrayList<>());
         openFunctions.clear();
+        pendingOpenFunctions = null;
         updateSelectionChip();
     }
 
@@ -925,7 +989,9 @@ public final class WorkspaceActivity extends MintActivity {
                 appendLog(failure);
                 functions.clear();
                 functions.addAll(rows);
-                applyFilter();
+                // selectPane renders the function table only if it is actually visible.
+                visible.clear();
+                restoreOpenFunctions();
                 selected = null;
                 if (pendingAddress != -1) {
                     FunctionRow restored = findFunction(pendingAddress);
@@ -938,13 +1004,32 @@ public final class WorkspaceActivity extends MintActivity {
                 model.rememberSelection(selected==null?-1:selected.entry,listingAddress);
                 updateSelectionChip();
                 selectPane(pane);
-                learnGuideButton.setVisibility(isLessonActive() ? View.VISIBLE : View.GONE);
+                learnControls.setVisibility(isLessonActive() ? View.VISIBLE : View.GONE);
                 showInitialLessonGuide();
             });
         });
     }
 
     // -------------------------------------------------------------------- panes
+
+    /** A theme or font change rebuilds this screen. Rebind tabs to the new rows in their old order. */
+    private void restoreOpenFunctions() {
+        if (pendingOpenFunctions == null) return;
+        android.util.LongSparseArray<FunctionRow> wanted = new android.util.LongSparseArray<>();
+        for (long entry : pendingOpenFunctions) wanted.put(entry, null);
+        for (FunctionRow row : functions) {
+            int index = wanted.indexOfKey(row.entry);
+            if (index >= 0) wanted.setValueAt(index, row);
+        }
+        for (long entry : pendingOpenFunctions) {
+            FunctionRow row = wanted.get(entry);
+            if (row != null) {
+                openFunctions.add(row);
+                wanted.remove(entry);
+            }
+        }
+        pendingOpenFunctions = null;
+    }
 
     /**
      * Moves to a pane. Selecting the tab is what normally drives this, so the
@@ -994,6 +1079,7 @@ public final class WorkspaceActivity extends MintActivity {
         for (final FunctionRow row : new ArrayList<>(openFunctions)) {
             final Chip chip = new Chip(this);
             chip.setText(row.label());
+            uiSettings().applyInterface(chip);
             chip.setCheckable(true);
             chip.setChecked(row == selected);
             chip.setCloseIconVisible(true);
@@ -1008,6 +1094,7 @@ public final class WorkspaceActivity extends MintActivity {
     /** Makes an already-open function the current one, keeping the pane. */
     private void switchTo(@NonNull FunctionRow row) {
         if (row == selected) return;
+        history.push(row.entry);
         selected = row;
         listingAddress = row.entry;
         pendingAddress = row.entry;
@@ -1033,6 +1120,7 @@ public final class WorkspaceActivity extends MintActivity {
             pendingAddress = selected == null ? -1 : selected.entry;
             model.rememberSelection(pendingAddress, listingAddress);
             if (selected == null) history.clear();
+            else history.push(selected.entry);
         }
         updateSelectionChip();
         showPane();
@@ -1137,101 +1225,95 @@ public final class WorkspaceActivity extends MintActivity {
                 : getString(R.string.ws_function_filter, visible.size(), functions.size()));
     }
 
-    /**
-     * Disassembles into the list pane: one function, or the whole image when
-     * {@code function} is null.
-     *
-     * <p>The two differ only in where they stop. A function stops at its own end; the
-     * program stops at {@link #PROGRAM_LISTING_LIMIT} instructions, because a large
-     * library holds far more than anyone scrolls through and formatting all of them
-     * costs seconds before the first line appears.
-     */
+    /** A shared pager stays visible above either pane, including at the last page. */
+    private void showPages(@Nullable String status, @Nullable Runnable previous, @Nullable Runnable next) {
+        View bar = findViewById(R.id.workspace_pages);
+        bar.setVisibility(status == null ? View.GONE : View.VISIBLE);
+        ((TextView) bar.findViewById(R.id.page_status)).setText(status);
+        bindPageButton(bar.findViewById(R.id.page_previous), previous, next != null);
+        bindPageButton(bar.findViewById(R.id.page_next), next, previous != null);
+    }
+
+    private void bindPageButton(View button, @Nullable Runnable action, boolean paired) {
+        button.setVisibility(action != null || paired ? View.VISIBLE : View.GONE);
+        button.setEnabled(action != null);
+        button.setOnClickListener(action == null ? null : v -> {
+            advanceViewGeneration();
+            action.run();
+        });
+    }
+
     private void loadListing(@Nullable FunctionRow function) {
-        busy(true);
         final android.os.Parcelable scroll = restoreListingScroll;
         restoreListingScroll = null;
-        final MintSession active = session;
-        final long requestGeneration = viewGeneration;
         final long start;
         final long stop;
-        final int cap;
         final SourceListing range = sourceListing;
         if (range != null) {
             start = range.start;
             stop = range.end;
-            cap = PROGRAM_LISTING_LIMIT;
         } else if (function == null) {
-            // listingAddress survives a jump out of a function, so a program listing
-            // resumes where the user was rather than at the top of the image.
             start = listingAddress;
-            stop = -1; // unsigned address-space limit, not signed Long.MAX_VALUE
-            cap = PROGRAM_LISTING_LIMIT;
+            stop = -1; // unsigned address-space limit
         } else {
-            final long end = function.entry + Math.max(1, function.size);
-            start = Long.compareUnsigned(listingAddress,function.entry)>=0 && Long.compareUnsigned(listingAddress,end)<0
-                    ? listingAddress : function.entry;
-            stop = end;
-            cap = Integer.MAX_VALUE;
+            stop = function.entry + Math.max(1, function.size);
+            start = Long.compareUnsigned(listingAddress, function.entry) >= 0
+                    && Long.compareUnsigned(listingAddress, stop) < 0 ? listingAddress : function.entry;
         }
+        List<Long> starts = new ArrayList<>();
+        starts.add(start);
+        loadListingPage(starts, stop, range, scroll);
+    }
 
+    private void loadListingPage(List<Long> starts, long stop, @Nullable SourceListing range,
+                                 @Nullable android.os.Parcelable scroll) {
+        busy(true);
+        final MintSession active = session;
+        final long requestGeneration = viewGeneration;
+        final long start = starts.get(starts.size() - 1);
         worker.execute(() -> {
             final List<Line> lines = new ArrayList<>();
+            WorkspacePages.Listing result;
             try {
                 if (active == null) return;
                 if (range != null) {
                     lines.add(new Line(getString(R.string.ws_pseudo_source_range, range.start, range.end), null, -1, null));
                 }
-                long[] address = new long[LISTING_LIMIT];
-                int[] size = new int[LISTING_LIMIT];
-                int[] flow = new int[LISTING_LIMIT];
-                long[] target = new long[LISTING_LIMIT];
-                String[] body = new String[LISTING_LIMIT];
-                String[] comment = new String[LISTING_LIMIT];
-                long cursor = start;
-                boolean done = false;
-                boolean complete = false;
-                for (int page = 0; page < MAX_LISTING_PAGES && !done; ++page) {
-                    int got = active.listing(cursor, LISTING_LIMIT, address, size, flow,
-                            target, body, comment);
-                    if (got <= 0) {
-                        complete = true;
-                        break;
-                    }
-                    long last = cursor;
-                    for (int i = 0; i < got; i++) {
-                        if (Long.compareUnsigned(address[i],stop)>=0 || lines.size() >= cap) {
-                            done = true;
-                            break;
-                        }
-                        lines.add(new Line(
-                                String.format(Locale.US, "%08x  %s", address[i],
-                                        body[i] == null ? "" : body[i].trim()),
-                                comment[i] == null || comment[i].isEmpty()
-                                        ? null : "; " + comment[i],
-                                target[i], null));
-                        last = address[i] + Math.max(1, size[i]);
-                    }
-                    if (done || got < LISTING_LIMIT || Long.compareUnsigned(last,cursor)<=0) {
-                        complete = complete || lines.size() < cap;
-                        break;
-                    }
-                    cursor = last;
-                }
-                if (lines.size() >= cap) {
-                    lines.add(new Line(getString(R.string.ws_listing_limit, cap), null, -1, null));
-                } else if (!complete) {
-                    lines.add(new Line(getString(R.string.ws_listing_page_limit), null,
-                            -1, null));
+                int limit = WorkspacePages.LISTING_ROWS + 1;
+                long[] address = new long[limit];
+                long[] target = new long[limit];
+                String[] body = new String[limit];
+                String[] comment = new String[limit];
+                int got = active.listing(start, limit, address, new int[limit], new int[limit], target, body, comment);
+                result = WorkspacePages.listing(address, got, stop);
+                for (int i = 0; i < result.count(); i++) {
+                    lines.add(new Line(String.format(Locale.US, "%08x  %s", address[i],
+                            body[i] == null ? "" : body[i].trim()),
+                            comment[i] == null || comment[i].isEmpty() ? null : "; " + comment[i],
+                            target[i], null));
                 }
             } catch (RuntimeException e) {
-                lines.add(new Line("listing failed: " + e.getMessage(), null, -1, null));
+                lines.add(new Line(getString(R.string.page_listing_failed, e.getMessage()), null, -1, null));
+                result = new WorkspacePages.Listing(0, null);
             }
+            final WorkspacePages.Listing page = result;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || active != session || requestGeneration != viewGeneration) return;
                 busy(false);
                 adapter.submit(lines);
                 if (scroll != null && list.getLayoutManager() != null)
                     list.getLayoutManager().onRestoreInstanceState(scroll);
+                else list.scrollToPosition(0);
+                if (starts.size() == 1 && page.next() == null) return;
+                showPages(getString(R.string.page_listing, starts.size(), page.count()),
+                        starts.size() <= 1 ? null : () -> {
+                            starts.remove(starts.size() - 1);
+                            loadListingPage(starts, stop, range, null);
+                        },
+                        page.next() == null ? null : () -> {
+                            starts.add(page.next());
+                            loadListingPage(starts, stop, range, null);
+                        });
             });
         });
     }
@@ -1330,140 +1412,81 @@ public final class WorkspaceActivity extends MintActivity {
         });
     }
 
-    /**
-     * The program's call graph: one node per function, one edge per direct call.
-     *
-     * <p>Capped, and loudly. Past a few thousand nodes the layout is slower than the
-     * view is useful, so the highest-degree functions are kept — those are the ones
-     * a call graph is read for — and the log says how many were dropped. A graph
-     * that quietly shows two thirds of a program is worse than one that admits it.
-     */
     private void loadCallGraph() {
-        busy(true);
-        final MintSession active = session;
-        final long requestGeneration = viewGeneration;
-        final List<FunctionRow> snapshot = new ArrayList<>(functions);
-        worker.execute(() -> {
-            final List<GraphView.Node> nodes = new ArrayList<>();
-            String failure = null;
-            int dropped = 0;
-            try {
-                if (active == null) return;
-                for (String row : active.callGraph().split("\\R")) {
-                    final String[] fields = row.trim().split("\\s+");
-                    if (fields.length < 2) continue;
-                    final int index = Integer.parseInt(fields[0]);
-                    final long entry = Long.parseUnsignedLong(fields[1]);
-                    final GraphView.Node node = new GraphView.Node(index,
-                            index < snapshot.size() ? snapshot.get(index).label()
-                                    : String.format(Locale.US, "sub_%x", entry));
-                    node.address = entry;
-                    for (int i = 2; i < fields.length; i++) {
-                        node.successors.add(Integer.parseInt(fields[i]));
-                    }
-                    nodes.add(node);
-                }
-                dropped = capCallGraph(nodes);
-            } catch (RuntimeException e) {
-                failure = getString(R.string.ws_calls_failed, e.getMessage());
-            }
-            final String error = failure;
-            final int removed = dropped;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || active != session || requestGeneration != viewGeneration) return;
-                busy(false);
-                appendLog(error);
-                if (removed > 0) {
-                    appendLog(getString(R.string.ws_calls_limit, CALL_GRAPH_LIMIT, removed));
-                }
-                if (nodes.isEmpty() && error == null) {
-                    appendLog(getString(R.string.call_graph_empty));
-                }
-                graph.setNodes(nodes);
-            });
-        });
+        loadGraphPage(null, 0, null, null);
     }
 
-    /**
-     * Trims the graph to {@link #CALL_GRAPH_LIMIT} nodes, keeping the best connected
-     * ones, and returns how many were removed. Edges into removed nodes go with
-     * them, so what is left is a real subgraph rather than one with dangling arrows.
-     */
-    private static int capCallGraph(List<GraphView.Node> nodes) {
-        if (nodes.size() <= CALL_GRAPH_LIMIT) return 0;
-
-        final java.util.Map<Integer, Integer> degree = new java.util.HashMap<>();
-        for (GraphView.Node node : nodes) {
-            degree.merge(node.id, node.successors.size(), Integer::sum);
-            for (Integer target : node.successors) degree.merge(target, 1, Integer::sum);
-        }
-        final List<GraphView.Node> ranked = new ArrayList<>(nodes);
-        Collections.sort(ranked, (a, b) -> Integer.compare(
-                degree.getOrDefault(b.id, 0), degree.getOrDefault(a.id, 0)));
-
-        final java.util.Set<Integer> keep = new java.util.HashSet<>();
-        for (int i = 0; i < CALL_GRAPH_LIMIT; i++) keep.add(ranked.get(i).id);
-
-        final int removed = nodes.size() - keep.size();
-        for (java.util.Iterator<GraphView.Node> it = nodes.iterator(); it.hasNext(); ) {
-            final GraphView.Node node = it.next();
-            if (!keep.contains(node.id)) {
-                it.remove();
-                continue;
-            }
-            node.successors.removeIf(target -> !keep.contains(target));
-        }
-        return removed;
-    }
-
-    private void loadGraph(@Nullable FunctionRow function) {
+    private void loadGraph(@NonNull FunctionRow function) {
         final Long requested = revealAddress;
         revealAddress = null;
-        if (function == null) {
-            graph.setNodes(new ArrayList<>());
-            return;
-        }
+        loadGraphPage(function, 0, requested, null);
+    }
+
+    /** Keep the native report only while paging this graph. A new view generation drops the callbacks. */
+    private void loadGraphPage(@Nullable FunctionRow function, int page, @Nullable Long requested,
+                               @Nullable String previousReport) {
         busy(true);
-        MintSession active = session;
-        final long requestGeneration = viewGeneration;
+        final MintSession active = session;
+        final long generation = viewGeneration;
+        final boolean cfg = function != null;
+        Long address = requested;
+        if (cfg && previousReport == null && address == null && listingAddress != function.entry)
+            address = listingAddress;
+        final Long focus = address;
         worker.execute(() -> {
-            final List<GraphView.Node> nodes = new ArrayList<>();
-            final List<Integer> containing = new ArrayList<>();
-            String graphError = null;
+            if (active == null) return;
+            final WorkspacePages.Graph window;
+            final String report;
             try {
-                String cfg = active == null ? "" : active.cfg(function.entry);
-                String[] rows = cfg.split("\\R");
-                for (String row : rows) {
-                    String[] fields = row.trim().split("\\s+");
-                    if (fields.length < 3) continue;
-                    int id = Integer.parseInt(fields[0]);
-                    long start = Long.parseUnsignedLong(fields[1]);
-                    long end = Long.parseUnsignedLong(fields[2]);
-                    GraphView.Node node = new GraphView.Node(id,
-                            String.format(Locale.US, "B%d  %x-%x", id, start, end));
-                    node.address = start;
-                    if (requested != null && Long.compareUnsigned(requested, start) >= 0
-                            && Long.compareUnsigned(requested, end) < 0) containing.add(id);
-                    for (int i = 3; i < fields.length; ++i) {
-                        node.successors.add(Integer.parseInt(fields[i]));
-                    }
+                report = previousReport != null ? previousReport
+                        : cfg ? active.cfg(function.entry) : active.callGraph();
+                window = WorkspacePages.graph(report, cfg, page, focus);
+            } catch (RuntimeException e) {
+                String failure = getString(cfg ? R.string.ws_cfg_failed : R.string.ws_calls_failed, e.getMessage());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || active != session || generation != viewGeneration) return;
+                    busy(false);
+                    graph.setNodes(null);
+                    appendLog(failure);
+                    showPages(failure, null, null);
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || active != session || generation != viewGeneration) return;
+                busy(false);
+                List<GraphView.Node> nodes = new ArrayList<>(window.rows().size());
+                for (WorkspacePages.Row row : window.rows()) {
+                    String label = cfg ? "B" + row.id() + "  " + Long.toHexString(row.start()) + "-" + Long.toHexString(row.end())
+                            : row.id() < functions.size() ? functions.get(row.id()).label() : "sub_" + Long.toHexString(row.start());
+                    GraphView.Node node = new GraphView.Node(row.id(), label);
+                    node.address = row.start();
+                    node.successors.addAll(row.successors());
                     nodes.add(node);
                 }
-            } catch (RuntimeException e) {
-                graphError = getString(R.string.ws_cfg_failed, e.getMessage());
-            }
-            final String failure = graphError;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || active != session || requestGeneration != viewGeneration) return;
-                busy(false);
-                appendLog(failure);
                 graph.setNodes(nodes);
+                if (nodes.isEmpty()) {
+                    String reason = getString(cfg ? R.string.page_cfg_empty : R.string.call_graph_empty);
+                    appendLog(reason);
+                    showPages(reason, null, null);
+                    return;
+                }
+                int end = window.first() + nodes.size();
+                if (nodes.size() < window.total() || window.omittedEdges() > 0) {
+                    int index = window.first() / WorkspacePages.GRAPH_NODES;
+                    String message = window.omittedEdges() > 0
+                            ? getString(R.string.page_graph_filtered, window.first() + 1, end, window.total(), window.omittedEdges())
+                            : getString(R.string.page_graph, window.first() + 1, end, window.total());
+                    showPages(message,
+                            index == 0 ? null : () -> loadGraphPage(function, index - 1, null, report),
+                            end == window.total() ? null : () -> loadGraphPage(function, index + 1, null, report));
+                }
+                if (!window.matches().isEmpty()) graph.focus(window.matches().get(0));
                 if (requested == null) return;
-                // Overlapping blocks share the instruction; the first is shown and all are named.
-                if (!containing.isEmpty()) graph.focus(containing.get(0));
-                android.widget.Toast.makeText(this, containing.isEmpty() ? getString(R.string.ws_cfg_no_mapping)
-                        : getString(R.string.ws_cfg_blocks, containing.toString().replaceAll("[\\[\\]]", "")),
-                        android.widget.Toast.LENGTH_SHORT).show();
+                String ids = window.matches().toString().replace("[", "").replace("]", "")
+                        + (window.moreMatches() ? "…" : "");
+                android.widget.Toast.makeText(this, ids.isEmpty() ? getString(R.string.ws_cfg_no_mapping)
+                        : getString(R.string.ws_cfg_blocks, ids), android.widget.Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -1523,7 +1546,9 @@ public final class WorkspaceActivity extends MintActivity {
                         @Override public boolean onPreDraw() {
                             text.getViewTreeObserver().removeOnPreDrawListener(this);
                             if (requestGeneration == viewGeneration && active == session) {
-                                ((View) text.getParent()).scrollTo(restore.scrollX, 0);
+                                if (text.getParent() instanceof HorizontalScrollView) {
+                                    ((View) text.getParent()).scrollTo(restore.scrollX, 0);
+                                }
                                 textScroll.scrollTo(0, restore.scrollY);
                             }
                             return true;
@@ -1536,6 +1561,11 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void advanceViewGeneration() {
         ++viewGeneration;
+        showPages(null, null, null);
+        if (searchCancel != null) {
+            searchCancel.set(true);
+            searchCancel = null;
+        }
         pseudoDiagnostics.setVisibility(View.GONE);
         pseudoDiagnostics.setOnClickListener(null);
         if (pseudoDiagnosticsDialog != null) pseudoDiagnosticsDialog.dismiss();
@@ -1598,6 +1628,7 @@ public final class WorkspaceActivity extends MintActivity {
                 reasons.addView(jump);
             }
         }
+        uiSettings().applyInterface(reasons);
         int heading = result.status == MintSession.DecompilationStatus.PARTIAL
                 ? R.string.ws_decompile_why_partial : R.string.ws_decompile_details;
         final androidx.appcompat.app.AlertDialog dialog =
@@ -1670,11 +1701,13 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private FunctionRow findFunction(long address) {
+        FunctionRow containing = null;
         for (FunctionRow row : functions) {
-            if (Long.compareUnsigned(address,row.entry)>=0 && Long.compareUnsigned(address,row.entry+Math.max(1,row.size))<0) return row;
+            if (row.entry == address) return row;
+            if (containing == null && Long.compareUnsigned(address - row.entry, Math.max(1, row.size)) < 0)
+                containing = row;
         }
-        for (FunctionRow row : functions) if (row.entry == address) return row;
-        return null;
+        return containing;
     }
 
     private void jumpTo(long address) {
@@ -1749,20 +1782,32 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void updateBusy() {
         boolean opening = model.isOpening();
-        boolean value = paneBusy || opening;
+        boolean editing = Boolean.TRUE.equals(model.editing().getValue());
+        boolean value = paneBusy || opening || editing;
         returnToWelcome.setEnabled(!value);
-        learnGuideButton.setEnabled(!value);
-        findViewById(R.id.open).setEnabled(!opening);
-        findViewById(R.id.open_another).setEnabled(!opening);
-        findViewById(R.id.project_actions).setEnabled(!opening);
-        progress.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
-        boolean canCancel = opening || (paneBusy && (scriptCancel != null || sandboxPreparing || sandboxPlugin != null));
-        cancel.setEnabled(scriptCancel == null || !scriptCancel.get());
-        openingStatus.setVisibility(canCancel ? View.VISIBLE : View.GONE);
-        openingPhase.setVisibility(opening ? View.VISIBLE : View.INVISIBLE);
+        if (learnGuide != null) learnGuide.setEnabled(!value);
+        findViewById(R.id.open).setEnabled(!opening && !editing);
+        findViewById(R.id.open_another).setEnabled(!opening && !editing);
+        findViewById(R.id.project_actions).setEnabled(!opening && !editing);
+        // Keep a static status and the same cancellation controls without running
+        // the indeterminate progress animation throughout a long operation.
+        boolean staticStatus = value && uiSettings().reduceMotion();
+        progress.setVisibility(value && !staticStatus ? View.VISIBLE : View.INVISIBLE);
+        boolean searching = searchCancel != null;
+        boolean canCancel = opening || editing || searching || (paneBusy && (scriptCancel != null || sandboxPreparing || sandboxPlugin != null));
+        cancel.setEnabled((!searching || !searchCancel.get()) && (scriptCancel == null || !scriptCancel.get()));
+        cancel.setVisibility(canCancel ? View.VISIBLE : View.GONE);
+        openingStatus.setVisibility(canCancel || staticStatus ? View.VISIBLE : View.GONE);
+        openingPhase.setVisibility(opening || editing || searching || staticStatus ? View.VISIBLE : View.INVISIBLE);
         main.removeCallbacks(progressPoll);
         if (opening) progressPoll.run();
-        else openingPhaseLabel = 0;
+        else {
+            openingPhaseLabel = 0;
+            if (editing) openingPhase.setText(R.string.ws_edit_analyzing);
+            else if (searching) openingPhase.setText(R.string.ws_searching);
+            else if (staticStatus) openingPhase.setText(R.string.ws_phase_waiting);
+        }
+        if (!value) retryVisualRefresh();
     }
 
     private void appendLog(@Nullable String message) {
@@ -1803,12 +1848,29 @@ public final class WorkspaceActivity extends MintActivity {
                 com.google.android.material.button.MaterialButton button = new com.google.android.material.button.MaterialButton(new android.view.ContextThemeWrapper(this,
                         com.google.android.material.R.style.Widget_Material3_Button_TextButton));
                 button.setText(ProjectActions.LABELS[action]);button.setAllCaps(false);button.setSingleLine(false);button.setMaxLines(3);button.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+                if (action == 12) button.setEnabled(history.canGoForward());
                 button.setOnClickListener(view->{sheet.dismiss();runProjectAction(action);});
                 items.addView(button,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             content.addView(items);
         }
-        scroll.setFillViewport(false);scroll.addView(content);sheet.setContentView(scroll);sheet.show();
+        MaterialButton settings = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        settings.setText(R.string.settings_title);
+        settings.setAllCaps(false);
+        settings.setOnClickListener(view -> {
+            sheet.dismiss();
+            openSettings();
+        });
+        content.addView(settings, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        uiSettings().applyInterface(content);
+        scroll.setFillViewport(false);
+        scroll.addView(content);
+        sheet.setContentView(scroll);
+        // Keep the selected section reachable when the sheet grows after a tap.
+        sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        sheet.show();
     }
 
     private void runProjectAction(int which) {
@@ -1832,14 +1894,14 @@ public final class WorkspaceActivity extends MintActivity {
             mutateProject(() -> {
                 if ((redo ? active.redoDepth() : active.undoDepth()) == 0)
                     throw new IllegalStateException(getString(redo ? R.string.ws_nothing_to_redo : R.string.ws_nothing_to_undo));
-                active.undoEdit(redo);
+                model.runStructuralEdit(active, () -> active.undoEdit(redo));
             });
         }
         else if(which==6)showMemoryBlocks();
         else if(which==7)showTypeManager();
         else if(which==8)showReport(getString(R.string.ws_provenance),active -> active.provenance(listingAddress));
         else if(which==9)showReport(getString(R.string.ws_cxx),MintSession::cxxMetadata);
-        else if(which==10){MintSession active=session;mutateProject(active::reanalyze);}
+        else if(which==10){MintSession active=session;mutateProject(() -> model.runStructuralEdit(active, active::reanalyze));}
         else if(which==11){Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.setType("application/octet-stream");intent.addCategory(Intent.CATEGORY_OPENABLE);intent.putExtra(Intent.EXTRA_TITLE,"mint-patched.bin");startActivityForResult(intent,EXPORT_REQUEST);}
         else if(which==12 && history.canGoForward())jumpTo(history.forward());
         else if(which==13)showReport(getString(R.string.ws_dwarf_debug),MintSession::debugInfo);
@@ -1872,7 +1934,7 @@ public final class WorkspaceActivity extends MintActivity {
                 .setMessage(R.string.ws_discard_cache_explanation)
                 .setPositiveButton(R.string.ws_discard_cache, (d,w) -> {
                     final MintSession active=session;if(active==null)return;
-                    mutateProject(() -> { active.discardDerivedCache(); active.reanalyze(); });
+                    mutateProject(() -> model.runStructuralEdit(active, () -> { active.discardDerivedCache(); active.reanalyze(); }));
                 })
                 .setNegativeButton(android.R.string.cancel,null).show();
     }
@@ -1917,7 +1979,7 @@ public final class WorkspaceActivity extends MintActivity {
     }
     private void trackingDocument(Uri document,boolean save) {
         final MintSession active=session;if(active==null)return;busy(true);
-        worker.execute(()->{
+        submitProjectTask(()->{
             java.io.File temporary=new java.io.File(getCacheDir(),"mint-tracking-"+java.util.UUID.randomUUID()+".bin");String result;
             try {
                 if(save) {
@@ -1939,7 +2001,7 @@ public final class WorkspaceActivity extends MintActivity {
     }
     private void openComparison(Uri uri) {
         final MintSession active=session;if(active==null)return;final RawImportConfig raw=model.rawConfig();busy(true);
-        worker.execute(()->{
+        submitProjectTask(()->{
             String result;try {
                 java.io.File input=ProjectStore.importBinary(this,uri,new java.util.concurrent.atomic.AtomicBoolean(false),raw);
                 String project=new java.io.File(input.getParentFile(),"program.mint").getAbsolutePath();
@@ -1974,9 +2036,45 @@ public final class WorkspaceActivity extends MintActivity {
         });
     }
     private void showDebugger() {
+        MintSession active = session;
+        if (active == null) return;
+        worker.execute(() -> {
+            try {
+                var state = new DebuggerActions(active.debugger("ui-capabilities", 0, 0));
+                main.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && active == session) showDebuggerMenu(state);
+                });
+            } catch (RuntimeException error) {
+                main.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && active == session) showProjectError(error.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showDebuggerMenu(DebuggerActions state) {
         String[] actions={getString(R.string.advanced_debug_connect_title), getString(R.string.advanced_debug_status), getString(R.string.advanced_debug_attach_action), getString(R.string.advanced_debug_registers), getString(R.string.advanced_debug_read_memory), getString(R.string.advanced_debug_set_break), getString(R.string.advanced_debug_remove_break), getString(R.string.advanced_debug_step), getString(R.string.advanced_debug_continue), getString(R.string.advanced_debug_interrupt), getString(R.string.advanced_debug_wait), getString(R.string.advanced_debug_disconnect), getString(R.string.advanced_debug_threads_select), getString(R.string.advanced_debug_frames), getString(R.string.advanced_debug_modules), getString(R.string.advanced_debug_map), getString(R.string.advanced_debug_jump), getString(R.string.advanced_debug_rsp_layout), getString(R.string.advanced_debug_unmap)};
+        var adapter = new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_2,
+                android.R.id.text1, actions) {
+            @Override public boolean areAllItemsEnabled() { return false; }
+            @Override public boolean isEnabled(int position) { return state.disabledReason(position) == 0; }
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                View row = super.getView(position, recycled, parent);
+                int reason = state.disabledReason(position);
+                TextView title = row.findViewById(android.R.id.text1);
+                title.setEnabled(reason == 0);
+                title.setSingleLine(false);
+                TextView note = row.findViewById(android.R.id.text2);
+                note.setVisibility(reason == 0 ? View.GONE : View.VISIBLE);
+                note.setSingleLine(false);
+                if (reason != 0) note.setText(reason);
+                row.setEnabled(reason == 0);
+                return row;
+            }
+        };
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_debugger)
-                .setItems(actions,(d,which)->{
+                .setAdapter(adapter,(d,which)->{
+                    if (!adapter.isEnabled(which)) return;
                     if(which==0){promptDebuggerConnection();return;}
                     if(which==12){showDebuggerThreads();return;}
                     if(which==13){showDebuggerFrames();return;}
@@ -2185,7 +2283,7 @@ public final class WorkspaceActivity extends MintActivity {
                             name.setHint(R.string.ws_local_name);name.setText(row[1]);
                             type.setHint(R.string.ws_local_type);type.setText(row[2]);fields.addView(name);fields.addView(type);
                             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(getString(R.string.ws_local_edit, row[1]))
-                                    .setMessage(R.string.ws_locals_help)
+                                    .setMessage(getString(R.string.edit_local_scope, function) + "\n" + getString(R.string.ws_locals_help))
                                     .setView(fields).setNegativeButton(android.R.string.cancel,null)
                                     .setNeutralButton(R.string.ws_local_remove,(d,w)->mutateProject(()->active.editLocal(function,row[0],"","")))
                                     .setPositiveButton(R.string.ws_save,(d,w)->{String edited=name.getText().toString().trim(),declared=type.getText().toString().trim();mutateProject(()->active.editLocal(function,row[0],edited,declared));}).show();
@@ -2226,7 +2324,10 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void promptAssembly(long address) {
         final MintSession active=session;if(active==null)return;
-        EditText input=new EditText(this);input.setTypeface(Typeface.MONOSPACE);input.setMinLines(4);input.setHint("nop\nret");
+        EditText input = new EditText(this);
+        uiSettings().applyCode(input);
+        input.setMinLines(4);
+        input.setHint("nop\nret");
         patchDialogCode.attachAssemblyHighlighting(input);
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.patch_assemble_at, address))
@@ -2235,26 +2336,38 @@ public final class WorkspaceActivity extends MintActivity {
                 .setPositiveButton(R.string.patch_preview,(d,w) -> {
                     final String source=input.getText().toString();busy(true);
                     worker.execute(() -> {
-                        String bytes=null,original="",error=null;
+                        final String bytes, original;
+                        final String mode;
+                        final long at, revision;
+                        final int firstWidth;
                         try {
+                            mode = active.architectureAt(address);
+                            at = active.canonicalAddress(address);
+                            revision = active.programRevision();
                             bytes=active.assemble(address,source,false);
-                            original=active.patchReviewBytes(active.canonicalAddress(address), PatchComparison.byteCount(bytes));
+                            original=active.patchReviewBytes(at, PatchComparison.byteCount(bytes));
+                            firstWidth = active.instructionWidth(at);
                         } catch(RuntimeException e) {
-                            error=e.getMessage();
+                            main.post(() -> {
+                                if (isDestroyed() || active != session) return;
+                                busy(false);
+                                showProjectError(e.getMessage());
+                            });
+                            return;
                         }
-                        final String encoded=bytes,failure=error;
+                        final String encoded=bytes;
                         final String before = original;
                         main.post(() -> {
                             if(isDestroyed() || active!=session)return;busy(false);
-                            if(failure!=null){showProjectError(failure);return;}
                             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                                     .setTitle(R.string.patch_confirm_title)
                                     .setView(patchDialogCode.scrollView(
-                                            patchDialogCode.preview(address, source, before, encoded)))
+                                            patchDialogCode.preview(at, source, before, encoded, mode, firstWidth), uiSettings()))
                                     .setNegativeButton(android.R.string.cancel,null)
                                     .setPositiveButton(R.string.patch_apply,(confirm,button) ->
                                             applyPatchWithComparison(active, address, encoded, true, () -> {
-                                                if (!encoded.equals(active.assemble(address, source, false)))
+                                                if (revision != active.programRevision() || !mode.equals(active.architectureAt(address))
+                                                        || !encoded.equals(active.assemble(address, source, false)))
                                                     throw new IllegalStateException(getString(R.string.patch_encoding_changed));
                                                 active.assemble(address, source, true);
                                             })).show();
@@ -2266,7 +2379,12 @@ public final class WorkspaceActivity extends MintActivity {
     void promptScript(String source) {
         final MintSession active=session;if(active==null)return;
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
-        EditText input=new EditText(this);input.setTypeface(Typeface.MONOSPACE);input.setText(source);input.setMinLines(5);input.setMaxLines(14);fields.addView(input);
+        EditText input = new EditText(this);
+        uiSettings().applyCode(input);
+        input.setText(source);
+        input.setMinLines(5);
+        input.setMaxLines(14);
+        fields.addView(input);
         android.widget.CheckBox edits=new android.widget.CheckBox(this);edits.setText(getString(R.string.advanced_script_allow_edits));fields.addView(edits);
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(getString(R.string.advanced_script_title))
                 .setMessage(getString(R.string.advanced_script_help))
@@ -2310,6 +2428,21 @@ public final class WorkspaceActivity extends MintActivity {
         });
     }
 
+    private String addressImpact(String kind, long address, @Nullable long[] owner) {
+        int effect = switch (kind) {
+            case "name" -> R.string.edit_name_scope;
+            case "comment" -> R.string.edit_comment_scope;
+            case "bookmark" -> R.string.edit_bookmark_scope;
+            case "data" -> R.string.edit_data_scope;
+            case "prototype" -> R.string.edit_prototype_scope;
+            case "function" -> R.string.edit_function_scope;
+            default -> R.string.edit_patch_scope;
+        };
+        String location = owner == null ? String.format(Locale.US, "0x%x", address)
+                : getString(R.string.edit_owner, address, owner[0], owner[1], owner[2]);
+        return location + "\n" + getString(effect);
+    }
+
     private void editAddress(long address) {
         final MintSession active = session;
         if (active == null) return;
@@ -2333,22 +2466,37 @@ public final class WorkspaceActivity extends MintActivity {
                     if (which == 12) { showSource(address); return; }
                     String kind = kinds[which];
                     worker.execute(() -> {
-                        String value;
-                        try { value = active.annotation(address,kind); }
+                        final String initial;
+                        final long revision;
+                        final long[] owner;
+                        final String mode;
+                        try {
+                            initial = active.annotation(address, kind);
+                            revision = active.programRevision();
+                            owner = active.functionRangeAt(address);
+                            mode = active.architectureAt(address);
+                        }
                         catch (RuntimeException e) { main.post(() -> showProjectError(e.getMessage())); return; }
-                        final String initial = value;
                         main.post(() -> {
                             if (isDestroyed() || active != session) return;
                             EditText input = new EditText(this); input.setText(initial);
                             input.setHint(R.string.address_empty_override);
-                            if ("patch".equals(kind)) input.setTypeface(Typeface.MONOSPACE);
+                            if ("patch".equals(kind)) uiSettings().applyCode(input);
                             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(labels[which]).setView(input)
+                                    .setMessage(mode + " · " + addressImpact(kind, address, owner))
                                     .setPositiveButton(R.string.address_save,(d,w) -> {
+                                        if (active != session) { showProjectError(getString(R.string.patch_workspace_changed)); return; }
                                         String edited = input.getText().toString();
+                                        Runnable save = () -> {
+                                            if (active.programRevision() != revision)
+                                                throw new IllegalStateException(getString(R.string.edit_stale));
+                                            active.edit(address, kind, edited);
+                                        };
                                         if ("patch".equals(kind))
-                                            applyPatchWithComparison(active, address, edited, false,
-                                                    () -> active.edit(address,kind,edited));
-                                        else mutateProject(() -> active.edit(address,kind,edited));
+                                            applyPatchWithComparison(active, address, edited, false, save);
+                                        else if (kind.equals("function") || kind.equals("data"))
+                                            mutateProject(() -> model.runStructuralEdit(active, save));
+                                        else mutateProject(save);
                                     }).setNegativeButton(android.R.string.cancel,null).show();
                         });
                     });
@@ -2365,13 +2513,15 @@ public final class WorkspaceActivity extends MintActivity {
         sourceListing = null;
         busy(true);
         final MintSession active = session;
-        worker.execute(() -> {
+        submitProjectTask(() -> {
             String failure = null;
             PatchReview report = null;
             try {
                 if (active == null || active != model.session()) return;
                 if (comparison == null) operation.run();
                 else report = comparison.get();
+            } catch (java.util.concurrent.CancellationException stopped) {
+                failure = getString(R.string.ws_edit_stopped);
             }
             catch (RuntimeException e) { failure = e.getMessage(); }
             final String error = failure;
@@ -2382,6 +2532,8 @@ public final class WorkspaceActivity extends MintActivity {
                 if (error != null) showProjectError(error);
                 else {
                     pendingAddress = selected == null ? -1 : selected.entry;
+                    pendingOpenFunctions = new long[openFunctions.size()];
+                    for (int i = 0; i < openFunctions.size(); i++) pendingOpenFunctions[i] = openFunctions.get(i).entry;
                     openFunctions.clear();
                     loadFunctions();
                     if (completedReport != null) showPatchReview(completedReport);
@@ -2427,7 +2579,7 @@ public final class WorkspaceActivity extends MintActivity {
                     PatchComparison.byteCount(active.annotation(patchAddress, "patch")));
             final String oldBytes = active.patchReviewBytes(patchAddress, length);
             final String[] before = function == null ? new String[2] : patchSnapshot(active, function);
-            patch.run();
+            model.runStructuralEdit(active, patch);
             final long revision = active.programRevision();
             final String newBytes = active.patchReviewBytes(patchAddress, length);
             final String[] after = function == null ? new String[2] : patchSnapshot(active, function);
@@ -2442,11 +2594,11 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void showPatchReview(PatchReview review) {
         var dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.patch_comparison_title).setView(patchDialogCode.scrollView(review.report))
+                .setTitle(R.string.patch_comparison_title).setView(patchDialogCode.scrollView(review.report, uiSettings()))
                 .setNegativeButton(R.string.patch_close, null);
         if (review.canUndo) dialog.setNeutralButton(R.string.patch_undo, (d, which) -> mutateProject(() -> {
             review.requireCurrent(model.session());
-            review.session.undoEdit(false);
+            model.runStructuralEdit(review.session, () -> review.session.undoEdit(false));
         }));
         if (review.canExport) dialog.setPositiveButton(R.string.patch_export_copy, (d, which) -> {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -2503,9 +2655,16 @@ public final class WorkspaceActivity extends MintActivity {
         input.setHint(R.string.ws_search_hint);
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(R.string.ws_search_title).setView(input)
                 .setPositiveButton(R.string.ws_search_button,(dialog,which) -> {
-                    String query = input.getText().toString();
-                    showAddressResults(getString(R.string.ws_search_button),active -> active.search(query));
+                    search(input.getText().toString());
                 }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+
+    void search(String query) {
+        if (session == null || model.isOpening() || scriptCancel != null) return;
+        if (searchCancel != null) searchCancel.set(true);
+        final var token = new java.util.concurrent.atomic.AtomicBoolean();
+        searchCancel = token;
+        showAddressResults(getString(R.string.ws_search_button), active -> active.search(query, token), token);
     }
 
     private CharSequence linkedCode(CharSequence source) {
@@ -2670,6 +2829,7 @@ public final class WorkspaceActivity extends MintActivity {
                     EditText input=new EditText(this);
                     input.setHint(which==1?"Packet=struct{length:u32;bytes:u8[16];next:Packet*}":getString(R.string.advanced_types_name));
                     new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(which==1?getString(R.string.advanced_types_define):getString(R.string.advanced_types_remove_title)).setView(input)
+                            .setMessage(R.string.edit_type_scope)
                             .setPositiveButton(getString(R.string.advanced_save),(dialog,w) -> {String declaration=input.getText().toString();mutateProject(() -> {if(which==1)active.defineType(declaration);else active.eraseType(declaration);});})
                             .setNegativeButton(android.R.string.cancel,null).show();
                 }).show();
@@ -2689,15 +2849,16 @@ public final class WorkspaceActivity extends MintActivity {
                 if(isDestroyed() || active!=session)return;busy(false);if(failure!=null){showProjectError(failure);return;}
                 boolean signatures=source.startsWith("MINTSIG ");String preview=source.length()>8192?source.substring(0,8192)+"\n" + getString(R.string.advanced_types_preview_truncated):source;
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(signatures?getString(R.string.advanced_types_signatures_confirm):getString(R.string.advanced_types_merge_confirm))
-                        .setMessage(new android.text.SpannableStringBuilder(highlighter.code(preview))
-                                .append("\n\n").append(getText(R.string.advanced_types_merge_help)))
+                        .setView(patchDialogCode.scrollView(new android.text.SpannableStringBuilder(highlighter.code(preview))
+                                .append("\n\n").append(getText(R.string.advanced_types_merge_help)), uiSettings()))
                         .setNegativeButton(android.R.string.cancel,null).setPositiveButton(getString(R.string.advanced_import),(d,w)->mutateProject(()->active.importLibrary(source,signatures))).show();
             });
         });
     }
     private void showReport(String title,AddressQuery query) {
         final MintSession active=session;if(active==null)return;busy(true);
-        worker.execute(() -> {
+        // Some report commands also commit changes, such as applying a comparison.
+        submitProjectTask(() -> {
             String body;try{body=query.run(active);}catch(RuntimeException e){body=e.getMessage();}
             final String result=body;
             main.post(() -> {
@@ -2712,7 +2873,10 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private View reportView(String result) {
-        TextView view=new TextView(this);view.setTypeface(Typeface.MONOSPACE);view.setTextSize(12);view.setTextIsSelectable(true);view.setText(result==null || result.isEmpty()?getString(R.string.ws_report_empty):result);
+        TextView view = new TextView(this);
+        uiSettings().applyCode(view);
+        view.setTextIsSelectable(true);
+        view.setText(result == null || result.isEmpty() ? getString(R.string.ws_report_empty) : result);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(view);
         return scroll;
     }
@@ -2766,7 +2930,7 @@ public final class WorkspaceActivity extends MintActivity {
             showProjectError(getString(R.string.ws_pseudo_export_interrupted));
             return;
         }
-        worker.execute(() -> {
+        submitProjectTask(() -> {
             String message;
             try {
                 // Same transfer policy as the patched export (state-transactions.md section 6, "Document exports").
@@ -2787,7 +2951,7 @@ public final class WorkspaceActivity extends MintActivity {
 
     private void exportPatchedTo(Uri destination, @Nullable PatchReview review) {
         final MintSession active=session;if(active==null)return;busy(true);
-        worker.execute(() -> {
+        submitProjectTask(() -> {
             String failure=null;
             try {
                 // Built and synced privately before the document is opened, then
@@ -2814,7 +2978,7 @@ public final class WorkspaceActivity extends MintActivity {
         final ProjectArchive.Metadata metadata=new ProjectArchive.Metadata(model.name()==null?getString(R.string.ws_binary):model.name(),
                 model.rawConfig(),model.selectedAddress(),model.listingAddress(),model.pane());
         busy(true);
-        worker.execute(() -> {
+        submitProjectTask(() -> {
             String failure=null;
             try {
                 if(active!=model.session())throw new java.io.IOException(getString(R.string.ws_workspace_changed_backup));
@@ -2906,23 +3070,26 @@ public final class WorkspaceActivity extends MintActivity {
                 String excerpt = com.ccs.mint.core.SourcePlace.excerpt(content, place.line, 40);
                 if (excerpt.isEmpty()) { showSourceMessage(sourceLabel(place), getString(R.string.source_other_version)); return; }
                 TextView view = new TextView(this);
-                view.setTypeface(Typeface.MONOSPACE);
+                uiSettings().applyCode(view);
                 view.setTextIsSelectable(true);
-                view.setHorizontallyScrolling(true);
-                view.setTextSize(13);
                 int margin = Math.round(20 * getResources().getDisplayMetrics().density);
                 view.setPadding(margin, margin / 2, margin, 0);
                 view.setText(excerpt);
-                android.widget.HorizontalScrollView wide = new android.widget.HorizontalScrollView(this);
-                wide.addView(view);
-                android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-                scroll.addView(wide);
+                ScrollView scroll = new ScrollView(this);
+                if (uiSettings().wrapLines()) scroll.addView(view);
+                else addWideCode(scroll, view);
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(sourceLabel(place))
                         .setView(scroll).setPositiveButton(R.string.ws_close, null)
                         .setNeutralButton(R.string.source_other_folder, (dialog, which) ->
                                 askForSourceFolder(place, address, getString(R.string.source_choose_folder))).show();
-                int lineAt = Math.min(place.line - 1, 40);
-                view.post(() -> { if (view.getLayout() != null) scroll.scrollTo(0, view.getLayout().getLineTop(Math.max(0, lineAt - 5))); });
+                // A single source line may occupy several display lines when wrapped.
+                int target = excerpt.indexOf("\n▶ ") + 1;
+                view.post(() -> {
+                    android.text.Layout layout = view.getLayout();
+                    if (layout == null) return;
+                    int visualLine = layout.getLineForOffset(target);
+                    scroll.scrollTo(0, layout.getLineTop(Math.max(0, visualLine - 5)));
+                });
             });
         });
     }
@@ -2943,7 +3110,7 @@ public final class WorkspaceActivity extends MintActivity {
         final MintSession active = session;
         if (active == null) return;
         busy(true);
-        worker.execute(() -> {
+        submitProjectTask(() -> {
             String error = null;
             try {
                 int matched = SourceFolder.matchingSuffix(getContentResolver(), tree, com.ccs.mint.core.SourcePlace.components(file));
@@ -2976,6 +3143,11 @@ public final class WorkspaceActivity extends MintActivity {
     }
 
     private void showAddressResults(String title,AddressQuery query) {
+        showAddressResults(title, query, null);
+    }
+
+    private void showAddressResults(String title, AddressQuery query,
+                                    @Nullable java.util.concurrent.atomic.AtomicBoolean token) {
         final MintSession active = session;
         if (active == null) return;
         busy(true);
@@ -2992,9 +3164,18 @@ public final class WorkspaceActivity extends MintActivity {
             } catch (RuntimeException e) { diagnostic = e.getMessage(); }
             final String message = diagnostic;
             main.post(() -> {
-                if (isDestroyed() || active != session) return;
+                if (isDestroyed() || isFinishing() || active != session) return;
+                if (token != null) {
+                    if (searchCancel != token) return;
+                    searchCancel = null;
+                }
                 busy(false);
+                if (token != null && token.get()) {
+                    appendLog(getString(R.string.ws_search_cancelled));
+                    return;
+                }
                 androidx.appcompat.app.AlertDialog.Builder dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(title);
+                if (token != null && labels.size() == 500) dialog.setTitle(R.string.ws_search_limit);
                 if (labels.isEmpty()) dialog.setMessage(message);
                 else dialog.setItems(labels.toArray(new String[0]),(d,which) -> jumpTo(addresses.get(which)));
                 dialog.setNegativeButton(R.string.ws_close,null).show();
@@ -3033,13 +3214,13 @@ public final class WorkspaceActivity extends MintActivity {
         @Override
         public LineHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
             return new LineHolder(
-                    getLayoutInflater().inflate(R.layout.item_line, parent, false));
+                    getLayoutInflater().inflate(R.layout.item_line, parent, false), uiSettings());
         }
 
         @Override
         public void onBindViewHolder(@NonNull LineHolder holder, int position) {
             Line line = rows.get(position);
-            if (line.function != null) {
+            if (line.function != null && highlighter.enabled()) {
                 // A function row is an address and a name; only the address and the
                 // instruction count want dimming, and running the instruction
                 // highlighter over a symbol would colour parts of it at random.
@@ -3075,10 +3256,18 @@ public final class WorkspaceActivity extends MintActivity {
     private static final class LineHolder extends RecyclerView.ViewHolder {
         final TextView text;
 
-        LineHolder(@NonNull View view) {
+        LineHolder(@NonNull View view, UiSettings settings) {
             super(view);
             text = view.findViewById(R.id.line);
-            text.setTypeface(Typeface.MONOSPACE);
+            settings.applyCode(text);
+            if (settings.compactRows()) {
+                int gap = Math.round(3 * view.getResources().getDisplayMetrics().density);
+                text.setPadding(text.getPaddingLeft(), gap, text.getPaddingRight(), gap);
+            }
+            if (settings.wrapLines()) {
+                text.setEllipsize(null);
+                text.setMaxLines(Integer.MAX_VALUE);
+            }
         }
     }
 }

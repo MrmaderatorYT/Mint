@@ -228,7 +228,8 @@ struct DebuggerClient::Impl {
     std::unique_ptr<DebuggerTransport> transport;
     std::array<u8, 4096> buffer{}; size_t cursor = 0, end = 0;
     bool noAck = false, vContinue = false, vStep = false, initialized = false, configurationDone = false, instructionStep = false, attached = false;
-    bool svr4Libraries = false, genericLibraries = false;
+    bool svr4Libraries = false, genericLibraries = false, dapModules = false, rspFeatures = false;
+    bool zeroSequenceAdapter = false;
     size_t packetSize = kMaxRsp; u32 seq = 0, incomingSeq = 0; u64 stoppedEpoch = 0;
     std::map<u32, std::string> requests;
     std::map<u32, Json> responses;
@@ -372,8 +373,22 @@ struct DebuggerClient::Impl {
         if (!seen) return fail(bad("DAP Content-Length missing"));
         std::string message(static_cast<size_t>(length), '\0'); auto status = read(reinterpret_cast<u8*>(message.data()), message.size(), limit); if (!status.ok()) return status;
         Json json; if (!JsonParser(message).parse(&json) || json.kind != Json::Object) return fail(bad("invalid bounded DAP JSON"));
-        u64 sequence = 0; if (!json.uint("seq", &sequence) || !sequence || sequence > INT_MAX || sequence <= incomingSeq) return fail(bad("non-monotonic DAP sequence")); incomingSeq = static_cast<u32>(sequence);
         const auto type = json.string("type");
+        u64 sequence = 0;
+        if (!json.uint("seq", &sequence) || sequence > INT_MAX)
+            return fail(bad("invalid DAP sequence"));
+        // Apple LLDB-DAP 1700.0.9.502 sends seq=0 on its initialize reply.
+        // Only that reply can select the zero-sequence dialect. Still match
+        // each response to exactly one outstanding request and command below.
+        if (sequence == 0) {
+            if (incomingSeq || (!zeroSequenceAdapter &&
+                    (type != "response" || json.string("command") != "initialize")))
+                return fail(bad("non-monotonic DAP sequence"));
+            zeroSequenceAdapter = true;
+        } else {
+            if (sequence <= incomingSeq) return fail(bad("non-monotonic DAP sequence"));
+            incomingSeq = static_cast<u32>(sequence);
+        }
         if (type == "request") return fail(unsupported("Adapter reverse requests (including terminal/shell execution) are refused"));
         if (type == "response") {
             u64 id = 0; const auto* success = json.get("success");
@@ -433,14 +448,39 @@ void DebuggerClient::disconnect() {
     p.dropIdentity("disconnect");
     if (p.transport) { p.transport->close(); p.transport.reset(); }
     p.attached = false; p.breakpoints.clear(); p.rspBreakpoints.clear(); p.requests.clear(); p.responses.clear();
-    p.seq = 0; p.incomingSeq = 0; p.cursor = p.end = 0;
+    p.zeroSequenceAdapter = false; p.seq = 0; p.incomingSeq = 0; p.cursor = p.end = 0;
     p.noAck = p.vContinue = p.vStep = p.initialized = p.configurationDone = p.instructionStep = false;
-    p.svr4Libraries = p.genericLibraries = false; p.packetSize = kMaxRsp;
+    p.svr4Libraries = p.genericLibraries = p.rspFeatures = p.dapModules = false; p.packetSize = kMaxRsp;
     p.state.state = DebuggerState::kDisconnected; p.state.reason = "Disconnected";
     p.state.threadId = 0; p.state.signal = 0; p.state.supportsMultiprocess = false;
     p.state.supportsMemory = false; p.state.supportsInstructionBreakpoints = false;
 }
 const DebuggerSnapshot& DebuggerClient::snapshot() const { return impl_->state; }
+
+std::string DebuggerClient::actionFlags() const {
+    const auto& p = *impl_;
+    const auto& s = p.state;
+    if (!p.transport || s.state == DebuggerState::kDisconnected) return {};
+    std::string flags = "connected";
+    const bool dap = s.backend == DebuggerBackend::kLldbDap;
+    if (s.state == DebuggerState::kExited) return flags;
+    if (dap && !p.attached && s.state == DebuggerState::kConnected) flags += " attach";
+    if (!p.attached) return flags;
+    if (s.state == DebuggerState::kRunning) return flags + " running wait";
+    if (s.state == DebuggerState::kConnected) return flags + " wait";
+    if (s.state != DebuggerState::kStopped) return flags;
+    flags += " stopped";
+    if (s.activeMappings && s.identityEstablished) flags += " mapped";
+    if (s.supportsMemory) flags += " read";
+    if (s.supportsInstructionBreakpoints) flags += " breakpoints";
+    if (!dap || p.instructionStep) flags += " step";
+    if (dap) flags += " stack";
+    if (!dap && p.rspFeatures) flags += " layout";
+    if (p.dapModules || p.svr4Libraries || p.genericLibraries) flags += " modules";
+    if (!dap && s.supportsMultiprocess && !s.threadId) flags += " select-thread";
+    return flags;
+}
+
 Status DebuggerClient::connectTcp(const DebuggerEndpoint& endpoint, DebuggerBackend backend, const DebuggerOptions& options) {
     if (backend != DebuggerBackend::kGdbRemote && backend != DebuggerBackend::kLldbDap) return bad("invalid explicit backend");
     if (!options.timeoutMs || options.timeoutMs > 30000) return bad("timeout must be 1..30000 milliseconds");
@@ -477,6 +517,7 @@ Status DebuggerClient::connect(std::unique_ptr<DebuggerTransport> transport, Deb
             if (item.compare(0, 11, "PacketSize=") == 0) { u64 value = 0; if (!integer(item.substr(11), 16, &value) || value < 64) return candidate->fail(bad("invalid GDB PacketSize")); candidate->packetSize = static_cast<size_t>(std::min<u64>(value, kMaxRsp)); }
             if (item == "QStartNoAckMode+") noAck = true;
             if (item == "multiprocess+" || item == "multiprocess-" || item == "multiprocess?") { if(sawMultiprocess)return candidate->fail(bad("duplicate GDB multiprocess capability")); sawMultiprocess=true; candidate->state.supportsMultiprocess = item == "multiprocess+"; }
+            if (item == "qXfer:features:read+") candidate->rspFeatures = true;
             if (item == "qXfer:libraries-svr4:read+") candidate->svr4Libraries = true;
             if (item == "qXfer:libraries:read+") candidate->genericLibraries = true;
             if (finish == std::string::npos) break; start = finish + 1;
@@ -493,6 +534,7 @@ Status DebuggerClient::connect(std::unique_ptr<DebuggerTransport> transport, Deb
     } else {
         Json capabilities; status = candidate->dap("initialize", "{\"clientID\":\"mint\",\"adapterID\":\"lldb\",\"pathFormat\":\"path\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"supportsMemoryReferences\":true,\"supportsRunInTerminalRequest\":false,\"supportsStartDebuggingRequest\":false}", &capabilities, limit);
         if (!status.ok()) return status; if (capabilities.kind != Json::Object) return candidate->fail(bad("DAP initialize capabilities missing"));
+        candidate->dapModules = capabilities.flag("supportsModulesRequest");
         candidate->configurationDone = capabilities.flag("supportsConfigurationDoneRequest"); candidate->instructionStep = capabilities.flag("supportsSteppingGranularity");
         candidate->state.supportsMemory = capabilities.flag("supportsReadMemoryRequest"); candidate->state.supportsInstructionBreakpoints = capabilities.flag("supportsInstructionBreakpoints"); candidate->state.reason = "Adapter initialized; no process launched or attached";
     }

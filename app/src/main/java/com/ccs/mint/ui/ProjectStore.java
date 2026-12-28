@@ -278,13 +278,13 @@ final class ProjectStore {
 
     static File importBinary(Context context, Uri uri, AtomicBoolean cancelled,
                              @Nullable RawImportConfig rawConfig) throws Exception {
-        return copyInput(projectRoot(context), () -> context.getContentResolver().openInputStream(uri),
+        return copyInput(projectRoot(context), CancellableInput.document(context, uri),
                 cancelled, null, mappingSuffix(rawConfig));
     }
 
     static File importClone(Context context, Uri uri, AtomicBoolean cancelled,
                             @Nullable RawImportConfig rawConfig) throws Exception {
-        return copyInput(projectRoot(context), () -> context.getContentResolver().openInputStream(uri),
+        return copyInput(projectRoot(context), CancellableInput.document(context, uri),
                 cancelled, CLONE_PREFIX + UUID.randomUUID(), mappingSuffix(rawConfig));
     }
 
@@ -303,6 +303,7 @@ final class ProjectStore {
 
     interface InputSource {
         InputStream open() throws IOException;
+        default void cancel() { }
     }
 
     static File copyInput(File root, InputSource source, AtomicBoolean cancelled,
@@ -312,8 +313,8 @@ final class ProjectStore {
         File temporary = File.createTempFile("import-", ".bin", root);
         try {
             MessageDigest digest = projectId == null ? MessageDigest.getInstance("SHA-256") : null;
-            try (InputStream input = source.open(); FileOutputStream output = new FileOutputStream(temporary)) {
-                if (input == null) throw new IOException("Cannot read binary");
+            try (InputStream input = new CancellableInput(source, cancelled);
+                 FileOutputStream output = new FileOutputStream(temporary)) {
                 byte[] buffer = new byte[65536];
                 int read;
                 while ((read = input.read(buffer)) != -1) {
@@ -322,6 +323,7 @@ final class ProjectStore {
                     if (digest != null) digest.update(buffer, 0, read);
                     output.write(buffer, 0, read);
                 }
+                checkCancelled(cancelled);
                 output.getFD().sync();
             }
             if (digest != null) {

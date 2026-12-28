@@ -32,7 +32,8 @@ std::vector<u8> fixture(ByteOrder order) {
     std::copy(std::begin(ident),std::end(ident),bytes.begin());
     write(16,3,2);write(18,183,2);write(20,1,4);write(24,0x1200,8);write(32,64,8);write(40,0x600,8);
     write(52,64,2);write(54,56,2);write(56,1,2);write(58,64,2);write(60,8,2);write(62,6,2);
-    write(64,1,4);write(68,5,4);write(80,0x1000,8);write(96,bytes.size(),8);write(104,0x900,8);write(112,0x1000,8);
+    // The single synthetic PT_LOAD contains both code and the store destination.
+    write(64,1,4);write(68,7,4);write(80,0x1000,8);write(96,bytes.size(),8);write(104,0x900,8);write(112,0x1000,8);
     // A64 instructions always remain little-endian, independently of ELF data.
     put(bytes,0x200,0xf9400020,4,ByteOrder::kLittle); // ldr x0,[x1]
     put(bytes,0x204,0xf9000420,4,ByteOrder::kLittle); // str x0,[x1,#8]

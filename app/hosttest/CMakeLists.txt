@@ -40,7 +40,7 @@ if(MINT_HOST_FUZZ_PARSERS)
     # archive trips an Apple-linker relocation bug on the sanitizer coverage
     # records ("invalid r_symbolnum"), so the sources stay per target, exactly as
     # the original container target did.
-    set(_fuzz_base base/status.cpp)
+    set(_fuzz_base base/status.cpp base/analysis_budget.cpp)
     find_program(MINT_FUZZ_LLD ld64.lld)
     set(_fuzz_loader loader/elf32_image.cpp loader/elf_image.cpp loader/macho_image.cpp loader/memory_map.cpp loader/pe_image.cpp)
     set(_fuzz_debug_parse debug/dwarf_reader.cpp)
@@ -113,6 +113,7 @@ mint_tool(mint_ssa_test ssa_main.cpp)
 mint_tool(mint_ssa_depth_test ssa_depth_main.cpp)
 mint_tool(mint_expression_depth_test expression_depth_main.cpp)
 mint_tool(mint_perf_test perf_main.cpp)
+mint_tool(mint_analysis_budget_test analysis_budget_main.cpp)
 mint_tool(mint_feature_test feature_main.cpp)
 mint_tool(mint_types_test types_main.cpp)
 mint_tool(mint_unwind_test unwind_main.cpp)
@@ -130,6 +131,8 @@ set_property(SOURCE ${CORE_DIR}/src/main/cpp/mint/analysis/program.cpp APPEND PR
 # point in host tests; the Android build compiles the same source without it.
 set_property(SOURCE ${CORE_DIR}/src/main/cpp/mint/program_session.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS MINT_HOST_TEST_SESSION_EDIT MINT_HOST_TEST_PROJECT_IO)
+set_property(SOURCE ${CORE_DIR}/src/main/cpp/mint/analysis_session.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS MINT_HOST_TEST_SESSION_EDIT)
 # The process-death driver stops the headless child on a save boundary by
 # signal, so that tool needs the same injection points the engine is built with.
 set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/headless_main.cpp APPEND PROPERTY
@@ -166,6 +169,8 @@ mint_tool(mint_optimization_soundness_test optimization_soundness_main.cpp)
 mint_tool(mint_expression_reduction_test expression_reduction_main.cpp)
 mint_tool(mint_source_navigation_test source_navigation_main.cpp)
 mint_tool(mint_pdb_omap_test pdb_omap_main.cpp)
+mint_tool(mint_bounded_inflate_test bounded_inflate_main.cpp)
+mint_tool(mint_analysis_cancellation_test analysis_cancellation_main.cpp)
 mint_tool(mint_arm_vfp_tests arm_vfp_main.cpp)
 mint_tool(mint_debugger_portability_tests debugger_portability_main.cpp)
 mint_tool(mint_msvc_rtti_test msvc_rtti_main.cpp)
@@ -182,6 +187,7 @@ mint_tool(mint_computed_chain_test computed_chain_main.cpp)
 mint_tool(mint_x86_tail_call_test x86_tail_call_main.cpp)
 mint_tool(mint_tail_call_state_test tail_call_state_main.cpp)
 mint_tool(mint_tail_call_ir_test tail_call_ir_main.cpp)
+mint_tool(mint_interpreter_test interpreter_main.cpp)
 mint_tool(mint_interprocedural_type_session_test interprocedural_type_session_main.cpp)
 mint_tool(mint_prototype_edit_test prototype_edit_main.cpp)
 mint_tool(mint_type_memory_test type_memory_main.cpp)
@@ -238,6 +244,14 @@ target_include_directories(mint_sample_extension PRIVATE ${CORE_DIR}/src/main/cp
 target_include_directories(mint_sample_architecture PRIVATE ${CORE_DIR}/src/main/cpp)
 add_dependencies(mint_architecture_sdk_test mint_sample_architecture mint_sample_plugin mint_sample_semantics)
 add_dependencies(mint_plugin_test mint_sample_extension)
+mint_tool(mint_sdk_contract_test sdk_contract_main.cpp)
+add_library(mint_sdk_contract MODULE fixtures/sdk_contract.c)
+target_include_directories(mint_sdk_contract PRIVATE ${CORE_DIR}/src/main/cpp)
+add_library(mint_sdk_bad_arch MODULE fixtures/sdk_contract.c)
+target_include_directories(mint_sdk_bad_arch PRIVATE ${CORE_DIR}/src/main/cpp)
+target_compile_definitions(mint_sdk_bad_arch PRIVATE MINT_TEST_BAD_ARCH=1)
+add_dependencies(mint_sdk_contract_test mint_sdk_contract mint_sdk_bad_arch)
+mint_tool(mint_sdk_examples_test sdk_examples_main.cpp)
 mint_tool(mint_headless headless_main.cpp)
 if(MINT_HOST_CORPUS)
     include(${CMAKE_CURRENT_LIST_DIR}/elf64_semantics.cmake)
@@ -250,6 +264,12 @@ endif()
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    if(UNIX)
+        add_test(NAME headless_cancel COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/headless_cancel_test.py" $<TARGET_FILE:mint_headless>
+            "${CORE_DIR}/src/main/assets/libmintdemo.so")
+        set_tests_properties(headless_cancel PROPERTIES TIMEOUT 60)
+    endif()
     add_test(NAME production_support_matrix COMMAND "${Python3_EXECUTABLE}"
         "${CORE_DIR}/../tools/mint_verify_support_matrix.py")
     add_test(NAME annotation_merge COMMAND ${CMAKE_COMMAND} -E env
@@ -258,6 +278,14 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME headless_batch COMMAND ${CMAKE_COMMAND} -E env
         MINT_BATCH_TOOL=$<TARGET_FILE:mint_headless>
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/batch_test.py)
+    if(UNIX)
+        add_test(NAME analysis_budget COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/analysis_budget_test.py" $<TARGET_FILE:mint_analysis_budget_test>)
+        set_tests_properties(analysis_budget PROPERTIES TIMEOUT 120)
+        add_test(NAME automation_json_contract COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_LIST_DIR}/automation_json_test.py" $<TARGET_FILE:mint_headless>)
+        set_tests_properties(automation_json_contract PROPERTIES TIMEOUT 180)
+    endif()
     # Projects that release 0.9 wrote: their variable names stand on the same variables.
     add_test(NAME release09_names COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/release09_names_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_CURRENT_LIST_DIR}/fixtures/release09")
@@ -296,6 +324,14 @@ add_test(NAME lua COMMAND mint_lua_test)
 add_test(NAME assembler COMMAND mint_assembler_test)
 add_test(NAME native_isa COMMAND mint_native_isa_test)
 add_test(NAME plugin_sdk COMMAND mint_plugin_test $<TARGET_FILE:mint_sample_plugin> $<TARGET_FILE:mint_sample_extension>)
+add_test(NAME sdk_contract COMMAND mint_sdk_contract_test $<TARGET_FILE:mint_sdk_contract> $<TARGET_FILE:mint_sdk_bad_arch>)
+set_tests_properties(sdk_contract PROPERTIES TIMEOUT 30)
+if(UNIX AND Python3_Interpreter_FOUND)
+    add_test(NAME sdk_external_examples COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_LIST_DIR}/sdk_examples_test.py" $<TARGET_FILE:mint_sdk_examples_test>
+        "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}")
+    set_tests_properties(sdk_external_examples PROPERTIES TIMEOUT 180)
+endif()
 add_test(NAME architecture_sdk COMMAND mint_architecture_sdk_test $<TARGET_FILE:mint_sample_architecture> $<TARGET_FILE:mint_sample_plugin> $<TARGET_FILE:mint_sample_semantics>)
 add_test(NAME debugger_protocols COMMAND mint_debugger_test)
 add_test(NAME version_tracking COMMAND mint_version_tracking_test)
@@ -352,6 +388,11 @@ add_test(NAME expression_reduction_c COMMAND ${CMAKE_COMMAND}
 set_tests_properties(expression_reduction_c PROPERTIES TIMEOUT 180 LABELS prod006)
 add_test(NAME source_navigation COMMAND mint_source_navigation_test)
 add_test(NAME pdb_omap_mapping COMMAND mint_pdb_omap_test)
+add_test(NAME bounded_inflate COMMAND mint_bounded_inflate_test)
+add_test(NAME analysis_cancellation COMMAND mint_analysis_cancellation_test ${CORE_DIR}/src/main/assets/libmintdemo.so)
+add_test(NAME edit_fallback COMMAND mint_analysis_cancellation_test --profile-edits)
+set_tests_properties(edit_fallback PROPERTIES TIMEOUT 90)
+set_tests_properties(analysis_cancellation bounded_inflate PROPERTIES TIMEOUT 30)
 add_test(NAME arm_vfp_semantics COMMAND mint_arm_vfp_tests)
 add_test(NAME debugger_portability COMMAND mint_debugger_portability_tests)
 add_test(NAME microsoft_rtti COMMAND mint_msvc_rtti_test)
@@ -373,6 +414,7 @@ add_test(NAME computed_chains_generated_c COMMAND ${CMAKE_COMMAND}
 add_test(NAME x86_tail_calls COMMAND mint_x86_tail_call_test)
 add_test(NAME tail_call_state COMMAND mint_tail_call_state_test)
 add_test(NAME tail_call_ir COMMAND mint_tail_call_ir_test)
+add_test(NAME interpreter_boundaries COMMAND mint_interpreter_test)
 add_test(NAME tail_call_generated_c COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_tail_call_ir_test>
     -DCOMPILER=${CMAKE_C_COMPILER}
@@ -521,6 +563,9 @@ if(MINT_HOST_CORPUS)
     # Functions that end with a call through a pointer, of which the compiler makes a jump, and the stubs of own functions.
     add_test(NAME pointer_exits COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/pointer_exits_test.py"
         $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/pointer_exits.c")
+    add_test(NAME guard_dispatch COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/guard_dispatch_test.py"
+        $<TARGET_FILE:mint_headless> "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/guard_dispatch.c")
+    set_tests_properties(guard_dispatch PROPERTIES TIMEOUT 120 LABELS prod004)
     # Helpers like `__chkstk` there, which lower the stack pointer of their caller.
     add_test(NAME stack_room COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/stack_room_test.py"
         $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" "${CMAKE_CURRENT_LIST_DIR}/fixtures/stack_room.c")
@@ -551,6 +596,9 @@ if(MINT_HOST_CORPUS)
     add_test(NAME x86_instructions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/x86_instructions_test.py"
         $<TARGET_FILE:mint_machine_execution_test> $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}")
     set_tests_properties(x86_instructions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS prod004)
+    add_test(NAME x86_cmpxchg COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/x86_instructions_test.py"
+        $<TARGET_FILE:mint_machine_execution_test> $<TARGET_FILE:mint_headless> "${CMAKE_C_COMPILER}" "${_mint_corpus_clang}" --cmpxchg)
+    set_tests_properties(x86_cmpxchg PROPERTIES TIMEOUT 120 LABELS prod004)
     # The 80-bit numbers of the x87 registers against exact results.
     add_test(NAME float80_arithmetic COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/float80_test.py" $<TARGET_FILE:mint_float80_test>)
     set_tests_properties(float80_arithmetic PROPERTIES TIMEOUT 120 LABELS prod004)

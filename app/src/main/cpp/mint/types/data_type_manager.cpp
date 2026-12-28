@@ -1,4 +1,5 @@
 #include "mint/types/data_type_manager.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <limits>
@@ -230,6 +231,7 @@ private:
 using Library = std::map<std::string, Type>;
 Status parseLibrary(const std::map<std::string, std::string>& declarations, Library* out) {
     for (const auto& item : declarations) {
+        cancellation::tick();
         Type type;
         auto s = Parser(item.second).expression(&type);
         if (!s.ok()) return s;

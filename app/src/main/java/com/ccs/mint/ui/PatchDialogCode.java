@@ -34,6 +34,7 @@ final class PatchDialogCode {
     }
 
     void attachAssemblyHighlighting(EditText editor) {
+        if (!highlighter.enabled()) return;
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
@@ -52,7 +53,7 @@ final class PatchDialogCode {
         });
     }
 
-    CharSequence preview(long address, String source, String before, String after) {
+    CharSequence preview(long address, String source, String before, String after, String mode, int firstWidth) {
         SpannableStringBuilder text = new SpannableStringBuilder();
         heading(text, context.getString(R.string.patch_at_address, address));
         text.append('\n');
@@ -62,7 +63,14 @@ final class PatchDialogCode {
         int length = PatchComparison.byteCount(after);
         text.append('\n').append(context.getResources().getQuantityString(
                 R.plurals.patch_replaced_bytes, length, length)).append('\n');
-        text.append(context.getString(R.string.patch_preview_instruction));
+        text.append(mode).append(" · ");
+        if (firstWidth <= 0) text.append(context.getString(R.string.patch_width_unknown));
+        else {
+            text.append(context.getString(R.string.patch_width, firstWidth));
+            if (length != firstWidth) text.append('\n').append(context.getString(
+                    length < firstWidth ? R.string.patch_shorter : R.string.patch_longer));
+        }
+        text.append('\n').append(context.getString(R.string.patch_preview_instruction));
         return text;
     }
 
@@ -87,10 +95,9 @@ final class PatchDialogCode {
         return text;
     }
 
-    ScrollView scrollView(CharSequence result) {
+    ScrollView scrollView(CharSequence result, UiSettings settings) {
         TextView code = new TextView(context);
-        code.setTypeface(Typeface.MONOSPACE);
-        code.setTextSize(13);
+        settings.applyCode(code);
         code.setTextIsSelectable(true);
         code.setText(result);
         int pad = Math.round(24 * context.getResources().getDisplayMetrics().density);

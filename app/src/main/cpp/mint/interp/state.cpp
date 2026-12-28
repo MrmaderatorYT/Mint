@@ -1,5 +1,7 @@
 #include "mint/interp/state.h"
 
+#include <algorithm>
+
 namespace mint {
 
 InterpState::InterpState(Arch arch) { reset(arch); }
@@ -10,7 +12,11 @@ void InterpState::reset(Arch arch) {
     registerBytes_.assign(size, 0);
     registerKnown_.assign(size, false);
     temporaries_.clear();
-    memory_.clear();
+    memory_ = {};
+}
+
+void InterpState::invalidateRegisters() {
+    std::fill(registerKnown_.begin(), registerKnown_.end(), false);
 }
 
 InterpValue InterpState::registerValue(u64 offset, u8 width) const {

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="lesson_byte">
+        <item>Read one color channel</item>
+        <item>Find out how many bytes read_red takes from an RGB pixel.</item>
+        <item>Open Disasm and find ldrb w0, [x0]. The brackets mean the processor reads memory at the address in x0. The b in ldrb tells you it reads one byte. For this pixel, red comes first.</item>
+        <item>Open IR to see that instruction in smaller steps. Find load, then zext. The first reads the byte. The second fills the extra bits with zeros so the value stays between 0 and 255.</item>
+        <item>In Pseudo-C, follow the return expression back to the memory read. Switch to Disasm and check the two lines. The function returns immediately after loading the red channel.</item>
+        <item>The RGB bytes are 240, 12 and 35 in that order. What does read_red return?</item>
+        <item>Start at the address in x0. Does ldrb add any offset?</item>
+        <item>12</item>
+        <item>240</item>
+        <item>−16</item>
+        <item>The first byte is 240. Zero extension keeps it at 240 even though its highest bit is set.</item>
+        <item>Check the brackets for the position and zext for the sign. Both clues matter.</item>
+    </string-array>
+
+    <string-array name="lesson_signedbyte">
+        <item>Read a temperature below zero</item>
+        <item>Use IR to see how the same byte can represent a negative reading.</item>
+        <item>Find ldrsb in Disasm. The sensor supplies a single byte at [x0]. The s means this load treats it as signed. A byte with its highest bit set represents a negative value here.</item>
+        <item>In IR, find the first operation that widens the result of load. It is sext. It copies the sign bit into the extra positions to preserve the signed value in w0.</item>
+        <item>Open Pseudo-C and trace what reaches return. For a byte from 128 through 255, subtract 256 to read it as signed. For example, 255 becomes −1. Verify the load in Disasm if the casts are hard to read.</item>
+        <item>The sensor byte is 0xFA, or 250 as an unsigned number. Which temperature does read_temperature return?</item>
+        <item>Use the extension immediately after the byte load. Which side of 128 is 250 on?</item>
+        <item>250</item>
+        <item>−250</item>
+        <item>−6</item>
+        <item>The sign bit is set, so the signed reading is 250 − 256 = −6. The sext operation preserves that value.</item>
+        <item>Check whether the byte uses the upper half of its range. If so, subtract 256 once.</item>
+    </string-array>
+
+    <string-array name="lesson_offset">
+        <item>Find an array element</item>
+        <item>Convert the byte offset in third_sample to a position in a row of measurements.</item>
+        <item>Open Pseudo-C. Find the read that supplies the return value. The input points to the start of a row of 32-bit measurements. How far from the start does the function read?</item>
+        <item>In Disasm, locate ldr w0, [x0, #8]. The address is eight bytes past the start. Each 32-bit value takes four bytes. Divide the offset by four to count how many values were skipped.</item>
+        <item>Open Writes. Mint reports no memory writes for this function. Check Disasm again and follow the loaded value into w0 and then ret. The array stays intact.</item>
+        <item>The measurements in order are 4, 9 and 17. Which value comes from offset 8?</item>
+        <item>Label the first measurement with offset 0. Increase the offset by four for each new measurement.</item>
+        <item>17</item>
+        <item>9</item>
+        <item>8</item>
+        <item>At offsets 0, 4 and 8 the values are 4, 9 and 17. The load skips two measurements and returns the third.</item>
+        <item>The number in brackets counts bytes. Start at zero and count in steps of four.</item>
+    </string-array>
+
+    <string-array name="lesson_fields">
+        <item>Reconstruct a tile record</item>
+        <item>Use two reads and a multiplication to work out how tile_area uses the dimensions of a tile.</item>
+        <item>In Disasm, compare the two ldrh lines. Each reads a halfword, or two bytes. The first starts at x0 and the second at x0 + 2. Write down which one goes to w1 and which goes to w2.</item>
+        <item>Open Pseudo-C and find the multiplication. The two fields in this example hold width and height. The offsets and sizes come from the loads. The meaning of the fields comes from the example.</item>
+        <item>In IR, find the two load operations and then mul. Follow the values through any widening operations into the product. Switch back to Disasm to check which register carries the result.</item>
+        <item>The width at offset 0 is 3 and the height at offset 2 is 7. What does tile_area return?</item>
+        <item>Read the two field values before applying mul. The offset only tells you where to read.</item>
+        <item>10</item>
+        <item>14</item>
+        <item>21</item>
+        <item>The loads place 3 and 7 in w1 and w2. The multiplication puts 3 × 7 = 21 in w0.</item>
+        <item>Look at the inputs to mul. Both come from memory. The number 2 in brackets helps locate the height.</item>
+    </string-array>
+
+    <string-array name="lesson_store">
+        <item>Separate a write from a return</item>
+        <item>Track the day number and the visit count through record_visit.</item>
+        <item>Open Writes and find the row starting with +4. Mint detected one four-byte write there. In this record the day number starts at offset 0 and the visit count starts at offset 4.</item>
+        <item>In Disasm, follow w1. The first ldr reads the count, add increases it by one and str writes it back to [x0, #4]. Now look at the last ldr. Which address does it read into w0?</item>
+        <item>Open Pseudo-C. Find the assignment to memory and the value passed to return. Write down two results separately, one for the updated count and one for the caller.</item>
+        <item>It is day 12 and the count starts at 8. After one visit, what is the new count and what does the function return?</item>
+        <item>Use str to identify the stored value. Use the last instruction that changes w0 to identify the return value.</item>
+        <item>Count 9, returns 9</item>
+        <item>Count 9, returns 12</item>
+        <item>Count 8, returns 13</item>
+        <item>The write at +4 stores 8 + 1 = 9. The final load at offset 0 reads the unchanged day number, 12.</item>
+        <item>Check both offsets. The store and the final load use different fields of the same record.</item>
+    </string-array>
+
+    <string-array name="lesson_helper">
+        <item>Trace an argument into a helper</item>
+        <item>Follow the calculation for fitting two books on each shelf.</item>
+        <item>Open the call graph. The arrow from shelves_needed to count_pairs shows who calls whom. Each box here stands for a whole function. Start with the box at the tail of the arrow.</item>
+        <item>Open Disasm for shelves_needed. The book count arrives in w0. Find bl, the call, then read the add just above it. The helper receives one more than the original book count.</item>
+        <item>Open the listing for count_pairs. The lsr shifts the unsigned number right by one bit. This divides by two and discards any fraction. Check the caller after bl to see that w0 reaches ret unchanged.</item>
+        <item>For seven books, what number reaches count_pairs and how many shelves does shelves_needed return?</item>
+        <item>Draw a line at bl. Apply the addition before crossing that line and the shift inside the helper.</item>
+        <item>8 reaches the helper, 4 shelves</item>
+        <item>7 reaches the helper, 3 shelves</item>
+        <item>8 reaches the helper, 8 shelves</item>
+        <item>The caller passes 7 + 1 = 8. The helper halves 8 to get 4. Adding one before division allows room for the last unpaired book.</item>
+        <item>Check which function contains add and which contains lsr. Keep the value at the call separate from the returned value.</item>
+    </string-array>
+
+    <string-array name="lesson_invoice">
+        <item>Trace a complete invoice</item>
+        <item>Combine a helper call, a price threshold and two paths to explain the delivery fee.</item>
+        <item>In Disasm for invoice_total, find bl and read the next three instructions. The cmp compares the returned amount with 20 (0x14). The unsigned branch b.hs skips the addition of 3 when the amount is at least 20.</item>
+        <item>Open the listing for subtotal. Quantity arrives in w0 and unit price in w1. Find mul and follow its result back to w0. This product is the amount tested by the caller.</item>
+        <item>Open the CFG for invoice_total. Follow the two arrows from the decision. One path goes straight to the shared ending. Note the starting address of the extra block on the other path. Switch to Disasm and find add at that address.</item>
+        <item>One order has four items at 5 each. Another has two at 9 each. What are their totals including delivery, in that order?</item>
+        <item>Compute both subtotals. Decide separately whether each meets the threshold, paying attention to equality.</item>
+        <item>23 and 21</item>
+        <item>20 and 18</item>
+        <item>20 and 21</item>
+        <item>4 × 5 is exactly 20, so the branch skips the fee. 2 × 9 is 18, so that path adds 3 and returns 21.</item>
+        <item>Compare each product with 20. Equality takes the same path as a larger amount. Only the other path includes add.</item>
+    </string-array>
+</resources>

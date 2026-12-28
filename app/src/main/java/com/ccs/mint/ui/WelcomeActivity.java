@@ -4,13 +4,11 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -31,9 +29,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.IOException;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -60,7 +56,7 @@ public final class WelcomeActivity extends MintActivity {
     private MaterialButton resumeProject;
     private MaterialButton savedProjects;
     private OnBackPressedCallback learnBack;
-    private final Map<LearnLesson, TextView> lessonStatus = new EnumMap<>(LearnLesson.class);
+    private LearnCatalog catalog;
 
     @Override
     protected void onCreate(@Nullable Bundle state) {
@@ -91,6 +87,7 @@ public final class WelcomeActivity extends MintActivity {
         resumeProject = findViewById(R.id.welcome_resume);
         savedProjects = findViewById(R.id.welcome_saved_projects);
 
+        findViewById(R.id.welcome_settings).setOnClickListener(view -> openSettings());
         findViewById(R.id.welcome_open).setOnClickListener(view -> pickFile(openPicker));
         findViewById(R.id.welcome_clone).setOnClickListener(view -> pickFile(clonePicker));
         findViewById(R.id.welcome_learn).setOnClickListener(view -> showLearn(true));
@@ -115,8 +112,7 @@ public final class WelcomeActivity extends MintActivity {
         resumeProject.setOnClickListener(view -> startActivity(WorkspaceActivity.resumeIntent(this)));
         savedProjects.setOnClickListener(view -> showSavedProjects());
 
-        ViewGroup lessons = findViewById(R.id.learn_examples);
-        for (LearnLesson lesson : LearnLesson.values()) addLesson(lessons, lesson);
+        catalog = new LearnCatalog(this, state);
 
         learnBack = new OnBackPressedCallback(false) {
             @Override public void handleOnBackPressed() {
@@ -148,15 +144,7 @@ public final class WelcomeActivity extends MintActivity {
     protected void onResume() {
         super.onResume();
         refreshContinueProject();
-        SharedPreferences progress = LearnLesson.progress(this);
-        int completed = 0;
-        for (Map.Entry<LearnLesson, TextView> status : lessonStatus.entrySet()) {
-            boolean done = status.getKey().isComplete(progress);
-            status.getValue().setVisibility(done ? View.VISIBLE : View.GONE);
-            if (done) ++completed;
-        }
-        TextView total = findViewById(R.id.learn_catalog_progress);
-        total.setText(getString(R.string.lesson_catalog_progress, completed, lessonStatus.size()));
+        if (learnBack.isEnabled()) catalog.refresh();
     }
 
     private void refreshContinueProject() {
@@ -168,6 +156,7 @@ public final class WelcomeActivity extends MintActivity {
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle state) {
+        catalog.save(state);
         state.putBoolean(SHOWING_LEARN, learnBack.isEnabled());
         super.onSaveInstanceState(state);
     }
@@ -180,6 +169,7 @@ public final class WelcomeActivity extends MintActivity {
 
     private void showLearn(boolean showing) {
         showPage(showing);
+        if (showing) catalog.refresh();
         scroll.scrollTo(0, 0);
     }
 
@@ -207,17 +197,6 @@ public final class WelcomeActivity extends MintActivity {
         Intent intent = clone ? WorkspaceActivity.cloneFileIntent(this, uri)
                 : WorkspaceActivity.openFileIntent(this, uri);
         startActivity(intent);
-    }
-
-    private void addLesson(ViewGroup lessons, LearnLesson lesson) {
-        View card = getLayoutInflater().inflate(R.layout.item_learn_example, lessons, false);
-        ((TextView) card.findViewById(R.id.learn_example_title)).setText(lesson.title);
-        ((TextView) card.findViewById(R.id.learn_example_info)).setText(lesson.summary);
-        lessonStatus.put(lesson, card.findViewById(R.id.learn_example_status));
-        MaterialButton open = card.findViewById(R.id.learn_example_open);
-        open.setText(getString(R.string.learn_open_example, getString(lesson.title)));
-        open.setOnClickListener(view -> startActivity(WorkspaceActivity.learnIntent(this, lesson.id)));
-        lessons.addView(card);
     }
 
     private void showSavedProjects() {

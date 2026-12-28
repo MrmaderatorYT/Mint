@@ -659,6 +659,7 @@ public final class ProjectArchive {
 
     static Restored restore(InputStream source, File projects, AtomicBoolean cancel, Validator validator,
                             Adoption adoption, Checkpoint checkpoint) throws Exception {
+        cancelled(cancel);
         if (!projects.isDirectory() && !projects.mkdirs()) throw new IOException("Cannot create project storage");
         if (Files.isSymbolicLink(projects.toPath())) throw new IOException("Project storage must not be a symbolic link");
         sweepRestoreStaging(projects, adoption);
@@ -710,6 +711,7 @@ public final class ProjectArchive {
                     if (text != null) manifest = text.toByteArray();
                     members.add(entry);
                     checkpoint.reached(Stage.RESTORE_ENTRY, name);
+                    cancelled(cancel);
                 }
                 if (manifest == null || (entries.size() != 3 && entries.size()!=5))
                     throw new IncompleteArchive("members are missing", null);
@@ -739,6 +741,7 @@ public final class ProjectArchive {
             if (validator != null) validator.validate(stage.toFile(), metadata);
             cancelled(cancel);
             checkpoint.reached(Stage.RESTORE_VALIDATED, null);
+            cancelled(cancel);
             String id = values[0] + "-restored-" + UUID.randomUUID() +
                     (metadata.raw == null ? "" : metadata.raw.projectSuffix());
             Path destination = projects.toPath().resolve(id);
@@ -749,6 +752,7 @@ public final class ProjectArchive {
             prepared = id;
             adoption.prepare(id, metadata);
             checkpoint.reached(Stage.RESTORE_PREPARED, id);
+            cancelled(cancel);
             // No REPLACE_EXISTING: importing a backup must never destroy live edits.
             Files.move(stage, destination, StandardCopyOption.ATOMIC_MOVE);
             published = true;

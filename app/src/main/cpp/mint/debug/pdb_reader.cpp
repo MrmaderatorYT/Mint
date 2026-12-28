@@ -1,4 +1,5 @@
 #include "mint/debug/pdb_reader.h"
+#include "mint/base/cancellation.h"
 #include "mint/debug/codeview_lines.h"
 #include "mint/debug/pdb_omap.h"
 #include "mint/loader/elf_image.h"
@@ -64,7 +65,11 @@ public:
         if (found == copies_.end()) {
             const auto& source = streams_[index]; if (source.size > 128 * 1024 * 1024 - copied_) return {};
             std::vector<u8> bytes(source.size);
-            for (u64 i = 0; i < source.blocks.size(); ++i) { const u64 length = std::min<u64>(blockSize_, source.size - i * blockSize_); std::memcpy(bytes.data() + i * blockSize_, file_.data() + u64(source.blocks[i]) * blockSize_, length); }
+            for (u64 i = 0; i < source.blocks.size(); ++i) {
+                cancellation::poll(i);
+                const u64 length = std::min<u64>(blockSize_, source.size - i * blockSize_);
+                std::memcpy(bytes.data() + i * blockSize_, file_.data() + u64(source.blocks[i]) * blockSize_, length);
+            }
             copied_ += source.size; found = copies_.emplace(index, std::move(bytes)).first;
         }
         return ByteView(found->second.data(), found->second.size());
@@ -130,7 +135,10 @@ public:
             names_[pair.first] = name; u16 flags = 0; pair.second.read(4, &flags);
             if (!(flags & 0x80)) definitions_[name] = pair.first;
         }
-        for (const auto& pair : definitions_) storage(pair.second);
+        for (const auto& pair : definitions_) {
+            cancellation::tick();
+            storage(pair.second);
+        }
         for (const auto& pair : declarations_) report_.types.push_back({pair.first, names_[pair.first], pair.second, storage(pair.first).size, bitfields_[pair.first]});
         return Status::success();
     }
@@ -367,6 +375,7 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
     auto symbols = [&](ByteView bytes) -> Status {
         u64 cursor = 0;
         while (cursor < bytes.size()) {
+            cancellation::poll(report.dies);
             if (++report.dies > 200000) return Status::error(ErrorCode::kTooLarge, "PDB symbol budget exceeded");
             u16 length = 0, kind = 0;
             if (!bytes.read(cursor, &length) || length < 2 || !bytes.covers(cursor + 2, length)) return bad("truncated CodeView symbol record");
@@ -388,7 +397,9 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
             if (!seen.emplace(at, name + (function ? ":fn" : ":data")).second) {
                 // Publics establish identity; richer module PROC32 metadata
                 // supplies ranges/prototypes for that same exact binding.
-                if (function && (type || size)) for (auto& fn : report.functions) if (fn.entry == at && fn.name == name) {
+                if (function && (type || size)) for (auto& fn : report.functions) {
+                    cancellation::tick();
+                    if (fn.entry != at || fn.name != name) continue;
                     if (type) fn.prototype = types.prototype(type, image.arch() == Arch::kX86_32);
                     if (size) fn.ranges = functionRanges; break;
                 }
@@ -415,6 +426,7 @@ Status readPdb(const ElfImage& image, ByteView pdb, DwarfReport* out, bool allow
     status = symbols(streams.stream(symbolStream)); if (!status.ok()) return status;
     u64 sourceTextBytes=0;
     for (u64 cursor = 64; cursor < 64 + u64(moduleBytes);) {
+        cancellation::tick();
         if (!dbi.covers(cursor, 64)) return bad("truncated DBI module header");
         u16 stream = 0xffff; u32 symbolBytes = 0,c11Bytes=0,c13Bytes=0;
         dbi.read(cursor + 34, &stream); dbi.read(cursor + 36, &symbolBytes);dbi.read(cursor+40,&c11Bytes);dbi.read(cursor+44,&c13Bytes);

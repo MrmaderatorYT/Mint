@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "origin": "Original Mint freestanding programs",
+  "license": "GPL-3.0-only",
+  "profiles": [
+    "elf64-a64-le",
+    "elf64-x64",
+    "raw-a64-le",
+    "raw-x64",
+    "elf32-arm-base",
+    "elf32-thumb-base",
+    "elf32-x86",
+    "elf32-riscv32",
+    "elf64-riscv64",
+    "elf64-a64-be",
+    "pe32-x86",
+    "pe32plus-x64",
+    "macho64-aarch64",
+    "macho64-x86-64",
+    "macho32-x86-32"
+  ],
+  "overlap": "Every listed source belongs to every listed profile. Raw .text shares its source and machine code with its corresponding ELF64 image. Count the source once.",
+  "limits": {
+    "max_file_bytes": 262144,
+    "analysis_command_seconds": 60,
+    "build_command_seconds": 120
+  },
+  "expect": "Header entry main calls exactly the named helper. The helper has a loop with a back edge, a decoded listing, lifted IR with no unmodelled operations and complete pseudo-C. Non-raw profiles retain typed argument storage on project reopen.",
+  "programs": [
+    {
+      "source": "quality/corpus/portable/altimeter.c",
+      "source_sha256": "7eb0221495a22a9404327884156958f378385039a9db603f7604a06364fac932",
+      "helper": "positive_gain",
+      "reason": "Accumulate only positive elevation differences between adjacent samples."
+    },
+    {
+      "source": "quality/corpus/portable/battery_meter.c",
+      "source_sha256": "fff258b438460f7c3d49642e81aded159e140c578ec0377e09ced51ad301c9ce",
+      "helper": "level",
+      "reason": "Find the upper bound of a voltage among sorted thresholds."
+    },
+    {
+      "source": "quality/corpus/portable/brackets.c",
+      "source_sha256": "43f6a10c1691747051902e8f28def39efdddadb1abeffec5cd3b97ca22725fd0",
+      "helper": "find_error",
+      "reason": "Locate the first unbalanced parenthesis in a formula."
+    },
+    {
+      "source": "quality/corpus/portable/carton_area.c",
+      "source_sha256": "9ce5836def33585b832879ca2d41f0fc6649ec6a3982a1fa20566068aa30fa66",
+      "helper": "sheet_area",
+      "reason": "Compute required sheet area from triples of box dimensions."
+    },
+    {
+      "source": "quality/corpus/portable/dry_spell.c",
+      "source_sha256": "992e28f0b34547de6956e7133130e70cd35f170c827269c07dffc1cd97076688",
+      "helper": "longest_drought",
+      "reason": "Track the longest run of zero daily rainfall."
+    },
+    {
+      "source": "quality/corpus/portable/palette.c",
+      "source_sha256": "98eeb652b9eba6f8a667b5459a5d37b8fb4a747d0e1f03a16ea8e180d4c2f336",
+      "helper": "brightest",
+      "reason": "Rank RGB colours by weighted brightness and preserve ties."
+    },
+    {
+      "source": "quality/corpus/portable/parcels.c",
+      "source_sha256": "0e28ce53b00949709a2dc82e2d288883ed58051aea8f54720d6b252f70d17bac",
+      "helper": "pack_order",
+      "reason": "Pack parcels in arrival order with a per-box weight limit."
+    },
+    {
+      "source": "quality/corpus/portable/regulator.c",
+      "source_sha256": "57231912667edd505cfa239fdd240ffba490ceb5a5ffcb39dbc61993898c736e",
+      "helper": "duty_time",
+      "reason": "Count heating ticks with threshold hysteresis."
+    },
+    {
+      "source": "quality/corpus/portable/seating.c",
+      "source_sha256": "c804858aa1b41c18d897fb93e4597145eda8b99be509856e2fbbb3fd88434d27",
+      "helper": "available",
+      "reason": "Count free seats from eight-bit occupancy maps."
+    },
+    {
+      "source": "quality/corpus/portable/word_counter.c",
+      "source_sha256": "69e1a69c8115a593b434114a0a0bb35995c907e70a799586dd3ea2bde7747136",
+      "helper": "count_words",
+      "reason": "Count words separated by horizontal or vertical whitespace."
+    }
+  ]
+}

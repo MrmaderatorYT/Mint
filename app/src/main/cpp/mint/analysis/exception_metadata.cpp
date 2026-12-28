@@ -1,4 +1,5 @@
 #include "mint/analysis/exception_metadata.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <limits>
@@ -230,6 +231,7 @@ std::map<Address, ExceptionEvidence> inspectExceptionEvidenceFrom(
     std::map<Address, ExceptionEvidence> evidence;
     limit = std::min<size_t>(limit, 200000);
     for (size_t index = 0; index < frames.size() && index < limit; ++index) {
+        cancellation::checkpoint();
         const UnwindFrame& frame = frames[index];
         // Last writer wins on purpose: two frames with one entry is a decode
         // duplicate, not two answers, and the later record carries the same LSDA.
@@ -256,6 +258,7 @@ std::map<Address, ExceptionEvidence> inspectExceptionEvidenceFrom(
         // neighbouring record. The end of the section is the outer bound.
         size_t length = section.size() - offset;
         for (size_t next = index + 1; next < frames.size(); ++next) {
+            cancellation::poll(next);
             const Address candidate = frames[next].lsda;
             if (candidate > frame.lsda && candidate >= sectionAddress &&
                 candidate - sectionAddress < section.size()) {

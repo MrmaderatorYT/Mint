@@ -100,9 +100,13 @@ vector instructions of SSE to SSE4.2. Every case runs on the processor, in the i
 - `lock cmpxchg8b` is one atomic operation on eight bytes. `cmpxchg16b` is modelled only without `lock`, because the IR has
   no atomic operation on 16 bytes.
 - `prefetch` leaves nothing in the text, and `movnti` and its kin are plain stores.
-- `cmpxchg` writes the destination or the accumulator, never both. In 64-bit code the 32-bit register that is not
-  written keeps its upper half. The cases with the mark `real` check it. Rosetta gets them wrong, so they are left out
-  on a Mac with Apple silicon, and the output says so.
+- A 32-bit `cmpxchg` in 64-bit code preserves the upper half of the register it leaves alone. The six cases marked
+  `real` cover a register, the accumulator itself, memory with and without `lock` and both forms of `cmpxchg8b`.
+  `x86_cmpxchg` checks all 225 input rows against a portable reference in the interpreter and as recovered C.
+  On native x86-64 it also compares the processor's output. The x86-64 merge check sets
+  `MINT_X86_REQUIRE_NATIVE=1` so translation or an empty selection fails the check. The report is in
+  `x86-cmpxchg.log` and `x86-cmpxchg.xml` in the CI log directory. To require the same measurement locally, run
+  `MINT_X86_REQUIRE_NATIVE=1 ctest --test-dir build/fast -V --no-tests=error -R '^x86_cmpxchg$'` in a corpus build.
 
 ## Lifted code against its source
 

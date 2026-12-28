@@ -4,6 +4,7 @@
 #include "mint/analysis/no_return.h"
 #include "mint/analysis/guarded_switch.h"
 #include "mint/analysis/label_tables.h"
+#include "mint/base/analysis_budget.h"
 
 #include <algorithm>
 #include <cctype>
@@ -13,6 +14,7 @@
 #include <set>
 #include <utility>
 
+#include "mint/base/cancellation.h"
 #include "mint/base/log.h"
 #include "mint/analysis/unwind_roots.h"
 #include "mint/ir/lifter.h"
@@ -72,7 +74,7 @@ bool x86PointerSlot(const ElfImage& image, const InsnRecord& record, Address* fo
 bool recoverImmutableX86Pointer(const ElfImage& image, const InsnRecord& record,
                                 Address* target) {
     Address slot = kNoAddress;
-    if (!x86PointerSlot(image, record, &slot)) return false;
+    if (!x86PointerSlot(image, record, &slot) || slot == image.memory().guardDispatchSlot()) return false;
     const MemorySegment* segment = image.memory().segmentAt(slot);
     if (segment == nullptr || segment->writable() ||
         image.memory().viewAt(slot, image.pointerSize()).size() != image.pointerSize() ||
@@ -175,6 +177,7 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
 
     std::map<Address, Address> symbolEnds;
     for (const ElfSymbol& symbol : image.symbols()) {
+        cancellation::checkpoint();
         if (!symbol.isFunction() || symbol.undefined) continue;
         if (symbol.value == 0 && !image.memory().isExecutable(0)) continue;
         if (!image.memory().isExecutable(symbol.value)) continue;
@@ -219,6 +222,7 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
     }
     for (const UnwindFunctionRoot& unwind :
          collectUnwindRoots(image, options.maxFunctions, &unwindWarnings)) {
+        cancellation::checkpoint();
         const Address address = image.canonicalAddress(unwind.entry);
         ArchitectureDescription description;
         if (excluded(address) || !architectureDescription(image.architectureAt(unwind.entry), &description) ||
@@ -238,7 +242,8 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
     for (std::string& warning : unwindWarnings) addWarning(std::move(warning));
     size_t runtimeRoots=0;
     for(const auto& runtime:image.runtimeFunctions()) {
-        if(runtimeRoots>=options.maxFunctions){addWarning("runtime function-root limit reached");break;}
+        cancellation::checkpoint();
+        if(runtimeRoots>=options.maxFunctions){budget::note(warnings_, "runtime roots " + std::to_string(options.maxFunctions));break;}
         const auto address=image.canonicalAddress(runtime.start);ArchitectureDescription description;
         if(runtime.end<=runtime.start || excluded(address) || !image.memory().isExecutable(address) ||
            !architectureDescription(image.architectureAt(runtime.start),&description) || address%description.instructionAlignment)continue;
@@ -264,8 +269,9 @@ void CodeAnalyzer::collectRoots(const ElfImage& image, const Options& options,
               [](const AddressRange& a, const AddressRange& b) { return a.start < b.start; });
     size_t relocationRoots = 0;
     for (const ElfRelocation& relocation : image.relocations()) {
+        cancellation::checkpoint();
         if (relocationRoots >= options.maxFunctions) {
-            addWarning("relocation function-root limit reached");
+            budget::note(warnings_, "relocation roots " + std::to_string(options.maxFunctions));
             break;
         }
         const ElfSymbol* symbol = relocation.symbolName.empty()
@@ -359,6 +365,8 @@ bool CodeAnalyzer::decodeRecord(const ElfImage& image, Address address, InsnReco
         record->flow = FlowKind::kInvalid;
         record->size = static_cast<u8>(std::min<size_t>(record->size, bytes.size()));
     } else {
+        if (record->flow == FlowKind::kTrap && hasBreakpointContinuation(image, desired, *record))
+            record->flow = FlowKind::kBreakpoint;
         if (record->hasKnownTarget() && (image.arch() == Arch::kArm32 || image.arch() == Arch::kThumb)) {
             branchModeHints_[image.canonicalAddress(record->target)] = (record->target & 1) ? Arch::kThumb : Arch::kArm32;
             record->target = image.canonicalAddress(record->target);
@@ -466,6 +474,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
     };
 
     while (!worklist.empty()) {
+        cancellation::tick();
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
             function.incomplete = true;
             break;
@@ -527,6 +536,7 @@ void CodeAnalyzer::descend(const ElfImage& image, const Options& options,
         if (!decoded) continue;
 
         switch (record.flow) {
+            case FlowKind::kBreakpoint:
             case FlowKind::kNormal:
             case FlowKind::kCondReturn:
                 follow(record.next());
@@ -670,6 +680,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
     constexpr Address kMaxPadDistance = 0x10000;
     size_t unreadable = 0, undecodedPads = 0;
     for (Function& function : functions_) {
+        cancellation::checkpoint();
         const auto evidence = exceptionEvidence_.find(function.entry);
         if (evidence == exceptionEvidence_.end()) continue;
         function.exceptionSupport = evidence->second.support;
@@ -723,6 +734,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
                 work.push_back(target);
             };
             size_t budget = kMaxPadInstructions;
+            cancellation::checkpoint();
             while (!work.empty()) {
                 const Address addr = work.back();
                 work.pop_back();
@@ -776,6 +788,7 @@ void CodeAnalyzer::decodeExceptionHandlers(const ElfImage& image, const Options&
                 function.lowAddress = std::min(function.lowAddress, record.address);
                 function.highAddress = std::max(function.highAddress, record.next());
                 switch (record.flow) {
+                    case FlowKind::kBreakpoint:
                     case FlowKind::kNormal:
                     case FlowKind::kCondReturn:
                     case FlowKind::kCall:
@@ -869,6 +882,7 @@ void CodeAnalyzer::linearSweep(const ElfImage& image, const Options& options,
         const Address sectionEnd = section.addr + section.size;
         for (Address addr = section.addr; addr <= sectionEnd && sectionEnd - addr >= 4;
              addr += 4) {
+            cancellation::poll(addr - section.addr);
             if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) return;
             if (decodeLimit(addr, 4) < 4) continue;
             if (code_.contains(addr)) continue;
@@ -889,7 +903,10 @@ void CodeAnalyzer::linearSweep(const ElfImage& image, const Options& options,
             InsnRecord record;
             if (!disassembler_.decode(addr, bytes, &record)) continue;
 
-            if (pending->size() - before >= options.maxFunctions) break;
+            if (pending->size() - before >= options.maxFunctions) {
+                budget::note(warnings_, "sweep roots " + std::to_string(options.maxFunctions));
+                break;
+            }
             pending->push_back(Root{addr, FunctionOrigin::kLinearSweep, {}});
             knownEntries_.insert(addr);
         }
@@ -950,8 +967,10 @@ void CodeAnalyzer::seedInteriorEntries(const ElfImage& image, const Options& opt
     };
 
     std::vector<Root> seeds;
+    size_t scanned = 0;
     for (const Function& function : functions_) {
         for (Address address : function.instructions) {
+            cancellation::poll(scanned++);
             if (address == function.entry || entries.count(address) != 0) continue;
             if (excluded(address) || !plausiblePrologue(image, address)) continue;
             if (claimedBySymbol(address)) continue;
@@ -977,12 +996,11 @@ void CodeAnalyzer::seedInteriorEntries(const ElfImage& image, const Options& opt
     const size_t base = pending->size();
     for (const Root& seed : seeds) {
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) return;
+        if (knownEntries_.count(seed.address) != 0) continue;
         if (functions_.size() >= options.maxFunctions) {
-            addWarning("function limit of " + std::to_string(options.maxFunctions) +
-                       " reached while splitting absorbed entries; analysis is partial");
+            budget::note(warnings_, "functions " + std::to_string(options.maxFunctions));
             return;
         }
-        if (knownEntries_.count(seed.address) != 0) continue;
         if (!analyzed_.insert(seed.address).second) continue;
         knownEntries_.insert(seed.address);
         // Descend from the seed only. The containing body still owns the bytes
@@ -993,9 +1011,12 @@ void CodeAnalyzer::seedInteriorEntries(const ElfImage& image, const Options& opt
     // worklist walk is already past its cursor.
     for (size_t index = base; index < pending->size(); ++index) {
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) return;
-        if (functions_.size() >= options.maxFunctions) break;
         const Root root = (*pending)[index];
         if (root.address == kNoAddress || knownEntries_.count(root.address) != 0) continue;
+        if (functions_.size() >= options.maxFunctions) {
+            budget::note(warnings_, "functions " + std::to_string(options.maxFunctions));
+            break;
+        }
         if (!analyzed_.insert(root.address).second) continue;
         knownEntries_.insert(root.address);
         descend(image, options, root, pending);
@@ -1029,6 +1050,7 @@ bool CodeAnalyzer::settleBranches() {
             for (const Address target : jump.targets) enter(target);
     }
     for (const InsnRecord& record : code_.instructions()) {
+        cancellation::checkpoint();
         if (record.hasKnownTarget() && !record.neverTaken()) enter(record.target);
         if (!fallsThrough(record.flow)) continue;
         // Another decoding of the same bytes can run into them too.
@@ -1054,6 +1076,7 @@ void CodeAnalyzer::detachAbsorbedEntries(const ElfImage& image, const std::vecto
     for (const Function& function : known) entries.insert(function.entry);
 
     for (Function& function : functions_) {
+        cancellation::checkpoint();
         const auto owned = [&function](Address address) {
             return std::binary_search(function.instructions.begin(),
                                       function.instructions.end(), address);
@@ -1171,6 +1194,7 @@ void CodeAnalyzer::deriveEnds(const ElfImage& image) {
 }
 
 bool CodeAnalyzer::bodyKeeps(const Function& function, const std::unordered_set<Address>& ends) const {
+    cancellation::checkpoint();
     const auto owned = [&](Address address) { return std::binary_search(function.instructions.begin(), function.instructions.end(), address); };
     const auto stopsAt = [&](const InsnRecord& record, const std::unordered_set<Address>& set) {
         return record.flow == FlowKind::kCall && !record.conditional && record.hasKnownTarget() && record.target != record.address &&
@@ -1227,6 +1251,7 @@ CodeAnalyzer::LeavingJumps CodeAnalyzer::findLeavingJumps(const ElfImage& image)
     Lifter lifter;
     IrFunction ir;
     for (const Function& function : functions_) {
+        cancellation::checkpoint();
         std::vector<Address> sites;
         for (auto jump = jumps.lower_bound(function.lowAddress); jump != jumps.end() && jump->first < function.highAddress; ++jump)
             if (std::binary_search(function.instructions.begin(), function.instructions.end(), jump->first) &&
@@ -1267,8 +1292,10 @@ void CodeAnalyzer::classifyEntries(const ElfImage& image) {
     // evidence and must not be reported as calls.
     std::unordered_set<Address> called, entries, inside;  // `inside` are the entries in the body of another function.
     for (const Function& function : functions_) entries.insert(function.entry);
+    size_t classified = 0;
     for (const Function& function : functions_) {
         for (Address address : function.instructions) {
+            cancellation::poll(classified++);
             if (address != function.entry && entries.count(address) != 0) inside.insert(address);
             const InsnRecord* record = code_.find(address);
             if (record == nullptr) continue;
@@ -1370,8 +1397,10 @@ void CodeAnalyzer::buildIndexes() {
         return functions_[a].entry < functions_[b].entry;
     });
 
+    size_t indexed = 0;
     for (size_t index : order) {
         for (Address addr : functions_[index].instructions) {
+            cancellation::poll(indexed++);
             functionByInstruction_.emplace(addr, index);
         }
     }
@@ -1422,17 +1451,16 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
             return Status::error(ErrorCode::kCancelled, "analysis cancelled");
         }
-        if (functions_.size() >= options.maxFunctions) {
-            addWarning("function limit of " + std::to_string(options.maxFunctions) +
-                       " reached; analysis is partial");
-            break;
-        }
         Root root = pending[cursor++];
         if (root.address == kNoAddress) continue;
         // Roots appended by descent never went through seedRoot, so dedupe here.
         // A set, not a scan over functions_: a large library discovers tens of
         // thousands of call targets and a linear check would make this quadratic.
         if (!analyzed_.insert(root.address).second) continue;
+        if (functions_.size() >= options.maxFunctions) {
+            budget::note(warnings_, "functions " + std::to_string(options.maxFunctions));
+            break;
+        }
         knownEntries_.insert(root.address);
         if (root.origin == FunctionOrigin::kCallTarget && unwound.count(root.address) != 0) root.origin = FunctionOrigin::kUnwind;
         descend(image, options, root, &pending);
@@ -1447,9 +1475,12 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
             if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
                 return Status::error(ErrorCode::kCancelled, "analysis cancelled");
             }
-            if (functions_.size() >= options.maxFunctions) break;
             const Root root = pending[i];
             if (!analyzed_.insert(root.address).second) continue;
+            if (functions_.size() >= options.maxFunctions) {
+                budget::note(warnings_, "functions " + std::to_string(options.maxFunctions));
+                break;
+            }
             descend(image, options, root, &pending);
         }
     }
@@ -1457,6 +1488,7 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
     // Interior prologues have to become roots before the map closes: an absorbed
     // neighbour is already decoded, so the sweep skipped it and nothing would cut.
     seedInteriorEntries(image, options, &pending);
+    cancellation::checkpoint();
 
     // Discovery order is an artefact of the worklist. Two functions sharing a
     // landing pad would otherwise take their decode mode from whichever was
@@ -1477,6 +1509,7 @@ Status CodeAnalyzer::findCode(const ElfImage& image, const Options& options,
 }
 
 void CodeAnalyzer::buildBodies(const ElfImage& image, const std::map<Address, AddressEvidence>& named) {
+    budget::GraphScope edges;
     // Bodies are cut at neighbours they only walk into before any CFG exists, so
     // a single coalesced block cannot hide the fusion.
     detachAbsorbedEntries(image, functions_);
@@ -1498,6 +1531,7 @@ void CodeAnalyzer::buildBodies(const ElfImage& image, const std::map<Address, Ad
     // when a resource limit stops analysis. This is reproducible from a snapshot.
     stats_.functionsFromSweep = 0;
     for (Function& function : functions_) {
+        cancellation::checkpoint();
         function.cfg =
             ControlFlowGraph::build(code_, function.instructions, function.entry,
                                     function.resolvedIndirectJumps, function.exceptionRegions);
@@ -1540,8 +1574,8 @@ Status CodeAnalyzer::analyzeDiscovery(const ElfImage& image, const Options& opti
         noReturn_.clear();
         leavingJumps_.clear();
     }
-    if (!decidesBranches_) addWarning("the search for conditions that never change did not settle; every conditional jump goes both ways");
-    if (!followsEnds_) addWarning("the search for the ends of functions did not settle; the code behind every call and every jump is followed");
+    if (!decidesBranches_) budget::note(warnings_, "branch convergence after 8 rounds, both paths retained");
+    if (!followsEnds_) budget::note(warnings_, "function ends after 8 rounds, conservative successors retained");
 
     buildIndexes();
     classifyEntries(image);
@@ -2161,7 +2195,7 @@ bool CodeAnalyzer::closedOverIndirectJumps(const Function& function, const Indir
     return true;
 }
 
-Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
+Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) try {
     struct Remembering {
         explicit Remembering(CodeAnalyzer* analyzer) : analyzer_(analyzer) { forget(); analyzer_->rounds_ = std::make_shared<Rounds>(); }
         ~Remembering() { forget(); }
@@ -2183,7 +2217,8 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
     // A function that is known by its address can name others, and it can show that an earlier
     // one was a label. Both change what is found, so the search ends when every entry taken
     // for its address still has that evidence and no other address has it.
-    constexpr unsigned kMaxSteps = 24, kMaxGrowingSteps = 16;
+    const auto kMaxSteps = budget::limits().discoveryIterations;
+    constexpr unsigned kMaxGrowingSteps = 16;
     std::map<Address, AddressEvidence> named;
     std::map<Address, unsigned> dropped, droppedLabels;
     labels_.clear();
@@ -2228,7 +2263,7 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
         labels_.clear();
         const Status status = settleIndirectFlow(image, effective, named, &flow, &settled);
         if (!status.ok()) return status;
-        addWarning("the search for functions that only an address names did not settle; none of them is listed");
+        budget::note(warnings_, "address discovery after " + std::to_string(kMaxSteps) + " iterations");
     }
     if (!settled) {
         // Never retain stale proof edges when widening discovered an unknown path
@@ -2239,7 +2274,7 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
         const Status status = analyzeDiscovery(image, effective, {}, {});
         if (!status.ok()) return status;
         discardedSwitchProposals_ = true;
-        addWarning("general indirect-flow fixedpoint limit reached; general CFG targets were left unresolved");
+        budget::note(warnings_, "general indirect-flow fixedpoint limit reached, general CFG targets left unresolved");
     } else {
         discardedSwitchProposals_ = warnAboutOpenJumps(flow) || !flow.refuted.empty();
     }
@@ -2251,6 +2286,9 @@ Status CodeAnalyzer::analyze(const ElfImage& image, const Options& options) {
     publishWarnings();
     if (options.progress) options.progress->store(100, std::memory_order_relaxed);
     return Status::success();
+} catch (const budget::Exceeded& excess) {
+    hasState_ = false;
+    return excess.status();
 }
 
 const Function* CodeAnalyzer::functionAt(Address entry) const {

@@ -46,6 +46,10 @@ public:
     /// Calls between undeclared functions follow the Windows x64 convention, as the container says.
     bool windowsAbi() const { return windowsAbi_; }
     void setWindowsAbi(bool windows) { windowsAbi_=windows; }
+    /// Windows x64 Control Flow Guard dispatch slot, in preferred virtual addresses.
+    /// The loader can replace its content even when the section is read-only.
+    Address guardDispatchSlot() const { return guardDispatchSlot_; }
+    void setGuardDispatchSlot(Address slot) { guardDispatchSlot_ = slot; }
     /// Segments must be added before any lookup. `name` is for display only.
     ///
     /// Returns false when the range cannot be represented and nothing was
@@ -104,6 +108,7 @@ private:
     bool finalized_ = false;
     ByteOrder byteOrder_ = ByteOrder::kLittle;
     bool windowsAbi_ = false;
+    Address guardDispatchSlot_ = kNoAddress;
 };
 
 }  // namespace mint

@@ -5,6 +5,7 @@
 #include <map>
 
 #include "mint/disasm/riscv_mode.h"
+#include "mint/base/cancellation.h"
 #include "mint/base/log.h"
 #include "mint/ir/lifter_x86_internal.h"
 #include "mint/plugin/architecture_bridge.h"
@@ -16,6 +17,41 @@ namespace {
 /// Longest instruction either architecture can produce. x86-64 tops out at 15
 /// bytes; AArch64 is always 4.
 constexpr size_t kMaxInstructionBytes = 16;
+
+/// The x64 CFG dispatcher checks the pointer in RAX and transfers control to
+/// it with the original arguments. Clang either calls through the slot itself
+/// or first loads it into a scratch register. Only follow whole copies within
+/// one basic block, never across a clobber or another call.
+void bindGuardDispatch(IrFunction* function, Address slot) {
+    const Varnode target = Varnode::reg(x86::kRax, 8);
+    for (const IrBlock& block : function->blocks) {
+        for (u32 i = block.firstInsn; i < block.firstInsn + block.insnCount; ++i) {
+            IrInsn& transfer = function->insns[i];
+            if (transfer.op != MintOp::kCallInd && transfer.op != MintOp::kBranchInd) continue;
+            Varnode from = transfer.a;
+            if (from == target || from.size != 8) continue;
+            for (u32 j = i; j > block.firstInsn;) {
+                const IrInsn& insn = function->insns[--j];
+                if (insn.op == MintOp::kCall || insn.op == MintOp::kCallInd || insn.op == MintOp::kIntrinsic || isTerminator(insn.op)) break;
+                if (insn.dest != from) {
+                    if (from.isRegister() && insn.dest.overlaps(from)) break;
+                    continue;
+                }
+                if (insn.op == MintOp::kCopy && insn.a.size == 8) {
+                    from = insn.a;
+                    continue;
+                }
+                if (insn.op == MintOp::kLoad && insn.a == Varnode::constant(slot, 8)) {
+                    // The scratch register can also be an argument register.
+                    // Keep its machine use so it never becomes an extra argument.
+                    function->computedTargets.emplace(transfer.address, IrFunction::ComputedTarget{transfer.a, false});
+                    transfer.a = target;
+                }
+                break;
+            }
+        }
+    }
+}
 
 /// An unmodelled instruction can still be a branch the disassembler classified
 /// (`loop`, `jrcxz`, `tbb`). Without a terminator op the block would read as plain
@@ -308,6 +344,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
 
         Address cursor = machineBlock.start;
         while (cursor < machineBlock.end) {
+            cancellation::poll(out->machineInsnCount);
             const size_t want = std::min<size_t>(
                 kMaxInstructionBytes, static_cast<size_t>(machineBlock.end - cursor));
             const ByteView view = memory.viewAt(cursor, want);
@@ -336,6 +373,11 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
                 ++out->machineInsnCount;
                 break;
             }
+            // The decoder alone cannot distinguish a breakpoint from a terminal trap.
+            if (current && machineBlock.terminator == FlowKind::kBreakpoint && cursor + consumed == machineBlock.end &&
+                !machineBlock.successors.empty() && !out->insns.empty() && out->insns.back().address == cursor &&
+                out->insns.back().op == MintOp::kTrap)
+                out->insns.back().op = MintOp::kBreakpoint;
             // A decided jump has one edge, and what it tests has no effect.
             if (!out->insns.empty() && out->insns.back().op == MintOp::kCondBranch && out->insns.back().address == cursor)
                 if (const DecidedJump* jump = function.cfg.decidedJumpAt(cursor)) {
@@ -459,6 +501,7 @@ Status Lifter::liftFunction(const Function& function, const MemoryMap& memory,
             }
         }
     }
+    if (out->windowsAbi && memory.guardDispatchSlot() != kNoAddress) bindGuardDispatch(out, memory.guardDispatchSlot());
     if (current && (arch_ == Arch::kX86_32 || arch_ == Arch::kX86_64)) settleDirection(out);
     if (out->intrinsicCount != 0) {
         for (const auto& instruction : out->insns) {

@@ -115,12 +115,12 @@ public final class GraphView extends View {
     private float graphHeight;
 
     private final float density;
-    private final float nodeHeight;
+    private float nodeHeight;
     private final float gapX;
     private final float gapY;
     private final float padding;
     private final float minNodeWidth;
-    private final float maxNodeWidth;
+    private float maxNodeWidth;
 
     private int surface;
     private int nodeFill;
@@ -139,19 +139,11 @@ public final class GraphView extends View {
     public GraphView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
-        nodeHeight = 40 * density;
         gapX = 20 * density;
         gapY = 44 * density;
         padding = 24 * density;
         minNodeWidth = 84 * density;
-        // Tight on purpose. A mangled C++ name is hundreds of pixels wide, and one of
-        // them in a graph is enough to zoom the whole thing out past legibility; the
-        // label is clipped to the box, so a long name loses its tail rather than the
-        // graph losing its labels.
-        maxNodeWidth = 150 * density;
-
-        label.setTextSize(12 * getResources().getDisplayMetrics().scaledDensity);
-        label.setTypeface(android.graphics.Typeface.MONOSPACE);
+        setCodeFont(android.graphics.Typeface.MONOSPACE, 12);
         fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Math.max(1f, density));
@@ -170,6 +162,20 @@ public final class GraphView extends View {
 
     public void setOnNodeClickListener(@Nullable OnNodeClickListener listener) {
         nodeClickListener = listener;
+    }
+
+    /** Leave space for an address at the chosen size, but still clip long symbols. */
+    public void setCodeFont(@NonNull android.graphics.Typeface typeface, int sizeSp) {
+        label.setTypeface(typeface);
+        label.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                sizeSp, getResources().getDisplayMetrics()));
+        nodeHeight = Math.max(40 * density, label.getFontSpacing() + 12 * density);
+        maxNodeWidth = Math.max(150 * density, label.measureText("0x0000000000000000") + 20 * density);
+        if (!nodes.isEmpty()) {
+            layout();
+            fitPending = true;
+            invalidate();
+        }
     }
 
     /** Replaces the graph and lays it out. Safe to call with an empty list. */
@@ -464,6 +470,25 @@ public final class GraphView extends View {
             for (Integer targetId : node.successors) {
                 final Node target = byId.get(targetId);
                 if (target == null) continue;
+                if (target == node) {
+                    // The usual centre-to-centre curve would be hidden behind this box.
+                    final float x = node.x + node.width;
+                    final float reach = Math.min(gapX, padding);
+                    if (x <= right && x + reach >= left && node.y <= bottom && node.y + node.height >= top)
+                        sideArc(canvas, x, node.y + node.height * .75f, node.y + node.height * .25f,
+                                reach, backEdge);
+                    continue;
+                }
+                Paint paint = backEdges.contains(key(node.id, targetId)) ? backEdge : edge;
+                if (target.layer > node.layer + 1 && node.x == target.x) {
+                    // A straight jump over a block in the same column would look identical
+                    // to falling through it. Route the jump through the gap on the left.
+                    float reach = Math.min(gapX, padding);
+                    if (node.x >= left && node.x - reach <= right && node.y <= bottom && target.y + target.height >= top)
+                        sideArc(canvas, node.x, node.y + node.height / 2, target.y + target.height / 2,
+                                -reach, paint);
+                    continue;
+                }
                 final float x1 = node.x + node.width / 2;
                 final float y1 = node.y + node.height;
                 final float x2 = target.x + target.width / 2;
@@ -475,15 +500,35 @@ public final class GraphView extends View {
                 path.moveTo(x1, y1);
                 final float midY = (y1 + y2) / 2;
                 path.cubicTo(x1, midY, x2, midY, x2, y2);
-                canvas.drawPath(path,
-                        backEdges.contains(key(node.id, targetId)) ? backEdge : edge);
+                if (y2 > y1) {
+                    float wing = 4 * density;
+                    path.moveTo(x2 - wing, y2 - wing - density);
+                    path.lineTo(x2, y2 - density);
+                    path.lineTo(x2 + wing, y2 - wing - density);
+                }
+                canvas.drawPath(path, paint);
             }
         }
+    }
+
+    private void sideArc(Canvas canvas, float x, float from, float to, float reach, Paint paint) {
+        // The curve extends three quarters of the way into the gap beside the box.
+        path.reset();
+        path.moveTo(x, from);
+        path.cubicTo(x + reach, from, x + reach, to, x, to);
+        final float tip = x + Math.copySign(density, reach);
+        final float wing = 4 * density;
+        final float tail = tip + Math.copySign(wing, reach);
+        path.moveTo(tail, to - wing);
+        path.lineTo(tip, to);
+        path.lineTo(tail, to + wing);
+        canvas.drawPath(path, paint);
     }
 
     private void drawNodes(Canvas canvas, float left, float top, float right, float bottom) {
         final boolean labels = zoom >= LABEL_ZOOM;
         final float radius = 8 * density;
+        final float baseline = -(label.ascent() + label.descent()) / 2;
         for (Node node : nodes) {
             if (node.x > right || node.x + node.width < left) continue;
             if (node.y > bottom || node.y + node.height < top) continue;
@@ -494,7 +539,7 @@ public final class GraphView extends View {
                 canvas.save();
                 canvas.clipRect(box);
                 canvas.drawText(node.label, node.x + 10 * density,
-                        node.y + node.height / 2 + label.getTextSize() / 3, label);
+                        node.y + node.height / 2 + baseline, label);
                 canvas.restore();
             }
         }

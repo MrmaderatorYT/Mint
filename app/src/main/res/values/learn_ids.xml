@@ -1,0 +1,5 @@
+<resources>
+    <item name="learn_inspect" type="id" />
+    <item name="learn_answer" type="id" />
+    <item name="learn_following" type="id" />
+</resources>

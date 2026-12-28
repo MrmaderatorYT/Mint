@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="lesson_zero">
+        <item>Spot an empty order</item>
+        <item>Trace the zero check in delivery_fee and find out whether the fee depends on the number of items.</item>
+        <item>Open Disasm. At the start of delivery_fee, w0 holds the item count. The instruction cbz means “compare and branch if zero”. It combines the check and the jump in one line. Find the target address at the end of that line.</item>
+        <item>Open CFG and match the target to the box starting at 423c. That is the empty order path. For a nonempty order, follow the other line to 4234. Tap Disasm to compare the two mov instructions before ret.</item>
+        <item>In Pseudo-C, try an order with one item, then three. Follow the condition to the returned value each time. Look for any calculation that would multiply the fee by the item count.</item>
+        <item>What fee does delivery_fee return for three items?</item>
+        <item>A positive count takes the instruction immediately after cbz. Check what it writes to w0.</item>
+        <item>0</item>
+        <item>12</item>
+        <item>4</item>
+        <item>Three items take the same path as one. The mov instruction writes a flat fee of 4 to w0.</item>
+        <item>Revisit the block at 4234. Does mov set a fixed value or multiply the quantity?</item>
+    </string-array>
+
+    <string-array name="lesson_unsigned">
+        <item>Check the exact weight limit</item>
+        <item>Determine which parcel rate applies at the boundary of an unsigned comparison.</item>
+        <item>In Disasm, find cmp in parcel_rate. It compares the weight in w0 with 6. The next line, b.hi, jumps only for a strictly higher unsigned value. An unsigned weight starts at zero.</item>
+        <item>Open Pseudo-C. Read the condition with weights 5, 6 and 7. Make a note of the rate each gets. Mint may put the lighter parcels first, so check which result belongs to each side.</item>
+        <item>In CFG, locate the two exits. The block at 423c follows b.hi directly in the listing. The one at 4244 is its jump target. Tap Disasm to check which rate each block writes to w0.</item>
+        <item>Which rate applies to a parcel weighing exactly 6 units?</item>
+        <item>Compare the weight with 6 and ask whether it is strictly higher.</item>
+        <item>Rate 1</item>
+        <item>Rate 2</item>
+        <item>Rate 6</item>
+        <item>At equal weights b.hi skips the jump. The instruction at 423c sets rate 1. The higher rate starts at 7.</item>
+        <item>Keep the input weight and the returned rate separate. Follow the path for equality until ret.</item>
+    </string-array>
+
+    <string-array name="lesson_select">
+        <item>Find a choice inside one block</item>
+        <item>Read csel to work out how many items an order can receive from stock.</item>
+        <item>Open Disasm. In smaller_count, w0 holds stock and w1 holds the request. After cmp, read csel from left to right. The first register is the destination. The next two provide the values for a true and a false condition, respectively.</item>
+        <item>Open CFG. All three instructions fit in one block. Return to Disasm and check the last operand of csel. The condition lo is true when the first unsigned count is lower. Both cases reach the same ret.</item>
+        <item>In Pseudo-C, identify the two possible results. Try a stock of 2 and a request for 5. Then swap the counts. Does the function ever return more items than are available?</item>
+        <item>With 11 items in stock and a request for 7, how many does smaller_count return?</item>
+        <item>If stock is lower, csel takes the value from w0. Otherwise it takes the value from w1.</item>
+        <item>11</item>
+        <item>7</item>
+        <item>4</item>
+        <item>11 is greater than 7, so the condition is false. The selected value is the requested count of 7.</item>
+        <item>Check which source csel uses when the condition is false. The comparison leaves both counts available.</item>
+    </string-array>
+
+    <string-array name="lesson_range">
+        <item>Recover a points range</item>
+        <item>Combine two comparisons to find the lowest and highest scores that earn silver.</item>
+        <item>In CFG, start at the first box of award_tier. One path ends quickly. The other reaches a second decision at 4238. Count the boxes with no outgoing lines. Each gives a final tier.</item>
+        <item>Open Disasm and find the comparisons with 4 and 9. Each b.lo jumps when the unsigned score is lower. Scores below 4 go straight to tier 1. Only the remaining scores reach the test against 9.</item>
+        <item>In Pseudo-C, trace the path that returns tier 2. Test 3 and 4 at the lower boundary, then 8 and 9 at the upper one. Include the result of the first comparison when reading the second.</item>
+        <item>Which scores earn tier 2, the silver award?</item>
+        <item>To reach silver, the first jump must be skipped and the second taken.</item>
+        <item>0 through 8</item>
+        <item>4 through 9</item>
+        <item>4 through 8</item>
+        <item>The score must be at least 4 to reach the second comparison and below 9 to take the silver path.</item>
+        <item>Check both ends of your range. A score of 3 takes the first jump. A score of 9 skips both jumps.</item>
+    </string-array>
+
+    <string-array name="lesson_countdown">
+        <item>Count the jumps back</item>
+        <item>Use a counter that drops by two to distinguish loop passes from jumps back to the start.</item>
+        <item>Open Disasm. In count_pairs, w1 starts with 8 items and w0 counts the pairs. Each pass adds one pair and removes two items. The s in subs means the processor records whether the result was zero.</item>
+        <item>In CFG, locate the block starting at 423c. Switch to Disasm and match that address to add. The instruction b.ne returns there while the remaining count is nonzero. Otherwise the next line is ret.</item>
+        <item>In Pseudo-C, follow the loop until it exits. On paper, write the remaining count after each subtraction. Circle only the values that cause another pass. The first pass starts directly after setup.</item>
+        <item>How many times does b.ne jump back to 423c?</item>
+        <item>On the final pass, the processor checks the condition and continues to ret.</item>
+        <item>4 times</item>
+        <item>3 times</item>
+        <item>8 times</item>
+        <item>The remaining counts are 6, 4, 2 and 0. The first three cause a jump back. Four pairs are counted in all.</item>
+        <item>Mark each subtraction that leaves items for another pair. Does reaching zero cause another jump?</item>
+    </string-array>
+
+    <string-array name="lesson_series">
+        <item>Trace a changing sum</item>
+        <item>Keep a two-column table of the running total and the number added on each pass.</item>
+        <item>In Disasm, find the first two mov instructions of sum_terms. Start a table with w0 equal to 0 and w1 equal to 4. The add instruction uses the current value of w1. Only then does subs reduce it by one.</item>
+        <item>Open Pseudo-C and follow the value that reaches return. That is the running total. The other value supplies the next term and controls the loop. After one pass your table should show a total of 4 and a next term of 3.</item>
+        <item>In CFG, find the block at 4238. Each visit adds one row to your table. Continue until the next term reaches zero and the path leads to the exit at 4244. Use the second row after setup for the question.</item>
+        <item>What are w0 and w1 just after the second subtraction?</item>
+        <item>Start the second pass with 4 and 3. Update the total first, then decrease the term.</item>
+        <item>w0 = 7, w1 = 2</item>
+        <item>w0 = 6, w1 = 2</item>
+        <item>w0 = 10, w1 = 0</item>
+        <item>The first two terms are 4 and 3. Their sum is 7. The second subtraction leaves 2 for the next pass.</item>
+        <item>Read the instructions in address order. Stop after two passes, before the loop has added every term.</item>
+    </string-array>
+</resources>

@@ -27,9 +27,11 @@ see is representative — not a best case.
    coverage limits and cache fallbacks appear there, and several of them explain
    exactly which step was incomplete.
 
-`Learn` holds six AArch64 lessons (arithmetic, branches, memory, loops, calls,
-embedded text) that use their own practice projects, so you can follow the same
-views without importing a file.
+**Learn** offers [25 offline AArch64 lessons](../../examples/learn/README.md).
+Tap **Start** to open the first practice project. Each step has a button that
+opens the relevant view. Use **Guide** above the code to reread the current step
+or **Next** to move on. Search by name or instruction to revisit a topic. The
+catalog remembers your progress and keeps the examples separate from imported files.
 
 ## Host build
 

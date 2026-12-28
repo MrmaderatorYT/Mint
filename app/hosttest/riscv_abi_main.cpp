@@ -141,7 +141,7 @@ void real(const std::string& abi,const char* path){
         IrFunction ir;require(lifter.liftFunction(*analyzer.functionAt(entry),image.memory(),&ir).ok()&&ir.verify().empty()&&!ir.intrinsicCount,"compiler function has verified supported IR: "+probe.name);
         AbiModel model;const auto prototype=parsed("@"+abi+" "+probe.prototype);require(buildAbiModel(image.arch(),prototype,&model,resolver).ok(),"compiler probe ABI storage");
         require(model.parameters.size()==probe.arguments.size(),"compiler probe argument cardinality");
-        InterpState state(image.arch());state.memory().map(image.memory());const Address sp=0x800000;state.setRegister(riscv::kSp,sp,word);
+        InterpState state(image.arch());state.memory().map(image.memory(), InterpMemory::Outside::Scratch);const Address sp=0x800000;state.setRegister(riscv::kSp,sp,word);
         for(size_t n=0;n<model.parameters.size();++n){const auto& argument=model.parameters[n];const auto& raw=probe.arguments[n];
             require(argument.size==raw.size(),"compiler probe exact object layout");const Address object=0x900000+n*0x1000;
             if(argument.indirect)for(size_t byte=0;byte<raw.size();++byte)state.memory().writeByte(object+byte,raw[byte]);

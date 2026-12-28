@@ -206,6 +206,10 @@ def check_target(checker, where, target):
     if not isinstance(machine, int) or isinstance(machine, bool) or machine <= 0:
         checker.error(where, "missing elf_machine")
     checker.flags(where, target, "extra_flags", required=False)
+    if target.get("toolchain") == "linux":
+        flags = target.get("extra_flags")
+        if not isinstance(flags, list) or "-ffreestanding" not in flags or "-fhosted" in flags:
+            checker.error(where, "Linux corpus needs -ffreestanding to isolate host headers")
 
 
 def check_spec(checker, document):

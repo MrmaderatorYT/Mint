@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="patch_width_unknown">Початок інструкції не підтверджено. Перевірте діапазон байтів.</string>
+    <string name="patch_width">Перша інструкція до зміни · %1$d Б</string>
+    <string name="patch_shorter">Решта байтів залишиться на місці й може утворити нові інструкції.</string>
+    <string name="patch_longer">Зміна перезапише й байти за першою інструкцією. Наступні байти не зсунуться.</string>
+    <string name="edit_owner">0x%1$x · Функція 0x%2$x · Поточні межі [0x%3$x, 0x%4$x)</string>
+    <string name="edit_name_scope">Зміниться назва символу в лістингу та посиланнях. Байти файла залишаться без змін.</string>
+    <string name="edit_comment_scope">Зміниться примітка за цією адресою в лістингу та пошуку.</string>
+    <string name="edit_bookmark_scope">Зміниться збережена позначка за цією адресою.</string>
+    <string name="edit_data_scope">Тип визначає діапазон байтів. Mint оновить аналіз коду й посилань навколо нього. Діапазони не можуть перекриватися.</string>
+    <string name="edit_prototype_scope">Зміна параметрів і типу результату може вплинути на псевдокод цієї функції та функцій, що її викликають.</string>
+    <string name="edit_function_scope">Введіть code, щоб задати точку входу. Додавання чи вилучення точки може змінити межі сусідніх функцій та посилання.</string>
+    <string name="edit_patch_scope">Mint замінить байти в проєкті. Лістинг і переходи можуть змінитися. Вихідний файл залишиться без змін.</string>
+    <string name="edit_type_scope">Зміна діє на весь проєкт. Перед збереженням Mint перевірить діапазони даних і явні прототипи, що використовують цей тип.</string>
+    <string name="edit_local_scope">Зміниться лише вибрана змінна функції 0x%1$x.</string>
+    <string name="edit_stale">Проєкт змінився. Відкрийте редактор знову та перевірте поточне значення.</string>
+</resources>

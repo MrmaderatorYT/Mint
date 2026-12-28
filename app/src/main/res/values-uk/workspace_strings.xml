@@ -52,7 +52,10 @@
     <string name="ws_choose_file">Вибрати файл</string>
     <string name="ws_go_to_hint">Шістнадцяткова адреса, наприклад 0x1000</string>
     <string name="ws_go">Перейти</string>
-    <string name="ws_search_hint">Символ, коментар, закладка, рядок або байти, наприклад 7f 45 4c 46</string>
+    <string name="ws_search_hint">Символ, коментар, закладка, рядок, адреса (0x1000) або bytes: 7f 45 4c 46</string>
+    <string name="ws_searching">Пошук…</string>
+    <string name="ws_search_cancelled">Пошук скасовано</string>
+    <string name="ws_search_limit">Перші 500 збігів · уточніть запит, щоб побачити інші</string>
     <string name="ws_search_title">Глобальний пошук (до 500 збігів)</string>
     <string name="ws_search_button">Шукати</string>
     <string name="ws_project_title">Проєкт</string>
@@ -258,4 +261,7 @@
     <string name="ws_ir_block">Ця інструкція не має власного IR. Її блок починається в рядку %1$d</string>
     <string name="ws_cfg_no_mapping">Жоден базовий блок не містить цієї адреси.</string>
     <string name="ws_cfg_blocks">Базовий блок: %1$s</string>
+    <string name="ws_low_memory">Бракує пам’яті для відкриття файлу. Звільніть пам’ять і повторіть спробу. Збережений проєкт не змінено.</string>
+    <string name="ws_edit_analyzing">Оновлення аналізу проєкту…</string>
+    <string name="ws_edit_stopped">Оновлення скасовано. Попередня версія відкрита. Можна повторити спробу.</string>
 </resources>

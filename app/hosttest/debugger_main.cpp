@@ -78,12 +78,16 @@ void rspWorkflow(size_t fragment) {
     auto input = wire(rspHandshake() + '+' + packet("OK") + '+' + packet("01000000xxxxxxxx") + '+' + packet("01020304") + '+' + packet("OK") + '+' + packet("T05thread:2;") + '+' + packet("T02thread:2;") + '+' + packet("OK") + '+' + packet("W00"), fragment);
     DebuggerOptions options; options.registerLayout = {{"pc", 16, 32}, {"flags", 17, 32}};
     DebuggerClient client; okay(connect(client, input, DebuggerBackend::kGdbRemote, options), "RSP connect");
+    require(client.actionFlags().find("stopped") != std::string::npos &&
+            client.actionFlags().find(" read") != std::string::npos &&
+            client.actionFlags().find(" stack") == std::string::npos, "local RSP action availability");
     require(client.snapshot().state == DebuggerState::kStopped && client.snapshot().threadId == 2 && client.snapshot().signal == 5, "RSP initial stopped state");
     std::vector<DebuggerRegister> registers; okay(client.readRegisters(&registers), "RSP registers");
     require(registers.size() == 2 && registers[0].name == "pc" && registers[0].bytes == std::vector<u8>({1, 0, 0, 0}) && !registers[1].available && registers[1].value == "xxxxxxxx", "target bytes and unavailable registers not guessed");
     std::vector<u8> memory; constexpr Address address = 0xfffffffffff01000ULL;
     okay(client.readMemory(address, 4, &memory), "RSP memory"); require(memory == std::vector<u8>({1, 2, 3, 4}), "RSP exact memory bytes");
     okay(client.setBreakpoint(address, true, 4), "RSP breakpoint"); okay(client.step(), "RSP instruction step");
+    require(client.actionFlags() == "connected running wait", "running target disables stopped-only operations");
     require(client.snapshot().state == DebuggerState::kRunning, "step returns without indefinite target-stop wait"); okay(client.waitForStop(), "explicit step stop wait");
     okay(client.resume(), "RSP continue"); okay(client.interrupt(), "RSP interrupt"); okay(client.waitForStop(), "RSP interrupted stop"); require(client.snapshot().signal == 2, "interrupt stop signal");
     okay(client.setBreakpoint(address, false, 4), "RSP remove breakpoint"); okay(client.resume(), "RSP final continue"); okay(client.waitForStop(), "RSP exit wait");
@@ -142,6 +146,18 @@ void hostileDap() {
     auto duplicateKey = wire(frame("{\"seq\":1,\"seq\":2,\"type\":\"response\",\"request_seq\":1,\"command\":\"initialize\",\"success\":true,\"body\":{}}")); require(!connect(client, duplicateKey, DebuggerBackend::kLldbDap).ok() && duplicateKey->closed, "duplicate JSON key rejected");
     auto invalidUnicode = wire(frame("{\"seq\":1,\"type\":\"response\",\"request_seq\":1,\"command\":\"initialize\",\"success\":true,\"body\":{\"text\":\"\\ud800\"}}")); require(!connect(client, invalidUnicode, DebuggerBackend::kLldbDap).ok() && invalidUnicode->closed, "unpaired Unicode surrogate rejected");
     auto fractionalId = wire(frame("{\"seq\":1.5,\"type\":\"response\",\"request_seq\":1,\"command\":\"initialize\",\"success\":true,\"body\":{}}")); require(!connect(client, fractionalId, DebuggerBackend::kLldbDap).ok() && fractionalId->closed, "fractional message identifier rejected");
+    // Captured protocol shape on Apple LLDB-DAP 1700. No target is needed.
+    auto zeroStart = wire(response(0, 1, "initialize", R"({"supportsModulesRequest":true})"));
+    okay(connect(client, zeroStart, DebuggerBackend::kLldbDap), "LLDB zero initialize sequence");
+    require(client.actionFlags() == "connected attach", "only attach available on an initialized DAP");
+    client.disconnect();
+    auto zeroEvent = wire(event(0, "initialized") + response(0, 1, "initialize"));
+    require(!connect(client, zeroEvent, DebuggerBackend::kLldbDap).ok(), "initial event cannot select zero dialect");
+    auto zeroWrongId = wire(response(0, 2, "initialize"));
+    require(!connect(client, zeroWrongId, DebuggerBackend::kLldbDap).ok(), "zero sequence still requires pending ID");
+    auto regressed = wire(dapHandshake() + response(0, 4, "readMemory"));
+    dapAttach(client, regressed);
+    require(!client.readMemory(1, 1, &memory).ok() && regressed->closed, "positive sequences cannot regress to zero");
     auto nonmonotonic = wire(dapHandshake() + response(5, 4, "readMemory")); dapAttach(client, nonmonotonic); require(!client.readMemory(1, 1, &memory).ok() && nonmonotonic->closed, "replayed DAP sequence rejected");
     std::string depth(40, '['); depth += "0"; depth += std::string(40, ']'); auto deep = wire(response(1, 1, "initialize", "{\"nested\":" + depth + '}')); require(!connect(client, deep, DebuggerBackend::kLldbDap).ok() && deep->closed, "JSON depth budget enforced");
 }

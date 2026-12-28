@@ -81,4 +81,12 @@
     <string name="advanced_types_merge_help">ABI and pointer width must match the current Program. Import is one persisted undoable transaction. Type names in this file replace matching definitions; a signature import replaces the previous signature library. Explicit function prototypes retain priority.</string>
     <string name="advanced_types_preview_truncated">[Preview truncated]</string>
     <string name="advanced_debug_pc_not_synced">PC not synchronized: %1$s</string>
+    <string name="debug_needs_connection">Connect a debugger first</string>
+    <string name="debug_needs_adapter">Requires LLDB-DAP before attachment</string>
+    <string name="debug_needs_running">Requires a running process</string>
+    <string name="debug_no_wait">No pending stop event</string>
+    <string name="debug_needs_stop">Requires a stopped process</string>
+    <string name="debug_not_advertised">Unavailable for this backend or not advertised</string>
+    <string name="debug_needs_map">Map the current image first</string>
+    <string name="debug_needs_thread">Select a stopped thread first</string>
 </resources>

@@ -699,7 +699,7 @@ void Body::indexSteps() {
             if(writeMemory(insn.op)){if(insn.use[0]<values_&&insn.use[1]<values_)steps_.push_back({i,Step::kStore});}
             else if(readMemory(insn.op)){if(insn.use[0]<values_&&insn.dest<values_)steps_.push_back({i,Step::kLoad});}
             else if(isAtomicMemory(insn.op))steps_.push_back({i,Step::kAtomic});
-            else if(insn.op==MintOp::kMemoryFence)steps_.push_back({i,Step::kFence});
+            else if(isOrderingFence(insn.op))steps_.push_back({i,Step::kFence});
             else if(insn.op==MintOp::kIntrinsic)steps_.push_back({i,Step::kIntrinsic});
             else if(callByInstruction[i]!=kNoValue)steps_.push_back({i,Step::kCall});
         }
@@ -1695,7 +1695,7 @@ Summary Body::summarize() const {
             const auto& insn=f.insns[i];if(insn.dead)continue;last=&insn;
             if(writeMemory(insn.op))writeTo(insn);
             else if(isAtomicMemory(insn.op)){s.foreign=true;if(insn.op!=MintOp::kAtomicLoad)writeTo(insn);}
-            else if(insn.op==MintOp::kMemoryFence)s.foreign=true;
+            else if(isOrderingFence(insn.op))s.foreign=true;
             else if(insn.op==MintOp::kIntrinsic)external=anywhere=true;
             else if(insn.op==MintOp::kBranchInd){external|=!insn.targetsProven;anywhere|=!insn.targetsProven;}
             else if(insn.op==MintOp::kBranch||insn.op==MintOp::kCondBranch){if(!internalBranch(f,insn)){external=true;handOn(i);}}

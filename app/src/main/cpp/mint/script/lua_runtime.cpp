@@ -146,9 +146,9 @@ int invoke(lua_State* state) {
     switch(operation) {
         case References:result=session.referencesText(addressArgument(state,1));break;
         case Search:result=session.searchText(textArgument(state,1),500);break;
-        case Decompile:result=session.decompiledCFor(addressArgument(state,1));break;
-        case Ir:result=session.irTextFor(addressArgument(state,1));break;
-        case Cfg:result=session.cfgTextFor(addressArgument(state,1));break;
+        case Decompile:result=session.decompiledCFor(addressArgument(state,1), RenderUse::kBackground);break;
+        case Ir:result=session.irTextFor(addressArgument(state,1), RenderUse::kBackground);break;
+        case Cfg:result=session.cfgTextFor(addressArgument(state,1), RenderUse::kBackground);break;
         case Annotation:result=session.annotation(addressArgument(state,1),textArgument(state,2,32));break;
         case Types:result=session.typesText();break;case Debug:result=session.debugInfoText();break;
         case Source:result=session.sourceLocationText(addressArgument(state,1));break;

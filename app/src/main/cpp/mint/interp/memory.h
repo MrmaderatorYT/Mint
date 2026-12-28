@@ -13,10 +13,18 @@ namespace mint {
 /// concrete branch target.
 class InterpMemory {
 public:
+    // A fresh interpreter has sparse scratch memory. Importing an image
+    // closes its address space unless a host fixture supplies its own stack
+    // and objects outside the image. Scratch is never executable.
+    enum class Outside { Deny, Scratch };
+    enum class Fault { None, Width, Wrap, Unmapped, Read, Write, Execute };
     ByteOrder byteOrder() const { return byteOrder_; }
     void setByteOrder(ByteOrder order) { byteOrder_=order; }
+    // Forget values on an opaque effect without granting new permissions.
     void clear();
-    void map(const MemoryMap& image);
+    void map(const MemoryMap& image, Outside outside = Outside::Deny);
+    bool mapped() const { return mapped_; }
+    Fault check(Address address, u8 width, u32 required, Address* fault = nullptr) const;
 
     void writeByte(Address address, u8 value);
     bool readByte(Address address, u8* value) const;
@@ -27,6 +35,9 @@ public:
 
 private:
     std::unordered_map<Address, u8> bytes_;
+    MemoryMap permissions_;
+    Outside outside_ = Outside::Deny;
+    bool mapped_ = false;
     ByteOrder byteOrder_=ByteOrder::kLittle;
 };
 

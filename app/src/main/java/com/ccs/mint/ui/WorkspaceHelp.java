@@ -1,6 +1,7 @@
 package com.ccs.mint.ui;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
@@ -18,6 +19,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.content.ContextCompat;
 
 import com.ccs.mint.R;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -32,7 +34,7 @@ import java.util.regex.Pattern;
 /** In-app guide. Mock displays are explanatory text, not captured app data. */
 final class WorkspaceHelp {
     static final int[][] GROUPS = {
-            {0, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
+            {0, 20, 21, 22, 23, 19}, {1, 2, 3, 4, 5, 6, 7, 8, 9},
             {10, 11, 12, 13, 14}, {15, 16, 17, 18}
     };
     private static final int[] GROUP_TITLES = {
@@ -60,6 +62,17 @@ final class WorkspaceHelp {
         title.setText(R.string.help_title);
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall);
         content.addView(title);
+        try {
+            String version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+            if (version != null && !version.isEmpty()) {
+                TextView build = new TextView(context);
+                build.setText(context.getString(R.string.app_name) + " " + version);
+                build.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+                content.addView(build);
+            }
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Keep the reference available even when package metadata is unavailable.
+        }
         List<LinearLayout> sections = new ArrayList<>();
         List<MaterialButton> headings = new ArrayList<>();
         for (int group = 0; group < GROUPS.length; ++group) {
@@ -71,6 +84,8 @@ final class WorkspaceHelp {
             MaterialButton heading = new MaterialButton(context, null,
                     com.google.android.material.R.attr.materialButtonOutlinedStyle);
             heading.setText(label + (expanded ? "  ▴" : "  ▾"));
+            heading.setSingleLine(false);
+            heading.setAllCaps(false);
             heading.setContentDescription(label);
             ViewCompat.setStateDescription(heading,
                     context.getString(expanded ? R.string.help_expanded : R.string.help_collapsed));
@@ -103,6 +118,7 @@ final class WorkspaceHelp {
         }
         scroll.addView(content);
         sheet.setContentView(scroll);
+        sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         sheet.show();
     }
 

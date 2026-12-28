@@ -711,6 +711,21 @@ public class ProjectArchiveTest {
         assertEquals("abandon " + id, adoption.events.get(1));
         assertEquals(0, count(restored));
     }
+
+    @Test public void cancellingAfterSettingsPreparationAbandonsThemBeforePublication() throws Exception {
+        RecordingAdoption adoption = new RecordingAdoption(restored);
+        AtomicBoolean cancel = new AtomicBoolean();
+        IOException error = assertThrows(IOException.class, () -> ProjectArchive.restore(
+                new ByteArrayInputStream(archive(metadata())), restored.toFile(), cancel, null,
+                adoption, (stage, detail) -> {
+                    if (stage == ProjectArchive.Stage.RESTORE_PREPARED) cancel.set(true);
+                }));
+        assertTrue(error.getMessage().contains("cancelled"));
+        assertEquals(2, adoption.events.size());
+        String id = adoption.events.get(0).substring("prepare ".length());
+        assertEquals("abandon " + id, adoption.events.get(1));
+        assertEquals(0, count(restored));
+    }
     @Test public void sweepRemovesWhatADeadRestoreLeftAndNothingElse() throws Exception {
         Path live = Files.createDirectory(restored.resolve("aa-restored-live"));
         Files.write(live.resolve("input.bin"), new byte[]{1});

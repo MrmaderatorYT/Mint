@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "mint/session.h"
+#include "mint/ir/registers.h"
 #include "mint_analysis_engine_id.h"
 
 namespace mint {
@@ -67,21 +68,126 @@ Symbols symbols(const Session& session){
     for(const auto& stub:session.image().pltStubs())result[stub.first]=stub.second+"@plt";
     return result;
 }
-Status fingerprint(const Session& session,const Function& function,const Symbols& linkage,FunctionFingerprint* output){
+// A secondary candidate key for small integer leaves. Keep live-in registers
+// and widths, follow local copies, and order the inputs of commutative ops.
+// The result describes one scalar output, never all effects of a function.
+bool scalarInstruction(const DecodedInsn& decoded, bool last) {
+    const auto& name = decoded.mnemonic;
+    if (last) return name == "ret" && decoded.operands.empty() && decoded.record.flow == FlowKind::kReturn;
+    return decoded.record.flow == FlowKind::kNormal &&
+           (name == "mov" || name == "movabs" || name == "nop" || name == "add" ||
+            name == "sub" || name == "xor" || name == "eor" || name == "or" ||
+            name == "orr" || name == "and" || name == "lea");
+}
+
+std::string scalarReturn(const Session& session, const Function& function, Arch arch, Lifter& lifter) {
+    if ((!lifter.ready() || lifter.arch() != arch) && !lifter.open(arch).ok()) return {};
+    IrFunction ir;
+    if (!lifter.liftFunction(function, session.image().memory(), &ir).ok() || ir.intrinsicCount ||
+        ir.blocks.size() != 1 || ir.insns.empty() || ir.insns.size() > 1024 || ir.tempCount > 1024 ||
+        ir.insns.back().op != MintOp::kReturn || !ir.verify().empty()) return {};
+
+    // Both supported register files put the low word at offset zero of a
+    // 64-bit register. A write to EAX/W0 also defines its upper half.
+    struct Value { std::string bits, lowWord; };
+    std::array<Value, 32> regs;
+    std::vector<Value> temps(ir.tempCount);
+    auto read = [&](Varnode operand) -> Value {
+        if (operand.size != 4 && operand.size != 8) return {};
+        if (operand.isConstant())
+            return {"c" + std::to_string(operand.size) + ":" + std::to_string(operand.offset), {}};
+        if (operand.isTemp() && operand.offset < temps.size()) return temps[operand.offset];
+        if (!operand.isRegister() || operand.offset % 8 || operand.offset / 8 >= regs.size()) return {};
+        const auto& value = regs[operand.offset / 8];
+        if (value.bits.empty())
+            return {"r" + std::to_string(operand.size) + ":" + std::to_string(operand.offset), {}};
+        if (operand.size == 8) return value;
+        return {value.lowWord.empty() ? "low(" + value.bits + ")" : value.lowWord, {}};
+    };
+    const bool arm = arch == Arch::kAArch64;
+    for (const auto& insn : ir.insns) {
+        // The verified plain ret includes the stack pop on x86-64.
+        if (insn.address == function.instructions.back()) continue;
+        if (insn.op == MintOp::kLoad || insn.op == MintOp::kStore || !insn.dest.valid()) return {};
+        const auto& dest = insn.dest;
+        if (!arm && dest.isRegister() && dest.offset >= x86::kFlagCf && dest.offset <= x86::kFlagOf)
+            continue; // No later instruction in this subset reads flags.
+        Value value;
+        auto a = read(insn.a);
+        if (!a.bits.empty()) {
+            if (insn.op == MintOp::kCopy) value = a;
+            else if (insn.op == MintOp::kZeroExt && dest.size == 8 && insn.a.size == 4)
+                value = {"zext(" + a.bits + ")", a.bits};
+            else if (insn.op == MintOp::kAdd || insn.op == MintOp::kSub ||
+                     insn.op == MintOp::kAnd || insn.op == MintOp::kOr || insn.op == MintOp::kXor) {
+                auto b = read(insn.b);
+                if (!b.bits.empty()) {
+                    if (insn.op != MintOp::kSub && b.bits < a.bits) std::swap(a, b);
+                    value.bits = std::string(opName(insn.op)) + std::to_string(dest.size) +
+                                 "(" + a.bits + "," + b.bits + ")";
+                }
+            }
+        }
+        if (value.bits.size() > 1024) return {};
+        if (dest.isTemp() && dest.offset < temps.size()) {
+            // Temporaries used only to compute arithmetic flags may be unknown.
+            // An unknown expression that reaches a register rejects the key.
+            temps[dest.offset] = std::move(value);
+        } else {
+            if (!dest.isRegister() || dest.size != 8 || dest.offset % 8 || value.bits.empty()) return {};
+            const auto reg = dest.offset / 8;
+            const bool scratch = arm ? reg >= 8 && reg <= 17 : reg == 1 || (reg >= 8 && reg <= 11);
+            if (reg != 0 && !scratch) return {};
+            regs[reg] = std::move(value);
+        }
+    }
+    return regs[0].bits.empty() ? std::string{} : (arm ? "a64/" : "x64/") + regs[0].bits;
+}
+
+Status fingerprint(const Session& session,const Function& function,const Symbols& linkage,FunctionFingerprint* output,
+                   Lifter* candidates = nullptr){
     if(function.instructions.size()>kMaxFunctionInsns)return Status::error(ErrorCode::kTooLarge,"binary diff per-function instruction limit");
     FunctionFingerprint result;result.entry=function.entry;result.architecture=function.decodeArch==Arch::kUnknown?session.image().arch():function.decodeArch;
     result.name=session.nameAt(function.entry);const auto symbol=linkage.find(function.entry);if(symbol!=linkage.end())result.symbol=symbol->second;
     result.complete=!function.incomplete&&!function.instructions.empty();result.eligible=result.complete;
     Disassembler decoder;Status status=decoder.open(result.architecture);if(!status.ok())return status;
     Digest raw;std::ostringstream normalized,topology;normalized<<static_cast<unsigned>(result.architecture)<<'|';
+    // On these targets the PLT builds the address of its slot before the jump.
+    // Only a verified linker sequence fixes all the non-address operands. Keep
+    // the binding, including a requested library and version, in the comparison.
+    const bool arm64 = result.architecture == Arch::kAArch64;
+    const bool riscv = result.architecture == Arch::kRiscV32 || result.architecture == Arch::kRiscV64;
+    bool splitSlot = false;
+    if ((arm64 || riscv) && session.image().pltStubs().count(function.entry)) {
+        ImportBinding binding;
+        splitSlot = session.image().pltBinding(function.entry, &binding);
+        if (!splitSlot) result.eligible = false;
+        else {
+            normalized << (session.image().linkedFunction(function.entry) == kNoAddress ? "import" : "linked");
+            for (const auto* part : {&binding.name, &binding.library, &binding.version})
+                normalized << part->size() << ':' << *part;
+            normalized << '\n';
+        }
+    }
+    const auto format = session.image().format();
+    bool scalar = candidates && result.eligible && (arm64 || result.architecture == Arch::kX86_64) &&
+                  (format == ImageFormat::kElf64 || format == ImageFormat::kRaw) &&
+                  session.image().memory().byteOrder() == ByteOrder::kLittle &&
+                  function.cfg.size() == 1 && function.instructions.size() <= 32;
     std::map<Address,size_t> ordinal;for(size_t i=0;i<function.instructions.size();++i)ordinal[function.instructions[i]]=i;
     for(Address address:function.instructions){
         const InsnRecord* record=session.analyzer().code().find(address);if(!record)return bad("function has missing instruction");
         const ByteView bytes=session.image().memory().viewAt(address,record->size);if(bytes.size()!=record->size)return bad("function instruction is not file-backed");
         DecodedInsn decoded;if(!decoder.decodeVerbose(address,bytes,&decoded)||decoded.record.size!=record->size||decoded.record.id!=record->id){result.eligible=false;decoded.mnemonic="invalid";decoded.operands="";}
+        if (scalar) scalar = scalarInstruction(decoded, address == function.instructions.back());
         result.instructions.push_back({address,record->size});raw.number(record->size);raw.bytes(bytes.data(),bytes.size());
         std::string operands=decoded.operands,targetName;
-        if(record->neverTaken()){
+        if (splitSlot && ((arm64 && address - function.entry < 16 &&
+                           (decoded.mnemonic == "adrp" || decoded.mnemonic == "ldr" || decoded.mnemonic == "add")) ||
+                          (riscv && address - function.entry < 8 &&
+                           (decoded.mnemonic == "auipc" || decoded.mnemonic == "ld" || decoded.mnemonic == "lw")))) {
+            operands = "linkage-slot";
+        } else if(record->neverTaken()){
             targetName="never";const auto comma=operands.find_last_of(',');operands=comma==std::string::npos?std::string():operands.substr(0,comma+1);
         } else if(record->hasKnownTarget()){
             const auto internal=ordinal.find(record->target);const auto external=linkage.find(record->target);
@@ -106,6 +212,7 @@ Status fingerprint(const Session& session,const Function& function,const Symbols
         for(const auto& edge:block.successors)topology<<edge.target<<','<<static_cast<unsigned>(edge.kind)<<';';
         topology<<"]\n";
     }
+    if (scalar && result.eligible) result.scalarReturn = scalarReturn(session, function, result.architecture, *candidates);
     result.normalizedCode=normalized.str()+"CFG\n"+topology.str();result.exactHash=raw.finish();result.topologyHash=digest(topology.str());result.normalizedHash=digest(result.normalizedCode);
     *output=std::move(result);return Status::success();
 }
@@ -202,47 +309,105 @@ Status compareBinaries(const Session& source,const Session& target,BinaryDiff* r
     size_t memberships=0,textBytes=0;
     auto collect=[&](const Session& session,std::vector<FunctionFingerprint>* functions)->Status{
         const Symbols linkage=symbols(session);
+        Lifter candidates;
         for(const auto& function:session.analyzer().functions()){
             if(function.instructions.size()>kMaxMemberships-memberships)return Status::error(ErrorCode::kTooLarge,"binary diff membership budget exceeded");memberships+=function.instructions.size();
-            FunctionFingerprint fp;Status current=fingerprint(session,function,linkage,&fp);if(!current.ok())return current;
-            if(fp.normalizedCode.size()>kMaxNormalizedBytes-textBytes)return Status::error(ErrorCode::kTooLarge,"binary diff normalized text budget exceeded");textBytes+=fp.normalizedCode.size();functions->push_back(std::move(fp));
+            FunctionFingerprint fp;Status current=fingerprint(session,function,linkage,&fp,&candidates);if(!current.ok())return current;
+            const size_t size = fp.normalizedCode.size() + fp.scalarReturn.size();
+            if(size > kMaxNormalizedBytes - textBytes) return Status::error(ErrorCode::kTooLarge,"binary diff normalized text budget exceeded");
+            textBytes += size;
+            functions->push_back(std::move(fp));
         }return Status::success();
     };
     status=collect(source,&prepared.sourceFunctions);if(!status.ok())return status;status=collect(target,&prepared.targetFunctions);if(!status.ok())return status;
-    std::vector<u8> usedSource(prepared.sourceFunctions.size(),0),usedTarget(prepared.targetFunctions.size(),0);
-    using Index=std::map<std::string,std::vector<size_t>>;
-    Index sourceSymbols,targetSymbols;
-    for(size_t i=0;i<prepared.sourceFunctions.size();++i)if(!prepared.sourceFunctions[i].symbol.empty())sourceSymbols[prepared.sourceFunctions[i].symbol].push_back(i);
-    for(size_t i=0;i<prepared.targetFunctions.size();++i)if(!prepared.targetFunctions[i].symbol.empty())targetSymbols[prepared.targetFunctions[i].symbol].push_back(i);
-    auto match=[&](size_t left,size_t right,bool symbol){
-        const auto& a=prepared.sourceFunctions[left];const auto& b=prepared.targetFunctions[right];const bool equal=a.eligible&&b.eligible&&a.normalizedCode==b.normalizedCode;
-        const FunctionMatchKind kind=equal?(a.exactHash==b.exactHash?FunctionMatchKind::kExactCode:FunctionMatchKind::kNormalizedCode):FunctionMatchKind::kSymbolChanged;
-        prepared.matches.push_back({a.entry,b.entry,kind,equal?(symbol?"unique linkage symbol + identical decoded code/CFG":"unique identical decoded code/CFG"):"unique linkage symbol only; code/constants/CFG changed or incompletely understood; manual confirmation required"});
-        usedSource[left]=usedTarget[right]=1;
-    };
-    for(const auto& group:sourceSymbols){const auto other=targetSymbols.find(group.first);if(group.second.size()==1&&other!=targetSymbols.end()&&other->second.size()==1)match(group.second[0],other->second[0],true);}
-    Index sourceCode,targetCode;
-    for(size_t i=0;i<prepared.sourceFunctions.size();++i)if(!usedSource[i]&&prepared.sourceFunctions[i].eligible)sourceCode[prepared.sourceFunctions[i].normalizedHash].push_back(i);
-    for(size_t i=0;i<prepared.targetFunctions.size();++i)if(!usedTarget[i]&&prepared.targetFunctions[i].eligible)targetCode[prepared.targetFunctions[i].normalizedHash].push_back(i);
-    for(const auto& group:sourceCode){
-        const auto other=targetCode.find(group.first);if(other==targetCode.end())continue;
-        if(group.second.size()==1&&other->second.size()==1&&prepared.sourceFunctions[group.second[0]].normalizedCode==prepared.targetFunctions[other->second[0]].normalizedCode)match(group.second[0],other->second[0],false);
-        else{
-            AmbiguousFunctions ambiguity;ambiguity.reason="duplicate normalized decoded bodies/CFG; no unique one-to-one correspondence";
-            for(size_t i:group.second)ambiguity.sources.push_back(prepared.sourceFunctions[i].entry);
-            for(size_t i:other->second)ambiguity.targets.push_back(prepared.targetFunctions[i].entry);
-            prepared.ambiguous.push_back(std::move(ambiguity));
+    enum class State { kOpen, kMatched, kAmbiguous };
+    std::vector<State> leftState(prepared.sourceFunctions.size()), rightState(prepared.targetFunctions.size());
+    using Index = std::map<std::string, std::vector<size_t>>;
+    auto match = [&](size_t left, size_t right, bool symbol) {
+        const auto& a = prepared.sourceFunctions[left];
+        const auto& b = prepared.targetFunctions[right];
+        FunctionMatchKind kind;
+        std::string evidence;
+        if (a.eligible && b.eligible && a.normalizedCode == b.normalizedCode) {
+            kind = a.exactHash == b.exactHash ? FunctionMatchKind::kExactCode : FunctionMatchKind::kNormalizedCode;
+            evidence = symbol ? "unique linkage symbol + identical decoded code/CFG" : "unique identical decoded code/CFG";
+        } else if (!a.scalarReturn.empty() && a.scalarReturn == b.scalarReturn) {
+            kind = FunctionMatchKind::kScalarCandidate;
+            evidence = "matching scalar return expression after local copies and operand ordering";
+            if (symbol) evidence = "unique linkage symbol + " + evidence;
+        } else {
+            kind = FunctionMatchKind::kSymbolChanged;
+            evidence = "unique linkage symbol only. Code or CFG differs or is incompletely understood";
         }
-    }
-    for(size_t i=0;i<usedSource.size();++i)if(!usedSource[i])prepared.unmatchedSource.push_back(prepared.sourceFunctions[i].entry);
-    for(size_t i=0;i<usedTarget.size();++i)if(!usedTarget[i])prepared.unmatchedTarget.push_back(prepared.targetFunctions[i].entry);
+        prepared.matches.push_back({a.entry, b.entry, kind, std::move(evidence)});
+        leftState[left] = rightState[right] = State::kMatched;
+    };
+    enum class Basis { kSymbol, kDecoded, kScalar };
+    auto pass = [&](Basis basis) {
+        auto index = [basis](const std::vector<FunctionFingerprint>& rows, const std::vector<State>& states) {
+            Index result;
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (states[i] != State::kOpen) continue;
+                const auto& row = rows[i];
+                if (basis != Basis::kSymbol && !row.eligible) continue;
+                const auto& key = basis == Basis::kSymbol ? row.symbol
+                                : basis == Basis::kDecoded ? row.normalizedHash : row.scalarReturn;
+                if (!key.empty()) result[key].push_back(i);
+            }
+            return result;
+        };
+        auto left = index(prepared.sourceFunctions, leftState);
+        auto right = index(prepared.targetFunctions, rightState);
+        for (const auto& group : left) {
+            const auto found = right.find(group.first);
+            if (found == right.end()) continue;
+            const auto& a = group.second;
+            const auto& b = found->second;
+            if (a.size() == 1 && b.size() == 1) {
+                if (basis == Basis::kDecoded &&
+                        prepared.sourceFunctions[a.front()].normalizedCode != prepared.targetFunctions[b.front()].normalizedCode)
+                    continue;
+                match(a.front(), b.front(), basis == Basis::kSymbol);
+            } else if (basis != Basis::kSymbol) {
+                AmbiguousFunctions ambiguity;
+                ambiguity.reason = basis == Basis::kDecoded ? "duplicate normalized decoded bodies/CFG"
+                                                           : "multiple functions share the scalar return expression";
+                for (size_t i : a) {
+                    ambiguity.sources.push_back(prepared.sourceFunctions[i].entry);
+                    leftState[i] = State::kAmbiguous;
+                }
+                for (size_t i : b) {
+                    ambiguity.targets.push_back(prepared.targetFunctions[i].entry);
+                    rightState[i] = State::kAmbiguous;
+                }
+                prepared.ambiguous.push_back(std::move(ambiguity));
+            }
+        }
+    };
+    // A weaker hint can never break a tie already found by stronger evidence.
+    pass(Basis::kSymbol);
+    pass(Basis::kDecoded);
+    pass(Basis::kScalar);
+    for (size_t i = 0; i < leftState.size(); ++i)
+        if (leftState[i] != State::kMatched) prepared.unmatchedSource.push_back(prepared.sourceFunctions[i].entry);
+    for (size_t i = 0; i < rightState.size(); ++i)
+        if (rightState[i] != State::kMatched) prepared.unmatchedTarget.push_back(prepared.targetFunctions[i].entry);
     std::sort(prepared.matches.begin(),prepared.matches.end(),[](const FunctionMatch& a,const FunctionMatch& b){return a.source<b.source;});
     *result=std::move(prepared);return Status::success();
 }
 std::string binaryDiffText(const BinaryDiff& diff){
     std::ostringstream out;out<<"Native binary diff (decoded scalar code + CFG; constants retained)\nSource: "<<diff.sourceIdentity<<"\nTarget: "<<diff.targetIdentity<<"\nMatches: "<<diff.matches.size()<<"; ambiguity groups: "<<diff.ambiguous.size()<<"; unmatched: "<<diff.unmatchedSource.size()<<" / "<<diff.unmatchedTarget.size()<<"\n";
-    for(const auto& match:diff.matches)out<<hex(match.source)<<" -> "<<hex(match.target)<<" ["<<(match.kind==FunctionMatchKind::kExactCode?"exact":match.kind==FunctionMatchKind::kNormalizedCode?"normalized":"symbol-only changed candidate")<<"] "<<match.evidence<<'\n';
+    out << "All automatic matches are candidates. Byte differences alone do not establish a change in behavior.\n";
+    for (const auto& match : diff.matches) {
+        const char* label = match.kind == FunctionMatchKind::kExactCode ? "exact"
+                          : match.kind == FunctionMatchKind::kNormalizedCode ? "normalized"
+                          : match.kind == FunctionMatchKind::kScalarCandidate ? "scalar return candidate"
+                          : "symbol-only changed candidate";
+        out << hex(match.source) << " -> " << hex(match.target) << " [" << label << "] " << match.evidence << '\n';
+    }
     for(const auto& group:diff.ambiguous){out<<"Ambiguous source {";for(Address address:group.sources)out<<hex(address)<<' ';out<<"} target {";for(Address address:group.targets)out<<hex(address)<<' ';out<<"}: "<<group.reason<<'\n';}
-    out<<"An annotation transfer preview names the binding pair and its evidence; a manual candidate is offered and only applied when accepted. Types and patches need exact proof, so an approximate match never moves them.\n";return out.str();
+    out << "Check confirmed pairs separately. Only explicit confirmation allows a transfer preview. "
+           "Matching scalar results leave other effects unverified. Types and patches need separate proof.\n";
+    return out.str();
 }
 }  // namespace mint

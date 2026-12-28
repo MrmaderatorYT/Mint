@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Mint" parent="Base.Theme.Mint">
+        <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
+    </style>
+</resources>

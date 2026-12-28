@@ -3,6 +3,7 @@
 #include "mint/plugin/plugin_diagnostics.h"
 #include "mint/disasm/disassembler.h"
 #include "mint/session.h"
+#include "mint/base/cancellation.h"
 #include "mint/ir/lifter.h"
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +34,14 @@ int decode(void* opaque, uint64_t address, const uint8_t* bytes, size_t count, M
         case 10: std::strcpy(out->operands, "injected\nline"); break;
         case 11: return -1;
         case 12: out->flow = MINT_FLOW_CALL; out->target = 0xFEDCBA9876543210ULL; std::strcpy(out->operands, "target64"); break;
+        case 13: {
+            Disassembler nested;
+            DecodedInsn ignored;
+            require(nested.open(static_cast<Arch>(151)).ok() &&
+                    !nested.decodeVerbose(address,ByteView(bytes,count),&ignored),
+                    "a recursive decoder is rejected before taking its own mutex");
+            break;
+        }
     }
     return 0;
 }
@@ -64,7 +73,17 @@ void semanticLifter(){
     auto desc=descriptor(183,"sdk-semantic");desc.minimum_instruction_size=1;desc.maximum_instruction_size=2;desc.context=nullptr;desc.decode=semanticDecode;auto base=plugin(&desc,1,"sdk-semantic-plugin");
     MintArchitectureRegisterV2 registers[2]{};registers[0].byte_offset=0;registers[0].width=8;std::strcpy(registers[0].name,"r0");registers[1].byte_offset=8;registers[1].width=8;std::strcpy(registers[1].name,"sp");
     MintArchitectureSemanticsV2 semantic{};semantic.abi_version=2;semantic.struct_size=sizeof(semantic);semantic.architecture=183;semantic.pointer_size=8;semantic.register_file_bytes=16;semantic.register_count=2;semantic.registers=registers;semantic.stack_pointer_offset=8;semantic.return_register_offset=0;semantic.argument_count=1;semantic.argument_offsets[0]=0;semantic.lift=semanticLift;
-    MintArchitecturePluginV2 item{2,sizeof(MintArchitecturePluginV2),&base,1,&semantic};auto pristine=semantic;semantic.return_register_offset=7;require(!registerArchitecturePluginV2(&item).ok()&&!exists(183),"invalid ABI register slices cannot publish decoder/lifter");semantic=pristine;require(registerArchitecturePluginV2(&item).ok(),"register decoder and semantic ABI2 atomically");
+    MintArchitecturePluginV2 item{2,sizeof(MintArchitecturePluginV2),&base,1,&semantic};
+    item.decoders=nullptr;
+    require(!validateArchitecturePlugin(nullptr,&item).ok() && !registerArchitecturePluginV2(&item).ok() && !exists(183),"null decoder table refused in preview and publication");
+    item.decoders=&base;
+    --base.struct_size;
+    require(!validateArchitecturePlugin(nullptr,&item).ok() && !registerArchitecturePluginV2(&item).ok() && !exists(183),"short nested decoder table refused before reading semantics");
+    ++base.struct_size;
+    --desc.struct_size;
+    require(!validateArchitecturePlugin(nullptr,&item).ok() && !registerArchitecturePluginV2(&item).ok() && !exists(183),"short nested decoder entry refused before reading semantic metadata");
+    ++desc.struct_size;
+    auto pristine=semantic;semantic.return_register_offset=7;require(!registerArchitecturePluginV2(&item).ok()&&!exists(183),"invalid ABI register slices cannot publish decoder/lifter");semantic=pristine;require(registerArchitecturePluginV2(&item).ok(),"register decoder and semantic ABI2 atomically");
     MintArchitectureSemanticsV2 copied{};require(architecturePluginAbi(static_cast<Arch>(183),&copied)&&copied.argument_offsets[0]==0&&std::strcmp(copied.registers[0].name,"r0")==0,"immutable copied ABI exposes exact argument/return register layout");registers[0].width=1;require(copied.registers[0].width==8,"caller metadata mutations cannot change process register table");
     Lifter lifter;require(lifter.open(static_cast<Arch>(183)).ok()&&lifter.ready(),"custom lifter opens without fake Capstone handle");const u8 code[]={0x10,7};IrFunction ir;ir.arch=static_cast<Arch>(183);IrBuilder builder(&ir);require(lifter.liftInstruction(0x1000,ByteView(code,2),&builder)==2&&ir.insns.size()==1&&ir.insns[0].op==MintOp::kCopy&&ir.insns[0].a.offset==7&&ir.intrinsicCount==0,"custom semantic fragment contributes validated exact IR");
     // Every refusal has to name the contract that was broken: a native lifter
@@ -131,6 +150,16 @@ void boundedValidation() {
     batch[1] = descriptor(152, "sdk-two"); require(registerArchitecturePlugin(&table).ok() && exists(151) && exists(152), "valid table publishes both after rollback failures");
     require(!registerArchitecturePlugin(&table).ok(), "registered IDs never replaced");
     Disassembler decoder; require(decoder.open(static_cast<Arch>(151)).ok(), "open registered builtin C decoder"); const uint8_t bytes[] = {0, 1, 2, 3, 4, 5}; DecodedInsn out;
+    {
+        const auto calls=context.calls;
+        const std::atomic_bool stop{true};
+        cancellation::Scope scope(stop);
+        require(!decoder.decodeVerbose(0x1000,ByteView(bytes,sizeof(bytes)),&out) && context.calls==calls,
+                "cancelled operation never invokes the decoder");
+    }
+    context.mode=13;
+    require(decoder.decodeVerbose(0x1000,ByteView(bytes,sizeof(bytes)),&out),"outer decoder returns after recursive refusal");
+    context.mode=0;
     require(decoder.decodeVerbose(0xF000000000001000ULL, ByteView(bytes, sizeof(bytes)), &out) && out.record.address == 0xF000000000001000ULL && out.record.size == 1 && out.mnemonic == "sdk_nop" && out.bytes[0] == 0, "exact64-bit decoded record/text/raw bytes");
     for (int mode = 1; mode <= 11; ++mode) { context.mode = mode; require(!decoder.decodeVerbose(0xF000000000001000ULL, ByteView(bytes, sizeof(bytes)), &out) && out.record.flow == FlowKind::kInvalid && out.mnemonic.empty(), "invalid/throwing/undecodable callback never publishes a partial result"); }
     context.mode = 12; require(decoder.decodeVerbose(0xF000000000001000ULL, ByteView(bytes, sizeof(bytes)), &out) && out.record.target == 0xFEDCBA9876543210ULL && out.record.flow == FlowKind::kCall, "C target address retains full64 bits"); context.mode = 0;

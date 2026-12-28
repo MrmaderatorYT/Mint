@@ -28,7 +28,7 @@ void arguments(InterpState* state,u64 a,u64 b,u8 width){
     else{state->setRegister(riscv::kXn(10),a,width);state->setRegister(riscv::kXn(11),b,width);}
 }
 bool execute(const IrFunction& ir,const ElfImage& image,u32 a,u32 b,u32 expected,const std::string& label,bool memory=false){
-    const u8 width=image.pointerSize();Emulator emulator(ir.arch);auto& state=emulator.state();state.memory().map(image.memory());state.setRegister(spFor(ir.arch),0x700000,width);
+    const u8 width=image.pointerSize();Emulator emulator(ir.arch);auto& state=emulator.state();state.memory().map(image.memory(), InterpMemory::Outside::Scratch);state.setRegister(spFor(ir.arch),0x700000,width);
     state.memory().write(0x700000,InterpValue::concrete(0x900000,width),width);
     if(ir.arch==Arch::kAArch64)state.setRegister(arm64::kXn(30),0x900000,8);
     else if(ir.arch==Arch::kArm32 || ir.arch==Arch::kThumb)state.setRegister(arm32::kLr,0x900001,4);

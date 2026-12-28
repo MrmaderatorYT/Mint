@@ -43,6 +43,111 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class WorkspaceOpeningUiTest {
+    @Test public void stopAfterEditCommitDoesNotCancelNextEdit() throws Exception {
+        try (Fixture fixture = new Fixture();
+             var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {
+            scenario.onActivity(activity -> fixture.open(activity, fixture.original));
+            awaitPseudoC(scenario, fixture);
+            var original = fixture.model.session();
+            var committed = new CountDownLatch(1);
+            var finish = new CountDownLatch(1);
+            var edit = fixture.model.worker().submit(() -> fixture.model.runStructuralEdit(original, () -> {
+                original.edit(0x1000, "comment", "committed");
+                committed.countDown();
+                try {
+                    assertTrue(finish.await(15, TimeUnit.SECONDS));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(ex);
+                }
+            }));
+            try {
+                assertTrue(committed.await(10, TimeUnit.SECONDS));
+                awaitView(scenario, activity -> activity.findViewById(R.id.cancel_analysis).isShown());
+                scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.cancel_analysis).performClick()));
+            } finally {
+                finish.countDown();
+            }
+            edit.get(10, TimeUnit.SECONDS);
+            fixture.model.worker().submit(() -> {
+                assertEquals("committed", original.annotation(0x1000, "comment"));
+                fixture.model.runStructuralEdit(original, () -> original.edit(0x1000, "comment", "next"));
+                assertEquals("next", original.annotation(0x1000, "comment"));
+                original.undoEdit(false);
+                assertEquals("committed", original.annotation(0x1000, "comment"));
+            }).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test public void criticalMemoryDropsOnlyTheReplacementAndPreservesUndo() throws Exception {
+        try (Fixture fixture = new Fixture();
+             var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {
+            scenario.onActivity(activity -> fixture.open(activity, fixture.original));
+            awaitPseudoC(scenario, fixture);
+            var original = fixture.model.session();
+            String body = fixture.model.worker().submit(() -> {
+                original.edit(0x1000, "comment", "retain on trim");
+                original.functionIr(0x1000);
+                original.cfg(0x1000);
+                return original.decompiledC(0x1000);
+            }).get(10, TimeUnit.SECONDS);
+            try {
+                scenario.onActivity(activity -> fixture.open(activity, fixture.blocked));
+                fixture.awaitVisiblePhase(scenario);
+                scenario.onActivity(activity -> {
+                    activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
+                    assertEquals(WorkspaceViewModel.Phase.FAILED, fixture.model.state().getValue().phase);
+                });
+            } finally {
+                fixture.release.countDown();
+            }
+            fixture.model.worker().submit(() -> {
+                assertSame(original, fixture.model.session());
+                assertEquals(body, original.decompiledC(0x1000));
+                assertEquals("retain on trim", original.annotation(0x1000, "comment"));
+                original.undoEdit(false);
+                assertEquals("", original.annotation(0x1000, "comment"));
+                original.undoEdit(true);
+                assertEquals("retain on trim", original.annotation(0x1000, "comment"));
+            }).get(15, TimeUnit.SECONDS);
+            scenario.onActivity(activity -> assertSame(original, fixture.model.session()));
+        }
+    }
+
+    @Test public void cancellingSearchKeepsSelectionAndOnlyTheRetryCanNavigate() throws Exception {
+        try (Fixture fixture = new Fixture();
+             var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {
+            scenario.onActivity(activity -> fixture.open(activity, fixture.original));
+            awaitPseudoC(scenario, fixture);
+            var original = new AtomicReference<String>();
+            var releaseSearch = new CountDownLatch(1);
+            var previous = fixture.model.worker().submit(() -> {
+                assertTrue(releaseSearch.await(15, TimeUnit.SECONDS));
+                return null;
+            });
+            try {
+                scenario.onActivity(activity -> {
+                    original.set(activity.<TextView>findViewById(R.id.text).getText().toString());
+                    activity.search("bytes: e0 00 80 d2");
+                    assertTrue(activity.findViewById(R.id.cancel_analysis).isShown());
+                    assertTrue(activity.findViewById(R.id.cancel_analysis).performClick());
+                });
+            } finally {
+                releaseSearch.countDown();
+            }
+            previous.get(15, TimeUnit.SECONDS);
+            awaitView(scenario, activity -> !activity.findViewById(R.id.cancel_analysis).isShown());
+            scenario.onActivity(activity -> {
+                assertOriginalPseudoC(activity, original.get());
+                activity.search("0x1004");
+            });
+            awaitView(scenario, activity -> !activity.findViewById(R.id.cancel_analysis).isShown());
+            onView(withText(org.hamcrest.Matchers.startsWith("0x1004  address"))).inRoot(isDialog()).perform(click());
+            awaitView(scenario, activity -> activity.<TabLayout>findViewById(R.id.nav).getSelectedTabPosition() == Pane.DISASM);
+            scenario.onActivity(activity -> assertEquals(0x1004, fixture.model.navigationHistory().current()));
+        }
+    }
+
     @Test public void luaEditsRequireOptInAndStopCancelsTheQueuedRun() throws Exception {
         try (Fixture fixture = new Fixture();
              var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {

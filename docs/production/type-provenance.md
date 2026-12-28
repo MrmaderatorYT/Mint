@@ -12,7 +12,7 @@ Five origin classes, fixed and totally ordered. Lower wins, always.
 | user declaration | The user typed the declaration, directly or through a library import. |
 | authoritative debug fact | A supported declaration recovered from verified debug metadata. |
 | analysis evidence | A layout an analysis pass derived from code. |
-| runtime observation | A value read from a running target (`Session::observeType`). |
+| runtime observation | A caller-supplied sample recorded with `Session::observeType`. |
 | heuristic suggestion | A guess from naming or shape, with no argument. |
 
 `TypeProvenanceRank` carries the label and `TypeProvenanceFact::precedence()` the order. The two
@@ -38,16 +38,36 @@ heuristic at `confidence 100` still loses to analysis evidence at `confidence 0`
 itself as `suggestive`. Confidence is the producer's own estimate, stored, rendered and persisted,
 and nothing else.
 
-A runtime observation ranks above a heuristic and below analysis evidence for the same reason: one
-observed run is a sample, the other branch of a conditional may hold another shape. Every observation
-carries its dependency — `Session::observeType` writes `run:<target generation>@<address>` — so the
-fact names the run it belongs to and is not silently reused after a reconnect.
+A runtime observation ranks above a heuristic and below analysis evidence. One observed run is a
+sample. Another branch of a conditional may hold another shape. A sampled type cannot complete a
+static set of indirect targets.
 
 ## Dependencies
 
 Each fact may name up to 8 dependencies of at most 96 bytes, e.g. `dwarf:0x1a2b`, `0x401000:ssa`,
-`run:3@0x7f0012`. They are sorted, deduplicated and bounded. Re-adding an identical fact accumulates
-its dependencies and keeps the higher confidence instead of dropping the second sighting.
+`run:3@7f0012`. They are sorted and deduplicated. Re-adding a fact keeps the higher confidence
+and merges the dependencies within the limit. Runtime samples merge only when their dependency
+sets match. Separate samples can report the same type without losing the association between each
+address, process, image and time.
+
+### Runtime samples
+
+`Session::observeType` records five dependencies using the existing type library format.
+
+| Dependency | Scope |
+| --- | --- |
+| `run:<generation>@<address>` | Session generation and hexadecimal runtime address without a prefix. Generations are local to a session. |
+| `status:observed` | Caller supplied the sample. Its proof bound remains `sampled`. |
+| `target-module:<digest>` | SHA-256 identity of the explicitly selected image for an active mapping at this address. Unmapped, stale or unverified image identities become `unknown`. |
+| `target-pid:<pid>` | Process ID from an established, current snapshot. An absent ID becomes `unknown`. |
+| `time-unix-ms:<time>` | Local recording time in Unix milliseconds. A missing or nonpositive time becomes `unknown`. |
+
+The project stores historical evidence. Reopening the project does not establish current target
+identity. Legacy dependencies remain readable. The offline `observationStillApplies` check requires
+a complete record, current identity in the same session, a caller-supplied sample extent and a known
+change range. It rejects overlap or a range that overflows. It does not modify the project.
+Mint has no general target-memory write operation or write event feed here. External changes do
+not automatically invalidate stored evidence.
 
 ## A debug fact is still a fact with a caveat, not a truth
 
@@ -111,7 +131,7 @@ JNI type view). The bound, the reason, the confidence and the dependencies are a
 Type provenance (user declaration > supported authoritative debug fact > analysis evidence > runtime observation > heuristic suggestion; proof bound proven / sampled / suggestive; confidence never promotes a rank; a suppressed fact is kept)
   winner  user declaration: Node=struct{a:u64} [proven]
   conflict  authoritative debug fact: Node=struct{a:u32} [proven] (outranked by a stronger origin) confidence 40/100 depends on dwarf:0x1a2b
-  runtime observation: Header=struct{tag:u32} [sampled] depends on run:3@0x4000
+  runtime observation: Header=struct{tag:u32} [sampled] depends on run:3@4000, status:observed, target-module:unknown, target-pid:unknown, time-unix-ms:1785000000000
 ```
 
 A rank that only lives in memory is not provenance, so all of it is persisted (below).
@@ -150,9 +170,9 @@ rank and its caveat still render.
 * `DataTypeManager::propose()` (analysis evidence) has no production caller yet: only the user,
   debug and observation producers are wired. TYPE-05 is expected to call `propose()` when a
   suggested layout is accepted.
-* `Session::observeType()` is reachable from headless (`observe-type <address> <confidence>
-  <declaration>`), Lua and plugins, but the UI does not call it yet; nothing derives an observation
-  from a debugger read automatically.
+* Native callers and the headless command `observe-type <address> <confidence> <declaration>`
+  can record a sample explicitly, including while disconnected. The UI does not call
+  `Session::observeType()`. Debugger reads do not create observations automatically.
 * `DataTypeManager::erase()` forgets the name and every fact of it, imported facts included, so a
   debug type cannot resurrect on the next reconcile. The session already refuses to erase a
   name that debug metadata still reproduces.

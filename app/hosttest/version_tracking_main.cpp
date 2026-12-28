@@ -2,6 +2,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -9,6 +10,7 @@
 #include <unistd.h>
 
 #include "mint/session.h"
+#include "mint/loader/elf_types.h"
 #include "mint/version/version_tracking.h"
 #include "session_edit_test_hook.h"
 
@@ -308,6 +310,107 @@ void transferContract() {
     require(empty.conflicts.size() == 1 && empty.conflicts[0].reasonKind == TransferConflictKind::kUnprovenIdentity, "the unmatched name is explained instead of guessed");
     require(transferPlanText(empty).find("0 applicable") != std::string::npos, "the empty preview says so");
 }
+// One executable segment, no symbols. The addresses deliberately differ
+// between builds, so a linker name or equal file offset cannot settle a pair.
+std::vector<u8> scalarElf(Arch arch, Address entry, const std::vector<u8>& text) {
+    elf::Ehdr header{};
+    const u8 ident[] = {0x7f, 'E', 'L', 'F', 2, 1, 1};
+    std::memcpy(header.ident, ident, sizeof(ident));
+    header.type = elf::kEtDyn;
+    header.machine = arch == Arch::kAArch64 ? 183 : 62;
+    header.version = 1;
+    header.entry = entry;
+    header.ehsize = header.phoff = sizeof(header);
+    header.phnum = 1;
+    header.phentsize = sizeof(elf::Phdr);
+    elf::Phdr segment{};
+    segment.type = elf::kPtLoad;
+    segment.flags = elf::kPfR | elf::kPfX;
+    segment.offset = entry == 0x1000 ? 0x100 : 0x200;
+    segment.vaddr = entry;
+    segment.filesz = segment.memsz = text.size();
+    segment.align = 1;
+    std::vector<u8> bytes(segment.offset, 0);
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    std::memcpy(bytes.data() + sizeof(header), &segment, sizeof(segment));
+    bytes.insert(bytes.end(), text.begin(), text.end());
+    return bytes;
+}
+
+// DIFF-01. These are tiny straight-line integer leaves, analyzed only as data.
+void scalarCandidates() {
+    Files files;
+    auto check = [&](Arch arch, const std::vector<u8>& a, const std::vector<u8>& b, bool expected, const char* why) {
+        Session left, right;
+        success(left.openPath(files.make(scalarElf(arch, 0x1000, a))), "open scalar source");
+        success(right.openPath(files.make(scalarElf(arch, 0x2000, b))), "open scalar target");
+        success(left.analyze(), "discover scalar source");
+        success(right.analyze(), "discover scalar target");
+        BinaryDiff diff;
+        success(compareBinaries(left, right, &diff), "compare scalar leaves");
+        if (!expected) {
+            require(diff.matches.empty() && diff.ambiguous.empty() &&
+                    diff.unmatchedSource.size() == 1 && diff.unmatchedTarget.size() == 1, why);
+            return;
+        }
+        require(diff.matches.size() == 1 && diff.matches[0].kind == FunctionMatchKind::kScalarCandidate &&
+                diff.matches[0].source == 0x1000 && diff.matches[0].target == 0x2000 && diff.ambiguous.empty(), why);
+        require(diff.sourceFunctions[0].normalizedCode != diff.targetFunctions[0].normalizedCode,
+                "a scalar hint does not rewrite the decoded fingerprint");
+        const auto first = binaryDiffText(diff);
+        success(compareBinaries(left, right, &diff), "repeat comparison");
+        require(binaryDiffText(diff) == first && first.find("[scalar return candidate]") != std::string::npos,
+                "repeat comparison is deterministic and visibly tentative");
+    };
+    const std::vector<u8> x86a{0x89,0xf9, 0x01,0xf1, 0x89,0xc8, 0xc3}; // ecx = edi + esi, eax = ecx
+    const std::vector<u8> x86b{0x41,0x89,0xf2, 0x41,0x01,0xfa, 0x44,0x89,0xd0, 0xc3}; // r10d = esi + edi
+    const std::vector<u8> direct{0x89,0xf8, 0x01,0xf0, 0xc3}; // eax = edi + esi
+    check(Arch::kX86_64, x86a, x86b, true, "x86 scratch allocation and commuted add");
+    check(Arch::kX86_64, x86a, direct, true, "x86 copy elimination");
+    check(Arch::kX86_64, direct, {0x90,0x89,0xf8,0x01,0xf0,0xc3}, true, "inserted NOP");
+    check(Arch::kX86_64, direct, {0x48,0x89,0xf8,0x48,0x01,0xf0,0xc3}, false, "64-bit add differs from 32-bit add");
+    check(Arch::kX86_64, direct, {0x89,0xf8,0x01,0xd0,0xc3}, false, "a different input is significant");
+    check(Arch::kX86_64, direct, {0x89,0xf8,0x01,0xf0,0x89,0x07,0xc3}, false, "an additional memory store rejects the hint");
+    check(Arch::kX86_64, direct, {0x89,0xf8,0x01,0xf0,0xc2,0x08,0x00}, false, "ret with extra stack cleanup is different");
+    check(Arch::kX86_64, {0x89,0xf8,0x29,0xf0,0xc3}, {0x89,0xf0,0x29,0xf8,0xc3}, false, "subtraction is ordered");
+    const std::vector<u8> arm{8,0,1,0x0b, 0xe0,3,8,0x2a, 0xc0,3,0x5f,0xd6}; // w8 = w0 + w1, w0 = w8
+    check(Arch::kAArch64, arm, {0x29,0,0,0x0b, 0xe0,3,9,0x2a, 0xc0,3,0x5f,0xd6},
+          true, "AArch64 scratch register w9 and commuted add");
+    check(Arch::kAArch64, arm, {0,0,1,0x0b, 0xc0,3,0x5f,0xd6}, true, "AArch64 eliminated copy");
+    check(Arch::kAArch64, arm, {0,0,1,0x8b, 0xc0,3,0x5f,0xd6}, false, "AArch64 64-bit result differs");
+    check(Arch::kAArch64, arm, {0,0,1,0x4b, 0xc0,3,0x5f,0xd6}, false, "a different opcode is significant");
+
+    auto two = x86a;
+    two.resize(16, 0x90);
+    two.insert(two.end(), direct.begin(), direct.end());
+    Session duplicate, target;
+    raw(&duplicate, &files, 0x1000, two);
+    roots(&duplicate, 0x1000, 2);
+    raw(&target, &files, 0x2000, x86b);
+    BinaryDiff tied;
+    success(compareBinaries(duplicate, target, &tied), "compare two scalar expressions with a single target");
+    require(tied.matches.empty() && tied.ambiguous.size() == 1 &&
+            tied.ambiguous[0].sources == std::vector<Address>{0x1000, 0x1010} &&
+            tied.ambiguous[0].targets == std::vector<Address>{0x2000}, "a many-to-one hint stays ambiguous");
+    success(compareBinaries(target, duplicate, &tied), "compare the same pair in reverse");
+    require(tied.matches.empty() && tied.ambiguous.size() == 1 && tied.ambiguous[0].targets.size() == 2,
+            "one-to-many hint never breaks a tie by address");
+
+    Session workspace;
+    raw(&workspace, &files, 0x1000, x86a);
+    success(workspace.editAnnotation(0x1000, "comment", "keep on source"), "annotate candidate");
+    success(workspace.openComparison(files.make(x86b), files.make({}, true), Arch::kX86_64, 0x2000, 0x2000), "open comparison");
+    std::string text;
+    success(workspace.comparisonCommand("diff", 0, 0, "", &text), "get the UI comparison report");
+    require(text.find("0x1000 -> 0x2000 [scalar return candidate]") != std::string::npos, "the facade reports the hint");
+    success(workspace.comparisonCommand("preview", 0, 0, "", &text), "preview before confirmation");
+    require(text.find("no confirmed function pairs") != std::string::npos, "comparison grants no transfer authority");
+    success(workspace.comparisonCommand("confirm", 0x1000, 0x2000, "", &text), "explicitly bind the pair");
+    require(text.find("0x1000 -> 0x2000 [manual") != std::string::npos, "confirmation is distinct from a candidate");
+    success(workspace.comparisonCommand("preview", 0, 0, "", &text), "check instruction-level proof after confirmation");
+    require(text.find("0 applicable") != std::string::npos, "a scalar match cannot authorize a changed instruction");
+}
+
 void insertedInstructions(){
     Files files;Session source,target;const std::vector<u8> a={0xb8,7,0,0,0,0xc3},b={0x90,0xb8,7,0,0,0,0xc3};
     success(source.openRawPath(files.make(a),Arch::kX86_64,0x1000,0x1000),"open correspondence source");success(source.attachProject(files.make({},true)),"attach correspondence source project");success(source.analyze(),"analyze correspondence source");
@@ -332,4 +435,4 @@ void movedBlocks(){
     bool changedTakenMapped=false,changedBranchMapped=false;for(const auto& pair:pairs){if(pair.source==0x100f)changedTakenMapped=true;if(pair.source==0x1007)changedBranchMapped=true;}require(!changedTakenMapped&&!changedBranchMapped,"changed arithmetic block and branch-to-unproven target remain untransferable");
 }
 } // namespace
-int main() { tests(Arch::kAArch64); tests(Arch::kX86_64);insertedInstructions();movedBlocks();transferContract(); std::printf("version tracking: %zu checks passed\n",checks); return 0; }
+int main() { scalarCandidates(); tests(Arch::kAArch64); tests(Arch::kX86_64);insertedInstructions();movedBlocks();transferContract(); std::printf("version tracking: %zu checks passed\n",checks); return 0; }

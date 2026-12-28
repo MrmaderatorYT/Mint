@@ -1,3 +1,4 @@
+#include "mint/base/cancellation.h"
 #include "mint/detectors/antitamper_detector.h"
 
 #include <cctype>
@@ -77,6 +78,7 @@ bool mentionsRootCheck(const std::string& name) {
 std::vector<DetectorFinding> detectAntiTamper(const ElfImage& image) {
     std::vector<DetectorFinding> result;
     for (const ElfSymbol& symbol : image.symbols()) {
+        cancellation::tick();
         const std::string& n = symbol.name;
         if (contains(n, "ptrace") || contains(n, "procfs") || contains(n, "TracerPid") || contains(n, "debugger"))
             result.push_back({FindingKind::kAntiDebug, symbol.value, 91, n, "debugger or tracing check"});
@@ -90,7 +92,9 @@ std::vector<DetectorFinding> detectAntiTamper(const ElfImage& image) {
         const char* needles[] = {"/system/xbin/su", "/system/bin/su", "TracerPid", "ro.debuggable", "test-keys"};
         for (const char* needle : needles) {
             const size_t length = std::strlen(needle);
-            for (size_t i = 0; i + length <= size; ++i) if (std::memcmp(data + i, needle, length) == 0) {
+            for (size_t i = 0; i + length <= size; ++i) {
+                cancellation::poll(i);
+                if (std::memcmp(data + i, needle, length) != 0) continue;
                 result.push_back({contains(needle, "Tracer") ? FindingKind::kAntiDebug : FindingKind::kAntiRoot,
                                   segment.start + i, 88, needle, "suspicious runtime string"});
                 break;

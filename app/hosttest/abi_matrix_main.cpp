@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
         if (std::any_of(ir.insns.begin(), ir.insns.end(), [](const auto& insn) { return insn.op == MintOp::kCall || insn.op == MintOp::kTailCall; })) { ++refused["calls a copy helper"]; continue; }
         // The image is mapped once. Every register, the stack and the result object are refilled for each probe.
         auto& emulator = emulators[arch];
-        if (!emulator) { emulator = std::make_unique<Emulator>(arch); emulator->state().memory().map(image.memory()); }
+        if (!emulator) { emulator = std::make_unique<Emulator>(arch); emulator->state().memory().map(image.memory(), InterpMemory::Outside::Scratch); }
         InterpState& state = emulator->state();
         // Everything the convention leaves undefined holds noise: registers, stack slots, padding, upper bits.
         for (u64 offset = 0; offset < registerFileSize(arch); ++offset) state.setRegister(offset, (offset * 37 + 0x91) & 0xff, 1);

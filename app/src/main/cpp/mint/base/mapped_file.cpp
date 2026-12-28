@@ -1,4 +1,5 @@
 #include "mint/base/mapped_file.h"
+#include "mint/base/analysis_budget.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -11,11 +12,6 @@
 
 namespace mint {
 namespace {
-
-/// Above this we refuse rather than try. A 4 GiB "APK" is not a real input, and
-/// mapping it on a phone would either fail confusingly or push the process into
-/// the low-memory killer, which the user would see as the app crashing.
-constexpr size_t kMaxMappedSize = static_cast<size_t>(3) * 1024 * 1024 * 1024;
 
 Status errnoStatus(const std::string& what) {
     return Status::error(ErrorCode::kIoError, what + ": " + std::strerror(errno));
@@ -67,9 +63,8 @@ Status MappedFile::openFd(int fd) {
     if (st.st_size <= 0) {
         return Status::error(ErrorCode::kBadFormat, "file is empty");
     }
-    if (static_cast<u64>(st.st_size) > kMaxMappedSize) {
-        return Status::error(ErrorCode::kTooLarge, "file larger than 3 GiB");
-    }
+    if (static_cast<u64>(st.st_size) > budget::limits().mappedBytes)
+        return budget::Exceeded{"mapped bytes", budget::limits().mappedBytes}.status();
     const auto size = static_cast<size_t>(st.st_size);
 
     void* base = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);

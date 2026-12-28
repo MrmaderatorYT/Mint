@@ -5,30 +5,11 @@ This page restates it for users: what each open finding means in the workspace,
 how to work around it, and which gaps are not defects but unfinished
 qualification.
 
-Status of this page: `restated from the register on 2026-12-27`. Nothing
-here was newly reproduced except where it says so.
-
-Open findings on this revision: BLK-31, BLK-42 and BLK-100 to BLK-102.
-BLK-07, BLK-09 to BLK-30, BLK-32 to BLK-41 and BLK-43 to BLK-99
-are fixed in the development tree, and so are the 0.6-era findings BLK-01 to BLK-04 and BLK-06. BLK-05 was a build-procedure defect; the 0.8 artifact no longer shows it, but no pipeline
-guard was verified. BLK-08 was not confirmed.
-
 ## Open
 
-### BLK-31 — upper half of `rax` after a 32-bit `cmpxchg`
-
-Before, x86-64 Pseudo-C had zero in the upper half of `rax` when the compared values were equal. Now this half
-stays, as the manual of the processor says. The check on an x86-64 processor has not run yet, so the entry stays
-open. Compiled code does not read this half.
-
-### What else you can run into
-
-| ID | What you see | What you can do |
-| --- | --- | --- |
-| BLK-42 | Pseudo-C ends at a break point such as `int3`, `bkpt` or `ebreak`, although a debugger can go on behind it. | Continue in the listing. |
-| BLK-100 | 32-bit ARM: a call through a pointer, or of a function that Mint does not know, shows two arguments as one, such as `op_abi_unpack_uint64_t(0x3e8, 0x7d0)`, and leaves out the one in front of them. | These can be the third and the fourth argument. The second one is then in `r1`, see the listing in front of the call. |
-| BLK-101 | Comparison of two versions of a program for ARM64 or RISC-V: small functions such as `malloc@plt` count as changed, although only their place is another one. | They need no review when both have the same name. |
-| BLK-102 | Windows programs for x64 with Control Flow Guard: a call through a pointer does not say which pointer. It shows a variable or a small function of the runtime instead. The arguments are right. | The pointer is in `rax`, see the listing in front of the call. |
+No confirmed analysis defect remains open through BLK-102 in the development tree.
+BLK-05 was a build-procedure defect. The 0.8 artifact no longer shows it, but the pipeline guard remains
+unverified. BLK-08 was not confirmed.
 
 ## Fixed since 0.6, keep in mind on older builds
 
@@ -61,6 +42,7 @@ open. Compiled code does not read this half.
 | BLK-28 | 32-bit ARM libraries: a function that ends by calling an import showed a call of `__ThumbV7PILongThunk_…` without arguments, or of an unnamed function. | The call has its arguments, and without symbols the name of the import. |
 | BLK-29 | 32-bit ARM libraries without symbols: a function that ends by calling another one showed the parameters and the code of that one too. | It ends with the call. |
 | BLK-30 | Obfuscated programs: Pseudo-C ended at `Unresolved indirect transfer` in many functions, also in simple ones, and callbacks were missing from the list of functions. One function with eight or more computed jumps in a row was enough. | Such jumps are followed and read as straight code. If the targets of a function do not settle, only that function stays open, and the Log [names it](unknown-and-fallback.md#a-computed-jump). |
+| BLK-31 | On x86-64, Pseudo-C cleared the upper half of `rax` even when a 32-bit `cmpxchg` succeeded without writing `eax`. | Mint preserves the bits of the register left untouched. All 225 comparisons [passed on an x86-64 processor](https://github.com/MrmaderatorYT/Mint/actions/runs/52299514205/job/161742603700). |
 | BLK-32 | Obfuscated programs: `if (0x1)` in Pseudo-C, with `__builtin_trap()` in one of the two ways, and the function stayed incomplete. | Only the way that the program takes is shown, and the first lines [name the jump](unknown-and-fallback.md#a-condition-that-never-changes). |
 | BLK-33 | AArch64 programs built with GCC: a `switch` over a parameter ended at `__builtin_trap()` after `Unresolved indirect transfer`. | The cases are there. |
 | BLK-34 | 32-bit ARM: Pseudo-C of an import stub such as `free@plt` read the slot of another import. | It is the slot that the name belongs to. |
@@ -70,6 +52,7 @@ open. Compiled code does not read this half.
 | BLK-39 | Pseudo-C had no model for instructions that always stop a program, such as `brk`, or read on behind them. | They end the path. |
 | BLK-40 | 32-bit ARM: the code behind a call under a condition, such as `if (n > 9) abort();`, could be missing after `Missing conditional successor`. | Both ways are there. |
 | BLK-41 | Thumb: an instruction could get a condition that belongs to another place in the program. | It has its own. |
+| BLK-42 | Pseudo-C could end at a breakpoint and lose the rest of the function. | [A marked continuation](unknown-and-fallback.md#after-a-breakpoint) shows what runs if the debugger resumes. |
 | BLK-43 | 32-bit ARM programs built with GCC: a `switch` ended at `Unresolved indirect transfer`. | The cases are there. |
 | BLK-50 | A function that runs on into the next one ended at `__builtin_trap()` after `Missing continuation after recovered block`. | It calls the next one and returns. |
 | BLK-51 | 32-bit ARM: one conditional instruction in constants that were read as code stopped the Pseudo-C of the whole function. | Only that place is marked. |
@@ -122,6 +105,9 @@ open. Compiled code does not read this half.
 | BLK-96 | A function that ends with a jump to another one leaves that one its own arguments. When they lie on the stack, its header and its calls left them out without saying so, as `take3()` for `take3(a, 7, a + 5)`. Most of these calls are in 32-bit Windows programs, which call functions of another DLL like this. x86-64 programs had it from the fifth or seventh argument on. | The arguments are shown when the function behind the jump shows how many it gets. Otherwise the text says that there can be more. |
 | BLK-97, BLK-98 | The header of a function left a parameter out, or said `(void)`, while its Pseudo-C read a register such as `in_rdi`. The calls missed the argument, too. Two different calls needed the value of the parameter, or only an atomic operation read it, as in the counter of a `std::shared_ptr`. | The header and the calls show it. |
 | BLK-99 | Pseudo-C of a function ended at `Unresolved indirect transfer` and `__builtin_trap()` where the program calls a virtual method or a callback as its last step. | It shows [the call](unknown-and-fallback.md#a-call-through-a-pointer-at-the-end) with its arguments and returns its result. |
+| BLK-100 | On 32-bit ARM, a call could show two words as one number and leave out `r1`. | A comment at the call explains [both possible readings](unknown-and-fallback.md#a-call-without-a-declaration). Declaring the callee resolves the ambiguity. |
+| BLK-101 | Moving a linkage stub such as `malloc@plt` on ARM64 or RISC-V could make it look changed. | The comparison recognises the same binding at its new address and still flags changes to the target. |
+| BLK-102 | Windows x64 calls through Control Flow Guard showed the runtime dispatcher as the callee. | When Mint identifies the dispatch slot, Pseudo-C shows the callback in `rax` and its arguments. |
 
 ## Gaps, not defects
 

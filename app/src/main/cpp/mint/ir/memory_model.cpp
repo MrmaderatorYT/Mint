@@ -68,7 +68,7 @@ u64 fingerprint(const SsaFunction& function) {
 }
 bool readMemory(MintOp op){return op==MintOp::kLoad||op==MintOp::kVectorLoad;}
 bool writeMemory(MintOp op){return op==MintOp::kStore||op==MintOp::kVectorStore;}
-bool barrier(MintOp op){return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||op==MintOp::kMemoryFence||isAtomicMemory(op);}
+bool barrier(MintOp op){return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||isOrderingFence(op)||isAtomicMemory(op);}
 SsaId agreedValue(const SsaFunction& function,const Definitions& definitions) {
     SsaId value=kNoValue;
     for(auto definition:definitions) {

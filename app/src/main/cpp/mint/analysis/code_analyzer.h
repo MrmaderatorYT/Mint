@@ -247,6 +247,7 @@ private:
     /// The mode of the code that a word of the data names.
     Arch wordArchitecture(const ElfImage& image, Address pointer) const;
     size_t decodeLimit(Address address, size_t requested) const;
+    bool hasBreakpointContinuation(const ElfImage& image, Arch arch, const InsnRecord& trap) const;
     /// A jump cannot change the mode without leaving the function, so its body is decoded in the mode of
     /// its entry, whatever the symbols around say. Without `functionArch` the mode of an earlier look counts.
     bool decodeRecord(const ElfImage& image, Address address, InsnRecord* record, Arch functionArch = Arch::kUnknown);
@@ -399,6 +400,12 @@ private:
     using ProvenFlow = std::tuple<Address, unsigned, u64, u64>;
     std::vector<ProvenFlow> provenFlow(const ElfImage& image, const IndirectFlowReport& report) const;  ///< In order.
     bool sameProvenFlow(const ElfImage& image, const IndirectFlowReport& a, const IndirectFlowReport& b) const;
+    // Session keeps ownership of the published state until the edit's cache
+    // and references have also succeeded. A stop must not start another scan.
+    friend class Session;
+    Status reanalyzeForEdit(const ElfImage& image, const Options& options,
+                            const std::vector<AddressRange>& dirtyRanges,
+                            IncrementalResult* result, CodeAnalyzer* previous);
     void adoptState(CodeAnalyzer&& state);
 
     mutable Disassembler disassembler_;

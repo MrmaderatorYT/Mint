@@ -1,4 +1,5 @@
 #include "mint/loader/elf_image.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <cstring>
@@ -174,6 +175,7 @@ Status ElfImage::loadPe64(ByteView file) {
                     if (ordinal < functionCount) stringAtRva(nameRva, &exportNames[ordinal]);
                 }
                 for (u64 i = 0; i < functionCount; ++i) {
+                    cancellation::poll(i);
                     u32 target = 0;
                     functions.read(i * 4, &target);
                     if (target == 0 || target >= imageSize) continue;
@@ -220,6 +222,7 @@ Status ElfImage::loadPe64(ByteView file) {
             if (lookupRva == 0) lookupRva = iatRva;
             bool thunkTerminated = false;
             for (u64 slot = 0; slot < 65536 && symbols_.size() < kMaxPeSymbols; ++slot) {
+                cancellation::poll(slot);
                 ByteView lookup = rvaView(static_cast<u64>(lookupRva) + slot * pointerWidth, pointerWidth);
                 ByteView iat = rvaView(static_cast<u64>(iatRva) + slot * pointerWidth, pointerWidth);
                 u64 thunk = 0;
@@ -279,6 +282,7 @@ Status ElfImage::loadPe64(ByteView file) {
             const auto provider = std::find(needed_.begin(), needed_.end(), library);
             bool thunkTerminated = false;
             for (u64 slot = 0; slot < 65536 && symbols_.size() < kMaxPeSymbols; ++slot) {
+                cancellation::poll(slot);
                 Address thunk = 0;
                 if (!word(rvaView(lookupRva + slot * pointerWidth, pointerWidth), 0, &thunk) ||
                     rvaView(iatRva + slot * pointerWidth, pointerWidth).size() != pointerWidth) break;
@@ -347,6 +351,7 @@ Status ElfImage::loadPe64(ByteView file) {
         bool valid = entries.size() == exceptionSize && exceptionSize % stride == 0 && exceptionSize / stride <= kMaxPeSymbols;
         std::vector<RuntimeFunction> frames;
         for (u64 pos = 0; valid && pos < entries.size(); pos += stride) {
+            cancellation::tick();
             u32 begin = 0, end = 0, unwind = 0; entries.read(pos, &begin);
             if (stride == 12) { entries.read(pos + 4, &end); entries.read(pos + 8, &unwind); }
             else {
@@ -512,6 +517,31 @@ Status ElfImage::loadPe64(ByteView file) {
     }
     indexRelocations();
     indexSymbols();
+    if (arch_ == Arch::kX86_64) {
+        // IMAGE_LOAD_CONFIG_DIRECTORY64 gives the VA of the pointer, not the VA
+        // of the dispatcher. The check-only pointer immediately before it has a
+        // different calling convention. Older records stop before these fields.
+        u32 configRva = 0, configSize = 0;
+        Address slot = kNoAddress;
+        if (directory(10, &configRva, &configSize)) {
+            constexpr u32 kThroughGuardFlags = 148, kCfInstrumented = 0x100;
+            const ByteView config = rvaView(configRva, configSize);
+            u32 size = 0, flags = 0;
+            if (config.read(0, &size) && size >= kThroughGuardFlags && size <= config.size() &&
+                config.read(144, &flags) && (flags & kCfInstrumented) && config.read(120, &slot)) {
+                metadataRegions_.push_back({imageBase_ + configRva, imageBase_ + configRva + size, "PE load configuration", false});
+            }
+        } else if (!configRva && !configSize) {
+            // A freestanding DLL can publish the runtime variable by name alone.
+            const ElfSymbol* symbol = findSymbol("__guard_dispatch_icall_fptr");
+            if (symbol && !symbol->undefined && symbol->type == elf::kSttObject) slot = symbol->value;
+        }
+        const MemorySegment* segment = memory_.segmentAt(slot);
+        const ElfRelocation* relocation = relocationAt(slot);
+        if (slot >= imageBase_ + headersSize && segment && !segment->executable() && (segment->flags & kMemRead) &&
+            segment->end() - slot >= pointerWidth && (!relocation || relocation->symbolName.empty()))
+            memory_.setGuardDispatchSlot(slot);
+    }
     addWarning("PE analysis uses preferred VAs with validated imports/delay imports, base-fixup inventory and exception ranges; PDB7 is supported through explicit RSDS GUID/age-bound import, not automatic path following; execution of SEH unwind programs is not implied");
     loaded_ = true;
     return Status::success();

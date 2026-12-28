@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include "mint/base/cancellation.h"
+#include "mint/base/analysis_budget.h"
 #include "mint/ir/dominance.h"
 #include "mint/ir/registers.h"
 #include "mint/ir/storage.h"
@@ -76,6 +78,7 @@ private:
     const IrFunction& input_;
     SsaFunction* output_;
     SsaBuildStats localStats_;
+    budget::Counter links_{"SSA links", budget::limits().ssaLinks};
     SsaBuildStats* stats_ = nullptr;
     std::vector<SsaRegisterRead>* dispatchReads_ = nullptr;
 
@@ -280,10 +283,28 @@ Status Builder::collectClobbers() {
 void Builder::computeVariableLiveness() {
     const size_t blockCount = input_.blocks.size();
     words_ = (variables_.size() + 63) / 64;
-    liveIn_.assign(blockCount * words_, 0);
-    std::vector<u64> exposedBits(blockCount * words_, 0), killedBits(blockCount * words_, 0);
+    // live-in, exposed and killed are live together. Check by division
+    // before forming either product, including on a 32-bit host.
+    const size_t bytes = budget::limits().livenessBytes;
+    if (blockCount && words_ > bytes / (3 * sizeof(u64)) / blockCount)
+        throw budget::Exceeded{"SSA liveness bytes", bytes};
+    // A single function with many temporaries can have a much larger liveness
+    // matrix than its code. Touch the pages in bounded batches.
+    const auto initialize = [&](std::vector<u64>& matrix) {
+        const size_t total = blockCount * words_;
+        matrix.reserve(total);
+        while (matrix.size() < total) {
+            cancellation::checkpoint();
+            matrix.resize(matrix.size() + std::min<size_t>(65536, total - matrix.size()), 0);
+        }
+    };
+    std::vector<u64> exposedBits, killedBits;
+    initialize(liveIn_);
+    initialize(exposedBits);
+    initialize(killedBits);
 
     for (size_t b = 0; b < blockCount; ++b) {
+        cancellation::poll(b);
         const IrBlock& block = input_.blocks[b];
         u64* const upwardExposed = exposedBits.data() + b * words_;
         u64* const killed = killedBits.data() + b * words_;
@@ -332,9 +353,13 @@ void Builder::computeVariableLiveness() {
     // ordering that this settles in a couple of rounds on real control flow.
     bool changed = true;
     std::vector<u64> out(words_);
+    budget::Counter rounds("SSA liveness iterations", budget::limits().ssaIterations);
     while (changed) {
+        rounds.charge();
+        cancellation::checkpoint();
         changed = false;
         for (auto it = dominance_.rpo.rbegin(); it != dominance_.rpo.rend(); ++it) {
+            cancellation::tick();
             const u32 b = *it;
             std::fill(out.begin(), out.end(), 0);
             const auto markLiveIn = [&](u32 successor) {
@@ -367,7 +392,10 @@ void Builder::placePhis() {
     // them joining values no instruction ever reads. Most variables are live on entry
     // nowhere and need no placement at all.
     std::vector<u64> somewhere(words_, 0);
-    for (size_t at = 0; at < liveIn_.size(); ++at) somewhere[at % words_] |= liveIn_[at];
+    for (size_t at = 0; at < liveIn_.size(); ++at) {
+        cancellation::poll(at);
+        somewhere[at % words_] |= liveIn_[at];
+    }
     definedIn_.erase(std::remove_if(definedIn_.begin(), definedIn_.end(),
         [&](const auto& item) { return !marked(somewhere.data(), item.first); }), definedIn_.end());
     std::sort(definedIn_.begin(), definedIn_.end());
@@ -384,10 +412,13 @@ void Builder::placePhis() {
         };
         for (; at < definedIn_.size() && definedIn_[at].first == variable; ++at) queue(definedIn_[at].second);
         while (!worklist.empty()) {
+            cancellation::tick();
             const u32 block = worklist.back();
             worklist.pop_back();
             for (u32 frontier : dominance_.frontier[block]) {
+                cancellation::tick();
                 if (joined[frontier] == variable || !marked(liveIn_.data() + frontier * words_, variable)) continue;
+                links_.charge(dominance_.predecessors[frontier].size());
                 joined[frontier] = variable;
                 phiVariables_[frontier].push_back(variable);
                 ++statsOut()->phisInserted;
@@ -399,7 +430,9 @@ void Builder::placePhis() {
 
 void Builder::materializePhis() {
     for (u32 block = 0; block < phiVariables_.size(); ++block) {
+        cancellation::poll(block);
         for (u32 variable : phiVariables_[block]) {
+            cancellation::tick();
             const VarKey& key = variables_[variable];
             const Varnode storage{key.space, key.size, key.offset};
             const u32 phiIndex = static_cast<u32>(output_->phis.size());
@@ -513,6 +546,7 @@ void Builder::renameBlock(u32 block) {
     const bool dispatches = dispatchReads_ != nullptr && inputBlock.insnCount != 0 &&
         input_.insns[inputBlock.firstInsn + inputBlock.insnCount - 1].op == MintOp::kBranchInd;
     for (u32 i = 0; i < inputBlock.insnCount; ++i) {
+        cancellation::poll(inputBlock.firstInsn + i);
         const IrInsn& inputInsn = input_.insns[inputBlock.firstInsn + i];
         SsaInsn insn;
         insn.op = inputInsn.op;
@@ -549,6 +583,7 @@ void Builder::renameBlock(u32 block) {
                 result.valid() ? variableFor(result, false) : Dominance::kUnreachable;
             if (variable != Dominance::kUnreachable) {
                 const SsaId value = currentValue(variable, false);
+                links_.charge();
                 output_->returnValues.push_back({instructionIndex, value});
                 ++output_->values[value].uses;
             }
@@ -557,6 +592,7 @@ void Builder::renameBlock(u32 block) {
                 const auto alternativeVariable=variableFor(alternative,false);
                 if(alternativeVariable==Dominance::kUnreachable)continue;
                 const auto value=currentValue(alternativeVariable,false);
+                links_.charge();
                 output_->abiReturnValues.push_back({instructionIndex,alternative,value});++output_->values[value].uses;
             }
         }
@@ -568,6 +604,7 @@ void Builder::renameBlock(u32 block) {
             insn.stackBehind = inputInsn.stackBehind;
             for (size_t n = 0; n < defined.size(); ++n) {
                 if (keeps(inputInsn, n)) continue;
+                links_.charge();
                 const u32 variable = defined[n];
                 const VarKey& key = variables_[variable];
                 const Varnode storage{key.space, key.size, key.offset};
@@ -653,9 +690,13 @@ void Builder::simplifyAliases() {
     }
 
     bool changed = true;
+    budget::Counter rounds("SSA alias iterations", budget::limits().ssaIterations);
     while (changed) {
+        rounds.charge();
+        cancellation::checkpoint();
         changed = false;
         for (SsaPhi& phi : output_->phis) {
+            cancellation::tick();
             if (phi.dead || phi.dest == kNoValue) continue;
             SsaId replacement = kNoValue;
             bool allSame = true;
@@ -768,9 +809,11 @@ Status Builder::run() {
     definedIn_.reserve(input_.insns.size());
     for (const IrBlock& block : input_.blocks) {
         for (u32 i = 0; i < block.insnCount; ++i) {
+            cancellation::poll(block.firstInsn + i);
             const IrInsn& insn = input_.insns[block.firstInsn + i];
             if (insn.dest.valid() && !insn.dest.isConstant()) definedIn_.push_back({variableFor(insn.dest, true), block.id});
             for (unsigned slot = 0; slot < 3+insn.callInputs.size(); ++slot) {
+                if (insn.source(slot).valid()) links_.charge();
                 if (insn.source(slot).valid() && !insn.source(slot).isConstant()) {
                     variableFor(insn.source(slot), true);
                 }
@@ -805,7 +848,14 @@ Status Builder::run() {
 Status buildSsa(const IrFunction& function, SsaFunction* out, SsaBuildStats* stats,
                 std::vector<SsaRegisterRead>* dispatchReads) {
     Builder builder(function, out, stats, dispatchReads);
-    return builder.run();
+    try {
+        return builder.run();
+    } catch (const budget::Exceeded& excess) {
+        *out = {};
+        if (stats) *stats = {};
+        if (dispatchReads) dispatchReads->clear();
+        return excess.status();
+    }
 }
 
 }  // namespace mint

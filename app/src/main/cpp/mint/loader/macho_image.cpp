@@ -1,10 +1,12 @@
 #include "mint/loader/elf_image.h"
+#include "mint/base/cancellation.h"
+#include "mint/base/analysis_budget.h"
+#include "mint/loader/bounded_inflate.h"
 
 #include <algorithm>
 #include <limits>
 #include <set>
 #include <functional>
-#include <zlib.h>
 
 namespace mint {
 namespace {
@@ -283,6 +285,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         else {
             ByteView strings = file.subview(stringsOffset, stringsSize);
             for (u64 i = 0; i < symbolCount; ++i) {
+                cancellation::poll(i);
                 const u64 at = symbolOffset + i * symbolStride;
                 u32 nameOffset = 0;
                 u8 kind = 0, sectionIndex = 0;
@@ -315,6 +318,7 @@ Status ElfImage::loadMachO64(ByteView file) {
             Address address = textBase;
             bool terminated = false;
             for (u64 count = 0; count < 1000000; ++count) {
+                cancellation::poll(count);
                 if (!readDelta(starts, &cursor, &delta)) break;
                 if (delta == 0) { terminated = true; break; }
                 if (delta > std::numeric_limits<Address>::max() - address) break;
@@ -336,7 +340,10 @@ Status ElfImage::loadMachO64(ByteView file) {
         return memory_.viewAt(at, 8).read(0, value);
     };
     auto addImport = [&](const std::string& name) -> u32 {
-        for (size_t i = 0; i < symbols_.size(); ++i) if (symbols_[i].name == name && symbols_[i].undefined) return static_cast<u32>(i);
+        for (size_t i = 0; i < symbols_.size(); ++i) {
+            cancellation::tick();
+            if (symbols_[i].name == name && symbols_[i].undefined) return static_cast<u32>(i);
+        }
         if (symbols_.size() >= 1000000) return ~u32{0};
         ElfSymbol symbol; symbol.name = name; symbol.undefined = true; symbol.fromDynsym = true;
         symbol.type = elf::kSttFunc; symbol.binding = elf::kStbGlobal; symbols_.push_back(std::move(symbol));
@@ -364,6 +371,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         };
         size_t operations = 0;
         while (valid && cursor < stream.size() && ++operations <= 1000000) {
+            cancellation::poll(operations);
             const u8 byte = stream.data()[cursor++], opcode = byte & 0xf0, immediate = byte & 0x0f;
             u64 value = 0, count = 0, skip = 0;
             switch (opcode) {
@@ -404,6 +412,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         };
         size_t operations = 0;
         while (valid && cursor < stream.size() && ++operations <= 1000000) {
+            cancellation::poll(operations);
             const u8 byte = stream.data()[cursor++], opcode = byte & 0xf0, immediate = byte & 0x0f;
             u64 value = 0, count = 0, skip = 0;
             switch (opcode) {
@@ -433,6 +442,7 @@ Status ElfImage::loadMachO64(ByteView file) {
         std::vector<std::pair<std::string, std::string>> forwarders;
         bool valid = trie.size() == exportSize && exportSize <= 16 * 1024 * 1024; size_t textBytes = 0;
         while (valid && !stack.empty() && visited.size() < 131072) {
+            cancellation::tick();
             Node node = std::move(stack.back()); stack.pop_back(); u64 cursor = node.offset, terminal = 0;
             if (node.depth > 128 || !visited.insert(node.offset).second || !readDelta(trie, &cursor, &terminal) || !trie.covers(cursor, terminal)) { valid = false; break; }
             const u64 children = cursor + terminal;
@@ -480,21 +490,14 @@ Status ElfImage::loadMachO64(ByteView file) {
         std::vector<u8> inflated;
         ByteView strings = names <= chains.size() ? chains.subview(names, chains.size() - names) : ByteView{};
         if (valid && namesFormat == 1) {
-            z_stream stream{}; stream.next_in = const_cast<Bytef*>(strings.data()); stream.avail_in = static_cast<uInt>(strings.size());
-            int status = inflateInit(&stream);
-            if (status == Z_OK) {
-                for (size_t block = 0; block < 256 && status == Z_OK; ++block) {
-                    const size_t begin = inflated.size(); inflated.resize(begin + 65536);
-                    stream.next_out = inflated.data() + begin; stream.avail_out = 65536;
-                    status = inflate(&stream, Z_NO_FLUSH); inflated.resize(begin + 65536 - stream.avail_out);
-                }
-                valid = status == Z_STREAM_END && stream.avail_in == 0; inflateEnd(&stream);
-            } else valid = false;
+            valid = boundedInflate(strings, MAX_WBITS, std::min(budget::machNamesBytes, budget::limits().extractedBytes), false, &inflated)
+                    == InflateResult::kSuccess;
             strings = ByteView(inflated.data(), inflated.size());
         }
         struct Import { std::string name; i64 addend = 0; u32 library = 0; };
         std::vector<Import> importTable;
         for (u32 i = 0; valid && i < importCount; ++i) {
+            cancellation::poll(i);
             const u64 at = imports + u64(i) * importStride; u64 word = 0, nameOffset = 0; i64 library = 0, addend = 0;
             if (importFormat == 3) {
                 valid = chains.read(at, &word); library = static_cast<u16>(word); if (library > 0xfff0) library -= 65536;
@@ -538,6 +541,7 @@ Status ElfImage::loadMachO64(ByteView file) {
                 for (u16 chainStart : startsOnPage) {
                     u64 at = u64(page) * pageSize + chainStart;
                     while (valid) {
+                        cancellation::tick();
                         const bool arm = format == 1 || format == 9 || format == 12;
                         const u64 width = format == 3 ? 4 : 8, stride = arm ? 8 : 4;
                         if (at / pageSize != page || at % stride || at > segment.fileSize || width > segment.fileSize - at ||

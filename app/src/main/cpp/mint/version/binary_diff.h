@@ -15,14 +15,17 @@ struct FunctionFingerprint {
     Arch architecture = Arch::kUnknown;
     std::string name, symbol;
     std::string exactHash, normalizedHash, topologyHash;
-    // Real decoded operands, constants retained. Only validated branch targets
-    // are replaced with internal instruction ordinals or linkage symbols.
+    // Real decoded operands, constants retained. Validated branch targets and
+    // PLT slot addresses use internal instruction ordinals or linkage symbols.
     std::string normalizedCode;
+    // Optional comparison hint only. Never used for persisted identities,
+    // confirmation checks or instruction-level annotation correspondence.
+    std::string scalarReturn;
     std::vector<DiffInstruction> instructions;
     bool complete = false;
     bool eligible = false;
 };
-enum class FunctionMatchKind : u8 { kExactCode, kNormalizedCode, kSymbolChanged };
+enum class FunctionMatchKind : u8 { kExactCode, kNormalizedCode, kSymbolChanged, kScalarCandidate };
 struct FunctionMatch {
     Address source = 0, target = 0;
     FunctionMatchKind kind = FunctionMatchKind::kNormalizedCode;

@@ -1,4 +1,5 @@
 #include "mint/ir/stack_analysis.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -12,7 +13,7 @@
 
 namespace mint {
 namespace {
-bool memoryBarrier(MintOp op) {return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||op==MintOp::kMemoryFence||isAtomicMemory(op);}
+bool memoryBarrier(MintOp op) {return op==MintOp::kCall||op==MintOp::kCallInd||op==MintOp::kTailCall||op==MintOp::kIntrinsic||isOrderingFence(op)||isAtomicMemory(op);}
 bool isLoad(MintOp op) {return op==MintOp::kLoad||op==MintOp::kVectorLoad;}
 bool isStore(MintOp op) {return op==MintOp::kStore||op==MintOp::kVectorStore;}
 
@@ -194,6 +195,7 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bo
     for (SsaId id = 0; id < function.values.size(); ++id) pending.push_back(id);
     auto solve = [&]() {
         while (!pending.empty()) {
+            cancellation::tick();
             const SsaId id = pending.front(); pending.pop_front(); queued[id] = 0;
             const Fact next = meet(facts[id], evaluate(function, id, facts));
             if (equal(facts[id], next)) continue;
@@ -312,6 +314,7 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bo
     auto transfer = [&](u32 block, MemoryState state, bool record) {
         const SsaBlock& cfg = function.blocks[block];
         for (u32 i = cfg.firstInsn; i < cfg.firstInsn + cfg.insnCount; ++i) {
+            cancellation::poll(i);
             const SsaInsn& insn = function.insns[i];
             if (insn.dead) continue;
             const u32 ai = prepared.accessByInstruction[i];
@@ -340,6 +343,7 @@ Status analyzeStackMemory(const SsaFunction& function, StackAnalysis* result, bo
         return state;
     };
     while (!blocks.empty()) {
+        cancellation::checkpoint();
         const u32 block = blocks.front(); blocks.pop_front(); inQueue[block] = 0;
         work += function.blocks[block].insnCount + outgoing[block].size() + predecessors[block].size();
         if (work > kMaxMemoryWork) return Status::error(ErrorCode::kTooLarge, "stack memory convergence resource limit");

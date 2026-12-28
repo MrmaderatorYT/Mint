@@ -8,30 +8,29 @@ import stat
 import uuid
 
 
-def digest(path):
-    h = hashlib.sha256()
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode('ascii')).hexdigest()
+
+
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def unchanged(path, snapshot, *, follow=False):
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            return None
-        with open(path, 'rb') as stream:
-            while True:
-                chunk = stream.read(1024 * 1024)
-                if not chunk:
-                    break
-                h.update(chunk)
-        return h.hexdigest()
+        info = os.stat(path, follow_symlinks=follow)
+        return snapshot is not None and stat.S_ISREG(info.st_mode) and identity(info) == snapshot[1]
+    except FileNotFoundError:
+        return snapshot is None  # Optional engine library absent throughout.
     except OSError:
-        return None
+        return False
 
 
-def input_snapshot(path):
-    """Identify one regular input, rejecting concurrent edits during hashing."""
-    def identity(info):
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
+def input_snapshot(path, *, follow=False):
+    """Identify one regular file, rejecting concurrent edits during hashing."""
     h = hashlib.sha256()
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
         with os.fdopen(fd, 'rb') as stream:
             initial = os.fstat(stream.fileno())
             if not stat.S_ISREG(initial.st_mode):
@@ -41,16 +40,35 @@ def input_snapshot(path):
             before = identity(initial)
             if before != identity(os.fstat(stream.fileno())):
                 return None
-        if before == identity(os.stat(path, follow_symlinks=False)):
-            return (h.hexdigest(), before)
+        snapshot = (h.hexdigest(), before)
+        if unchanged(path, snapshot, follow=follow):
+            return snapshot
     except OSError:
         return None
     return None
 
 
+def engine_snapshot(tool, runner):
+    """Bind the runner, executable and adjacent engine, including library absence."""
+    files = {}
+    required = (tool, runner, Path(__file__).resolve(), runner.with_name('mint_batch_supervisor.py'))
+    for path in (*required, tool.parent / 'libmint_engine.dylib', tool.parent / 'libmint_engine.so'):
+        snapshot = input_snapshot(path, follow=True)
+        if snapshot is None and (path in required or not unchanged(path, None)):
+            raise ValueError(f'cannot fingerprint {path}')
+        files[str(path)] = snapshot
+    return files
+
+
+def attempt_prefix(index, source):
+    return f"{index:06d}-" + hashlib.sha256(os.fsencode(source)).hexdigest()[:16] + "-"
+
+
 class Checkpoint:
     def __init__(self, directory, config, inputs, resume):
         self.directory = directory
+        self.command = config['command']
+        self.artifacts = {}
         path = directory / 'checkpoint.sqlite3'
         if resume and (not path.is_file() or path.is_symlink()):
             raise ValueError('checkpoint missing or invalid')
@@ -90,33 +108,49 @@ class Checkpoint:
             self.db.commit()
             self.rows = {}
 
+    def verify_artifacts(self, index, result, hashes):
+        snapshots = []
+        for key, digest in zip(('output', 'stderr'), hashes):
+            name = result.get(key)
+            if not name or not digest:
+                return False
+            path = self.directory / name
+            snapshot = input_snapshot(path)
+            if not snapshot or snapshot[0] != digest:
+                return False
+            snapshots.append((path, snapshot))
+        self.artifacts[index] = snapshots
+        return True
+
+    def artifacts_unchanged(self, index):
+        return index in self.artifacts and all(unchanged(path, snapshot) for path, snapshot in self.artifacts[index])
+
     def reusable(self, index, source, current, engine_hash):
         row = self.rows.get(index)
         if not row:
             return None
-        input_hash, old_engine, data, output_hash, stderr_hash = row
+        input_hash, old_engine, data, _, _ = row
         if not current or current != input_hash or old_engine != engine_hash:
             return None
-        try:
-            result = json.loads(data)
-            if not isinstance(result, dict) or result.get('input') != source or result.get('status') != 'ok':
-                return None
-            for key, expected in [('output', output_hash), ('stderr', stderr_hash)]:
-                name = result.get(key)
-                if not isinstance(name, str) or Path(name).name != name or not expected:
-                    return None
-                artifact = self.directory / name
-                if artifact.is_symlink() or digest(artifact) != expected:
-                    return None
-            return result
-        except (TypeError, ValueError):
+        result = json.loads(data)
+        if result.get('status') != 'ok' or result.get('exit_code') != 0:
             return None
+        if self.command == 'decompile' and result.get('analysis_status') not in ('complete', 'partial'):
+            return None
+        # Even duplicate inputs must refer to the same job and attempt on both streams.
+        suffix = '.json' if self.command == 'json' else '.txt'
+        output = result.get('output') or ''
+        if not output.startswith(attempt_prefix(index, source)) or not output.endswith(suffix):
+            return None
+        if result.get('stderr') != output[:-len(suffix)] + '.stderr.txt':
+            return None
+        return result if self.verify_artifacts(index, result, row[-2:]) else None
 
-    def save(self, index, source_hash, engine_hash, result):
-        def artifact_hash(key):
-            name = result.get(key)
-            return digest(self.directory / name) if isinstance(name, str) and Path(name).name == name else None
-        row = (index, source_hash, engine_hash, json.dumps(result, sort_keys=True), artifact_hash('output'), artifact_hash('stderr'))
+    def save(self, index, source_hash, engine_hash, result, hashes=(None, None)):
+        self.artifacts.pop(index, None)
+        if result['status'] == 'ok' or (result['output'] or '').endswith('.diagnostic.txt'):
+            self.verify_artifacts(index, result, hashes)
+        row = (index, source_hash, engine_hash, json.dumps(result, sort_keys=True), *hashes)
         self.db.execute('INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, ?, ?, ?)', row)
         self.db.commit()
 

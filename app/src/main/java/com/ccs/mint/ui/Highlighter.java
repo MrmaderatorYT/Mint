@@ -46,6 +46,7 @@ public final class Highlighter {
             "b", "bl", "br", "blr", "ret", "cbz", "cbnz", "tbz", "tbnz", "j", "call",
             "jmp", "ret", "loop"};
 
+    private final boolean enabled;
     private final int address;
     private final int flow;
     private final int mnemonic;
@@ -57,6 +58,11 @@ public final class Highlighter {
     private final int call;
 
     public Highlighter(@NonNull Context context) {
+        this(context, true);
+    }
+
+    Highlighter(@NonNull Context context, boolean enabled) {
+        this.enabled = enabled;
         address = ContextCompat.getColor(context, R.color.syn_address);
         flow = ContextCompat.getColor(context, R.color.syn_flow);
         mnemonic = ContextCompat.getColor(context, R.color.syn_mnemonic);
@@ -68,6 +74,8 @@ public final class Highlighter {
         call = ContextCompat.getColor(context, R.color.syn_call);
     }
 
+    boolean enabled() { return enabled; }
+
     // -------------------------------------------------------------- disassembly
 
     /**
@@ -76,6 +84,7 @@ public final class Highlighter {
      */
     @NonNull
     public CharSequence assembly(@NonNull String line, String note) {
+        if (!enabled) return note == null || note.isEmpty() ? line : line + "   " + note;
         SpannableStringBuilder out = new SpannableStringBuilder(line);
         int cursor = 0;
         final int length = line.length();
@@ -101,6 +110,7 @@ public final class Highlighter {
     /** Colours assembly source without the address column used by the listing. */
     @NonNull
     public Spanned assemblySource(@NonNull String source) {
+        if (!enabled) return new SpannableStringBuilder(source);
         SpannableStringBuilder out = new SpannableStringBuilder();
         int start = 0;
         while (start < source.length()) {
@@ -183,7 +193,7 @@ public final class Highlighter {
     }
 
     private static boolean isNamedRegister(String line, int start, int end) {
-        final String word = line.substring(start, end).toLowerCase();
+        final String word = line.substring(start, end).toLowerCase(java.util.Locale.ROOT);
         switch (word) {
             case "sp": case "lr": case "pc": case "fp": case "xzr": case "wzr":
             case "rax": case "rbx": case "rcx": case "rdx": case "rsi": case "rdi":
@@ -197,7 +207,7 @@ public final class Highlighter {
 
     private static boolean isFlow(String word) {
         final int dot = word.indexOf('.');
-        final String base = (dot < 0 ? word : word.substring(0, dot)).toLowerCase();
+        final String base = (dot < 0 ? word : word.substring(0, dot)).toLowerCase(java.util.Locale.ROOT);
         for (String prefix : FLOW_PREFIXES) {
             if (base.equals(prefix)) return true;
         }
@@ -210,6 +220,7 @@ public final class Highlighter {
     /** Colours pseudo-C or an IR listing. */
     @NonNull
     public CharSequence code(@NonNull String source) {
+        if (!enabled) return source;
         SpannableStringBuilder out = new SpannableStringBuilder(source);
         final int length = source.length();
         int i = 0;

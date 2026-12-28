@@ -859,7 +859,16 @@ void shownSignatures() {
     // ARM: 64 bits start at an even register.
     {
         same<std::string>(text(infer(call("arm32", {0, 2, 3}, true)).last), "(uint32_t, uint64_t)", "a wide argument leaves one register out");
-        same<std::string>(text(infer(call("arm32", {0, 2, 3})).last), "(uint32_t, uint64_t)", "whatever that register holds");
+        const Code words = call("arm32", {0, 2, 3});
+        const Shown maybe = infer(words);
+        same<std::string>(text(maybe.last), "(uint32_t, uint64_t)", "one possible reading of the registers");
+        check(maybe.last && maybe.last->ambiguousPair && !maybe.last->complete, "an untouched r1 can precede two separate words");
+        same<std::string>(inputs(maybe), "r0 r2 r3", "r1 stays unproven");
+        const Shown wide = infer(words, reads(0b1101));
+        check(wide.last && !wide.last->ambiguousPair && wide.last->complete, "the callee reads only the aligned pair behind r0");
+        const Shown four = infer(words, reads(0b1111));
+        check(four.last && !four.last->ambiguousPair && inputs(four) == "r0 r1 r2 r3", "the callee reads all four words");
+        check(!infer(words, {}, {}, "uint32_t(uint32_t a, uint64_t b)").last, "a declared pair needs no inference");
         same<std::string>(text(infer(call("arm32", {0, 1, 2}), reads(0b111, 2)).last), "(uint32_t, uint32_t, uint32_t, uint64_t)", "with three registers taken it lies on the stack");
         same<std::string>(text(infer(call("arm32", {0, 1, 2}), reads(0b111, 1)).last), "(uint32_t, uint32_t, uint32_t) more", "one word there is no wide argument");
         same<std::string>(text(infer(call("riscv32", {0, 1, 3, 4, 5}, true)).last), "(uint32_t, uint32_t)", "RISC-V has no such rule for named arguments");

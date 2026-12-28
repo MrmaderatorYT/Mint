@@ -54,6 +54,20 @@ at its entry value on every path. Otherwise it stays `Branch leaves the recovere
 function`. After a call that cannot return, the listing ends with
 `__builtin_unreachable(); /* the callee does not return */`.
 
+### After a breakpoint
+
+At `int3`, `bkpt`, `brk #0xf000`, `ebreak` or `c.ebreak`, Mint can show the code a debugger resumes.
+The status is `partial` because this assumes the debugger leaves registers and memory unchanged.
+
+```c
+    op_breakpoint(); /* continues if the debugger resumes execution */
+    return 0x7;
+```
+
+If Mint cannot follow the code to a return within the function, it keeps the trap. Check the listing
+for other possible paths. The [flow rules](../production/abi-binding-contract.md#transfers-that-leave-a-function)
+describe the limits.
+
 ### A call through a pointer at the end
 
 Compilers make a jump of the last call of a function, also of `return object->method(value);`. Pseudo-C shows the call
@@ -68,6 +82,10 @@ The first word behind `call` is the pointer, and the arguments follow. Mint does
 report says `Indirect call target unproven`. Mint reads a jump in this way only when the pointer comes from a parameter, a
 variable, an object, a table or another call, and when nothing says that it leads into the function itself. Otherwise the
 text stops there with `Unresolved indirect transfer`.
+
+On Windows x64, Control Flow Guard can check a callback before calling it. When Mint recognises the dispatch slot,
+the pointer after `call` is the callback in `rax`. A comment says that the check is implicit. The listing still shows
+the instructions that read the runtime slot.
 
 ### A computed jump
 
@@ -149,6 +167,10 @@ This is common when Mint does not know the called function. Then it shows only w
 A value that is needed twice, or a parameter that stays in its register, is not shown. An example is
 `std::thread::detach()` in the C++ library of the NDK for AArch64. It compares the thread with zero and passes the same
 register on, so the call looks like `pthread_detach()` without an argument, and the text says that there can be more.
+
+On 32-bit ARM, `op_abi_unpack_uint64_t(0x3e8, 0x7d0)` can mean one 64-bit argument or two separate arguments,
+1000 and 2000. A comment next to the call tells you when both readings fit. In the second case look at `r1` for
+the preceding argument. If you know the declaration, enter it to see the correct list.
 
 A string such as `"%s: %d\n"` in a call of `printf` or a similar function says which arguments follow. The call shows
 each of them, and a string among them as a string. Formats with numbered arguments, such as `%1$d`, and with a

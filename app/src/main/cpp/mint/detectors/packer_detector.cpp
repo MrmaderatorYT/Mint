@@ -1,3 +1,4 @@
+#include "mint/base/cancellation.h"
 #include "mint/detectors/packer_detector.h"
 
 #include <cstring>
@@ -16,6 +17,7 @@ std::vector<DetectorFinding> detectPackers(const ElfImage& image) {
         if (segment.data.size() < 4) continue;
         const u8* p = segment.data.data();
         for (size_t i = 0; i + 4 <= segment.data.size(); ++i) {
+            cancellation::poll(i);
             if (std::memcmp(p + i, "UPX!", 4) == 0) {
                 result.push_back({FindingKind::kPacker, segment.start + i, 99, "UPX!", "UPX signature"});
                 break;

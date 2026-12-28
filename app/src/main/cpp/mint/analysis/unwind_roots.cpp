@@ -1,4 +1,5 @@
 #include "mint/analysis/unwind_roots.h"
+#include "mint/base/cancellation.h"
 
 #include <limits>
 #include <algorithm>
@@ -308,6 +309,7 @@ Status parseEhFrameHeader(ByteView header, Address headerAddress,
     roots.reserve(static_cast<size_t>(count));
     Address previous = 0;
     for (Address i = 0; i < count; ++i) {
+        cancellation::poll(i);
         Address entry = 0, fde = 0;
         if (!reader.encoded(tableEncoding, false, &entry) ||
             !reader.encoded(tableEncoding, false, &fde)) {
@@ -336,6 +338,7 @@ Status parseEhFrameSection(ByteView section, Address sectionAddress,
     std::map<size_t, Cie> cies;
     size_t cursor = 0, records = 0, rejected = 0, unread = 0;
     while (cursor < section.size()) {
+        cancellation::poll(records);
         if (++records > 400000) return bad("record scan budget exceeded");
         const size_t start = cursor;
         u32 shortLength = 0;

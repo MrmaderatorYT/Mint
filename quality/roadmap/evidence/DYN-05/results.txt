@@ -1,0 +1,54 @@
+      Start  30: big_endian
+ 1/14 Test  #30: big_endian ........................   Passed    0.52 sec
+      Start  33: native_isa
+ 2/14 Test  #33: native_isa ........................   Passed    0.47 sec
+      Start  54: floating_atomic_semantics
+ 3/14 Test  #54: floating_atomic_semantics .........   Passed    0.45 sec
+      Start  57: riscv_calling_conventions
+ 4/14 Test  #57: riscv_calling_conventions .........   Passed    0.21 sec
+      Start  58: aapcs_aggregate_storage
+ 5/14 Test  #58: aapcs_aggregate_storage ...........   Passed    0.19 sec
+      Start  66: arm_vfp_semantics
+ 6/14 Test  #66: arm_vfp_semantics .................   Passed    0.23 sec
+      Start  69: arm_neon_semantics
+ 7/14 Test  #69: arm_neon_semantics ................   Passed    0.91 sec
+      Start  82: tail_call_ir
+ 8/14 Test  #82: tail_call_ir ......................   Passed    0.27 sec
+      Start  83: interpreter_boundaries
+ 9/14 Test  #83: interpreter_boundaries ............   Passed    0.01 sec
+      Start 147: abi_matrix
+10/14 Test #147: abi_matrix ........................   Passed   12.71 sec
+      Start 148: switch_matrix
+11/14 Test #148: switch_matrix .....................   Passed   27.71 sec
+      Start 153: memory_trace
+12/14 Test #153: memory_trace ......................   Passed    2.77 sec
+      Start 160: aapcs_aggregate_compiler_corpus
+13/14 Test #160: aapcs_aggregate_compiler_corpus ...   Passed    0.01 sec
+      Start 161: riscv_abi_compiler_corpus
+14/14 Test #161: riscv_abi_compiler_corpus .........   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Label Time Summary:
+prod004    =  43.19 sec*proc (3 tests)
+
+Total Test time (real) =  46.55 sec
+
+142: aarch64-O0    97 functions equal over 14600 vectors (158 unknown), 1 only unknown, 14 not executed
+142: aarch64-O2    99 functions equal over 15018 vectors (158 unknown), 0 only unknown, 13 not executed
+142: x86_64-O0     97 functions equal over 14600 vectors (158 unknown), 1 only unknown, 14 not executed
+142: x86_64-O2     99 functions equal over 15001 vectors (175 unknown), 0 only unknown, 13 not executed
+142: x86_32-O0     87 functions equal over 12418 vectors (136 unknown), 0 only unknown, 21 not executed
+142: x86_32-O2     88 functions equal over 12627 vectors (136 unknown), 0 only unknown, 20 not executed
+142: arm-O0        77 functions equal over 10471 vectors (110 unknown), 1 only unknown, 30 not executed
+142: arm-O2        81 functions equal over 11307 vectors (110 unknown), 0 only unknown, 27 not executed
+142: thumb-O0      79 functions equal over 10889 vectors (110 unknown), 1 only unknown, 28 not executed
+142: thumb-O2      81 functions equal over 11307 vectors (110 unknown), 0 only unknown, 27 not executed
+142: riscv64-O0    88 functions equal over 14225 vectors (110 unknown), 1 only unknown, 23 not executed
+142: riscv64-O2    80 functions equal over 14145 vectors (110 unknown), 0 only unknown, 32 not executed
+142: riscv32-O0    82 functions equal over 11451 vectors (100 unknown), 1 only unknown, 25 not executed
+142: riscv32-O2    84 functions equal over 11869 vectors (100 unknown), 0 only unknown, 24 not executed
+142: aarch64_be-O0  95 functions equal over 14511 vectors (146 unknown), 1 only unknown, 15 not executed
+142: aarch64_be-O2  91 functions equal over 14797 vectors (146 unknown), 0 only unknown, 20 not executed
+1/1 Test #142: machine_execution ................   Passed   17.16 sec
+100% tests passed, 0 tests failed out of 1

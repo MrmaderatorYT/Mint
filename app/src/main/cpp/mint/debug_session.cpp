@@ -6,9 +6,15 @@ namespace mint {
 DataTypeManager Session::importedDebugTypes() const {
     DataTypeManager types(image_.pointerSize());
     std::vector<std::string> pending;
-    for(const auto& type:debugInfo_.types)if(!type.declaration.empty())pending.push_back(type.declaration);
+    for (const auto& type : debugInfo_.types) {
+        cancellation::tick();
+        if (!type.declaration.empty()) pending.push_back(type.declaration);
+    }
     std::string library="MINT_TYPES 1 "+std::to_string(image_.pointerSize())+'\n';
-    for(const auto& declaration:pending)library+=declaration+'\n';
+    for (const auto& declaration : pending) {
+        cancellation::tick();
+        library += declaration + '\n';
+    }
     if(types.deserialize(library).ok()) {
         // A debug DIE that names a type but whose storage this build cannot
         // represent is still evidence. Keep the name visible with an explicit
@@ -22,6 +28,7 @@ DataTypeManager Session::importedDebugTypes() const {
     for(size_t pass=0;pass<passes && !pending.empty();++pass) {
         bool progress=false;
         for(auto it=pending.begin();it!=pending.end();) {
+            cancellation::checkpoint();
             if(types.define(*it).ok()){it=pending.erase(it);progress=true;}else ++it;
         }
         if(!progress)break;

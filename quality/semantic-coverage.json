@@ -224,7 +224,7 @@
   },
   "no_return": {
    "kind": "model",
-   "proof": "compares the code that every function owns with the symbols of the same image, for ten kinds of files with calls that never return"
+   "proof": "checks function bounds and marked breakpoint continuations in ten kinds of files, and tests incomplete paths, padding and terminal traps"
   },
   "leaving_jumps": {
    "kind": "model",
@@ -242,6 +242,10 @@
    "kind": "recovered-c",
    "proof": "runs each instruction on the processor, in the interpreter and as recovered C for 32 and 64 bits, and compares every result"
   },
+  "x86_cmpxchg": {
+   "kind": "recovered-c",
+   "proof": "checks upper register halves in the interpreter and recovered C against a portable model and, on native x86-64, the processor"
+  },
   "float80_arithmetic": {
    "kind": "model",
    "proof": "compares the 80-bit arithmetic of the interpreter with exact results, for ordinary, huge, tiny and special numbers"
@@ -256,7 +260,11 @@
   },
   "pointer_exits": {
    "kind": "model",
-   "proof": "builds functions that end with a call through a pointer for ten targets and compares the calls, their arguments and results with the source. Jumps to labels have to stay jumps"
+   "proof": "builds functions that end with a call through a pointer for ten targets and compares the calls, their arguments and results with the source. Jumps to labels have to stay jumps. Compares moved linkage stubs across seven ELF targets"
+  },
+  "guard_dispatch": {
+   "kind": "model",
+   "proof": "compares x64 Windows calls built with Control Flow Guard with their source, including the callback, arguments, tail result and ordinary pointer controls"
   },
   "stack_room": {
    "kind": "recovered-c",
@@ -381,6 +389,7 @@
    "tests": [
     "semantic_differential",
     "floating_atomic_semantics",
+    "guard_dispatch",
     "pointer_exits"
    ],
    "functions": [
@@ -473,6 +482,7 @@
    "address_entries",
    "no_return",
    "leaving_jumps",
+   "guard_dispatch",
    "pointer_exits"
   ],
   "app/src/main/cpp/mint/analysis/code_analyzer_computed.cpp": [
@@ -504,6 +514,7 @@
   "app/src/main/cpp/mint/analysis/indirect_flow.cpp": [
    "semantic_differential",
    "indirect_flow",
+   "guard_dispatch",
    "pointer_exits",
    "computed_transfers",
    "computed_chains_generated_c",
@@ -624,6 +635,7 @@
   "app/src/main/cpp/mint/ir/lifter.cpp": [
    "semantic_differential",
    "semantic_differential_fp",
+   "guard_dispatch",
    "native_isa",
    "conditional_code"
   ],
@@ -647,6 +659,7 @@
    "floating_atomic_semantics"
   ],
   "app/src/main/cpp/mint/ir/lifter_x86.cpp": [
+   "x86_cmpxchg",
    "semantic_differential",
    "semantic_differential_fp",
    "floating_atomic_semantics",

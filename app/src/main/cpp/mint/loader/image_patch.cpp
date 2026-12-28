@@ -193,6 +193,8 @@ Status ElfImage::applyPatch(Address address, ByteView bytes) {
     MemoryMap patched;
     patched.setByteOrder(memory_.byteOrder());
     patched.setWindowsAbi(memory_.windowsAbi());
+    if (!boundary.header && std::find(boundary.regions.begin(), boundary.regions.end(), "PE load configuration") == boundary.regions.end())
+        patched.setGuardDispatchSlot(memory_.guardDispatchSlot());
     for (const MemorySegment& current : memory_.segments()) {
         const ByteView data = current.start == segmentStart
             ? ByteView(storage->data(), storage->size()) : current.data;

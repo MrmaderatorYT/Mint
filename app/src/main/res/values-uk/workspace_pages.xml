@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="page_previous">Попередня сторінка</string>
+    <string name="page_next">Наступна сторінка</string>
+    <string name="page_listing">Сторінка %1$d · рядків %2$d</string>
+    <string name="page_listing_failed">Не вдалося завантажити лістинг. %1$s</string>
+    <string name="page_graph">Вузли %1$d–%2$d із %3$d · Лише зв’язки в межах сторінки</string>
+    <string name="page_graph_filtered">Вузли %1$d–%2$d із %3$d · Приховано вихідних зв’язків %4$d</string>
+    <string name="page_cfg_empty">Базових блоків не знайдено. Перевірте вкладку «Асемблер» або IR.</string>
+</resources>

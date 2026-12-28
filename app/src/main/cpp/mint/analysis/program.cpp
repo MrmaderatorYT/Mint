@@ -1,6 +1,7 @@
 #include "mint/analysis/program.h"
 #include "mint/analysis/invalidation.h"
 #include "mint/analysis/user_prototype.h"
+#include "mint/base/cancellation.h"
 #include "mint/types/signature_library.h"
 #include <cctype>
 #include <fstream>
@@ -26,6 +27,7 @@ void testing::setProgramSaveHooks(ProgramSaveHooks hooks) { programSaveHooks = h
 Status Program::open(const std::string& path, const std::string& source, const OpenValidator& validateImage,
                      bool persistUpgrade) {
     State loaded;
+    cancellation::checkpoint();
     bool needsWrite = false;
     u8 version = program_format::kCurrent;
     std::ifstream input(path,std::ios::binary);
@@ -50,6 +52,7 @@ Status Program::open(const std::string& path, const std::string& source, const O
         version = revision->version;
         needsWrite = version != program_format::kCurrent;
         for (u32 i=0;i<count;++i) {
+            cancellation::poll(i);
             Address address; u32 kindSize, valueSize;
             // The per-record bound here is the loosest any supported revision
             // allows; the migration chain enforces the source revision's own
@@ -85,6 +88,7 @@ Status Program::open(const std::string& path, const std::string& source, const O
     // migrated revision is published: the file on disk is what another process
     // reads, so leaving it in an older representation would make the migration
     // depend on a later edit. A decode-only reopen keeps the revision it read.
+    cancellation::checkpoint();
     if (needsWrite && persistUpgrade) {
         status = save(path, loaded);
         if (!status.ok()) return status;
@@ -103,7 +107,10 @@ std::vector<ProgramAnnotation> Program::annotations() const {
 std::vector<ProgramAnnotation> Program::annotations(const State& state) {
     std::vector<ProgramAnnotation> result;
     result.reserve(state.size());
-    for (const auto& e : state) result.push_back({e.first.first,e.first.second,e.second});
+    for (const auto& e : state) {
+        cancellation::poll(result.size());
+        result.push_back({e.first.first,e.first.second,e.second});
+    }
     return result;
 }
 Status Program::save(const std::string& path, const State& state) {
@@ -113,10 +120,14 @@ Status Program::save(const std::string& path, const State& state) {
     auto append = [&](const auto& value) { data.append(reinterpret_cast<const char*>(&value),sizeof(value)); };
     const u32 count = static_cast<u32>(state.size()); append(count);
     for (const auto& e : state) {
+        cancellation::tick();
         append(e.first.first); const u32 kindSize=static_cast<u32>(e.first.second.size()),valueSize=static_cast<u32>(e.second.size());
         append(kindSize); append(valueSize); data+=e.first.second; data+=e.second;
         if (data.size()>16*1024*1024) return Status::error(ErrorCode::kTooLarge,"project exceeds 16 MiB");
     }
+    // After opening the temporary file, route a stop through normal close
+    // and cleanup. A rename that has succeeded must always finish committing.
+    cancellation::checkpoint();
     std::string temporary = path+".tmp.XXXXXX";
     const int fd = mkstemp(temporary.data());
     auto ioError = [](const char* stage, int error) {
@@ -137,8 +148,13 @@ Status Program::save(const std::string& path, const State& state) {
     const auto syncTemporary = ::fsync;
     const auto publish = std::rename;
 #endif
-    while (written < data.size()) {
-        const auto n = writeBytes(fd, data.data() + written, data.size() - written);
+    const auto pending = [&] {
+        if (status.ok() && cancellation::Scope::requested())
+            status = Status::error(ErrorCode::kCancelled, "project save cancelled");
+        return status.ok();
+    };
+    while (written < data.size() && pending()) {
+        const auto n = writeBytes(fd, data.data() + written, std::min<size_t>(65536, data.size() - written));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             status = ioError("write temporary file", n == 0 ? EIO : errno);
@@ -146,12 +162,12 @@ Status Program::save(const std::string& path, const State& state) {
         }
         written += static_cast<size_t>(n);
     }
-    if (status.ok() && syncTemporary(fd) != 0) status = ioError("sync temporary file", errno);
+    if (pending() && syncTemporary(fd) != 0) status = ioError("sync temporary file", errno);
     if (close(fd) != 0 && status.ok()) status = ioError("close temporary file", errno);
 #ifdef MINT_HOST_TEST_PROGRAM_SAVE
     if (status.ok() && programSaveHooks.beforeRename) programSaveHooks.beforeRename();
 #endif
-    if (status.ok() && publish(temporary.c_str(), path.c_str()) != 0)
+    if (pending() && publish(temporary.c_str(), path.c_str()) != 0)
         status = ioError("publish project", errno);
     if (!status.ok()) {
         std::remove(temporary.c_str());
@@ -262,8 +278,8 @@ Status Program::upgrade(const std::vector<Edit>& edits) {
     state_ = std::move(next); types_=std::move(types); ++revision_;
     return Status::success();
 }
-Status Program::validate(const State& state, DataTypeManager* types) const {
-    *types=importedTypes_;
+Status Program::validate(const State& state, DataTypeManager* types, const DataTypeManager* imported) const {
+    *types = imported ? *imported : importedTypes_;
     const auto library=state.find({0,"type-library"});
     if (library!=state.end()) {
         // The user library is applied on top of the imported one, so precedence
@@ -276,6 +292,7 @@ Status Program::validate(const State& state, DataTypeManager* types) const {
     }
     std::vector<std::string> names;
     for(const auto& e:state) {
+        cancellation::tick();
         const auto& kind=e.first.second;
         if(e.second.empty() || e.second.size()>((kind=="type-library" || kind=="signature-library" || kind=="locals")?1024*1024u:4096u))return Status::error(ErrorCode::kBadFormat,"invalid project value length");
         if((kind=="type-library" || kind=="signature-library" || kind=="source") && e.first.first!=0)return Status::error(ErrorCode::kBadFormat,"invalid project-level annotation address");
@@ -293,6 +310,7 @@ Status Program::validate(const State& state, DataTypeManager* types) const {
     }
     std::sort(names.begin(),names.end());if(std::adjacent_find(names.begin(),names.end())!=names.end())return Status::error(ErrorCode::kBadFormat,"duplicate user symbol");
     for (const auto& e:state) if (e.first.second=="data" && e.second!="cstring") {
+        cancellation::tick();
         DataTypeLayout layout; auto status=types->resolve(e.second,&layout);
         if (!status.ok()) return status;
         if (!layout.size || layout.size>16*1024*1024) return Status::error(ErrorCode::kTooLarge,"data object must occupy 1..16 MiB");
@@ -373,14 +391,36 @@ void Program::invalidateReferences(bool retainGroups) {
     if(!retainGroups)referenceGroups_.clear();
 }
 void Program::setReferences(std::vector<Reference> references) {
-    invalidateReferences();references_=std::move(references);
-    for (size_t i=0;i<references_.size();++i) {incoming_[references_[i].to].push_back(i);outgoing_[references_[i].from].push_back(i);}
+    // Keep the old lookup tables usable until both new directions are complete.
+    decltype(incoming_) incoming, outgoing;
+    for (size_t i = 0; i < references.size(); ++i) {
+        cancellation::poll(i);
+        incoming[references[i].to].push_back(i);
+        outgoing[references[i].from].push_back(i);
+    }
+    cancellation::checkpoint();
+    references_ = std::move(references);
+    incoming_ = std::move(incoming);
+    outgoing_ = std::move(outgoing);
+    referenceGroups_.clear();
     referencesReady_=true;
 }
 void Program::setReferenceGroups(std::vector<ReferenceGroup> groups) {
     std::vector<Reference> references;
-    for(const auto& group:groups)references.insert(references.end(),group.references.begin(),group.references.end());
-    std::sort(references.begin(),references.end(),[](const auto& a,const auto& b){return std::tie(a.from,a.to,a.kind)<std::tie(b.from,b.to,b.kind);});
+    size_t count = 0;
+    for (const auto& group : groups) count += group.references.size();
+    references.reserve(count);
+    for (const auto& group : groups) {
+        for (const auto& reference : group.references) {
+            cancellation::poll(references.size());
+            references.push_back(reference);
+        }
+    }
+    size_t comparisons = 0;
+    std::sort(references.begin(),references.end(),[&](const auto& a,const auto& b){
+        cancellation::poll(comparisons++);
+        return std::tie(a.from,a.to,a.kind)<std::tie(b.from,b.to,b.kind);
+    });
     references.erase(std::unique(references.begin(),references.end(),[](const auto& a,const auto& b){return a.from==b.from && a.to==b.to && a.kind==b.kind;}),references.end());
     setReferences(std::move(references));referenceGroups_=std::move(groups);
 }
@@ -391,14 +431,15 @@ std::vector<Program::Reference> Program::referencesAt(Address address) const {
     std::vector<Reference> result;for(size_t i:indices)result.push_back(references_[i]);return result;
 }
 Status Program::setImportedTypes(const DataTypeManager& types, bool stale) {
-    auto previous=importedTypes_;importedTypes_=types;
+    auto imported = types;
     // Whatever produced these definitions is imported metadata, not a user
     // declaration: label it as a debug fact, with a caveat when the metadata it
     // came from was itself partial.
-    importedTypes_.restampProvenance(TypeProvenanceRank::kDebugFact);
-    if(stale)importedTypes_.caveatProvenance(kCaveatStaleImport);
-    DataTypeManager candidate(types.pointerSize());auto status=validate(state_,&candidate);
-    if(!status.ok()){importedTypes_=std::move(previous);return status;}
+    imported.restampProvenance(TypeProvenanceRank::kDebugFact);
+    if(stale)imported.caveatProvenance(kCaveatStaleImport);
+    DataTypeManager candidate(types.pointerSize());auto status=validate(state_,&candidate,&imported);
+    if(!status.ok())return status;
+    importedTypes_ = std::move(imported);
     types_=std::move(candidate);invalidateReferences();return Status::success();
 }
 std::vector<LocalVariableEdit> Program::locals(Address functionEntry) const {

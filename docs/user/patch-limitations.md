@@ -43,9 +43,10 @@ it cannot create bytes where the file has none.
 
 ## What a patch cannot do
 
-- **No insertion or deletion.** Instruction count, section sizes, symbol table
-  entries and offsets stay what they were. A replacement must fit the space it
-  replaces.
+- **In-place replacement.** Section sizes and file offsets stay fixed. Instruction
+  boundaries and counts can change. A shorter encoding leaves the remaining bytes
+  in place. A longer one overwrites the bytes that follow. Check the instruction
+  mode and byte count in the preview and review the new listing before export.
 - **No metadata rewrite.** No new section, symbol, relocation, export entry,
   program header or load-command change — a patch that lands in a table is
   marked as a boundary, never re-parsed (see the next section).

@@ -4,6 +4,7 @@
 #include <string>
 #include <type_traits>
 
+#include "mint/base/cancellation.h"
 #include "mint/base/types.h"
 
 namespace mint {
@@ -32,6 +33,7 @@ public:
     /// True when [offset, offset + length) lies inside the view. Written with
     /// no additions on the left-hand side so it cannot itself overflow.
     bool covers(u64 offset, u64 length) const {
+        cancellation::tick();
         if (offset > size_) return false;
         return length <= size_ - offset;
     }
@@ -118,7 +120,10 @@ public:
         const size_t limit = available < maxLength ? available : maxLength;
         const u8* start = data_ + offset;
         size_t length = 0;
-        while (length < limit && start[length] != 0) ++length;
+        while (length < limit && start[length] != 0) {
+            cancellation::poll(length);
+            ++length;
+        }
         out->assign(reinterpret_cast<const char*>(start), length);
         return true;
     }

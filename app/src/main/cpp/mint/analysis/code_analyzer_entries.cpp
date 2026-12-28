@@ -8,6 +8,7 @@
 #include "mint/analysis/address_entries.h"
 #include "mint/analysis/no_return.h"
 #include "mint/analysis/reference_analysis.h"
+#include "mint/base/cancellation.h"
 #include "mint/ir/lifter.h"
 #include "mint/ir/normalize.h"
 #include "mint/ir/tail_exits.h"
@@ -23,7 +24,11 @@ constexpr size_t kMaxProbedInstructions = 20000;
 constexpr size_t kMaxLiftedInstructions = 65536;
 
 std::vector<AddressRange> merged(std::vector<AddressRange> ranges) {
-    std::sort(ranges.begin(), ranges.end(), [](const AddressRange& a, const AddressRange& b) { return a.start < b.start; });
+    size_t comparisons = 0;
+    std::sort(ranges.begin(), ranges.end(), [&](const AddressRange& a, const AddressRange& b) {
+        cancellation::poll(comparisons++);
+        return a.start < b.start;
+    });
     std::vector<AddressRange> result;
     for (const AddressRange& range : ranges) {
         if (range.start >= range.end) continue;
@@ -85,6 +90,76 @@ size_t fillerLength(Arch arch, ByteView bytes) {
 
 }  // namespace
 
+bool CodeAnalyzer::hasBreakpointContinuation(const ElfImage& image, Arch arch, const InsnRecord& trap) const {
+    // HLT #0xf000 is a semihosting call. Resuming it can change registers.
+    if (!resumesAfterBreakpoint(image, arch, trap.address, false)) return false;
+    const MemoryMap& memory = image.memory();
+
+    // Probe without publishing any instructions or changing Thumb IT state. Even
+    // in a stripped image never look through a function boundary or a data range.
+    const Address start = trap.next();
+    const auto* segment = memory.segmentAt(trap.address);
+    if (!segment || start <= trap.address || start >= segment->end()) return false;
+    const auto* extent = extentAround(trap.address);
+    const Address end = std::min(segment->end(), extent ? extent->end : kNoAddress);
+    if (start >= end) return false;
+    const size_t limit = decodeLimit(trap.address, std::min<Address>(4096, end - trap.address));
+    const Address stop = trap.address + limit;
+    if (start >= stop) return false;
+    const ByteView first = memory.viewAt(start, std::min<Address>(16, stop - start));
+    if (first.empty()) return false;
+    // In stripped code a run of filler is more likely to separate functions.
+    // A single NOP is also common at a point where execution can resume.
+    const size_t fill = fillerLength(arch, first);
+    if (!extent && fill && (fill >= stop - start ||
+        fillerLength(arch, memory.viewAt(start + fill, std::min<Address>(16, stop - start - fill))))) return false;
+
+    Disassembler decoder;
+    if (!decoder.open(arch).ok()) return false;
+    std::vector<Address> pending{start}, exits;
+    std::unordered_map<Address, std::vector<Address>> predecessors;
+    predecessors.try_emplace(start);
+    const size_t budget = std::min<size_t>(instructionLimit_, 512);
+    while (!pending.empty()) {
+        const Address at = pending.back();
+        pending.pop_back();
+        if (at < start || at >= stop || functionBoundaries_.count(at)) return false;
+        if (predecessors.size() > budget) return false;
+        const ByteView bytes = memory.viewAt(at, std::min<Address>(decoder.maxInstructionSize(), stop - at));
+        InsnRecord next;
+        if (bytes.empty() || !decoder.decode(at, bytes, &next) || !next.size || next.size > bytes.size()) return false;
+        // Zero fill decodes as ADD on x86 and as a shift on Thumb.
+        if (std::all_of(bytes.data(), bytes.data() + next.size, [](u8 byte) { return byte == 0; })) return false;
+        const auto follow = [&](Address to) {
+            const auto [where, added] = predecessors.try_emplace(to);
+            if (added) pending.push_back(to);
+            where->second.push_back(at);
+        };
+        switch (next.flow) {
+            case FlowKind::kReturn: exits.push_back(at); break;
+            case FlowKind::kCondReturn: exits.push_back(at); follow(next.next()); break;
+            case FlowKind::kJump: case FlowKind::kCondJump:
+                if (!next.hasKnownTarget()) return false;
+                follow(image.canonicalAddress(next.target));
+                if (next.flow == FlowKind::kCondJump) follow(next.next());
+                break;
+            case FlowKind::kNormal: case FlowKind::kCall: case FlowKind::kIndirectCall:
+                follow(next.next());
+                break;
+            default: return false;
+        }
+    }
+    // A return on one arm cannot justify an unrelated closed loop on another.
+    while (!exits.empty()) {
+        const auto found = predecessors.find(exits.back());
+        exits.pop_back();
+        if (found == predecessors.end()) continue;
+        exits.insert(exits.end(), found->second.begin(), found->second.end());
+        predecessors.erase(found);
+    }
+    return predecessors.empty();
+}
+
 std::unordered_map<Address, Address> CodeAnalyzer::definitionsBehindStubs(const ElfImage& image) const {
     std::unordered_map<Address, Address> own, result;
     for (const auto& stub : image.pltStubs())
@@ -143,6 +218,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     enum : u8 { kNobody, kUncertain, kFounded };
     std::vector<u8> owned(code_.size(), kNobody);
     for (const Function& function : functions_) {
+        cancellation::checkpoint();
         if (weak(function) || function.instructions.empty()) continue;
         const u8 owner = uncertain.count(function.entry) != 0 ? kUncertain : kFounded;
         size_t n = code_.lowerBound(function.instructions.front());
@@ -156,6 +232,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
         const auto leave = [&](Address start, Address end) {
             const Arch arch = image.arch();
             while (start < end) {
+                cancellation::tick();
                 const size_t length = fillerLength(arch, image.memory().viewAt(start, static_cast<size_t>(std::min<Address>(end - start, 16))));
                 if (length == 0 || length > end - start) break;
                 start += length;
@@ -186,6 +263,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     std::set<Address> unread;
     const bool elf = image.format() == ImageFormat::kElf64 || image.format() == ImageFormat::kElf32;
     if (elf && (!unwindExtents_.empty() || !symbolExtents_.empty())) for (const ElfRelocation& relocation : image.relocations()) {
+        cancellation::tick();
         Address pointer = 0;
         if (!relocation.symbolName.empty() || !holdsPointer(image, relocation) || !image.resolvePointer(relocation.offset, &pointer)) continue;
         const Address target = image.canonicalAddress(pointer);
@@ -317,11 +395,14 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             if (excluded(at) || rangeAt(code, at) == nullptr) return false;
             const ByteView bytes = image.memory().viewAt(at, decodeLimit(at, decoder.maxInstructionSize()));
             if (bytes.empty() || !decoder.decode(at, bytes, &decoded) || decoded.size == 0) return false;
+            if (decoded.flow == FlowKind::kTrap && hasBreakpointContinuation(image, function.decodeArch, decoded))
+                decoded.flow = FlowKind::kBreakpoint;
             const Address named = decoded.target;
             if (decoded.hasKnownTarget()) decoded.target = image.canonicalAddress(decoded.target);
             InsnRecord record = decoded;
             walk.add(&record);
             switch (record.flow) {
+                case FlowKind::kBreakpoint:
                 case FlowKind::kNormal:
                     enter(record.next(), false);
                     break;
@@ -365,6 +446,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             return possible;
         };
         while (!pending.empty()) {
+            cancellation::tick();
             Step next = pending.back();
             pending.pop_back();
             behind = next.behind;
@@ -446,6 +528,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
             const Address end = next == certain.end() ? kNoAddress : *next;
             for (Address table : jump.tables)
                 for (Address slot = table; slot == table || starts.count(slot) == 0; slot += width) {
+                    cancellation::tick();
                     const ElfRelocation* relocation = image.relocationAt(slot);
                     Address pointer = 0;
                     if (relocation == nullptr || !pointerRelocation(*relocation) || !image.resolvePointer(slot, &pointer)) break;
@@ -457,6 +540,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     };
 
     for (const ElfRelocation& relocation : image.relocations()) {
+        cancellation::tick();
         Address pointer = 0;
         if (!pointerRelocation(relocation) || !image.resolvePointer(relocation.offset, &pointer)) continue;
         const Address entry = image.canonicalAddress(pointer);
@@ -472,6 +556,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
     // nobody could read.
     const auto findShared = [&] {
         for (const ElfRelocation& relocation : image.relocations()) {
+            cancellation::tick();
             Address pointer = 0;
             if (!pointerRelocation(relocation) || rangeAt(code, relocation.offset) != nullptr || !image.resolvePointer(relocation.offset, &pointer)) continue;
             const Address entry = image.canonicalAddress(pointer);
@@ -487,6 +572,7 @@ Status CodeAnalyzer::collectAddressEvidence(const ElfImage& image, const Options
 
     // A word next to instructions can belong to a table of the code around it.
     for (const ElfRelocation& relocation : image.relocations()) {
+        cancellation::tick();
         Address pointer = 0;
         if (pointerRelocation(relocation) && rangeAt(code, relocation.offset) == nullptr && image.resolvePointer(relocation.offset, &pointer))
             suggest(pointer, relocation.offset, FunctionOrigin::kRelocation, false);

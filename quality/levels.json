@@ -181,6 +181,22 @@
     ],
     [
      "python3",
+     "quality/corpus/production_size.py",
+     "--check"
+    ],
+    [
+     "python3",
+     "-m",
+     "unittest",
+     "-v",
+     "tools.tests.test_mint_corpus_manifest",
+     "tools.tests.test_mint_production_size",
+     "quality.corpus.portable.test_qualify",
+     "quality.corpus.ghidra.test_mint_reference",
+     "quality.corpus.ghidra.test_compare"
+    ],
+    [
+     "python3",
      "tools/mint_verify_dependencies.py"
     ],
     [

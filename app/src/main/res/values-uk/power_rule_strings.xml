@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rule_add">Нове правило</string>
+    <string name="rule_edit">Редагувати правило</string>
+    <string name="rule_save">Зберегти</string>
+    <string name="rule_name">Назва (необов’язково)</string>
+    <string name="rule_when">Коли</string>
+    <string name="rule_level">Заряд батареї</string>
+    <string name="rule_threshold">Заряд</string>
+    <string name="rule_any_level">Будь-який рівень</string>
+    <string name="rule_below">Менше ніж (&lt;)</string>
+    <string name="rule_at_most">Не більше ніж (≤)</string>
+    <string name="rule_equal">Рівно (=)</string>
+    <string name="rule_at_least">Не менше ніж (≥)</string>
+    <string name="rule_above">Більше ніж (&gt;)</string>
+    <string name="rule_supply">Стан живлення</string>
+    <string name="rule_any_supply">Будь-який стан</string>
+    <string name="rule_plugged">Живлення під’єднано</string>
+    <string name="rule_unplugged">Живлення від’єднано</string>
+    <string name="rule_charging">Заряджається</string>
+    <string name="rule_system_saver">Енергозбереження Android увімкнено</string>
+    <string name="rule_apply">Застосувати в Mint</string>
+    <string name="rule_profile">Профіль живлення</string>
+    <string name="rule_theme">Тема</string>
+    <string name="rule_unchanged">Не змінювати</string>
+    <string name="rule_system_profile">Системний режим живлення</string>
+    <string name="rule_system_theme">Системна тема</string>
+    <string name="rule_percent">%1$d%%</string>
+    <string name="rule_level_summary">Заряд %1$s %2$d%%</string>
+    <string name="rule_pair">%1$s · %2$s</string>
+    <string name="rule_summary">%1$s → %2$s</string>
+    <string name="rule_invalid_level">Введіть рівень заряду від 0 до 100.</string>
+    <string name="rule_impossible_level">Такий рівень заряду неможливий. Змініть умову або відсоток.</string>
+    <string name="rule_missing_condition">Виберіть рівень заряду або стан живлення.</string>
+    <string name="rule_missing_action">Виберіть профіль живлення або тему.</string>
+</resources>

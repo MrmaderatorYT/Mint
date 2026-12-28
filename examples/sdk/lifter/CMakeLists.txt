@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(mint_example_lifter LANGUAGES C)
+
+set(MINT_SDK_INCLUDE "" CACHE PATH "Directory containing mint/plugin/architecture_sdk.h")
+if(NOT EXISTS "${MINT_SDK_INCLUDE}/mint/plugin/architecture_sdk.h")
+    message(FATAL_ERROR "Set MINT_SDK_INCLUDE to the SDK include directory")
+endif()
+add_library(lifter_example MODULE lifter.c)
+target_compile_features(lifter_example PRIVATE c_std_11)
+target_include_directories(lifter_example PRIVATE "${MINT_SDK_INCLUDE}")
+set_target_properties(lifter_example PROPERTIES C_VISIBILITY_PRESET hidden)
+install(TARGETS lifter_example LIBRARY DESTINATION plugins)

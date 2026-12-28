@@ -38,6 +38,7 @@
       "suffix": "aarch64-linux",
       "extra_flags": [
         "-nostdlib",
+        "-ffreestanding",
         "-fno-builtin-memcmp",
         "-I${CORPUS}/linux_include"
       ],
@@ -52,6 +53,7 @@
       "suffix": "x86_64-linux",
       "extra_flags": [
         "-nostdlib",
+        "-ffreestanding",
         "-fno-builtin-memcmp",
         "-I${CORPUS}/linux_include"
       ],

@@ -152,14 +152,16 @@ Status TypeProvenance::add(const std::string& subject, const std::string& expres
         if (other.subject != subject || other.rank != rank || other.caveats != caveats ||
             other.expression != expression)
             continue;
-        // The same claim from the same origin twice is one fact. Its evidence is
-        // additive, so neither the dependencies nor the higher confidence is
-        // dropped just because the line was already present.
-        for (const auto& dependency : fact.dependencies) other.dependencies.push_back(dependency);
-        std::sort(other.dependencies.begin(), other.dependencies.end());
-        other.dependencies.erase(std::unique(other.dependencies.begin(), other.dependencies.end()),
-                                 other.dependencies.end());
-        if (other.dependencies.size() > kMaxDependencies) return bad("more than 8 dependencies");
+        // Keep a sample together. Combining coordinates from two runs would
+        // lose which process, time and module belonged to which address.
+        if (rank == TypeProvenanceRank::kRuntimeObservation && other.dependencies != fact.dependencies)
+            continue;
+        auto merged = other.dependencies;
+        merged.insert(merged.end(), fact.dependencies.begin(), fact.dependencies.end());
+        std::sort(merged.begin(), merged.end());
+        merged.erase(std::unique(merged.begin(), merged.end()), merged.end());
+        if (merged.size() > kMaxDependencies) return bad("more than 8 dependencies");
+        other.dependencies = std::move(merged);
         other.confidence = std::max(other.confidence, fact.confidence);
         return Status::success();
     }
@@ -410,25 +412,9 @@ Status TypeProvenance::deserialize(const std::string& text) {
             fact.subject = body.substr(0, equals);
             fact.expression = body.substr(equals + 1);
         }
-        auto status = parsed.validate(fact);
+        auto status = parsed.add(fact.subject, fact.expression, fact.rank, fact.caveats,
+                                 fact.confidence, fact.dependencies);
         if (!status.ok()) return status;
-        bool present = false;
-        for (auto& other : parsed.facts_) {
-            if (other.subject != fact.subject || other.rank != fact.rank ||
-                other.caveats != fact.caveats || other.expression != fact.expression)
-                continue;
-            present = true;
-            for (const auto& dependency : fact.dependencies) other.dependencies.push_back(dependency);
-            std::sort(other.dependencies.begin(), other.dependencies.end());
-            other.dependencies.erase(std::unique(other.dependencies.begin(), other.dependencies.end()),
-                                     other.dependencies.end());
-            other.confidence = std::max(other.confidence, fact.confidence);
-            break;
-        }
-        if (present) continue;
-        if (parsed.facts_.size() >= kMaxFacts)
-            return Status::error(ErrorCode::kTooLarge, "type provenance exceeds 8192 facts");
-        parsed.facts_.push_back(std::move(fact));
     }
     facts_ = std::move(parsed.facts_);
     return Status::success();

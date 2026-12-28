@@ -138,6 +138,11 @@ A register that an earlier call overwrote, one that came with the function and h
 one with the address of the callee do not count. Where every argument register is shown, a word on the stack that was
 written for the call counts. On 32-bit x86 that is each of them.
 
+On ARM and Thumb an unknown call can leave `r1` free to align a 64-bit argument in `r2` and `r3`. The same code can
+pass three words in `r1`, `r2` and `r3`, even if `r1` also holds the callee. When only the call site suggests a pair,
+the report and the comment at that call say `r1 may be an argument. r2 and r3 may hold one 64-bit argument or two
+32-bit arguments`. The displayed pair is one possible interpretation. A declaration or an exact format takes precedence.
+
 A known function can hand a register on to one that nobody knows. A `float` or `double` that was put there for its call,
 and that no argument shows, has a line of its own in front of the call, and the last reason stands there, too.
 
@@ -445,13 +450,19 @@ path that makes it, also when the callee never returns.
   and removes every body that can reach a return, an unknown transfer or the end of its code. Imports
   count only by exact name behind a stub, a thunk or a loader slot (`noReturnImportPrototype`). In a PE file
   `TerminateProcess` counts when it gets the running process: the result of `GetCurrentProcess` or the constant -1.
-  Instructions that always stop a program, such as `udf`, `brk`, `unimp` and `ud2`, end a path too. A break point does
-  not, because a debugger can go on behind it. Discovery stops behind a call of such an import or function, since what
+  Instructions that always stop a program, such as `udf`, `unimp` and `ud2`, end a path too.
+  Discovery stops behind a call of such an import or function, since what
   follows can be constants, padding or another function. Which functions these are follows from the bodies, so Mint
   repeats the search until the list stays the same, at most eight times. If it does not, the Log says so, and the code
   behind every call is read. A patch to the callee changes its callers. A library can call its own function through its
   linkage table, and another library can replace that function. Such a call ends the path only when nothing but filler
   stands behind one of the calls: then the compiler knew that nothing comes back. Suite: `no_return`.
+- **Breakpoints.** Mint probes the instructions after `int3`, `bkpt`, `brk #0xf000`, `ebreak` and `c.ebreak`
+  without adding them to the function. The probe stays within the executable segment, known function and data
+  boundaries, 4 KiB from the breakpoint and 512 instructions. Every reachable instruction must have a path to a
+  return. An unknown jump, another trap, zero fill or a run of padding at the start of an unbounded body stops the
+  probe. On success a separate block holds the continuation. Pseudo-C marks the assumed resume with
+  `op_breakpoint()` and reports `partial`. Other `brk` values and deliberate crash pairs still end the path.
 - **Tail branches.** `lowerTailExits` rewrites a direct branch to a known entry as call and return on
   AArch64, ARM, Thumb, RISC-V, x86-64 and 32-bit x86. The stack pointer must equal its entry value on every
   path. Where a register holds the return address, it must be the entry value or a word reloaded from this
@@ -470,6 +481,12 @@ path that makes it, also when the callee never returns.
   library contract and the fact that it does not return. Only slots that nobody but the loader writes count: a pointer
   variable of the program that starts with the address of an import stays an indirect call. A jump ends the function
   only when the frame is gone in front of it. Suite: `import_slots`.
+- **Windows x64 Control Flow Guard.** The PE load configuration identifies the dispatch slot by its preferred VA.
+  Without that directory Mint also accepts the exported data symbol `__guard_dispatch_icall_fptr`. A call or jump
+  through that slot uses the pointer in `rax`. Mint follows full-width copies within one basic block and stops
+  at a clobber or another call. The register holding the dispatcher supplies no argument. The Pseudo-C notes that
+  the runtime check is implicit. A check-only slot, an unlabelled variable and a register with unproven origin
+  retain their ordinary semantics. The tail-call and target proofs still apply. Covered by `guard_dispatch`.
 - **Computed jumps to one place.** A linker leads a jump through a few instructions of its own when the target is too far
   away or uses the other instruction set: `__ThumbV7PILongThunk_free` ends with `bx r12`. `Function::leavesFor` names the
   target of such a jump when the proof over all paths finds exactly one and the function does not own it. `bindJumps` then

@@ -39,8 +39,11 @@ enum class FlowKind : u8 {
     /// A branch through a register or memory that happens only when a condition holds, as `ldrls pc, [pc, r0, lsl #2]`
     /// of ARM. Otherwise the next instruction follows.
     kCondIndirectJump,
+    /// A trap with a verified continuation if a debugger resumes execution.
+    /// Set during discovery only. A single instruction still decodes as kTrap.
+    kBreakpoint,
 };
-constexpr FlowKind kLastFlowKind = FlowKind::kCondIndirectJump;
+constexpr FlowKind kLastFlowKind = FlowKind::kBreakpoint;
 
 inline bool isIndirectJump(FlowKind kind) { return kind == FlowKind::kIndirectJump || kind == FlowKind::kCondIndirectJump; }
 
@@ -56,6 +59,7 @@ inline bool terminatesBlock(FlowKind kind) {
         case FlowKind::kReturn:
         case FlowKind::kCondReturn:
         case FlowKind::kTrap:
+        case FlowKind::kBreakpoint:
         case FlowKind::kInvalid:
             return true;
         case FlowKind::kNormal:
@@ -69,6 +73,7 @@ inline bool terminatesBlock(FlowKind kind) {
 /// True when execution can continue at address + size.
 inline bool fallsThrough(FlowKind kind) {
     switch (kind) {
+        case FlowKind::kBreakpoint:
         case FlowKind::kNormal:
         case FlowKind::kCondJump:
         case FlowKind::kCondIndirectJump:

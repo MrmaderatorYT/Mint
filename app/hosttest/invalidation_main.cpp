@@ -475,6 +475,79 @@ void functionScope() {
             "each cached address of function A is rebuilt exactly once");
 }
 
+// Tiny entries, oversized metadata and a scan from automation stress independent limits.
+void renderBudgets() {
+    constexpr auto ui = RenderUse::kNavigation, background = RenderUse::kBackground;
+    RenderCache<std::string> cache;
+    for (Address i = 0; i < cache.kEntries; ++i) cache.put({i, i}, 1, ui, "row");
+    require(cache.get({0, 0}, 1, ui) && cache.get({1, 1}, 1, background), "both consumers read a warm result");
+    cache.put({100, 100}, 1, background, "scan");
+    require(!cache.get({100, 100}, 1, ui), "background misses do not compete for the navigation cache");
+    cache.put({101, 101}, 1, ui, "new item");
+    require(cache.get({0, 0}, 1, ui) && !cache.get({1, 1}, 1, ui) && cache.get({2, 2}, 1, ui),
+            "only the foreground access promotes a key before entry-count eviction");
+    require(!cache.get({0, 0}, 2, ui), "an epoch change never returns the old text");
+    cache.clear();
+    const std::string large(cache.kBytes / 2 + 1, 'x');
+    cache.put({0, 0}, 2, ui, large);
+    require(cache.get({0, 0}, 2, ui) != nullptr, "one large page fits");
+    cache.put({1, 1}, 2, ui, large);
+    require(!cache.get({0, 0}, 2, ui) && cache.get({1, 1}, 2, ui), "bytes bound even two entries");
+    RenderCache<DecompileReport> reports;
+    DecompileReport report;
+    report.cSource = "example";
+    reports.put({10, 10}, 1, ui, report);
+    report.layouts.emplace_back();
+    report.layouts.back().notes.emplace_back(reports.kBytes, 'x');
+    reports.put({11, 11}, 1, ui, report);
+    require(reports.get({10, 10}, 1, ui) && !reports.get({11, 11}, 1, ui),
+            "oversized nested metadata is not retained or allowed to evict a hot report");
+}
+
+void lazyNavigationAndTrim() {
+    Workspace workspace(fixture());
+    Session session;
+    openAndDiscover(session, workspace);
+    const auto builds = [&]() {
+        return std::array<u64, 3>{session.artifactBuilds(Artifact::kIr), session.artifactBuilds(Artifact::kCfg),
+                                  session.artifactBuilds(Artifact::kPseudoC)};
+    };
+    const auto read = [&]() {
+        return std::array<std::string, 3>{session.irTextFor(kEntryA), session.cfgTextFor(kEntryA),
+                                          session.decompileReportFor(kEntryA).text()};
+    };
+    require(builds() == std::array<u64, 3>{} && calleeFacts(session) == kNoCalleeFacts,
+            "discovery leaves the foreground renderings and dependent callee SSA lazy");
+    okay(applyEdit(session, EditClass::kComment), "save a comment before navigation");
+    const auto expected = read();
+    for (const auto& view : expected) require(!view.empty(), "a foreground view has content");
+    const auto first = builds();
+    require(first == std::array<u64, 3>{1, 1, 1}, "the first navigation materializes exactly one of each view");
+    std::string output;
+    okay(session.runScript("for i=1,80 do local a=0x3000+i; mint.ir(a); mint.cfg(a); mint.decompile(a) end",
+                           false, &output), "scan other addresses via the read-only script interface");
+    const auto scanned = builds();
+    require(scanned == std::array<u64, 3>{81, 81, 81}, "the scan actually requested all three views");
+    require(read() == expected && builds() == scanned, "the scan did not evict the foreground views");
+    const auto revision = session.program().revision();
+    const auto depth = session.undoDepth();
+    for (u64 pass = 1; pass <= 20; ++pass) {
+        session.trimDerivedMemory();
+        require(calleeFacts(session) == kNoCalleeFacts, "memory pressure drops the callee working set");
+        require(session.program().revision() == revision && session.undoDepth() == depth &&
+                session.annotation(kEntryA, "comment") == "second pass", "trim preserves the published edit and history");
+        require(read() == expected, "recomputed IR, CFG and pseudo-C match the edited session");
+        const auto cold = builds();
+        require(cold == std::array<u64, 3>{81 + pass, 81 + pass, 81 + pass}, "trim released every rendered view");
+        require(read() == expected && builds() == cold, "a second read of all three panes is warm");
+    }
+    okay(session.undoEdit(false), "undo after repeated trims");
+    require(session.annotation(kEntryA, "comment").empty(), "trim did not detach the undo history");
+    okay(session.undoEdit(true), "redo the edit before reopening");
+    openAndDiscover(session, workspace);
+    require(builds() == std::array<u64, 3>{} && read() == expected, "reopen stays lazy and restores the same edited output");
+}
+
 void incrementalRenderScope() {
     Workspace workspace(fixture());
     Session session;
@@ -800,6 +873,8 @@ int main() {
     everyRow();
     functionScope();
     incrementalRenderScope();
+    renderBudgets();
+    lazyNavigationAndTrim();
     patchSpansFunctions();
     calleeStopsReturning();
     patchSpansCodeAndData();

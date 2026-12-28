@@ -15,6 +15,8 @@
 #include "mint/analysis/no_return.h"
 #include "mint/ir/tail_exits.h"
 #include "mint/base/log.h"
+#include "mint/base/analysis_budget.h"
+#include "mint/base/utf8.h"
 #include "mint/ir/lifter_dalvik.h"
 #include "mint/loader/image_text.h"
 #include "mint/ir/registers.h"
@@ -28,7 +30,16 @@ namespace {
 constexpr size_t artifactIndex(invalidation::Artifact artifact) { return static_cast<size_t>(artifact); }
 }
 
+void Session::trimDerivedMemory() {
+    renderedIr_.clear();
+    renderedCfg_.clear();
+    renderedReports_.clear();
+    typeHeader_ = {};
+    dropDerivedBodies();
+}
+
 void Session::beginOpen() {
+    cancel_.store(false, std::memory_order_relaxed);
     pluginEventWarnings_.clear();
     externalDebugDigest_.clear();
     // Opening replaces the file mapping. Never carry a project/cache identity or
@@ -46,25 +57,33 @@ void Session::beginOpen() {
     artifactEpoch_.fill(1);artifactStale_.fill(false);artifactStaleAt_.fill(0);
     artifactBuiltAt_.fill(0);for(auto& cause:artifactCause_)cause.clear();
     artifactBuilds_.fill(0);
-    renderedIr_.clear();renderedCfg_.clear();renderedReports_.clear();dropDerivedBodies();
+    trimDerivedMemory();
     analysisOverrides_.clear();
     allowCacheRestore_=true;detectorFindings_.clear();debugInfo_={};referenceGroupsUpdated_=0;
     analysisPhase_.store(AnalysisPhase::kIdle, std::memory_order_relaxed);
-    cancel_.store(false);progress_.store(0);kind_=InputKind::kElf;image_=ElfImage{};
+    progress_.store(0);kind_=InputKind::kElf;image_=ElfImage{};
 }
 
-Status Session::openPath(const std::string& path) {
+Status Session::openPath(const std::string& path, const cancellation::Probe& stop) try {
     beginOpen();
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
     Status status = file_.open(path);
     if (!status.ok()) return status;
     return finishOpen();
+} catch (const cancellation::Stopped&) {
+    return Status::error(ErrorCode::kCancelled, "open cancelled");
 }
 
-Status Session::openFd(int fd) {
+Status Session::openFd(int fd, const cancellation::Probe& stop) try {
     beginOpen();
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
     Status status = file_.openFd(fd);
     if (!status.ok()) return status;
     return finishOpen();
+} catch (const cancellation::Stopped&) {
+    return Status::error(ErrorCode::kCancelled, "open cancelled");
 }
 
 Status Session::finishOpen() {
@@ -73,6 +92,7 @@ Status Session::finishOpen() {
         Status status = dex_.load(data);
         if (!status.ok()) return status;
         kind_ = InputKind::kDex;
+        cancellation::checkpoint();
         loaded_ = true;
         return Status::success();
     }
@@ -81,11 +101,13 @@ Status Session::finishOpen() {
         Status status = zip_.open(data);
         if (!status.ok()) return status;
         status = zip_.extract("classes.dex", &dexStorage_);
+        if (status.code() == ErrorCode::kTooLarge) return status;
         if (!status.ok()) return Status::error(
             ErrorCode::kBadFormat, "APK has no readable classes.dex: " + status.toString());
         status = dex_.load(ByteView(dexStorage_.data(), dexStorage_.size()));
         if (!status.ok()) return status;
         kind_ = InputKind::kApk;
+        cancellation::checkpoint();
         loaded_ = true;
         return Status::success();
     }
@@ -101,7 +123,7 @@ Status Session::finishOpen() {
     // A decoder plugin need not supply lifting semantics; listing remains usable.
     if(lifter_.ready() && lifter_.arch()!=image_.arch())lifter_.open(image_.arch());
     loadDebugInfo();
-
+    cancellation::checkpoint();
     loaded_ = true;
     return Status::success();
 }
@@ -243,15 +265,55 @@ std::vector<Session::PathSuggestion> Session::debugPathSuggestions() const {
     return out;
 }
 
-Status Session::analyze() {
+Status Session::analyze(const cancellation::Probe& stop) {
+    return analyzeImpl(stop, false);
+}
+
+Status Session::reanalyzeCurrent(const cancellation::Probe& stop) {
+    if (!analyzed_) return reanalyze();
+
+    // The mapped bytes, debug model, Program and history are unchanged. Retain
+    // discovery by move so cancellation can restore it without another scan.
+    analysisPhase_.store(AnalysisPhase::kIdle);
+    progress_.store(0);
+    CodeAnalyzer previous;
+    previous.adoptState(std::move(analyzer_));
+    auto findings = std::move(detectorFindings_);
+    const auto mode = analysisMode_, reason = analysisReason_, cacheNote = analysisCacheDiagnostic_;
+    const auto updated = analysisFunctionsUpdated_;
+    invalidateAllArtifacts("reanalyze");
+    prototypeEvidence_ = {};
+    prototypeEvidenceBuilt_ = false;
+    programReport_ = {};
+    program_.invalidateReferences();
+    analysisCacheDiagnostic_.clear();
+    analyzed_ = false;
+    const auto status = analyzeImpl(stop, true);
+    if (status.ok()) return status;
+
+    analyzer_.adoptState(std::move(previous));
+    detectorFindings_ = std::move(findings);
+    analysisMode_ = mode;
+    analysisReason_ = reason;
+    analysisFunctionsUpdated_ = updated;
+    analysisCacheDiagnostic_ = cacheNote;
+    clearCancel();
+    invalidateAllArtifacts("reanalyze rollback");
+    markAnalysisArtifactsCurrent();
+    analyzed_ = true;
+    progress_.store(100);
+    analysisPhase_.store(AnalysisPhase::kReady);
+    return status;
+}
+
+Status Session::analyzeImpl(const cancellation::Probe& stop, bool refreshCurrent) try {
     if (!loaded_) {
         return Status::error(ErrorCode::kInternalError, "session has no open file");
     }
     if (analyzed_) return Status::success();
     dropDerivedBodies();
-    if (cancel_.load(std::memory_order_relaxed)) {
-        return Status::error(ErrorCode::kCancelled, "analysis cancelled");
-    }
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
     progress_.store(10, std::memory_order_relaxed);
 
     if (isDexLike()) {
@@ -266,28 +328,23 @@ Status Session::analyze() {
         static_cast<u8>(image_.arch()) < static_cast<u8>(Arch::kPluginFirst);
     const auto options=analysisOptions();
     bool restored = false;
-    if (cacheAvailable && allowCacheRestore_) {
+    if (cacheAvailable && allowCacheRestore_ && !refreshCurrent) {
         analysisPhase_.store(AnalysisPhase::kRestoringCache, std::memory_order_relaxed);
         restored = restoreAnalysisCache(options);
-        if (cancel_.load(std::memory_order_relaxed)) {
-            return Status::error(ErrorCode::kCancelled, "analysis cancelled");
-        }
+        cancellation::checkpoint();
     }
     if(!restored) {
         analysisPhase_.store(AnalysisPhase::kDiscovering, std::memory_order_relaxed);
         Status status=analyzer_.analyze(image_,options);
+        cancellation::checkpoint();
         if(!status.ok()) return status;
         analysisMode_="full";analysisFunctionsUpdated_=analyzer_.functions().size();
         analysisReason_="full native discovery";
     }
-    if (cancel_.load(std::memory_order_relaxed)) {
-        return Status::error(ErrorCode::kCancelled, "analysis cancelled");
-    }
     analysisPhase_.store(AnalysisPhase::kFinalizing, std::memory_order_relaxed);
     // Existing detectors remain available for ELF, but never drive the program model.
     if (image_.format()==ImageFormat::kElf64) detectorFindings_ = runDetectors(image_);
-    if (cancel_.load(std::memory_order_relaxed))
-        return Status::error(ErrorCode::kCancelled, "analysis cancelled");
+    cancellation::checkpoint();
     program_.bindMemory(image_.memory());
     analyzed_ = true;
     // The run just produced discovery, references, summaries, bindings and case
@@ -299,10 +356,21 @@ Status Session::analyze() {
         }
         saveAnalysisCache();
     }
-    carryOverNames();
+    // Carrying legacy names over can rewrite the overlay. A manual refresh
+    // of a ready project replaces derived state only.
+    if (!refreshCurrent) carryOverNames();
+    cancellation::checkpoint();
+    scope.finish();
     notifyPluginEvent(MINT_EVENT_ANALYSIS_COMPLETED,image_.entryPoint(),restored?"restored analysis":"native discovery");
     analysisPhase_.store(AnalysisPhase::kReady, std::memory_order_relaxed);
     return Status::success();
+} catch (const cancellation::Stopped&) {
+    // A stop during cache serialization must not leave a ready candidate.
+    analyzed_ = false;
+    cancel_.store(true, std::memory_order_relaxed);
+    progress_.store(0, std::memory_order_relaxed);
+    analysisPhase_.store(AnalysisPhase::kIdle, std::memory_order_relaxed);
+    return Status::error(ErrorCode::kCancelled, "analysis cancelled");
 }
 
 bool Session::renderInstruction(Address addr, DecodedInsn* out) {
@@ -350,16 +418,16 @@ std::string Session::commentFor(const InsnRecord& record) const {
     }
 }
 
-std::string Session::irTextFor(Address address) {
+std::string Session::irTextFor(Address address, RenderUse use) {
     if (!analyzed_) return {};
     const auto* function = analyzer_.functionContaining(address);
     const Address owner = function ? function->entry : address;
-    auto& slot = renderedIr_[{address, owner}];
-    if (slot.epoch == artifactEpoch(invalidation::Artifact::kIr) &&
-        !artifactStaleFor(invalidation::Artifact::kIr, owner))
-        return slot.text;
+    constexpr auto artifact = invalidation::Artifact::kIr;
+    if (!artifactStaleFor(artifact, owner)) {
+        if (const auto* hit = renderedIr_.get({address, owner}, artifactEpoch(artifact), use)) return *hit;
+    }
     std::string text = renderIr(address);
-    slot = {artifactEpoch(invalidation::Artifact::kIr), text};
+    renderedIr_.put({address, owner}, artifactEpoch(artifact), use, text);
     ++artifactBuilds_[artifactIndex(invalidation::Artifact::kIr)];
     markArtifactCurrent(invalidation::Artifact::kIr, owner);
     return text;
@@ -404,23 +472,25 @@ std::string Session::renderIr(Address address) {
     return out;
 }
 
-std::string Session::decompiledCFor(Address address) {
-    auto result = decompileReportFor(address);
+std::string Session::decompiledCFor(Address address, RenderUse use) {
+    auto result = decompileReportFor(address, use);
     if (!result.cSource.empty()) return std::move(result.cSource);
     return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().reason;
 }
 
-DecompileReport Session::decompileReportFor(Address address) {
+DecompileReport Session::decompileReportFor(Address address, RenderUse use) {
     const auto* function = analyzer_.functionContaining(address);
     const Address owner = function ? function->entry : address;
-    auto& slot = renderedReports_[{address, owner}];
-    if (analyzed_ && slot.epoch == artifactEpoch(invalidation::Artifact::kPseudoC) &&
-        !artifactStaleFor(invalidation::Artifact::kPseudoC, owner)) {
-        // One notification pair per request, cache hit or not: a plugin sees the
-        // same sequence and only the expensive rendering is skipped.
-        notifyPluginEvent(MINT_EVENT_BEFORE_DECOMPILE, address, "requested pseudo-C");
-        notifyPluginEvent(MINT_EVENT_AFTER_DECOMPILE, address, "pseudo-C available");
-        return slot.report;
+    constexpr auto artifact = invalidation::Artifact::kPseudoC;
+    if (analyzed_ && !artifactStaleFor(artifact, owner)) {
+        if (const auto* hit = renderedReports_.get({address, owner}, artifactEpoch(artifact), use)) {
+            // Copy before observers can re-enter the session. They see one
+            // notification pair on both the cold and warm paths.
+            auto result = *hit;
+            notifyPluginEvent(MINT_EVENT_BEFORE_DECOMPILE, address, "requested pseudo-C");
+            notifyPluginEvent(MINT_EVENT_AFTER_DECOMPILE, address, "pseudo-C available");
+            return result;
+        }
     }
     auto report = renderReport(address);
     // A stop request withholds every callee body, so this evidence is weaker than
@@ -432,7 +502,7 @@ DecompileReport Session::decompileReportFor(Address address) {
         return report;
     }
     if (analyzed_) {
-        slot = {artifactEpoch(invalidation::Artifact::kPseudoC), report};
+        renderedReports_.put({address, owner}, artifactEpoch(artifact), use, report);
         ++artifactBuilds_[artifactIndex(invalidation::Artifact::kPseudoC)];
         markArtifactCurrent(invalidation::Artifact::kPseudoC, owner);
     }
@@ -476,6 +546,8 @@ DecompileReport Session::renderReport(Address address) {
         result.report.note(DecompileStatus::kPartial, "Dalvik lifting models only selected instructions", address);
         if (!ir.exceptionDiagnostic.empty()) result.report.note(DecompileStatus::kPartial, "Exception handlers are not shown", address);
         result.cSource = controlFlowComment(obfuscation.findings) + result.cSource;
+        if (result.cSource.size() > budget::limits().outputBytes)
+            return failure(budget::Exceeded{"pseudo-C bytes", budget::limits().outputBytes}.status(), "C emission", "output");
         result.report.sourcePrefixBytes = result.cSource.size() - sourceBytes;
         result.report.cSource = std::move(result.cSource);
         return std::move(result.report);
@@ -483,8 +555,12 @@ DecompileReport Session::renderReport(Address address) {
 
     const Function* function = analyzer_.functionAt(address);
     if (function == nullptr) function = analyzer_.functionContaining(address);
-    if (function == nullptr)
+    if (function == nullptr) {
+        const auto discovery = exportCompleteness();
+        if (discovery.state == DecompileStatus::kBudgetExhausted && image_.memory().isExecutable(address))
+            return failure(Status::error(ErrorCode::kTooLarge, discovery.reason), "Decompilation", "discovery");
         return failure(Status::error(ErrorCode::kNotFound, "no analyzed function at this address"), "Decompilation");
+    }
     if (function->instructions.empty() && analyzer_.stats().reachedInstructionLimit)
         return failure(Status::error(ErrorCode::kTooLarge, "function discovery instruction limit reached"),
                        "Decompilation", "discovery");
@@ -495,6 +571,9 @@ DecompileReport Session::renderReport(Address address) {
     IrFunction ir;
     Status status = lifter_.liftFunction(*function, image_.memory(), &ir);
     if (!status.ok()) return failure(status, "decompiler lifting failed", "ir");
+    // At this stage the lifter has bound only CFG dispatches. Import slots
+    // and other computed exits enter the same map in lowerExits().
+    const bool guardDispatch = image_.memory().guardDispatchSlot() != kNoAddress && !ir.computedTargets.empty();
     JumpTableRecovery recovery;
     recoverJumpTables(image_, ir, &recovery);
     augmentIrCfg(&ir, recovery);
@@ -556,6 +635,8 @@ DecompileReport Session::renderReport(Address address) {
                 "Nothing shows how many bytes this callee takes off the stack, so what is read from the stack behind the call can be wrong",
                 insn.address, "abi", DecompileAction::kReviewPrototype);
     const auto sourceBytes = result.cSource.size();
+    if (guardDispatch)
+        result.cSource = "/* Control Flow Guard dispatch uses the callback in rax. The runtime check is implicit. */\n" + result.cSource;
     if (!imports.empty()) {
         constexpr size_t kShown = 32;
         size_t shown = 0;
@@ -592,6 +673,8 @@ DecompileReport Session::renderReport(Address address) {
         if(typeHeader_.valid)result.cSource=typeHeader_.text+'\n'+result.cSource;
         else result.cSource="/* C type export unavailable; consult the Data Type Manager. */\n"+result.cSource;
     }
+    if (result.cSource.size() > budget::limits().outputBytes)
+        return failure(budget::Exceeded{"pseudo-C bytes", budget::limits().outputBytes}.status(), "C emission", "output");
     notifyPluginEvent(MINT_EVENT_AFTER_DECOMPILE,address,"pseudo-C available");
     result.report.sourcePrefixBytes = result.cSource.size() - sourceBytes;
     result.report.cSource = std::move(result.cSource);
@@ -644,16 +727,16 @@ bool Session::neverReturns(Address function, Address site, Address target) const
     return callee != nullptr ? callee->noReturn : importNeverReturns(image_, target) || analyzer_.endsProcess(function, site);
 }
 
-std::string Session::cfgTextFor(Address address) {
+std::string Session::cfgTextFor(Address address, RenderUse use) {
     if (!analyzed_) return {};
     const auto* function = analyzer_.functionContaining(address);
     const Address owner = function ? function->entry : address;
-    auto& slot = renderedCfg_[{address, owner}];
-    if (slot.epoch == artifactEpoch(invalidation::Artifact::kCfg) &&
-        !artifactStaleFor(invalidation::Artifact::kCfg, owner))
-        return slot.text;
+    constexpr auto artifact = invalidation::Artifact::kCfg;
+    if (!artifactStaleFor(artifact, owner)) {
+        if (const auto* hit = renderedCfg_.get({address, owner}, artifactEpoch(artifact), use)) return *hit;
+    }
     std::string text = renderCfg(address);
-    slot = {artifactEpoch(invalidation::Artifact::kCfg), text};
+    renderedCfg_.put({address, owner}, artifactEpoch(artifact), use, text);
     ++artifactBuilds_[artifactIndex(invalidation::Artifact::kCfg)];
     markArtifactCurrent(invalidation::Artifact::kCfg, owner);
     return text;
@@ -1152,7 +1235,9 @@ namespace {
 /// break the document with — quotes and backslashes appear in mangled C++ names.
 std::string jsonString(const std::string& value) {
     std::string out = "\"";
-    for (const char c : value) {
+    const auto* bytes = reinterpret_cast<const u8*>(value.data());
+    for (size_t at = 0, width = 1; at < value.size(); at += width) {
+        const u32 c = utf8Character(bytes + at, value.size() - at, &width);
         switch (c) {
             case '"': out += "\\\""; break;
             case '\\': out += "\\\\"; break;
@@ -1160,12 +1245,15 @@ std::string jsonString(const std::string& value) {
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
             default:
-                if (static_cast<unsigned char>(c) < 0x20) {
+                if (c < 0x20) {
                     char buffer[8];
                     std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
                     out += buffer;
+                } else if (c == kNoCharacter || (c >= 0xd800 && c <= 0xdfff)) {
+                    // Symbols and annotations can originate in byte-oriented files.
+                    out += "\\ufffd";
                 } else {
-                    out += c;
+                    out.append(value, at, width);
                 }
         }
     }
@@ -1291,9 +1379,11 @@ CompletenessScope Session::completenessScope(const std::string& analysis) const 
     return scope;
 }
 
-std::string Session::completenessJsonText(Address address) {    const auto report = decompileReportFor(address);
+std::string Session::completenessJsonText(Address address) {
+    const auto report = decompileReportFor(address);
     const auto grouped = report.completions();
-    std::string out = "{\"state\": ";
+    std::string out = "{\"schema\": " + std::to_string(kJsonSchema) +
+                      ", \"address\": " + std::to_string(address) + ", \"state\": ";
     out += jsonString(decompileStatusName(report.status));
     out += ", \"usable\": ";
     out += report.usable() ? "true" : "false";
@@ -1335,6 +1425,20 @@ Completeness Session::exportCompleteness() const {
         verdict.reason = "JSON export does not cover DEX/APK methods yet";
         return verdict;
     }
+    if (analyzer_.stats().reachedInstructionLimit) {
+        verdict.state = DecompileStatus::kBudgetExhausted;
+        verdict.reason = "Discovery instruction budget exhausted after " +
+            std::to_string(analyzer_.stats().instructions) + " instructions";
+        return verdict;
+    }
+    for (const auto* warnings : {&image_.warnings(), &analyzer_.warnings()}) {
+        for (const auto& warning : *warnings) {
+            if (warning.rfind(budget::prefix, 0) != 0) continue;
+            verdict.state = DecompileStatus::kBudgetExhausted;
+            verdict.reason = warning;
+            return verdict;
+        }
+    }
     size_t limited = 0;
     size_t total = 0;
     for (const Function& function : analyzer_.functions()) {
@@ -1353,39 +1457,52 @@ Completeness Session::exportCompleteness() const {
 }
 
 std::string Session::exportJsonText() {
-    if (!analyzed_) return {};
-    const auto discovery = completenessScope("discovery");
-    if (isDexLike()) {
-        const Completeness verdict = exportCompleteness();
-        return "{\"schema\":1,\"completeness\":{\"state\": " + jsonString(decompileStatusName(verdict.state)) +
+    Completeness outcome;
+    return budget::exportJson(*this, outcome);
+}
+
+std::string budget::exportJson(const Session& session, Completeness& verdict) {
+    verdict = session.exportCompleteness();
+    if (!session.analyzed()) return {};
+    const auto discovery = session.completenessScope("discovery");
+    const auto errorReport = [&](const char* code, const std::string& error) {
+        return "{\"schema\":" + std::to_string(Session::kJsonSchema) + ",\"completeness\":{\"state\": " + jsonString(decompileStatusName(verdict.state)) +
                ", \"analysis\": " + jsonString(verdict.analysis) +
                ", \"profile\": " + jsonString(verdict.profile) +
                ", \"cell\": " + jsonString(verdict.cell) +
                ", \"contract\": " + jsonString(verdict.contract) +
-               ", \"reason\": " + jsonString(verdict.reason) + "}, \"error\": "
-               "\"DEX export is not supported yet\"}\n";
-    }
+               ", \"reason\": " + jsonString(verdict.reason) + "}, \"error_code\": " + jsonString(code) +
+               ", \"error\": " + jsonString(error) + "}\n";
+    };
+    if (session.isDexLike()) return errorReport("unsupported", "DEX export is not supported yet");
+    const auto overLimit = [&] {
+        verdict.state = DecompileStatus::kBudgetExhausted;
+        verdict.analysis = "export-json";
+        verdict.cell = "unlisted";
+        verdict.reason = "JSON output byte budget exhausted (limit " + std::to_string(limits().outputBytes) + ")";
+        return errorReport("too-large", verdict.reason);
+    };
 
-    const std::vector<Function>& functions = analyzer_.functions();
+    const std::vector<Function>& functions = session.analyzer().functions();
     std::unordered_map<Address, u32> position;
     position.reserve(functions.size() * 2);
     for (u32 i = 0; i < functions.size(); ++i) position.emplace(functions[i].entry, i);
 
     // Top-level verdict of this analysis only. A complete export says "discovery
     // finished"; it never claims the decompiler succeeded for every function.
-    const Completeness verdict = exportCompleteness();
     const std::string worst = decompileStatusName(verdict.state);
     const std::string& reason = verdict.reason;
 
     std::string out;
-    out.reserve(functions.size() * 96);
+    const auto cap = limits().outputBytes;
+    out.reserve(std::min(cap, functions.size() * 96));
     char line[192];
     std::snprintf(line, sizeof(line), "{\n  \"schema\": %d,\n  \"arch\": ",
-                  kJsonSchema);
+                  Session::kJsonSchema);
     out += line;
-    out += jsonString(architectureName(image_.arch()));
-    out += ",\n  \"data_byte_order\": "+jsonString(image_.memory().byteOrder()==ByteOrder::kBig?"big":"little");
-    out += ",\n  \"format\": "+jsonString(image_.formatName())+",\n  \"revision\": "+std::to_string(program_.revision());
+    out += jsonString(architectureName(session.image().arch()));
+    out += ",\n  \"data_byte_order\": "+jsonString(session.image().memory().byteOrder()==ByteOrder::kBig?"big":"little");
+    out += ",\n  \"format\": "+jsonString(session.image().formatName())+",\n  \"revision\": "+std::to_string(session.program().revision());
     out += ",\n  \"completeness\": {\"state\": "+jsonString(worst)+", \"analysis\": "
            "\"discovery\", \"profile\": "+jsonString(discovery.profile)+", \"cell\": "+
            jsonString(discovery.cell)+", \"contract\": "+jsonString(discovery.contract)+
@@ -1393,6 +1510,7 @@ std::string Session::exportJsonText() {
     out += ",\n  \"functions\": [\n";
 
     for (u32 i = 0; i < functions.size(); ++i) {
+        if (out.size() > cap) return overLimit();
         const Function& function = functions[i];
         std::snprintf(line, sizeof(line),
                       "    {\"index\": %u, \"entry\": %llu, \"size\": %llu,"
@@ -1404,20 +1522,22 @@ std::string Session::exportJsonText() {
                       function.instructionCount(), function.cfg.blocks().size(),
                       function.incomplete ? "true" : "false");
         out += line;
-        out += jsonString(nameAt(function.entry));
-        out += ", \"displayName\": "+jsonString(displayNameAt(function.entry))+", \"origin\": "+jsonString(functionOriginName(function.origin));
+        out += jsonString(session.nameAt(function.entry));
+        out += ", \"displayName\": "+jsonString(session.displayNameAt(function.entry))+", \"origin\": "+jsonString(functionOriginName(function.origin));
         out += ", \"entryEvidence\": "+jsonString(entryEvidenceName(function.entryEvidence));
-        out += ", \"completeness\": {\"state\": "+jsonString(discoveryStateName(function, analyzer_.stats()))+
+        out += ", \"completeness\": {\"state\": "+jsonString(discoveryStateName(function, session.analyzer().stats()))+
                ", \"analysis\": \"discovery\", \"profile\": "+jsonString(discovery.profile)+
                ", \"cell\": "+jsonString(discovery.cell)+", \"contract\": "+jsonString(discovery.contract)+"}";
         out += ", \"exitsTo\": [";
         for (size_t exit = 0; exit < function.exitedTo.size(); ++exit) {
+            if (out.size() > cap) return overLimit();
             if (exit != 0) out += ", ";
             out += std::to_string(function.exitedTo[exit]);
         }
         out += "], \"calls\": [";
         bool first = true;
         for (const Address callee : function.callees) {
+            if (out.size() > cap) return overLimit();
             const auto found = position.find(callee);
             if (found == position.end()) continue;
             if (!first) out += ", ";
@@ -1430,12 +1550,14 @@ std::string Session::exportJsonText() {
     }
     out += "  ],\n  \"userAnnotations\": [";
     bool firstAnnotation=true;
-    for (const auto& entry : program_.annotations()) {
+    for (const auto& entry : session.program().annotations()) {
+        if (out.size() > cap || entry.value.size() > cap - out.size()) return overLimit();
         if (!firstAnnotation) out += ',';
         firstAnnotation=false;
         out += "\n    {\"address\": "+std::to_string(entry.address)+", \"kind\": "+jsonString(entry.kind)+", \"value\": "+jsonString(entry.value)+"}";
     }
     out += "\n  ]\n}\n";
+    if (out.size() > cap) return overLimit();
     return out;
 }
 
@@ -1725,7 +1847,7 @@ std::string Session::callGraphText() const {
 std::vector<std::string> Session::allWarnings() const {
     std::vector<std::string> all;
     for(const auto& warning:pluginEventWarnings_)all.push_back(warning);
-    if(!isDexLike() && analyzed_) all.push_back("program: "+analysisStatusText());
+    if(analyzed_) all.push_back("program: "+analysisStatusText());
     for (const std::string& warning : image_.warnings()) {
         all.push_back("loader: " + warning);
     }

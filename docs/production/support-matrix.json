@@ -396,9 +396,11 @@
     },
     "native_ir_execution": {
       "status": "experimental",
-      "limits": "Native host test harness for modeled IR semantics. No general Android workspace/headless emulation action, process emulation, or proof about unsupported intrinsics. Atomic ops execute as one indivisible access and an executed intrinsic clears concrete memory; a reservation/acquire pair is still only exercised on one thread. An STXR status or an unsupported LOCK flag reads back unknown by design, so a `0` there is a decision not to claim the monitor left.",
+      "limits": "The native host harness runs modeled IR with step, call and temporary limits. Imported maps enforce data permissions and check each instruction address for execution. Calls never invoke external code. Unknown intrinsics stop by default. Explicit continuation discards register and memory values. Atomic accesses are indivisible on one thread. STXR status and unsupported LOCK flags remain unknown. No process emulation or Android workspace or headless emulation action.",
       "source": "app/src/main/cpp/mint/interp/executor.cpp",
       "suites": [
+        "interpreter_boundaries",
+        "tail_call_ir",
         "native_isa",
         "floating_atomic_semantics",
         "native_compiler_corpus"

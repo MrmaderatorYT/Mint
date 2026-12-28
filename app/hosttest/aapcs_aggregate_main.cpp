@@ -72,7 +72,7 @@ void real(const char* path){
     probes[4].arguments.push_back(three);probes[5].arguments.push_back({0xa7});probes[9].arguments.push_back(hfa);probes[10].arguments.push_back(field);
     for(const auto& probe:probes){Address entry=kNoAddress;for(const auto& symbol:image.symbols())if(symbol.name==probe.name)entry=symbol.value;
         require(entry!=kNoAddress&&analyzer.functionAt(entry),"discovered "+probe.name);IrFunction ir;require(lifter.liftFunction(*analyzer.functionAt(entry),image.memory(),&ir).ok()&&ir.verify().empty()&&!ir.intrinsicCount,"supported verified IR "+probe.name);
-        const auto prototype=parsed(probe.declaration,order);AbiModel model;require(buildAbiModel(Arch::kAArch64,prototype,&model,resolver).ok(),"compiled probe ABI");InterpState state(Arch::kAArch64);state.memory().map(image.memory());state.setRegister(arm64::kSp,0x800000,8);
+        const auto prototype=parsed(probe.declaration,order);AbiModel model;require(buildAbiModel(Arch::kAArch64,prototype,&model,resolver).ok(),"compiled probe ABI");InterpState state(Arch::kAArch64);state.memory().map(image.memory(), InterpMemory::Outside::Scratch);state.setRegister(arm64::kSp,0x800000,8);
         // Real callers reserve rounded stack slots. Supply arbitrary concrete
         // padding so a compiler's full-slot LDR can be checked without assuming
         // those bytes belong to the source object or must be zero.

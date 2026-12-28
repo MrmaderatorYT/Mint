@@ -59,7 +59,7 @@ class Machine {
 public:
     Machine(const Program& program, std::set<std::pair<const Body*, u32>>* exercised, size_t* checks)
         : program_(program), abi_(program.abi), w_(abi_.width), exercised_(exercised), checks_(checks), state_(program.image.arch()) {
-        state_.memory().map(program.image.memory());
+        state_.memory().map(program.image.memory(), InterpMemory::Outside::Scratch);
         for (u64 at = 0; at < registerFileSize(program.image.arch()); ++at) state_.setRegister(at, (at * 37 + 11) & 0xff, 1);
         if (program.image.arch() == Arch::kRiscV32 || program.image.arch() == Arch::kRiscV64) {
             state_.setRegister(riscv::kXn(0), 0, w_);
@@ -363,8 +363,10 @@ private:
                         if (load || store) checkAccess(body, at, address, load ? insn.dest.size : insn.b.size, load, a);
                         one_.insns[0] = insn; one_.byteOrder = body.ir.byteOrder;
                         InterpOptions options; options.assumeDefaultFloatingPoint = true;
+                        options.preserveTemporaries = true; // One IR operation in the current activation.
                         InterpResult ignored;
-                        if (!executeIr(one_, &state_, options, &ignored).ok()) throw Failure{"not executed in " + body.name};
+                        if (!executeIr(one_, &state_, options, &ignored).ok() || ignored.stopReason != "block exit")
+                            throw Failure{"not executed in " + body.name + ": " + ignored.stopReason};
                         if (store) record(address, insn.b.size, {a.id, at});
                         if (insn.dest.valid() && ssa.insns[at].dest != kNoValue) { shadow(ssa.insns[at].dest); checkValue(body, at, ssa.insns[at].dest, a); }
                     }

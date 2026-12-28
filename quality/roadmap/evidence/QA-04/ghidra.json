@@ -1,0 +1,1094 @@
+{
+  "qualification_sha256": "3e86eabf7bfb28a59e4c67a0107870ce184fb807d187669520606f9e3766273f",
+  "mint_reference_sha256": "f63daeb2275c1b733eed568377c75f7703f9fb2977584b2ac9a798c3775357cf",
+  "ghidra_reference_sha256": "ef256e12ce32f78cde4814af02f75a9444ad81ea971e383bb8623977251c3b8a",
+  "summary": {
+    "programs": 200,
+    "images": 530,
+    "ghidra_found": 530,
+    "ghidra_decompiled": 530,
+    "mint_status": {
+      "partial": 306,
+      "complete": 224
+    },
+    "identical_structure": 512,
+    "programs_with_differences": 6,
+    "starts": {
+      "mint": 27544,
+      "ghidra": 27358,
+      "matching_sets": 525
+    },
+    "edges": {
+      "mint": 2190,
+      "ghidra": 2149,
+      "matching_sets": 512
+    },
+    "calls": {
+      "mint": 1547,
+      "ghidra": 1533,
+      "matching_sets": 527
+    },
+    "ghidra_bodies_with_warnings": 306,
+    "ghidra_images_with_dwarf_errors": 384
+  },
+  "loaders": {
+    "elf32-arm-base": [
+      [
+        "ARM:LE:32:v8",
+        "default",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf32-riscv32": [
+      [
+        "RISCV:LE:32:AndeStar_v5",
+        "gcc",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf32-thumb-base": [
+      [
+        "ARM:LE:32:v8",
+        "default",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf32-x86": [
+      [
+        "x86:LE:32:default",
+        "gcc",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf64-a64-be": [
+      [
+        "AARCH64:BE:64:v8A",
+        "default",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf64-a64-le": [
+      [
+        "AARCH64:LE:64:v8A",
+        "default",
+        "Executable and Linking Format (ELF)",
+        0
+      ],
+      [
+        "AARCH64:LE:64:v8A",
+        "default",
+        "Executable and Linking Format (ELF)",
+        1048576
+      ]
+    ],
+    "elf64-riscv64": [
+      [
+        "RISCV:LE:64:default",
+        "gcc",
+        "Executable and Linking Format (ELF)",
+        0
+      ]
+    ],
+    "elf64-x64": [
+      [
+        "x86:LE:64:default",
+        "gcc",
+        "Executable and Linking Format (ELF)",
+        0
+      ],
+      [
+        "x86:LE:64:default",
+        "gcc",
+        "Executable and Linking Format (ELF)",
+        1048576
+      ]
+    ],
+    "macho32-x86-32": [
+      [
+        "x86:LE:32:default",
+        "gcc",
+        "Mac OS X Mach-O",
+        0
+      ]
+    ],
+    "macho64-aarch64": [
+      [
+        "AARCH64:LE:64:AppleSilicon",
+        "default",
+        "Mac OS X Mach-O",
+        0
+      ]
+    ],
+    "macho64-x86-64": [
+      [
+        "x86:LE:64:default",
+        "gcc",
+        "Mac OS X Mach-O",
+        0
+      ]
+    ],
+    "pe32-x86": [
+      [
+        "x86:LE:32:default",
+        "clangwindows",
+        "Portable Executable (PE)",
+        0
+      ]
+    ],
+    "pe32plus-x64": [
+      [
+        "x86:LE:64:default",
+        "clangwindows",
+        "Portable Executable (PE)",
+        0
+      ]
+    ],
+    "raw-a64-le": [
+      [
+        "AARCH64:LE:64:v8A",
+        "default",
+        "Raw Binary",
+        0
+      ]
+    ],
+    "raw-x64": [
+      [
+        "x86:LE:64:default",
+        "windows",
+        "Raw Binary",
+        0
+      ]
+    ]
+  },
+  "profiles": {
+    "elf32-arm-base": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 10,
+      "programs_with_differences": 0,
+      "starts": {
+        "mint": 225,
+        "ghidra": 225,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 33,
+        "ghidra": 33,
+        "matching_sets": 10
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf32-riscv32": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 226,
+        "ghidra": 226,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 51,
+        "ghidra": 53,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf32-thumb-base": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 242,
+        "ghidra": 242,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 29,
+        "ghidra": 31,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf32-x86": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 390,
+        "ghidra": 390,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 45,
+        "ghidra": 46,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf64-a64-be": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 197,
+        "ghidra": 197,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 34,
+        "ghidra": 36,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf64-a64-le": {
+      "programs": 200,
+      "images": 200,
+      "ghidra_found": 200,
+      "ghidra_decompiled": 200,
+      "mint_status": {
+        "partial": 153,
+        "complete": 47
+      },
+      "identical_structure": 199,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 12823,
+        "ghidra": 12823,
+        "matching_sets": 200
+      },
+      "edges": {
+        "mint": 828,
+        "ghidra": 830,
+        "matching_sets": 199
+      },
+      "calls": {
+        "mint": 773,
+        "ghidra": 773,
+        "matching_sets": 200
+      }
+    },
+    "elf64-riscv64": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 8,
+      "programs_with_differences": 2,
+      "starts": {
+        "mint": 255,
+        "ghidra": 256,
+        "matching_sets": 9
+      },
+      "edges": {
+        "mint": 53,
+        "ghidra": 56,
+        "matching_sets": 8
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "elf64-x64": {
+      "programs": 200,
+      "images": 200,
+      "ghidra_found": 200,
+      "ghidra_decompiled": 200,
+      "mint_status": {
+        "partial": 153,
+        "complete": 47
+      },
+      "identical_structure": 195,
+      "programs_with_differences": 5,
+      "starts": {
+        "mint": 11306,
+        "ghidra": 11119,
+        "matching_sets": 196
+      },
+      "edges": {
+        "mint": 841,
+        "ghidra": 781,
+        "matching_sets": 195
+      },
+      "calls": {
+        "mint": 774,
+        "ghidra": 760,
+        "matching_sets": 197
+      }
+    },
+    "macho32-x86-32": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 358,
+        "ghidra": 358,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 46,
+        "ghidra": 47,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "macho64-aarch64": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 10,
+      "programs_with_differences": 0,
+      "starts": {
+        "mint": 195,
+        "ghidra": 195,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 27,
+        "ghidra": 27,
+        "matching_sets": 10
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "macho64-x86-64": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 281,
+        "ghidra": 281,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 41,
+        "ghidra": 42,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "pe32-x86": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 339,
+        "ghidra": 339,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 45,
+        "ghidra": 46,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "pe32plus-x64": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 262,
+        "ghidra": 262,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 42,
+        "ghidra": 43,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "raw-a64-le": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 197,
+        "ghidra": 197,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 34,
+        "ghidra": 36,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    },
+    "raw-x64": {
+      "programs": 10,
+      "images": 10,
+      "ghidra_found": 10,
+      "ghidra_decompiled": 10,
+      "mint_status": {
+        "complete": 10
+      },
+      "identical_structure": 9,
+      "programs_with_differences": 1,
+      "starts": {
+        "mint": 248,
+        "ghidra": 248,
+        "matching_sets": 10
+      },
+      "edges": {
+        "mint": 41,
+        "ghidra": 42,
+        "matching_sets": 9
+      },
+      "calls": {
+        "mint": 0,
+        "ghidra": 0,
+        "matching_sets": 10
+      }
+    }
+  },
+  "rows": [
+    {"index":0,"source":"audio/alaw.c","profile":"elf64-a64-le","address":19324,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[86,86],"edges":[6,6],"calls":[2,2],"dwarf_import_error":true},
+    {"index":1,"source":"audio/alaw.c","profile":"elf64-x64","address":19184,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[70,70],"edges":[6,6],"calls":[2,2],"dwarf_import_error":true},
+    {"index":2,"source":"conversions/binary_to_decimal.c","profile":"elf64-a64-le","address":19072,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":3,"source":"conversions/binary_to_decimal.c","profile":"elf64-x64","address":18976,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":4,"source":"conversions/binary_to_hexadecimal.c","profile":"elf64-a64-le","address":18360,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[45,45],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":5,"source":"conversions/binary_to_hexadecimal.c","profile":"elf64-x64","address":18272,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[42,42],"edges":[2,2],"calls":[2,2],"warning":true},
+    {"index":6,"source":"conversions/binary_to_octal.c","profile":"elf64-a64-le","address":18524,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[82,82],"edges":[6,6],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":7,"source":"conversions/binary_to_octal.c","profile":"elf64-x64","address":18416,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[67,67],"edges":[6,6],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":8,"source":"conversions/c_atoi_str_to_integer.c","profile":"elf64-a64-le","address":19952,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true},
+    {"index":9,"source":"conversions/c_atoi_str_to_integer.c","profile":"elf64-x64","address":19760,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[27,27],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true},
+    {"index":10,"source":"conversions/celsius_to_fahrenheit.c","profile":"elf64-a64-le","address":18576,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":11,"source":"conversions/celsius_to_fahrenheit.c","profile":"elf64-x64","address":18528,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":12,"source":"conversions/decimal_to_any_base.c","profile":"elf64-a64-le","address":19592,"functions":[21,40],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":13,"source":"conversions/decimal_to_any_base.c","profile":"elf64-x64","address":19408,"functions":[21,40],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":14,"source":"conversions/decimal_to_binary.c","profile":"elf64-a64-le","address":18424,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[82,82],"edges":[7,7],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":15,"source":"conversions/decimal_to_binary.c","profile":"elf64-x64","address":18336,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[69,69],"edges":[7,7],"calls":[2,2],"warning":true},
+    {"index":16,"source":"conversions/decimal_to_binary_recursion.c","profile":"elf64-a64-le","address":18848,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":17,"source":"conversions/decimal_to_binary_recursion.c","profile":"elf64-x64","address":18672,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":18,"source":"conversions/decimal_to_hexa.c","profile":"elf64-a64-le","address":18376,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":19,"source":"conversions/decimal_to_hexa.c","profile":"elf64-x64","address":18272,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[17,17],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":20,"source":"conversions/decimal_to_octal.c","profile":"elf64-a64-le","address":18376,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":21,"source":"conversions/decimal_to_octal.c","profile":"elf64-x64","address":18272,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[17,17],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":22,"source":"conversions/decimal_to_octal_recursion.c","profile":"elf64-a64-le","address":18556,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":23,"source":"conversions/decimal_to_octal_recursion.c","profile":"elf64-x64","address":18432,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":24,"source":"conversions/hexadecimal_to_octal.c","profile":"elf64-a64-le","address":18672,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[213,213],"edges":[53,53],"calls":[2,2],"indirect_edges":[[18840,18860],[18840,18876],[18840,18892],[18840,18908],[18840,18924],[18840,18940],[18840,18956],[18840,18972],[18840,18988],[18840,19004],[18840,19020],[18840,19036],[18840,19052],[18840,19068],[18840,19084],[18840,19100]],"dwarf_import_error":true,"warning":true},
+    {"index":25,"source":"conversions/hexadecimal_to_octal.c","profile":"elf64-x64","address":18576,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[197,133],"edges":[53,21],"calls":[2,2],"differences":{"starts":{"mint_only":[18748,18752,18756,18760,18765,18769,18773,18777,18782,18786,18790,18794,18799,18803,18807,18811,18816,18820,18824,18828,18833,18837,18841,18845,18850,18854,18858,18862,18867,18871,18875,18879,18884,18888,18894,18898,18903,18907,18913,18917,18922,18926,18932,18936,18941,18945,18951,18955,18960,18964,18970,18974,18979,18983,18989,18993,18998,19002,19008,19012,19017,19021,19027,19031],"ghidra_only":[]},"edges":{"mint_only":[[18746,18765],[18746,18782],[18746,18799],[18746,18816],[18746,18833],[18746,18850],[18746,18867],[18746,18884],[18746,18903],[18746,18922],[18746,18941],[18746,18960],[18746,18979],[18746,18998],[18746,19017],[18746,19036],[18760,19050],[18777,19050],[18794,19050],[18811,19050],[18828,19050],[18845,19050],[18862,19050],[18879,19050],[18898,19050],[18917,19050],[18936,19050],[18955,19050],[18974,19050],[18993,19050],[19012,19050],[19031,19050]],"ghidra_only":[]}},"indirect_edges":[[18746,18765],[18746,18782],[18746,18799],[18746,18816],[18746,18833],[18746,18850],[18746,18867],[18746,18884],[18746,18903],[18746,18922],[18746,18941],[18746,18960],[18746,18979],[18746,18998],[18746,19017],[18746,19036]],"warning":true},
+    {"index":26,"source":"conversions/hexadecimal_to_octal2.c","profile":"elf64-a64-le","address":19228,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":27,"source":"conversions/hexadecimal_to_octal2.c","profile":"elf64-x64","address":19072,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[27,27],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":28,"source":"conversions/infix_to_postfix.c","profile":"elf64-a64-le","address":18624,"functions":[18,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":29,"source":"conversions/infix_to_postfix.c","profile":"elf64-x64","address":18496,"functions":[18,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":30,"source":"conversions/infix_to_postfix2.c","profile":"elf64-a64-le","address":20376,"functions":[28,47],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[0,0],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":31,"source":"conversions/infix_to_postfix2.c","profile":"elf64-x64","address":20176,"functions":[28,47],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[0,0],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":32,"source":"conversions/int_to_string.c","profile":"elf64-a64-le","address":19248,"functions":[20,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":33,"source":"conversions/int_to_string.c","profile":"elf64-x64","address":19120,"functions":[20,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":34,"source":"conversions/octal_to_binary.c","profile":"elf64-a64-le","address":18768,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":35,"source":"conversions/octal_to_binary.c","profile":"elf64-x64","address":18640,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":36,"source":"conversions/octal_to_decimal.c","profile":"elf64-a64-le","address":18732,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":37,"source":"conversions/octal_to_decimal.c","profile":"elf64-x64","address":18592,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":38,"source":"conversions/octal_to_hexadecimal.c","profile":"elf64-a64-le","address":19264,"functions":[21,44],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[27,27],"edges":[0,0],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":39,"source":"conversions/octal_to_hexadecimal.c","profile":"elf64-x64","address":19152,"functions":[21,44],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[0,0],"calls":[5,5],"warning":true},
+    {"index":40,"source":"conversions/roman_numerals_to_decimal.c","profile":"elf64-a64-le","address":19212,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":41,"source":"conversions/roman_numerals_to_decimal.c","profile":"elf64-x64","address":19104,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":42,"source":"conversions/to_decimal.c","profile":"elf64-a64-le","address":18536,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[122,122],"edges":[12,12],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":43,"source":"conversions/to_decimal.c","profile":"elf64-x64","address":18416,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[98,98],"edges":[12,12],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":44,"source":"data_structures/binary_trees/avl_tree.c","profile":"elf64-a64-le","address":22440,"functions":[30,45],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[241,241],"edges":[25,25],"calls":[9,9],"dwarf_import_error":true,"warning":true},
+    {"index":45,"source":"data_structures/binary_trees/avl_tree.c","profile":"elf64-x64","address":22032,"functions":[30,45],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[204,204],"edges":[24,24],"calls":[9,9],"indirect_edges":[[22263,22291],[22263,22477],[22263,22663],[22263,22815],[22263,22843],[22263,22871],[22263,22899]],"dwarf_import_error":true,"warning":true},
+    {"index":46,"source":"data_structures/binary_trees/binary_search_tree.c","profile":"elf64-a64-le","address":20436,"functions":[22,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[110,110],"edges":[16,16],"calls":[8,8],"dwarf_import_error":true,"warning":true},
+    {"index":47,"source":"data_structures/binary_trees/binary_search_tree.c","profile":"elf64-x64","address":20208,"functions":[22,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[94,35],"edges":[15,3],"calls":[8,3],"differences":{"starts":{"mint_only":[20331,20338,20340,20345,20352,20356,20358,20363,20367,20370,20375,20379,20384,20391,20393,20398,20403,20409,20416,20420,20422,20427,20431,20434,20439,20443,20448,20455,20457,20462,20467,20474,20476,20481,20488,20492,20494,20499,20503,20506,20511,20514,20520,20527,20529,20534,20539,20546,20548,20553,20558,20562,20567,20569,20576,20578,20583,20588,20592],"ghidra_only":[]},"edges":{"mint_only":[[20329,20384],[20329,20467],[20329,20558],[20329,20588],[20379,20597],[20403,20448],[20443,20462],[20462,20597],[20514,20539],[20534,20553],[20553,20597],[20583,20597]],"ghidra_only":[]},"calls":{"mint_only":[19056,19296,19728,19904,20128],"ghidra_only":[]}},"indirect_edges":[[20329,20384],[20329,20467],[20329,20558],[20329,20588]],"warning":true},
+    {"index":48,"source":"data_structures/binary_trees/red_black_tree.c","profile":"elf64-a64-le","address":24164,"functions":[24,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[105,105],"edges":[12,12],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":49,"source":"data_structures/binary_trees/red_black_tree.c","profile":"elf64-x64","address":23792,"functions":[24,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[12,12],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":50,"source":"data_structures/binary_trees/segment_tree.c","profile":"elf64-a64-le","address":20432,"functions":[24,43],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":51,"source":"data_structures/binary_trees/segment_tree.c","profile":"elf64-x64","address":20112,"functions":[24,43],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":52,"source":"data_structures/binary_trees/threaded_binary_trees.c","profile":"elf64-a64-le","address":20384,"functions":[21,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[133,133],"edges":[13,13],"calls":[8,8],"dwarf_import_error":true,"warning":true},
+    {"index":53,"source":"data_structures/binary_trees/threaded_binary_trees.c","profile":"elf64-x64","address":20144,"functions":[21,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[113,60],"edges":[12,2],"calls":[8,2],"differences":{"starts":{"mint_only":[20382,20389,20396,20398,20403,20410,20414,20416,20421,20424,20428,20433,20438,20442,20447,20454,20456,20461,20466,20470,20475,20482,20484,20489,20494,20498,20503,20510,20512,20517,20522,20529,20536,20538,20543,20550,20554,20556,20561,20564,20568,20573,20578,20585,20592,20594,20599,20606,20610,20612,20617,20621,20624],"ghidra_only":[]},"edges":{"mint_only":[[20380,20438],[20380,20466],[20380,20494],[20380,20522],[20380,20578],[20433,20629],[20461,20629],[20489,20629],[20517,20629],[20573,20629]],"ghidra_only":[]},"calls":{"mint_only":[18912,19168,19344,19424,19504,19584],"ghidra_only":[]}},"indirect_edges":[[20380,20438],[20380,20466],[20380,20494],[20380,20522],[20380,20578]],"warning":true},
+    {"index":54,"source":"data_structures/binary_trees/words_alphabetical.c","profile":"elf64-a64-le","address":21824,"functions":[35,66],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":55,"source":"data_structures/binary_trees/words_alphabetical.c","profile":"elf64-x64","address":21568,"functions":[35,66],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":56,"source":"data_structures/graphs/bellman_ford.c","profile":"elf64-a64-le","address":20044,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[75,75],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":57,"source":"data_structures/graphs/bellman_ford.c","profile":"elf64-x64","address":19728,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[72,72],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":58,"source":"data_structures/graphs/bfs.c","profile":"elf64-a64-le","address":18960,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[67,67],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":59,"source":"data_structures/graphs/bfs.c","profile":"elf64-x64","address":18800,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[63,63],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":60,"source":"data_structures/graphs/dfs.c","profile":"elf64-a64-le","address":18776,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[74,74],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":61,"source":"data_structures/graphs/dfs.c","profile":"elf64-x64","address":18640,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[70,70],"edges":[2,2],"calls":[5,5],"warning":true},
+    {"index":62,"source":"data_structures/graphs/dijkstra.c","profile":"elf64-a64-le","address":19908,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[74,74],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":63,"source":"data_structures/graphs/dijkstra.c","profile":"elf64-x64","address":19600,"functions":[18,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[71,71],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":64,"source":"data_structures/graphs/floyd_warshall.c","profile":"elf64-a64-le","address":20116,"functions":[17,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[66,66],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":65,"source":"data_structures/graphs/floyd_warshall.c","profile":"elf64-x64","address":19792,"functions":[17,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[63,63],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":66,"source":"data_structures/graphs/kruskal.c","profile":"elf64-a64-le","address":19788,"functions":[18,31],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[75,75],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":67,"source":"data_structures/graphs/kruskal.c","profile":"elf64-x64","address":19488,"functions":[18,31],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":68,"source":"data_structures/graphs/strongly_connected_components.c","profile":"elf64-a64-le","address":19040,"functions":[24,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[65,65],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":69,"source":"data_structures/graphs/strongly_connected_components.c","profile":"elf64-x64","address":18864,"functions":[24,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":70,"source":"data_structures/graphs/topological_sort.c","profile":"elf64-a64-le","address":18936,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[65,65],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":71,"source":"data_structures/graphs/topological_sort.c","profile":"elf64-x64","address":18784,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":72,"source":"data_structures/graphs/transitive_closure.c","profile":"elf64-a64-le","address":18704,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[42,42],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":73,"source":"data_structures/graphs/transitive_closure.c","profile":"elf64-x64","address":18592,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[34,34],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":74,"source":"data_structures/heap/max_heap.c","profile":"elf64-a64-le","address":18856,"functions":[21,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[84,84],"edges":[0,0],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":75,"source":"data_structures/heap/max_heap.c","profile":"elf64-x64","address":18720,"functions":[21,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[84,84],"edges":[0,0],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":76,"source":"data_structures/linked_list/ascending_priority_queue.c","profile":"elf64-a64-le","address":19700,"functions":[21,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[68,68],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":77,"source":"data_structures/linked_list/ascending_priority_queue.c","profile":"elf64-x64","address":19584,"functions":[21,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[66,66],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":78,"source":"data_structures/linked_list/circular_doubly_linked_list.c","profile":"elf64-a64-le","address":20600,"functions":[24,41],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":79,"source":"data_structures/linked_list/circular_doubly_linked_list.c","profile":"elf64-x64","address":20384,"functions":[24,41],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":80,"source":"data_structures/linked_list/doubly_linked_list.c","profile":"elf64-a64-le","address":18576,"functions":[18,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":81,"source":"data_structures/linked_list/doubly_linked_list.c","profile":"elf64-x64","address":18480,"functions":[18,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":82,"source":"data_structures/linked_list/merge_linked_lists.c","profile":"elf64-a64-le","address":18748,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[105,105],"edges":[0,0],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":83,"source":"data_structures/linked_list/merge_linked_lists.c","profile":"elf64-x64","address":18640,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[82,82],"edges":[0,0],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":84,"source":"data_structures/linked_list/middle_element_in_list.c","profile":"elf64-a64-le","address":18828,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":85,"source":"data_structures/linked_list/middle_element_in_list.c","profile":"elf64-x64","address":18688,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[2,2],"calls":[3,3],"warning":true},
+    {"index":86,"source":"data_structures/linked_list/queue_linked_list.c","profile":"elf64-a64-le","address":19508,"functions":[21,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[68,68],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":87,"source":"data_structures/linked_list/queue_linked_list.c","profile":"elf64-x64","address":19408,"functions":[21,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[66,66],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":88,"source":"data_structures/linked_list/singly_link_list_deletion.c","profile":"elf64-a64-le","address":19980,"functions":[20,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[108,108],"edges":[11,11],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":89,"source":"data_structures/linked_list/singly_link_list_deletion.c","profile":"elf64-x64","address":19776,"functions":[20,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[101,101],"edges":[11,11],"calls":[6,6],"warning":true},
+    {"index":90,"source":"data_structures/linked_list/stack_using_linked_lists.c","profile":"elf64-a64-le","address":18768,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[59,59],"edges":[11,11],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":91,"source":"data_structures/linked_list/stack_using_linked_lists.c","profile":"elf64-x64","address":18672,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[48,37],"edges":[10,3],"calls":[5,2],"differences":{"starts":{"mint_only":[18809,18816,18821,18826,18833,18838,18843,18850,18855,18860,18867],"ghidra_only":[]},"edges":{"mint_only":[[18807,18826],[18807,18843],[18807,18860],[18821,18872],[18838,18872],[18855,18872],[18867,18877]],"ghidra_only":[]},"calls":{"mint_only":[18896,19024,19152],"ghidra_only":[]}},"indirect_edges":[[18807,18826],[18807,18843],[18807,18860]],"warning":true},
+    {"index":92,"source":"data_structures/stack.c","profile":"elf64-a64-le","address":18792,"functions":[20,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[84,84],"edges":[0,0],"calls":[7,7],"dwarf_import_error":true},
+    {"index":93,"source":"data_structures/stack.c","profile":"elf64-x64","address":18672,"functions":[20,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[82,82],"edges":[0,0],"calls":[7,7],"dwarf_import_error":true},
+    {"index":94,"source":"data_structures/stack/dynamic_stack.c","profile":"elf64-a64-le","address":20756,"functions":[25,42],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":95,"source":"data_structures/stack/dynamic_stack.c","profile":"elf64-x64","address":20464,"functions":[25,42],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":96,"source":"data_structures/stack/main.c","profile":"elf64-a64-le","address":18848,"functions":[17,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[73,73],"edges":[13,13],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":97,"source":"data_structures/stack/main.c","profile":"elf64-x64","address":18752,"functions":[17,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[12,12],"calls":[7,7],"indirect_edges":[[18928,18938],[18928,18948],[18928,18958],[18928,18968],[18928,18978]],"warning":true},
+    {"index":98,"source":"data_structures/stack/parenthesis.c","profile":"elf64-a64-le","address":19484,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[4,4],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":99,"source":"data_structures/stack/parenthesis.c","profile":"elf64-x64","address":19312,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[45,45],"edges":[4,4],"calls":[4,4],"warning":true},
+    {"index":100,"source":"data_structures/trie/trie.c","profile":"elf64-a64-le","address":19956,"functions":[23,48],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[142,142],"edges":[10,10],"calls":[12,12],"dwarf_import_error":true,"warning":true},
+    {"index":101,"source":"data_structures/trie/trie.c","profile":"elf64-x64","address":19760,"functions":[23,48],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[129,129],"edges":[10,10],"calls":[12,12],"warning":true},
+    {"index":102,"source":"data_structures/vector.c","profile":"elf64-a64-le","address":19824,"functions":[26,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[0,0],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":103,"source":"data_structures/vector.c","profile":"elf64-x64","address":19584,"functions":[26,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[0,0],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":104,"source":"dynamic_programming/lcs.c","profile":"elf64-a64-le","address":19912,"functions":[21,44],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true},
+    {"index":105,"source":"dynamic_programming/lcs.c","profile":"elf64-x64","address":19760,"functions":[21,44],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true},
+    {"index":106,"source":"dynamic_programming/matrix_chain_order.c","profile":"elf64-a64-le","address":19628,"functions":[18,35],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":107,"source":"dynamic_programming/matrix_chain_order.c","profile":"elf64-x64","address":19360,"functions":[18,35],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":108,"source":"games/hangman.c","profile":"elf64-a64-le","address":20160,"functions":[32,67],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[163,163],"edges":[14,14],"calls":[9,9],"dwarf_import_error":true,"warning":true},
+    {"index":109,"source":"games/hangman.c","profile":"elf64-x64","address":20016,"functions":[32,67],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[134,134],"edges":[15,15],"calls":[9,9],"dwarf_import_error":true,"warning":true},
+    {"index":110,"source":"games/naval_battle.c","profile":"elf64-a64-le","address":28932,"functions":[24,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[386,386],"edges":[33,33],"calls":[11,11],"dwarf_import_error":true,"warning":true},
+    {"index":111,"source":"games/naval_battle.c","profile":"elf64-x64","address":27904,"functions":[24,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[306,306],"edges":[35,35],"calls":[11,11],"dwarf_import_error":true,"warning":true},
+    {"index":112,"source":"games/tic_tac_toe.c","profile":"elf64-a64-le","address":19704,"functions":[26,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[88,88],"edges":[8,8],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":113,"source":"games/tic_tac_toe.c","profile":"elf64-x64","address":19568,"functions":[26,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[80,80],"edges":[8,8],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":114,"source":"graphics/spirograph.c","profile":"elf64-a64-le","address":19748,"functions":[23,52],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true},
+    {"index":115,"source":"graphics/spirograph.c","profile":"elf64-x64","address":19824,"functions":[23,52],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1]},
+    {"index":116,"source":"greedy_approach/prim.c","profile":"elf64-a64-le","address":20332,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[3,3],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":117,"source":"greedy_approach/prim.c","profile":"elf64-x64","address":20032,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[27,27],"edges":[3,3],"calls":[3,3],"dwarf_import_error":true},
+    {"index":118,"source":"machine_learning/adaline_learning.c","profile":"elf64-a64-le","address":24360,"functions":[34,69],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[1,1],"calls":[8,8],"dwarf_import_error":true},
+    {"index":119,"source":"machine_learning/adaline_learning.c","profile":"elf64-x64","address":24208,"functions":[34,69],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[40,40],"edges":[1,1],"calls":[8,8],"dwarf_import_error":true},
+    {"index":120,"source":"machine_learning/k_means_clustering.c","profile":"elf64-a64-le","address":22808,"functions":[25,50],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":121,"source":"machine_learning/k_means_clustering.c","profile":"elf64-x64","address":22464,"functions":[25,50],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":122,"source":"machine_learning/kohonen_som_topology.c","profile":"elf64-a64-le","address":26800,"functions":[38,73],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[0,0],"calls":[6,6],"dwarf_import_error":true},
+    {"index":123,"source":"machine_learning/kohonen_som_topology.c","profile":"elf64-x64","address":26144,"functions":[38,73],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[0,0],"calls":[6,6],"dwarf_import_error":true},
+    {"index":124,"source":"machine_learning/kohonen_som_trace.c","profile":"elf64-a64-le","address":24476,"functions":[35,68],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[0,0],"calls":[6,6],"dwarf_import_error":true},
+    {"index":125,"source":"machine_learning/kohonen_som_trace.c","profile":"elf64-x64","address":23920,"functions":[35,68],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[0,0],"calls":[6,6],"dwarf_import_error":true},
+    {"index":126,"source":"math/armstrong_number.c","profile":"elf64-a64-le","address":18876,"functions":[14,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[38,38],"edges":[4,4],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":127,"source":"math/armstrong_number.c","profile":"elf64-x64","address":18640,"functions":[14,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[32,32],"edges":[4,4],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":128,"source":"math/cantor_set.c","profile":"elf64-a64-le","address":19268,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[98,98],"edges":[8,8],"calls":[7,7],"dwarf_import_error":true},
+    {"index":129,"source":"math/cantor_set.c","profile":"elf64-x64","address":19152,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[80,80],"edges":[8,8],"calls":[7,7]},
+    {"index":130,"source":"math/cartesian_to_polar.c","profile":"elf64-a64-le","address":20116,"functions":[21,44],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":131,"source":"math/cartesian_to_polar.c","profile":"elf64-x64","address":20144,"functions":[21,44],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":132,"source":"math/catalan.c","profile":"elf64-a64-le","address":18448,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[38,38],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":133,"source":"math/catalan.c","profile":"elf64-x64","address":18336,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":134,"source":"math/collatz.c","profile":"elf64-a64-le","address":18408,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[67,67],"edges":[6,6],"calls":[3,3],"dwarf_import_error":true},
+    {"index":135,"source":"math/collatz.c","profile":"elf64-x64","address":18320,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[55,55],"edges":[6,6],"calls":[3,3]},
+    {"index":136,"source":"math/euclidean_algorithm_extended.c","profile":"elf64-a64-le","address":19148,"functions":[18,31],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":137,"source":"math/euclidean_algorithm_extended.c","profile":"elf64-x64","address":18928,"functions":[18,31],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":138,"source":"math/factorial.c","profile":"elf64-a64-le","address":18392,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[105,105],"edges":[10,10],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":139,"source":"math/factorial.c","profile":"elf64-x64","address":18304,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[88,88],"edges":[10,10],"calls":[2,2],"warning":true},
+    {"index":140,"source":"math/factorial_large_number.c","profile":"elf64-a64-le","address":19664,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[90,90],"edges":[6,6],"calls":[8,8],"dwarf_import_error":true},
+    {"index":141,"source":"math/factorial_large_number.c","profile":"elf64-x64","address":19520,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[74,74],"edges":[6,6],"calls":[8,8]},
+    {"index":142,"source":"math/factorial_trailing_zeroes.c","profile":"elf64-a64-le","address":18384,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":143,"source":"math/factorial_trailing_zeroes.c","profile":"elf64-x64","address":18304,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[4,4],"calls":[3,3],"warning":true},
+    {"index":144,"source":"math/fibonacci.c","profile":"elf64-a64-le","address":19748,"functions":[21,44],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[43,43],"edges":[0,0],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":145,"source":"math/fibonacci.c","profile":"elf64-x64","address":19568,"functions":[21,44],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[38,38],"edges":[0,0],"calls":[5,5],"warning":true},
+    {"index":146,"source":"math/fibonacci_dp.c","profile":"elf64-a64-le","address":18892,"functions":[17,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[2,2],"calls":[4,4],"dwarf_import_error":true},
+    {"index":147,"source":"math/fibonacci_dp.c","profile":"elf64-x64","address":18752,"functions":[17,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[2,2],"calls":[4,4]},
+    {"index":148,"source":"math/fibonacci_fast.c","profile":"elf64-a64-le","address":18820,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[2,2],"calls":[5,5],"dwarf_import_error":true},
+    {"index":149,"source":"math/fibonacci_fast.c","profile":"elf64-x64","address":18688,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[37,37],"edges":[2,2],"calls":[5,5]},
+    {"index":150,"source":"math/fibonacci_formula.c","profile":"elf64-a64-le","address":18912,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":151,"source":"math/fibonacci_formula.c","profile":"elf64-x64","address":18864,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[2,2],"calls":[3,3],"warning":true},
+    {"index":152,"source":"math/gcd.c","profile":"elf64-a64-le","address":18496,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":153,"source":"math/gcd.c","profile":"elf64-x64","address":18368,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":154,"source":"math/is_armstrong.c","profile":"elf64-a64-le","address":18376,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[55,55],"edges":[4,4],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":155,"source":"math/is_armstrong.c","profile":"elf64-x64","address":18288,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[4,4],"calls":[2,2],"warning":true},
+    {"index":156,"source":"math/large_factorials.c","profile":"elf64-a64-le","address":18352,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[141,141],"edges":[13,13],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":157,"source":"math/large_factorials.c","profile":"elf64-x64","address":18256,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[109,109],"edges":[13,13],"calls":[2,2],"warning":true},
+    {"index":158,"source":"math/lcm.c","profile":"elf64-a64-le","address":18620,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":159,"source":"math/lcm.c","profile":"elf64-x64","address":18480,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":160,"source":"math/lerp.c","profile":"elf64-a64-le","address":18608,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":161,"source":"math/lerp.c","profile":"elf64-x64","address":18528,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[47,47],"edges":[2,2],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":162,"source":"math/palindrome.c","profile":"elf64-a64-le","address":18376,"functions":[12,21],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[60,60],"edges":[8,8],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":163,"source":"math/palindrome.c","profile":"elf64-x64","address":18288,"functions":[12,21],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[11,11],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":164,"source":"math/prime.c","profile":"elf64-a64-le","address":19156,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":165,"source":"math/prime.c","profile":"elf64-x64","address":19024,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":166,"source":"math/prime_factoriziation.c","profile":"elf64-a64-le","address":18928,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[0,0],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":167,"source":"math/prime_factoriziation.c","profile":"elf64-x64","address":18800,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[0,0],"calls":[5,5],"warning":true},
+    {"index":168,"source":"math/prime_sieve.c","profile":"elf64-a64-le","address":18952,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true},
+    {"index":169,"source":"math/prime_sieve.c","profile":"elf64-x64","address":18784,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true},
+    {"index":170,"source":"math/strong_number.c","profile":"elf64-a64-le","address":18760,"functions":[13,22],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":171,"source":"math/strong_number.c","profile":"elf64-x64","address":18624,"functions":[13,22],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":172,"source":"misc/demonetization.c","profile":"elf64-a64-le","address":18716,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[66,66],"edges":[5,5],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":173,"source":"misc/demonetization.c","profile":"elf64-x64","address":18592,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[5,5],"calls":[5,5],"warning":true},
+    {"index":174,"source":"misc/hamming_distance.c","profile":"elf64-a64-le","address":18668,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":175,"source":"misc/hamming_distance.c","profile":"elf64-x64","address":18576,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":176,"source":"misc/lexicographic_permutations.c","profile":"elf64-a64-le","address":19364,"functions":[20,41],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[40,40],"edges":[3,3],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":177,"source":"misc/lexicographic_permutations.c","profile":"elf64-x64","address":19152,"functions":[20,41],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[3,3],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":178,"source":"misc/longest_subsequence.c","profile":"elf64-a64-le","address":19332,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[47,47],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":179,"source":"misc/longest_subsequence.c","profile":"elf64-x64","address":19088,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[44,44],"edges":[2,2],"calls":[2,2],"warning":true},
+    {"index":180,"source":"misc/mcnaughton_yamada_thompson.c","profile":"elf64-a64-le","address":25688,"functions":[41,62],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":181,"source":"misc/mcnaughton_yamada_thompson.c","profile":"elf64-x64","address":25104,"functions":[41,62],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":182,"source":"misc/mirror.c","profile":"elf64-a64-le","address":18456,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":183,"source":"misc/mirror.c","profile":"elf64-x64","address":18352,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[17,17],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":184,"source":"misc/pid.c","profile":"elf64-a64-le","address":18684,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[52,52],"edges":[1,1],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":185,"source":"misc/pid.c","profile":"elf64-x64","address":18688,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[1,1],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":186,"source":"misc/poly_add.c","profile":"elf64-a64-le","address":19792,"functions":[20,33],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":187,"source":"misc/poly_add.c","profile":"elf64-x64","address":19552,"functions":[20,33],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":188,"source":"misc/postfix_evaluation.c","profile":"elf64-a64-le","address":19832,"functions":[21,38],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":189,"source":"misc/postfix_evaluation.c","profile":"elf64-x64","address":19664,"functions":[21,38],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[10,10],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":190,"source":"misc/quartile.c","profile":"elf64-a64-le","address":18504,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[161,161],"edges":[11,11],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":191,"source":"misc/quartile.c","profile":"elf64-x64","address":18416,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[129,129],"edges":[11,11],"calls":[3,3],"warning":true},
+    {"index":192,"source":"misc/rselect.c","profile":"elf64-a64-le","address":19388,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[50,50],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":193,"source":"misc/rselect.c","profile":"elf64-x64","address":19136,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[48,48],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":194,"source":"misc/run_length_encoding.c","profile":"elf64-a64-le","address":19796,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":195,"source":"misc/run_length_encoding.c","profile":"elf64-x64","address":19648,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[12,12],"edges":[0,0],"calls":[2,2],"warning":true},
+    {"index":196,"source":"misc/shunting_yard.c","profile":"elf64-a64-le","address":21056,"functions":[27,56],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":197,"source":"misc/shunting_yard.c","profile":"elf64-x64","address":20800,"functions":[27,56],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":198,"source":"misc/sudoku_solver.c","profile":"elf64-a64-le","address":21624,"functions":[26,49],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[88,88],"edges":[6,6],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":199,"source":"misc/sudoku_solver.c","profile":"elf64-x64","address":21200,"functions":[26,49],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[77,77],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":200,"source":"misc/tower_of_hanoi.c","profile":"elf64-a64-le","address":18520,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":201,"source":"misc/tower_of_hanoi.c","profile":"elf64-x64","address":18416,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[20,20],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":202,"source":"misc/union_find.c","profile":"elf64-a64-le","address":18848,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[125,125],"edges":[9,9],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":203,"source":"misc/union_find.c","profile":"elf64-x64","address":18720,"functions":[15,28],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[98,98],"edges":[9,9],"calls":[3,3],"warning":true},
+    {"index":204,"source":"numerical_methods/bisection_method.c","profile":"elf64-a64-le","address":19272,"functions":[16,27],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":205,"source":"numerical_methods/bisection_method.c","profile":"elf64-x64","address":19248,"functions":[16,27],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":206,"source":"numerical_methods/durand_kerner_roots.c","profile":"elf64-a64-le","address":21504,"functions":[44,83],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[652,652],"edges":[38,38],"calls":[28,28],"dwarf_import_error":true,"warning":true},
+    {"index":207,"source":"numerical_methods/durand_kerner_roots.c","profile":"elf64-x64","address":21120,"functions":[44,83],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[665,665],"edges":[40,40],"calls":[28,28],"warning":true},
+    {"index":208,"source":"numerical_methods/gauss_elimination.c","profile":"elf64-a64-le","address":19668,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[190,190],"edges":[10,10],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":209,"source":"numerical_methods/gauss_elimination.c","profile":"elf64-x64","address":19600,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[164,164],"edges":[10,10],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":210,"source":"numerical_methods/gauss_seidel_method.c","profile":"elf64-a64-le","address":18392,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[130,130],"edges":[3,3],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":211,"source":"numerical_methods/gauss_seidel_method.c","profile":"elf64-x64","address":18336,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[148,148],"edges":[3,3],"calls":[2,2],"warning":true},
+    {"index":212,"source":"numerical_methods/lagrange_theorem.c","profile":"elf64-a64-le","address":18488,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[143,143],"edges":[8,8],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":213,"source":"numerical_methods/lagrange_theorem.c","profile":"elf64-x64","address":18400,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[121,121],"edges":[8,8],"calls":[2,2],"warning":true},
+    {"index":214,"source":"numerical_methods/lu_decompose.c","profile":"elf64-a64-le","address":19536,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[148,148],"edges":[7,7],"calls":[10,10],"dwarf_import_error":true},
+    {"index":215,"source":"numerical_methods/lu_decompose.c","profile":"elf64-x64","address":19408,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[134,134],"edges":[7,7],"calls":[10,10],"dwarf_import_error":true},
+    {"index":216,"source":"numerical_methods/mean.c","profile":"elf64-a64-le","address":18696,"functions":[17,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[108,108],"edges":[7,7],"calls":[7,7],"dwarf_import_error":true},
+    {"index":217,"source":"numerical_methods/mean.c","profile":"elf64-x64","address":18608,"functions":[17,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[87,87],"edges":[7,7],"calls":[7,7]},
+    {"index":218,"source":"numerical_methods/median.c","profile":"elf64-a64-le","address":18448,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[158,158],"edges":[13,13],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":219,"source":"numerical_methods/median.c","profile":"elf64-x64","address":18352,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[137,137],"edges":[13,13],"calls":[3,3],"warning":true},
+    {"index":220,"source":"numerical_methods/newton_raphson_root.c","profile":"elf64-a64-le","address":18952,"functions":[19,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[198,198],"edges":[10,10],"calls":[8,8],"dwarf_import_error":true},
+    {"index":221,"source":"numerical_methods/newton_raphson_root.c","profile":"elf64-x64","address":19024,"functions":[19,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[201,201],"edges":[11,11],"calls":[8,8],"dwarf_import_error":true,"warning":true},
+    {"index":222,"source":"numerical_methods/ode_forward_euler.c","profile":"elf64-a64-le","address":19740,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[113,113],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":223,"source":"numerical_methods/ode_forward_euler.c","profile":"elf64-x64","address":19680,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":224,"source":"numerical_methods/ode_midpoint_euler.c","profile":"elf64-a64-le","address":19876,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[113,113],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":225,"source":"numerical_methods/ode_midpoint_euler.c","profile":"elf64-x64","address":19840,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":226,"source":"numerical_methods/ode_semi_implicit_euler.c","profile":"elf64-a64-le","address":19816,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[113,113],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":227,"source":"numerical_methods/ode_semi_implicit_euler.c","profile":"elf64-x64","address":19760,"functions":[24,51],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":228,"source":"numerical_methods/realtime_stats.c","profile":"elf64-a64-le","address":20204,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[69,69],"edges":[3,3],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":229,"source":"numerical_methods/realtime_stats.c","profile":"elf64-x64","address":20176,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[75,75],"edges":[3,3],"calls":[5,5],"dwarf_import_error":true},
+    {"index":230,"source":"numerical_methods/secant_method.c","profile":"elf64-a64-le","address":19028,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":231,"source":"numerical_methods/secant_method.c","profile":"elf64-x64","address":19056,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":232,"source":"numerical_methods/simpsons_1_3rd_rule.c","profile":"elf64-a64-le","address":18532,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[130,130],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":233,"source":"numerical_methods/simpsons_1_3rd_rule.c","profile":"elf64-x64","address":18464,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[119,119],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":234,"source":"numerical_methods/variance.c","profile":"elf64-a64-le","address":18648,"functions":[15,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[201,201],"edges":[13,13],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":235,"source":"numerical_methods/variance.c","profile":"elf64-x64","address":18560,"functions":[15,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[179,179],"edges":[14,14],"calls":[5,5],"warning":true},
+    {"index":236,"source":"process_scheduling_algorithms/non_preemptive_priority_scheduling.c","profile":"elf64-a64-le","address":21312,"functions":[24,39],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":237,"source":"process_scheduling_algorithms/non_preemptive_priority_scheduling.c","profile":"elf64-x64","address":20944,"functions":[24,39],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":238,"source":"project_euler/problem_1/sol1.c","profile":"elf64-a64-le","address":18368,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[76,76],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":239,"source":"project_euler/problem_1/sol1.c","profile":"elf64-x64","address":18272,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[75,75],"edges":[2,2],"calls":[2,2],"warning":true},
+    {"index":240,"source":"project_euler/problem_10/sol1.c","profile":"elf64-a64-le","address":19148,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[1,1],"calls":[3,3],"dwarf_import_error":true},
+    {"index":241,"source":"project_euler/problem_10/sol1.c","profile":"elf64-x64","address":18944,"functions":[22,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[1,1],"calls":[3,3]},
+    {"index":242,"source":"project_euler/problem_12/sol1.c","profile":"elf64-a64-le","address":19052,"functions":[21,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[47,47],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true},
+    {"index":243,"source":"project_euler/problem_12/sol1.c","profile":"elf64-x64","address":18896,"functions":[21,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[40,40],"edges":[4,4],"calls":[3,3]},
+    {"index":244,"source":"project_euler/problem_13/sol1.c","profile":"elf64-a64-le","address":20108,"functions":[24,53],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[96,96],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":245,"source":"project_euler/problem_13/sol1.c","profile":"elf64-x64","address":19936,"functions":[24,53],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[87,87],"edges":[5,5],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":246,"source":"project_euler/problem_14/sol1.c","profile":"elf64-a64-le","address":18492,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[59,59],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true},
+    {"index":247,"source":"project_euler/problem_14/sol1.c","profile":"elf64-x64","address":18400,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[47,47],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true},
+    {"index":248,"source":"project_euler/problem_15/sol1.c","profile":"elf64-a64-le","address":18524,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[1,1],"calls":[3,3],"dwarf_import_error":true},
+    {"index":249,"source":"project_euler/problem_15/sol1.c","profile":"elf64-x64","address":18400,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[1,1],"calls":[3,3],"dwarf_import_error":true},
+    {"index":250,"source":"project_euler/problem_16/sol1.c","profile":"elf64-a64-le","address":18672,"functions":[17,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[150,150],"edges":[12,12],"calls":[7,7],"dwarf_import_error":true},
+    {"index":251,"source":"project_euler/problem_16/sol1.c","profile":"elf64-x64","address":18608,"functions":[17,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[131,131],"edges":[12,12],"calls":[7,7]},
+    {"index":252,"source":"project_euler/problem_19/sol1.c","profile":"elf64-a64-le","address":18656,"functions":[13,22],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[89,89],"edges":[10,10],"calls":[3,3],"dwarf_import_error":true},
+    {"index":253,"source":"project_euler/problem_19/sol1.c","profile":"elf64-x64","address":18512,"functions":[13,22],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[77,77],"edges":[10,10],"calls":[3,3],"dwarf_import_error":true},
+    {"index":254,"source":"project_euler/problem_2/so1.c","profile":"elf64-a64-le","address":18304,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[45,45],"edges":[3,3],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":255,"source":"project_euler/problem_2/so1.c","profile":"elf64-x64","address":18208,"functions":[12,23],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[38,38],"edges":[3,3],"calls":[2,2],"warning":true},
+    {"index":256,"source":"project_euler/problem_20/sol1.c","profile":"elf64-a64-le","address":19292,"functions":[20,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[156,156],"edges":[14,14],"calls":[7,7],"dwarf_import_error":true},
+    {"index":257,"source":"project_euler/problem_20/sol1.c","profile":"elf64-x64","address":19248,"functions":[20,43],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[132,132],"edges":[14,14],"calls":[7,7],"warning":true},
+    {"index":258,"source":"project_euler/problem_21/sol1.c","profile":"elf64-a64-le","address":18720,"functions":[16,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[143,143],"edges":[13,13],"calls":[6,6],"dwarf_import_error":true},
+    {"index":259,"source":"project_euler/problem_21/sol1.c","profile":"elf64-x64","address":18624,"functions":[16,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[106,106],"edges":[13,13],"calls":[6,6],"dwarf_import_error":true},
+    {"index":260,"source":"project_euler/problem_22/sol1.c","profile":"elf64-a64-le","address":19756,"functions":[22,49],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[215,215],"edges":[13,13],"calls":[10,10],"dwarf_import_error":true,"warning":true},
+    {"index":261,"source":"project_euler/problem_22/sol1.c","profile":"elf64-x64","address":19552,"functions":[22,49],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[164,164],"edges":[13,13],"calls":[10,10]},
+    {"index":262,"source":"project_euler/problem_23/sol1.c","profile":"elf64-a64-le","address":19332,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[92,92],"edges":[5,5],"calls":[5,5],"dwarf_import_error":true},
+    {"index":263,"source":"project_euler/problem_23/sol1.c","profile":"elf64-x64","address":19200,"functions":[18,33],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[75,75],"edges":[5,5],"calls":[5,5],"dwarf_import_error":true},
+    {"index":264,"source":"project_euler/problem_25/sol1.c","profile":"elf64-a64-le","address":19200,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[92,92],"edges":[3,3],"calls":[6,6],"dwarf_import_error":true},
+    {"index":265,"source":"project_euler/problem_25/sol1.c","profile":"elf64-x64","address":19040,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[73,73],"edges":[3,3],"calls":[6,6],"dwarf_import_error":true},
+    {"index":266,"source":"project_euler/problem_26/sol1.c","profile":"elf64-a64-le","address":18536,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[118,118],"edges":[9,9],"calls":[4,4],"dwarf_import_error":true},
+    {"index":267,"source":"project_euler/problem_26/sol1.c","profile":"elf64-x64","address":18448,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[9,9],"calls":[4,4],"dwarf_import_error":true},
+    {"index":268,"source":"project_euler/problem_3/sol1.c","profile":"elf64-a64-le","address":18552,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[106,106],"edges":[12,12],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":269,"source":"project_euler/problem_3/sol1.c","profile":"elf64-x64","address":18416,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[93,93],"edges":[12,12],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":270,"source":"project_euler/problem_4/sol.c","profile":"elf64-a64-le","address":18388,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[53,53],"edges":[6,6],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":271,"source":"project_euler/problem_4/sol.c","profile":"elf64-x64","address":18288,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[6,6],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":272,"source":"project_euler/problem_401/sol1.c","profile":"elf64-a64-le","address":19744,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[69,69],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true},
+    {"index":273,"source":"project_euler/problem_401/sol1.c","profile":"elf64-x64","address":19520,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[56,56],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true},
+    {"index":274,"source":"project_euler/problem_5/sol1.c","profile":"elf64-a64-le","address":18288,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[3,3],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":275,"source":"project_euler/problem_5/sol1.c","profile":"elf64-x64","address":18192,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[3,3],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":276,"source":"project_euler/problem_6/sol.c","profile":"elf64-a64-le","address":18240,"functions":[11,20],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[42,42],"edges":[2,2],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":277,"source":"project_euler/problem_6/sol.c","profile":"elf64-x64","address":18144,"functions":[11,20],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[32,32],"edges":[2,2],"calls":[1,1],"warning":true},
+    {"index":278,"source":"project_euler/problem_7/sol.c","profile":"elf64-a64-le","address":18360,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[73,73],"edges":[7,7],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":279,"source":"project_euler/problem_7/sol.c","profile":"elf64-x64","address":18272,"functions":[13,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[54,54],"edges":[7,7],"calls":[3,3],"warning":true},
+    {"index":280,"source":"project_euler/problem_8/sol1.c","profile":"elf64-a64-le","address":19148,"functions":[20,45],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[115,115],"edges":[12,12],"calls":[10,10],"dwarf_import_error":true},
+    {"index":281,"source":"project_euler/problem_8/sol1.c","profile":"elf64-x64","address":18992,"functions":[20,45],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[97,97],"edges":[12,12],"calls":[10,10]},
+    {"index":282,"source":"project_euler/problem_9/sol1.c","profile":"elf64-a64-le","address":18256,"functions":[11,20],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[83,83],"edges":[9,9],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":283,"source":"project_euler/problem_9/sol1.c","profile":"elf64-x64","address":18160,"functions":[11,20],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[65,65],"edges":[9,9],"calls":[1,1],"warning":true},
+    {"index":284,"source":"searching/binary_search.c","profile":"elf64-a64-le","address":19536,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":285,"source":"searching/binary_search.c","profile":"elf64-x64","address":19328,"functions":[15,26],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":286,"source":"searching/exponential_search.c","profile":"elf64-a64-le","address":19448,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":287,"source":"searching/exponential_search.c","profile":"elf64-x64","address":19312,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":288,"source":"searching/fibonacci_search.c","profile":"elf64-a64-le","address":18848,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":289,"source":"searching/fibonacci_search.c","profile":"elf64-x64","address":18688,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":290,"source":"searching/floyd_cycle_detection_algorithm.c","profile":"elf64-a64-le","address":18804,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":291,"source":"searching/floyd_cycle_detection_algorithm.c","profile":"elf64-x64","address":18672,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":292,"source":"searching/interpolation_search.c","profile":"elf64-a64-le","address":18900,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[4,4],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":293,"source":"searching/interpolation_search.c","profile":"elf64-x64","address":18768,"functions":[14,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[4,4],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":294,"source":"searching/jump_search.c","profile":"elf64-a64-le","address":19376,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":295,"source":"searching/jump_search.c","profile":"elf64-x64","address":19328,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":296,"source":"searching/linear_search.c","profile":"elf64-a64-le","address":18724,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[66,66],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":297,"source":"searching/linear_search.c","profile":"elf64-x64","address":18624,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[62,62],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":298,"source":"searching/modified_binary_search.c","profile":"elf64-a64-le","address":19560,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[91,91],"edges":[8,8],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":299,"source":"searching/modified_binary_search.c","profile":"elf64-x64","address":19280,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[78,78],"edges":[8,8],"calls":[4,4],"warning":true},
+    {"index":300,"source":"searching/other_binary_search.c","profile":"elf64-a64-le","address":18608,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":301,"source":"searching/other_binary_search.c","profile":"elf64-x64","address":18496,"functions":[12,21],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true},
+    {"index":302,"source":"searching/pattern_search/boyer_moore_search.c","profile":"elf64-a64-le","address":19232,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[62,62],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":303,"source":"searching/pattern_search/boyer_moore_search.c","profile":"elf64-x64","address":19072,"functions":[15,26],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":304,"source":"searching/pattern_search/naive_search.c","profile":"elf64-a64-le","address":18760,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[62,62],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":305,"source":"searching/pattern_search/naive_search.c","profile":"elf64-x64","address":18624,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[0,0],"calls":[2,2],"warning":true},
+    {"index":306,"source":"searching/pattern_search/rabin_karp_search.c","profile":"elf64-a64-le","address":19148,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[70,70],"edges":[0,0],"calls":[2,2],"dwarf_import_error":true,"warning":true},
+    {"index":307,"source":"searching/pattern_search/rabin_karp_search.c","profile":"elf64-x64","address":18880,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[55,55],"edges":[0,0],"calls":[2,2],"warning":true},
+    {"index":308,"source":"searching/sentinel_linear_search.c","profile":"elf64-a64-le","address":18908,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":309,"source":"searching/sentinel_linear_search.c","profile":"elf64-x64","address":18816,"functions":[14,25],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":310,"source":"searching/ternary_search.c","profile":"elf64-a64-le","address":18796,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[44,44],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":311,"source":"searching/ternary_search.c","profile":"elf64-x64","address":18640,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[37,37],"edges":[0,0],"calls":[3,3],"warning":true},
+    {"index":312,"source":"sorting/bead_sort.c","profile":"elf64-a64-le","address":19532,"functions":[17,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[59,59],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true},
+    {"index":313,"source":"sorting/bead_sort.c","profile":"elf64-x64","address":19216,"functions":[17,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[56,56],"edges":[2,2],"calls":[6,6]},
+    {"index":314,"source":"sorting/binary_insertion_sort.c","profile":"elf64-a64-le","address":19272,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[59,59],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true},
+    {"index":315,"source":"sorting/binary_insertion_sort.c","profile":"elf64-x64","address":19040,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[56,56],"edges":[2,2],"calls":[6,6]},
+    {"index":316,"source":"sorting/bogo_sort.c","profile":"elf64-a64-le","address":18884,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":317,"source":"sorting/bogo_sort.c","profile":"elf64-x64","address":18704,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[43,43],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":318,"source":"sorting/bubble_sort.c","profile":"elf64-a64-le","address":19504,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":319,"source":"sorting/bubble_sort.c","profile":"elf64-x64","address":19280,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":320,"source":"sorting/bubble_sort_2.c","profile":"elf64-a64-le","address":18708,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":321,"source":"sorting/bubble_sort_2.c","profile":"elf64-x64","address":18592,"functions":[15,28],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":322,"source":"sorting/bubble_sort_recursion.c","profile":"elf64-a64-le","address":19260,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":323,"source":"sorting/bubble_sort_recursion.c","profile":"elf64-x64","address":19072,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":324,"source":"sorting/bucket_sort.c","profile":"elf64-a64-le","address":20212,"functions":[19,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":325,"source":"sorting/bucket_sort.c","profile":"elf64-x64","address":20016,"functions":[19,34],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[34,34],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":326,"source":"sorting/cocktail_sort.c","profile":"elf64-a64-le","address":18964,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[93,93],"edges":[6,6],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":327,"source":"sorting/cocktail_sort.c","profile":"elf64-x64","address":18848,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[81,81],"edges":[6,6],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":328,"source":"sorting/comb_sort.c","profile":"elf64-a64-le","address":18932,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[53,53],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":329,"source":"sorting/comb_sort.c","profile":"elf64-x64","address":18784,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":330,"source":"sorting/counting_sort.c","profile":"elf64-a64-le","address":18520,"functions":[15,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[130,130],"edges":[10,10],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":331,"source":"sorting/counting_sort.c","profile":"elf64-x64","address":18432,"functions":[15,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[112,112],"edges":[10,10],"calls":[5,5],"warning":true},
+    {"index":332,"source":"sorting/cycle_sort.c","profile":"elf64-a64-le","address":19388,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":333,"source":"sorting/cycle_sort.c","profile":"elf64-x64","address":19120,"functions":[17,32],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[54,54],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":334,"source":"sorting/gnome_sort.c","profile":"elf64-a64-le","address":18880,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[53,53],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":335,"source":"sorting/gnome_sort.c","profile":"elf64-x64","address":18752,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[49,49],"edges":[2,2],"calls":[6,6],"dwarf_import_error":true,"warning":true},
+    {"index":336,"source":"sorting/heap_sort.c","profile":"elf64-a64-le","address":19100,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[68,68],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":337,"source":"sorting/heap_sort.c","profile":"elf64-x64","address":18960,"functions":[16,29],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":338,"source":"sorting/heap_sort_2.c","profile":"elf64-a64-le","address":19528,"functions":[21,40],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":339,"source":"sorting/heap_sort_2.c","profile":"elf64-x64","address":19296,"functions":[21,40],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":340,"source":"sorting/insertion_sort.c","profile":"elf64-a64-le","address":18888,"functions":[18,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":341,"source":"sorting/insertion_sort.c","profile":"elf64-x64","address":18768,"functions":[18,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":342,"source":"sorting/insertion_sort_recursive.c","profile":"elf64-a64-le","address":18916,"functions":[18,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":343,"source":"sorting/insertion_sort_recursive.c","profile":"elf64-x64","address":18768,"functions":[18,37],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3]},
+    {"index":344,"source":"sorting/merge_sort.c","profile":"elf64-a64-le","address":19708,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[94,94],"edges":[8,8],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":345,"source":"sorting/merge_sort.c","profile":"elf64-x64","address":19440,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[81,81],"edges":[8,8],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":346,"source":"sorting/merge_sort_nr.c","profile":"elf64-a64-le","address":19332,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[60,60],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":347,"source":"sorting/merge_sort_nr.c","profile":"elf64-x64","address":19184,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[52,52],"edges":[4,4],"calls":[3,3],"warning":true},
+    {"index":348,"source":"sorting/multikey_quick_sort.c","profile":"elf64-a64-le","address":25020,"functions":[31,48],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true},
+    {"index":349,"source":"sorting/multikey_quick_sort.c","profile":"elf64-x64","address":24224,"functions":[31,48],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[2,2],"calls":[2,2],"dwarf_import_error":true},
+    {"index":350,"source":"sorting/odd_even_sort.c","profile":"elf64-a64-le","address":19088,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":351,"source":"sorting/odd_even_sort.c","profile":"elf64-x64","address":18944,"functions":[16,29],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":352,"source":"sorting/pancake_sort.c","profile":"elf64-a64-le","address":19020,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[44,44],"edges":[2,2],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":353,"source":"sorting/pancake_sort.c","profile":"elf64-x64","address":18848,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[2,2],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":354,"source":"sorting/partition_sort.c","profile":"elf64-a64-le","address":19028,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[51,51],"edges":[2,2],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":355,"source":"sorting/partition_sort.c","profile":"elf64-x64","address":18816,"functions":[16,27],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[40,40],"edges":[2,2],"calls":[4,4],"dwarf_import_error":true,"warning":true},
+    {"index":356,"source":"sorting/patience_sort.c","profile":"elf64-a64-le","address":20332,"functions":[20,39],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[11,11],"edges":[0,0],"calls":[1,1],"dwarf_import_error":true,"warning":true},
+    {"index":357,"source":"sorting/patience_sort.c","profile":"elf64-x64","address":20032,"functions":[20,39],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[9,9],"edges":[0,0],"calls":[1,1],"warning":true},
+    {"index":358,"source":"sorting/pigeonhole_sort.c","profile":"elf64-a64-le","address":19076,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[93,93],"edges":[6,6],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":359,"source":"sorting/pigeonhole_sort.c","profile":"elf64-x64","address":18848,"functions":[15,30],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[81,81],"edges":[6,6],"calls":[5,5],"warning":true},
+    {"index":360,"source":"sorting/quick_sort.c","profile":"elf64-a64-le","address":19260,"functions":[19,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[62,62],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":361,"source":"sorting/quick_sort.c","profile":"elf64-x64","address":19072,"functions":[19,36],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":362,"source":"sorting/radix_sort.c","profile":"elf64-a64-le","address":19308,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[63,63],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":363,"source":"sorting/radix_sort.c","profile":"elf64-x64","address":19200,"functions":[14,25],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[55,55],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":364,"source":"sorting/radix_sort_2.c","profile":"elf64-a64-le","address":19644,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[64,64],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true},
+    {"index":365,"source":"sorting/radix_sort_2.c","profile":"elf64-x64","address":19376,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true},
+    {"index":366,"source":"sorting/random_quick_sort.c","profile":"elf64-a64-le","address":19628,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[65,65],"edges":[4,4],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":367,"source":"sorting/random_quick_sort.c","profile":"elf64-x64","address":19360,"functions":[21,42],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[60,60],"edges":[4,4],"calls":[7,7],"dwarf_import_error":true,"warning":true},
+    {"index":368,"source":"sorting/selection_sort.c","profile":"elf64-a64-le","address":19012,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":369,"source":"sorting/selection_sort.c","profile":"elf64-x64","address":18832,"functions":[19,38],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true},
+    {"index":370,"source":"sorting/selection_sort_recursive.c","profile":"elf64-a64-le","address":19096,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":371,"source":"sorting/selection_sort_recursive.c","profile":"elf64-x64","address":18944,"functions":[20,39],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[0,0],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":372,"source":"sorting/shaker_sort.c","profile":"elf64-a64-le","address":18920,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[57,57],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":373,"source":"sorting/shaker_sort.c","profile":"elf64-x64","address":18752,"functions":[16,31],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[50,50],"edges":[4,4],"calls":[5,5],"dwarf_import_error":true,"warning":true},
+    {"index":374,"source":"sorting/shell_sort.c","profile":"elf64-a64-le","address":19288,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[88,88],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true},
+    {"index":375,"source":"sorting/shell_sort.c","profile":"elf64-x64","address":19104,"functions":[18,35],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[61,61],"edges":[2,2],"calls":[7,7],"dwarf_import_error":true},
+    {"index":376,"source":"sorting/shell_sort2.c","profile":"elf64-a64-le","address":19408,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[90,90],"edges":[5,5],"calls":[11,11],"dwarf_import_error":true},
+    {"index":377,"source":"sorting/shell_sort2.c","profile":"elf64-x64","address":19328,"functions":[21,46],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[78,78],"edges":[5,5],"calls":[11,11],"dwarf_import_error":true},
+    {"index":378,"source":"sorting/stooge_sort.c","profile":"elf64-a64-le","address":18416,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[64,64],"edges":[4,4],"calls":[3,3],"dwarf_import_error":true,"warning":true},
+    {"index":379,"source":"sorting/stooge_sort.c","profile":"elf64-x64","address":18320,"functions":[13,24],"mint":"partial","ghidra_found":true,"ghidra_decompiled":true,"starts":[54,54],"edges":[4,4],"calls":[3,3],"warning":true},
+    {"index":380,"source":"quality/corpus/portable/altimeter.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":381,"source":"quality/corpus/portable/battery_meter.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":382,"source":"quality/corpus/portable/brackets.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[45,45],"edges":[10,10],"calls":[0,0],"dwarf_import_error":true,"warning":true},
+    {"index":383,"source":"quality/corpus/portable/carton_area.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":384,"source":"quality/corpus/portable/dry_spell.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[17,17],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":385,"source":"quality/corpus/portable/palette.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":386,"source":"quality/corpus/portable/parcels.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":387,"source":"quality/corpus/portable/regulator.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":388,"source":"quality/corpus/portable/seating.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":389,"source":"quality/corpus/portable/word_counter.c","profile":"elf32-arm-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[27,27],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":390,"source":"quality/corpus/portable/altimeter.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":391,"source":"quality/corpus/portable/battery_meter.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":392,"source":"quality/corpus/portable/brackets.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[47,47],"edges":[7,9],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[69950,69984],[69982,69952]]}},"listing_only_edges":[[69950,69984],[69982,69952]],"dwarf_import_error":true},
+    {"index":393,"source":"quality/corpus/portable/carton_area.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":394,"source":"quality/corpus/portable/dry_spell.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":395,"source":"quality/corpus/portable/palette.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":396,"source":"quality/corpus/portable/parcels.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[20,20],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":397,"source":"quality/corpus/portable/regulator.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[17,17],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":398,"source":"quality/corpus/portable/seating.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":399,"source":"quality/corpus/portable/word_counter.c","profile":"elf32-thumb-base","address":69900,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":400,"source":"quality/corpus/portable/altimeter.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":401,"source":"quality/corpus/portable/battery_meter.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":402,"source":"quality/corpus/portable/brackets.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[64,64],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[69955,69929]]}},"listing_only_edges":[[69955,69929]],"dwarf_import_error":true,"warning":true},
+    {"index":403,"source":"quality/corpus/portable/carton_area.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":404,"source":"quality/corpus/portable/dry_spell.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[34,34],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":405,"source":"quality/corpus/portable/palette.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[50,50],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":406,"source":"quality/corpus/portable/parcels.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[41,41],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":407,"source":"quality/corpus/portable/regulator.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":408,"source":"quality/corpus/portable/seating.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[32,32],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":409,"source":"quality/corpus/portable/word_counter.c","profile":"elf32-x86","address":69856,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":410,"source":"quality/corpus/portable/altimeter.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[20,20],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":411,"source":"quality/corpus/portable/battery_meter.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":412,"source":"quality/corpus/portable/brackets.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[38,38],"edges":[10,12],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[69920,69946],[69944,69922]]}},"listing_only_edges":[[69920,69946],[69944,69922]],"dwarf_import_error":true,"warning":true},
+    {"index":413,"source":"quality/corpus/portable/carton_area.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":414,"source":"quality/corpus/portable/dry_spell.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[20,20],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":415,"source":"quality/corpus/portable/palette.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[32,32],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":416,"source":"quality/corpus/portable/parcels.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":417,"source":"quality/corpus/portable/regulator.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":418,"source":"quality/corpus/portable/seating.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":419,"source":"quality/corpus/portable/word_counter.c","profile":"elf32-riscv32","address":69876,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":420,"source":"quality/corpus/portable/altimeter.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":421,"source":"quality/corpus/portable/battery_meter.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,22],"edges":[6,7],"calls":[0,0],"differences":{"starts":{"mint_only":[],"ghidra_only":[70076]},"edges":{"mint_only":[],"ghidra_only":[[70076,70084]]}},"dwarf_import_error":true},
+    {"index":422,"source":"quality/corpus/portable/brackets.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[42,42],"edges":[10,12],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[70088,70116],[70114,70090]]}},"listing_only_edges":[[70088,70116],[70114,70090]],"dwarf_import_error":true,"warning":true},
+    {"index":423,"source":"quality/corpus/portable/carton_area.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":424,"source":"quality/corpus/portable/dry_spell.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":425,"source":"quality/corpus/portable/palette.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":426,"source":"quality/corpus/portable/parcels.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":427,"source":"quality/corpus/portable/regulator.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":428,"source":"quality/corpus/portable/seating.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[20,20],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":429,"source":"quality/corpus/portable/word_counter.c","profile":"elf64-riscv64","address":70032,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":430,"source":"quality/corpus/portable/altimeter.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":431,"source":"quality/corpus/portable/battery_meter.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[12,12],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":432,"source":"quality/corpus/portable/brackets.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[8,10],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[131480,131520],[131516,131484]]}},"listing_only_edges":[[131480,131520],[131516,131484]],"dwarf_import_error":true},
+    {"index":433,"source":"quality/corpus/portable/carton_area.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":434,"source":"quality/corpus/portable/dry_spell.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":435,"source":"quality/corpus/portable/palette.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":436,"source":"quality/corpus/portable/parcels.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":437,"source":"quality/corpus/portable/regulator.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":438,"source":"quality/corpus/portable/seating.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":439,"source":"quality/corpus/portable/word_counter.c","profile":"elf64-a64-be","address":131416,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":440,"source":"quality/corpus/portable/altimeter.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[3,3],"calls":[0,0]},
+    {"index":441,"source":"quality/corpus/portable/battery_meter.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[4,4],"calls":[0,0]},
+    {"index":442,"source":"quality/corpus/portable/brackets.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[60,60],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[4198499,4198473]]}},"listing_only_edges":[[4198499,4198473]],"warning":true},
+    {"index":443,"source":"quality/corpus/portable/carton_area.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[3,3],"calls":[0,0]},
+    {"index":444,"source":"quality/corpus/portable/dry_spell.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[3,3],"calls":[0,0]},
+    {"index":445,"source":"quality/corpus/portable/palette.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[37,37],"edges":[2,2],"calls":[0,0]},
+    {"index":446,"source":"quality/corpus/portable/parcels.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[37,37],"edges":[5,5],"calls":[0,0]},
+    {"index":447,"source":"quality/corpus/portable/regulator.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[3,3],"calls":[0,0]},
+    {"index":448,"source":"quality/corpus/portable/seating.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[6,6],"calls":[0,0]},
+    {"index":449,"source":"quality/corpus/portable/word_counter.c","profile":"pe32-x86","address":4198400,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[6,6],"calls":[0,0]},
+    {"index":450,"source":"quality/corpus/portable/altimeter.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[3,3],"calls":[0,0]},
+    {"index":451,"source":"quality/corpus/portable/battery_meter.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[4,4],"calls":[0,0]},
+    {"index":452,"source":"quality/corpus/portable/brackets.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[54,54],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[5368713329,5368713293]]}},"listing_only_edges":[[5368713329,5368713293]],"warning":true},
+    {"index":453,"source":"quality/corpus/portable/carton_area.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[2,2],"calls":[0,0]},
+    {"index":454,"source":"quality/corpus/portable/dry_spell.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[2,2],"calls":[0,0]},
+    {"index":455,"source":"quality/corpus/portable/palette.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[36,36],"edges":[3,3],"calls":[0,0]},
+    {"index":456,"source":"quality/corpus/portable/parcels.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[4,4],"calls":[0,0]},
+    {"index":457,"source":"quality/corpus/portable/regulator.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[2,2],"calls":[0,0]},
+    {"index":458,"source":"quality/corpus/portable/seating.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[6,6],"calls":[0,0]},
+    {"index":459,"source":"quality/corpus/portable/word_counter.c","profile":"pe32plus-x64","address":5368713216,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[6,6],"calls":[0,0]},
+    {"index":460,"source":"quality/corpus/portable/altimeter.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[3,3],"calls":[0,0]},
+    {"index":461,"source":"quality/corpus/portable/battery_meter.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[12,12],"edges":[1,1],"calls":[0,0]},
+    {"index":462,"source":"quality/corpus/portable/brackets.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[4,4],"calls":[0,0]},
+    {"index":463,"source":"quality/corpus/portable/carton_area.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[2,2],"calls":[0,0]},
+    {"index":464,"source":"quality/corpus/portable/dry_spell.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[2,2],"calls":[0,0]},
+    {"index":465,"source":"quality/corpus/portable/palette.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[2,2],"calls":[0,0]},
+    {"index":466,"source":"quality/corpus/portable/parcels.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0]},
+    {"index":467,"source":"quality/corpus/portable/regulator.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[2,2],"calls":[0,0]},
+    {"index":468,"source":"quality/corpus/portable/seating.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[6,6],"calls":[0,0]},
+    {"index":469,"source":"quality/corpus/portable/word_counter.c","profile":"macho64-aarch64","address":4294968176,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[22,22],"edges":[2,2],"calls":[0,0]},
+    {"index":470,"source":"quality/corpus/portable/altimeter.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[3,3],"calls":[0,0]},
+    {"index":471,"source":"quality/corpus/portable/battery_meter.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[4,4],"calls":[0,0]},
+    {"index":472,"source":"quality/corpus/portable/brackets.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[53,53],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[4294968273,4294968237]]}},"listing_only_edges":[[4294968273,4294968237]],"warning":true},
+    {"index":473,"source":"quality/corpus/portable/carton_area.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[2,2],"calls":[0,0]},
+    {"index":474,"source":"quality/corpus/portable/dry_spell.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[2,2],"calls":[0,0]},
+    {"index":475,"source":"quality/corpus/portable/palette.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[2,2],"calls":[0,0]},
+    {"index":476,"source":"quality/corpus/portable/parcels.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[4,4],"calls":[0,0]},
+    {"index":477,"source":"quality/corpus/portable/regulator.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[2,2],"calls":[0,0]},
+    {"index":478,"source":"quality/corpus/portable/seating.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[6,6],"calls":[0,0]},
+    {"index":479,"source":"quality/corpus/portable/word_counter.c","profile":"macho64-x86-64","address":4294968160,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[6,6],"calls":[0,0]},
+    {"index":480,"source":"quality/corpus/portable/altimeter.c","profile":"macho32-x86-32","address":7984,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[31,31],"edges":[3,3],"calls":[0,0]},
+    {"index":481,"source":"quality/corpus/portable/battery_meter.c","profile":"macho32-x86-32","address":7968,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[28,28],"edges":[4,4],"calls":[0,0]},
+    {"index":482,"source":"quality/corpus/portable/brackets.c","profile":"macho32-x86-32","address":7888,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[63,63],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[8005,7977]]}},"listing_only_edges":[[8005,7977]],"warning":true},
+    {"index":483,"source":"quality/corpus/portable/carton_area.c","profile":"macho32-x86-32","address":7968,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[32,32],"edges":[3,3],"calls":[0,0]},
+    {"index":484,"source":"quality/corpus/portable/dry_spell.c","profile":"macho32-x86-32","address":7984,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[29,29],"edges":[3,3],"calls":[0,0]},
+    {"index":485,"source":"quality/corpus/portable/palette.c","profile":"macho32-x86-32","address":7952,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[40,40],"edges":[3,3],"calls":[0,0]},
+    {"index":486,"source":"quality/corpus/portable/parcels.c","profile":"macho32-x86-32","address":7952,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[39,39],"edges":[5,5],"calls":[0,0]},
+    {"index":487,"source":"quality/corpus/portable/regulator.c","profile":"macho32-x86-32","address":7968,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[3,3],"calls":[0,0]},
+    {"index":488,"source":"quality/corpus/portable/seating.c","profile":"macho32-x86-32","address":7984,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[30,30],"edges":[6,6],"calls":[0,0]},
+    {"index":489,"source":"quality/corpus/portable/word_counter.c","profile":"macho32-x86-32","address":7952,"functions":[3,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[33,33],"edges":[6,6],"calls":[0,0]},
+    {"index":490,"source":"quality/corpus/portable/altimeter.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":491,"source":"quality/corpus/portable/altimeter.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[3,3],"calls":[0,0]},
+    {"index":492,"source":"quality/corpus/portable/battery_meter.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[12,12],"edges":[1,1],"calls":[0,0],"dwarf_import_error":true},
+    {"index":493,"source":"quality/corpus/portable/battery_meter.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[12,12],"edges":[1,1],"calls":[0,0]},
+    {"index":494,"source":"quality/corpus/portable/brackets.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[8,10],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[82328,82368],[82364,82332]]}},"listing_only_edges":[[82328,82368],[82364,82332]],"dwarf_import_error":true},
+    {"index":495,"source":"quality/corpus/portable/brackets.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[35,35],"edges":[8,10],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[82328,82368],[82364,82332]]}},"listing_only_edges":[[82328,82368],[82364,82332]]},
+    {"index":496,"source":"quality/corpus/portable/carton_area.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":497,"source":"quality/corpus/portable/carton_area.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[14,14],"edges":[2,2],"calls":[0,0]},
+    {"index":498,"source":"quality/corpus/portable/dry_spell.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":499,"source":"quality/corpus/portable/dry_spell.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[15,15],"edges":[2,2],"calls":[0,0]},
+    {"index":500,"source":"quality/corpus/portable/palette.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":501,"source":"quality/corpus/portable/palette.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[26,26],"edges":[2,2],"calls":[0,0]},
+    {"index":502,"source":"quality/corpus/portable/parcels.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":503,"source":"quality/corpus/portable/parcels.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0]},
+    {"index":504,"source":"quality/corpus/portable/regulator.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":505,"source":"quality/corpus/portable/regulator.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[13,13],"edges":[2,2],"calls":[0,0]},
+    {"index":506,"source":"quality/corpus/portable/seating.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":507,"source":"quality/corpus/portable/seating.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[6,6],"calls":[0,0]},
+    {"index":508,"source":"quality/corpus/portable/word_counter.c","profile":"elf64-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[5,5],"calls":[0,0],"dwarf_import_error":true},
+    {"index":509,"source":"quality/corpus/portable/word_counter.c","profile":"raw-a64-le","address":82264,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[24,24],"edges":[5,5],"calls":[0,0]},
+    {"index":510,"source":"quality/corpus/portable/altimeter.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0],"dwarf_import_error":true},
+    {"index":511,"source":"quality/corpus/portable/altimeter.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[3,3],"calls":[0,0]},
+    {"index":512,"source":"quality/corpus/portable/battery_meter.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":513,"source":"quality/corpus/portable/battery_meter.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[18,18],"edges":[4,4],"calls":[0,0]},
+    {"index":514,"source":"quality/corpus/portable/brackets.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[50,50],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[82385,82349]]}},"listing_only_edges":[[82385,82349]],"dwarf_import_error":true,"warning":true},
+    {"index":515,"source":"quality/corpus/portable/brackets.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[50,50],"edges":[10,11],"calls":[0,0],"differences":{"edges":{"mint_only":[],"ghidra_only":[[82385,82349]]}},"listing_only_edges":[[82385,82349]],"warning":true},
+    {"index":516,"source":"quality/corpus/portable/carton_area.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":517,"source":"quality/corpus/portable/carton_area.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[16,16],"edges":[2,2],"calls":[0,0]},
+    {"index":518,"source":"quality/corpus/portable/dry_spell.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":519,"source":"quality/corpus/portable/dry_spell.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[19,19],"edges":[2,2],"calls":[0,0]},
+    {"index":520,"source":"quality/corpus/portable/palette.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[34,34],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":521,"source":"quality/corpus/portable/palette.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[34,34],"edges":[2,2],"calls":[0,0]},
+    {"index":522,"source":"quality/corpus/portable/parcels.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[4,4],"calls":[0,0],"dwarf_import_error":true},
+    {"index":523,"source":"quality/corpus/portable/parcels.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[25,25],"edges":[4,4],"calls":[0,0]},
+    {"index":524,"source":"quality/corpus/portable/regulator.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[2,2],"calls":[0,0],"dwarf_import_error":true},
+    {"index":525,"source":"quality/corpus/portable/regulator.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[2,2],"calls":[0,0]},
+    {"index":526,"source":"quality/corpus/portable/seating.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":527,"source":"quality/corpus/portable/seating.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[21,21],"edges":[6,6],"calls":[0,0]},
+    {"index":528,"source":"quality/corpus/portable/word_counter.c","profile":"elf64-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[6,6],"calls":[0,0],"dwarf_import_error":true},
+    {"index":529,"source":"quality/corpus/portable/word_counter.c","profile":"raw-x64","address":82272,"functions":[2,2],"mint":"complete","ghidra_found":true,"ghidra_decompiled":true,"starts":[23,23],"edges":[6,6],"calls":[0,0]}
+  ]
+}

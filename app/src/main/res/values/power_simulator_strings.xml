@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="simulator_title">Test rules</string>
+    <string name="simulator_hint">Try different battery conditions without changing your device or Mint settings.</string>
+    <string name="simulator_decrease">Decrease battery level by one percentage point</string>
+    <string name="simulator_increase">Increase battery level by one percentage point</string>
+    <string name="simulator_saver">Android Battery Saver</string>
+    <string name="simulator_off">Automatic rules are off</string>
+    <string name="simulator_none">No matching rule</string>
+    <string name="simulator_effects">Power profile · %1$s\nTheme · %2$s</string>
+</resources>

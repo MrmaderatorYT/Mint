@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="simulator_title">Перевірка правил</string>
+    <string name="simulator_hint">Перевірте різні умови живлення без зміни налаштувань пристрою чи Mint.</string>
+    <string name="simulator_decrease">Зменшити заряд на один відсотковий пункт</string>
+    <string name="simulator_increase">Збільшити заряд на один відсотковий пункт</string>
+    <string name="simulator_saver">Енергозбереження Android</string>
+    <string name="simulator_off">Автоматичні правила вимкнено</string>
+    <string name="simulator_none">Жодне правило не спрацює</string>
+    <string name="simulator_effects">Профіль живлення · %1$s\nТема · %2$s</string>
+</resources>

@@ -1,4 +1,5 @@
 #include "mint/debug/dwarf_reader.h"
+#include "mint/base/analysis_budget.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -9,8 +10,9 @@
 #include <utility>
 #include <cstdio>
 #include <cstring>
-#include <zlib.h>
 
+#include "mint/base/cancellation.h"
+#include "mint/loader/bounded_inflate.h"
 #include "mint/loader/elf_image.h"
 #include "mint/types/data_type_manager.h"
 #include "mint/analysis/user_prototype.h"
@@ -21,7 +23,7 @@ namespace {
 // Encodings and semantics follow DWARF 5, Chapters 2/6/7 and its published
 // errata (including indirect -> implicit_const). DWARF 2's ref_addr uses the
 // address width; later versions use the DWARF32/64 offset width.
-constexpr u64 kMaxSection = 128ULL * 1024 * 1024;
+constexpr u64 kMaxSection = budget::dwarfBytes;
 constexpr size_t kMaxDies = 200000, kMaxAttrs = 1000000, kMaxUnits = 4096;
 constexpr size_t kMaxRows = 200000, kMaxTypes = 4096, kMaxText = 32 * 1024 * 1024;
 constexpr size_t kNoParent = std::numeric_limits<size_t>::max();
@@ -54,6 +56,7 @@ struct Cursor {
     u64 pos = 0, end = 0;
     explicit Cursor(ByteView v, u64 start = 0) : view(v), pos(start), end(v.size()) {}
     bool integer(unsigned bytes, u64* value) {
+        cancellation::tick();
         if (bytes > 8 || pos > end || bytes > end - pos) return false;
         *value = 0;
         for (unsigned i = 0; i < bytes; ++i) *value |= u64(view.data()[pos++]) << ((view.byteOrder()==ByteOrder::kBig?bytes-1-i:i) * 8);
@@ -290,6 +293,7 @@ Status Reader::form(Cursor* cursor, const Unit& unit, u64 code, i64 implicit, At
 Status Reader::parseUnits() {
     Cursor all(s_.info);
     while (all.pos < all.end) {
+        cancellation::checkpoint();
         if (++seenUnits_ > kMaxUnits) return tooLarge();
         Unit unit; unit.start = all.pos;
         if (!initialLength(&all, &unit.end, &unit.offsetSize)) return malformed("invalid compilation-unit length");
@@ -1167,18 +1171,24 @@ Status Reader::buildReport() {
     if (!units_.empty()) report_.addressSize = units_.front().addressSize;
     std::set<std::string> names;
     for (size_t i = 0; i < dies_.size(); ++i) if (typeTag(dies_[i].tag)) {
+        cancellation::tick();
         if (typeNames_.size() >= kMaxTypes) { warn("DWARF type limit reached (4096); remaining types omitted."); break; }
         auto name = identifier(string(i, kName), "dwarf_t_" + hex(dies_[i].offset));
         if (!names.insert(name).second) { name += "_dwarf_" + hex(dies_[i].offset); names.insert(name); }
         typeNames_[i] = name;
     }
-    for (const auto& item : typeNames_) type(item.first);
+    for (const auto& item : typeNames_) {
+        cancellation::tick();
+        type(item.first);
+    }
     // A recursive pointer may have referred to a forward/incomplete aggregate.
     // Remove dependent declarations transitively instead of importing fake void
     // storage or an unresolved alias. Supported pointer cycles remain intact.
     for (size_t pass = 0; pass < typeInfos_.size(); ++pass) {
+        cancellation::checkpoint();
         bool changed = false;
         for (auto& item : typeInfos_) if (item.second.valid) {
+            cancellation::tick();
             std::vector<size_t> dependencies;
             const auto own = referencedType(item.first);
             if (own != kNoParent) dependencies.push_back(own);
@@ -1207,6 +1217,7 @@ Status Reader::buildReport() {
     }
     std::map<size_t, Address> functionEntries;
     for (size_t i = 0; i < dies_.size(); ++i) if (dies_[i].tag == 0x2e) {
+        cancellation::tick();
         DwarfFunction function; function.dieOffset = dies_[i].offset;
         function.name = string(i, kName); function.linkageName = string(i, kLinkage);
         if (function.linkageName.empty()) function.linkageName = string(i, 0x2007); // DW_AT_MIPS_linkage_name
@@ -1239,6 +1250,7 @@ Status Reader::buildReport() {
         report_.functions.push_back(std::move(function));
     }
     for (size_t i = 0; i < dies_.size(); ++i) if (dies_[i].tag == 0x34 || dies_[i].tag == 0x05) {
+        cancellation::tick();
         DwarfVariable variable; variable.dieOffset = dies_[i].offset; variable.parameter = dies_[i].tag == 0x05;
         variable.name = string(i, kName); const auto storage = attribute(i, kType) ? type(referencedType(i)) : TypeInfo();
         if (storage.valid) variable.type = storage.expression;
@@ -1265,6 +1277,7 @@ Status Reader::buildReport() {
         const auto files = lineFiles_.find(offset); if (files != lineFiles_.end()) report_.splitBases[unit.splitId].files = files->second;
     }
     for (size_t i = 0; i < dies_.size(); ++i) if (dies_[i].tag == 0x1d) { // inlined_subroutine
+        cancellation::tick();
         DwarfInlined call; call.dieOffset = dies_[i].offset; call.depth = 1;
         call.name = string(i, kName);
         auto status = ranges(i, &call.ranges); if (!status.ok()) return status;
@@ -1339,15 +1352,16 @@ Status dwarfSections(const ElfImage& image, OwnedDwarfSections* out) {
             else if (!bytes.read(8, &length)) return malformed("truncated ELF64 compression header");
             else offset = 24;
         }
-        if (!length || length > kMaxSection || length > kMaxSection - out->total || !bytes.covers(offset, bytes.size() - std::min<u64>(offset, bytes.size()))) return tooLarge();
-        std::vector<u8> decoded(static_cast<size_t>(length));
-        z_stream stream{}; stream.next_in = const_cast<Bytef*>(bytes.data() + offset); stream.avail_in = static_cast<uInt>(bytes.size() - offset);
-        stream.next_out = decoded.data(); stream.avail_out = static_cast<uInt>(decoded.size());
-        if (inflateInit(&stream) != Z_OK) return malformed("zlib initialization failed");
-        const int status = inflate(&stream, Z_FINISH);
-        const bool valid = status == Z_STREAM_END && !stream.avail_in && stream.total_out == length;
-        inflateEnd(&stream);
-        if (!valid) return malformed("invalid/truncated/trailing compressed DWARF stream");
+        const size_t extracted = std::min(budget::dwarfBytes, budget::limits().extractedBytes);
+        if (out->total > extracted || length > extracted - out->total)
+            return budget::Exceeded{"DWARF extracted bytes", extracted}.status();
+        if (!length || !bytes.covers(offset, bytes.size() - std::min<u64>(offset, bytes.size()))) return tooLarge();
+        std::vector<u8> decoded;
+        const auto resultCode = boundedInflate(bytes.subview(offset, bytes.size() - offset),
+                                               MAX_WBITS, length, true, &decoded);
+        if (resultCode == InflateResult::kInitFailed) return malformed("zlib initialization failed");
+        if (resultCode != InflateResult::kSuccess)
+            return malformed("invalid/truncated/trailing compressed DWARF stream");
         out->total += length; auto inserted = out->storage.emplace(name, std::move(decoded));
         *result = ByteView(inserted.first->second.data(), inserted.first->second.size(),bytes.byteOrder()); return Status::success();
     };
@@ -1433,7 +1447,12 @@ Status readDwarf(const ElfImage& image, const ElfImage& externalDebug, DwarfRepo
         const u64 offset = (name.size() + 1 + 3) & ~u64{3}; u32 expected = 0;
         if (!link->data.read(offset, &expected)) return malformed("missing GNU debuglink checksum");
         const ByteView bytes = externalDebug.originalFile(); uLong actual = crc32(0, Z_NULL, 0);
-        for (u64 at = 0; at < bytes.size();) { const uInt count = static_cast<uInt>(std::min<u64>(bytes.size() - at, 1024 * 1024)); actual = crc32(actual, bytes.data() + at, count); at += count; }
+        for (u64 at = 0; at < bytes.size();) {
+            cancellation::checkpoint();
+            const uInt count = static_cast<uInt>(std::min<u64>(bytes.size() - at, 1024 * 1024));
+            actual = crc32(actual, bytes.data() + at, count);
+            at += count;
+        }
         const std::string label = evidenceName(name);
         if (static_cast<u32>(actual) != expected) {
             char text[40]; std::snprintf(text, sizeof(text), "expected %08x, file is %08x", expected, static_cast<u32>(actual));

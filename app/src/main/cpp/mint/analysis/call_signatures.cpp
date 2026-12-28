@@ -837,6 +837,12 @@ CallSignatures inferCallSignatures(IrFunction* function, const CallSignatureOpti
                                callee.source == CalleeSignature::Source::kNone || ((callee.open != 0 || callee.openStack) && callee.read == 0 && callee.stackWords == 0) ?
                                                                                       CallSignature::Source::kSite : CallSignature::Source::kCallee;
             signature.complete = callee.source != CalleeSignature::Source::kNone && callee.open == 0 && !callee.variadic && !dropped;
+            // The same instructions can pass (word, wide) and (word, r1, word, word). Even an untouched r1
+            // can be a parameter that the caller only hands on, so its absence from the header proves nothing.
+            if (layout.pairs && signature.source == CallSignature::Source::kSite) {
+                signature.ambiguousPair = std::any_of(entries.begin(), entries.end(), [](const Entry& entry) { return entry.pair; });
+                if (signature.ambiguousPair) signature.complete = false;
+            }
             UserPrototype& prototype = signature.prototype;
             if (declared) prototype = call.declared;
             else { prototype.returnType = wordType(layout); prototype.callingConvention = layout.convention; }

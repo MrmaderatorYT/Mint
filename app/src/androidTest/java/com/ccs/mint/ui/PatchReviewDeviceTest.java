@@ -23,6 +23,20 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class PatchReviewDeviceTest {
+    @Test public void assemblyPreviewShowsModeAndOverwriteExtent() {
+        Context context = new ContextThemeWrapper(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(), R.style.Theme_Mint);
+        PatchDialogCode ui = new PatchDialogCode(context, new Highlighter(context));
+        String shortened = ui.preview(0x1000, "nop", "48", "90", "x86-64", 3).toString();
+        assertTrue(shortened.contains("x86-64"));
+        assertTrue(shortened.contains(context.getString(R.string.patch_width, 3)));
+        assertTrue(shortened.contains(context.getString(R.string.patch_shorter)));
+        String extended = ui.preview(0x1000, "nop\nnop", "90 90", "90 90", "x86-64", 1).toString();
+        assertTrue(extended.contains(context.getString(R.string.patch_longer)));
+        assertTrue(ui.preview(0x1000, "nop", "", "90", "x86-64", 0).toString()
+                .contains(context.getString(R.string.patch_width_unknown)));
+    }
+
     @Test public void comparisonHighlightsChangedInstructionsAndPseudoC() {
         Context context = new ContextThemeWrapper(
                 InstrumentationRegistry.getInstrumentation().getTargetContext(), R.style.Theme_Mint);
@@ -77,6 +91,17 @@ public final class PatchReviewDeviceTest {
              MintSession other = MintSession.openRaw(input.toString(), "aarch64", entry, entry)) {
             session.attachProject(project.toString());
             session.analyze();
+            assertEquals("arm64", session.architectureAt(entry));
+            assertEquals(4, session.instructionWidth(entry));
+            assertEquals(0, session.instructionWidth(entry + 1));
+            assertEquals(0, session.instructionWidth(entry + original.length));
+            String before = session.decompiledC(entry);
+            session.cancelAnalysis();
+            assertThrows(CancellationException.class, session::reanalyze);
+            session.finishEditCancellation();
+            assertEquals(before, session.decompiledC(entry));
+            session.reanalyze();
+            assertEquals(before, session.decompiledC(entry));
             assertArrayEquals(new long[]{entry, entry, entry + original.length}, session.functionRangeAt(entry + 4));
             assertNull(session.functionRangeAt(entry + original.length));
             assertEquals("20 00 80 d2", session.patchReviewBytes(entry, 4));

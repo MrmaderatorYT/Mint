@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "mint/analysis/cfg.h"
+#include "mint/base/analysis_budget.h"
 #include "mint/analysis/library_contracts.h"
 #include "mint/decompile/control_flow_ast.h"
 #include "mint/decompile/tail_call.h"
@@ -43,8 +44,11 @@ std::string blockLabel(u32 id) { return "block_" + std::to_string(id); }
 /// function level read as part of the construct around them.
 class IndentedStream : public std::ostream {
 public:
-    IndentedStream() : std::ostream(nullptr) { rdbuf(&buffer_); }
-    std::string str() const { return buffer_.str(); }
+    IndentedStream() : std::ostream(nullptr) {
+        rdbuf(&buffer_);
+        exceptions(std::ios::badbit);
+    }
+    std::string str() const { buffer_.check(0); return buffer_.str(); }
     void str(std::string text) { buffer_.str(std::move(text)); }
     void indent(unsigned spaces) { buffer_.spaces = spaces; }
 
@@ -53,21 +57,33 @@ private:
     public:
         Buffer() : std::stringbuf(std::ios_base::out | std::ios_base::ate) {}
         unsigned spaces = 0;
+        void check(size_t count) const {
+            const size_t used = pptr() ? static_cast<size_t>(pptr() - pbase()) : 0;
+            if (used > cap_ || count > cap_ - used) throw budget::Exceeded{"pseudo-C bytes", cap_};
+        }
     protected:
+        int_type overflow(int_type ch) override {
+            if (ch != traits_type::eof()) check(1);
+            return std::stringbuf::overflow(ch);
+        }
         std::streamsize xsputn(const char* text, std::streamsize count) override {
             for (std::streamsize at = 0; at < count;) {
                 const auto* end = static_cast<const char*>(std::memchr(text + at, '\n', static_cast<size_t>(count - at)));
                 const std::streamsize size = end ? end - (text + at) + 1 : count - at;
                 const bool starts = pptr() == pbase() || pptr()[-1] == '\n';
                 if (spaces && starts && text[at] != '\n') {
+                    check(spaces);
                     const std::string margin(spaces, ' ');
                     std::stringbuf::xsputn(margin.data(), static_cast<std::streamsize>(margin.size()));
                 }
+                check(static_cast<size_t>(size));
                 std::stringbuf::xsputn(text + at, size);
                 at += size;
             }
             return count;
         }
+    private:
+        const size_t cap_ = budget::limits().outputBytes;
     };
     Buffer buffer_;
 };
@@ -2621,6 +2637,12 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                         }
                     }
                     if (shown.found != nullptr) {
+                        if (shown.found->ambiguousPair && !shown.exact) {
+                            constexpr const char* reason = "r1 may be an argument. r2 and r3 may hold one 64-bit argument or two 32-bit arguments";
+                            note(DecompileStatus::kPartial, reason, insn.address, "abi", DecompileAction::kReviewPrototype);
+                            // The report names just the first site. Keep each ambiguous call identifiable in the body.
+                            if (options.includeComments) out << "    /* " << reason << ". */\n";
+                        }
                         // Conversions in a literal format say how many unnamed arguments there are.
                         const size_t first=std::min(shown.found->named,calleePrototype.parameters.size());
                         const int words=argumentWords({calleePrototype.parameters.begin()+static_cast<std::ptrdiff_t>(first),calleePrototype.parameters.end()},calleeAbi.pointerWidth);
@@ -2766,6 +2788,11 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
                     }
                     continue;
                 }
+                case MintOp::kBreakpoint:
+                    note(DecompileStatus::kPartial, "Code after this breakpoint assumes the debugger resumes execution without edits",
+                         insn.address, "ir", DecompileAction::kInspectListing);
+                    out << "    op_breakpoint(); /* continues if the debugger resumes execution */\n";
+                    continue;
                 case MintOp::kTrap:
                     // Reaching here ends the program, so nothing after it in this
                     // block can run — but the label stays, because another edge may
@@ -2957,7 +2984,7 @@ static std::string emitAttempt(const SsaFunction& source, const ControlFlowStruc
 }
 
 std::string emitC(const SsaFunction& function, const ControlFlowStructure& structure,
-                  const CEmitterOptions& options, DecompileReport* report) {
+                  const CEmitterOptions& options, DecompileReport* report) try {
     std::set<SsaId> needed;
     const OwnResult own = ownResult(function, options);
     for (unsigned attempt = 0;; ++attempt) {
@@ -2976,6 +3003,9 @@ std::string emitC(const SsaFunction& function, const ControlFlowStructure& struc
             return text;
         }
     }
+} catch (const budget::Exceeded& excess) {
+    if (report) report->noteFailure(excess.status(), "C emission", function.entry, "output");
+    return {};
 }
 
 }  // namespace mint

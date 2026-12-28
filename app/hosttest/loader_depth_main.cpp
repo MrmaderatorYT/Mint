@@ -321,16 +321,20 @@ void importBindings() {
         const std::vector<u8> bytes(file.width(), 0x5a);
         require(image.applyPatch(file.slot(0), ByteView(bytes.data(), bytes.size())).ok(), "a slot can be edited");
         require(binding(image, file.slot(0)) == "none" && binding(image, file.slot(1)) == memcpy, "an edited slot is no import, the others are");
+        require(!image.pltBinding(Linked::kStub, &found), "an edited slot cannot prove a PLT binding");
         image.resetPatches();
         require(binding(image, file.slot(0)) == strlen, "an undone edit brings the import back");
 
         if (machine.number != 183 && machine.number != 62) continue;
+        require(image.pltBinding(Linked::kStub, &found) && found.name == "strlen" && found.library == "libc.so" && found.version == "LIBC",
+                "the PLT binding keeps the library and required symbol version");
         require(image.importedCallee(Linked::kStub, &found) && found.name == "strlen" && found.library == "libc.so" && found.slot == file.slot(0), "a stub calls the import of its slot");
         require(!image.importedCallee(Linked::kStub + 4, &found) && !image.importedCallee(file.slot(0), &found) && !image.importedCallee(0x9000, &found), "other addresses call no import");
         const u8 other[] = {0x00, 0x02, 0x1f, 0xd6}, call[] = {0xff, 0x15};
         if (machine.number == 183) require(image.applyPatch(Linked::kStub + 12, ByteView(other, sizeof other)).ok(), "a stub can be edited");
         else require(image.applyPatch(Linked::kStub, ByteView(call, sizeof call)).ok(), "a stub can be edited");
         require(!image.importedCallee(Linked::kStub, &found), "an edited stub is read as it is now");
+        require(!image.pltBinding(Linked::kStub, &found), "the original name cannot prove an edited stub");
     }
 }
 

@@ -1,4 +1,6 @@
 #include "mint/loader/elf_image.h"
+#include "mint/base/analysis_budget.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,7 +24,6 @@ static_assert(sizeof(Header32) == 52 && sizeof(Segment32) == 32 && sizeof(Sectio
               sizeof(Symbol32) == 16 && sizeof(Rel32) == 8 && sizeof(Rela32) == 12 && sizeof(Dynamic32) == 8,
               "ELF32 on-disk widths must not depend on host ABI");
 constexpr u64 kAddressEnd32 = u64{1} << 32;
-constexpr size_t kSymbolsLimit = 4000000, kRelocationsLimit = 8000000;
 
 bool tableFits(ByteView file, u64 offset, u64 stride, u64 count, u64 minimum) {
     return stride >= minimum && offset <= file.size() && count <= (file.size() - offset) / stride;
@@ -187,13 +188,15 @@ Status ElfImage::loadElf32(ByteView file) {
         else if (value.tag == elf::kDtFini && value.value) finalizers_.push_back(value.value);
     }
 
+    const auto limits = budget::elfLimits();
     std::unordered_map<size_t, std::vector<size_t>> symbolTables;
     auto readSymbols = [&](ByteView table, u64 stride, ByteView strings, bool dynamicTable, size_t sectionIndex) {
         if (stride < sizeof(Symbol32) || table.size() % stride != 0) { addWarning("invalid ELF32 symbol entry size/table length"); return; }
-        const size_t count = std::min<size_t>(table.size() / stride, kSymbolsLimit - symbols_.size());
+        const size_t count = budget::elfRows(symbols_.size(), table.size() / stride, limits.symbols, "ELF symbols", warnings_);
         auto& indexes = symbolTables[sectionIndex]; indexes.reserve(count);
         if (dynamicTable && !dynsymCount_) dynsymBegin_ = symbols_.size();
         for (size_t i = 0; i < count; ++i) {
+            cancellation::poll(i);
             Symbol32 value{}; if (!table.readPod(i * stride, &value)) break;
             ElfSymbol output;
             strings.cString(value.name, &output.name, 1024);
@@ -225,9 +228,10 @@ Status ElfImage::loadElf32(ByteView file) {
     }
     constexpr size_t kDynamicTable = std::numeric_limits<size_t>::max();
     if (!dynsymCount_ && dynSymTabAddr_) {
-        const u64 symbolCount = hashedSymbolCount(tag(elf::kDtHash), tag(elf::kDtGnuHash));
+        const auto count = hashedSymbolCount(tag(elf::kDtHash), tag(elf::kDtGnuHash));
+        const auto symbolCount = budget::elfRows(symbols_.size(), count, limits.symbols, "ELF symbols", warnings_);
         const u64 stride = tag(elf::kDtSymEnt) ? tag(elf::kDtSymEnt) : sizeof(Symbol32);
-        if (symbolCount && symbolCount <= kSymbolsLimit && stride == sizeof(Symbol32)) {
+        if (symbolCount && stride == sizeof(Symbol32)) {
             const auto table = memory_.viewAt(dynSymTabAddr_, u64{symbolCount} * stride);
             if (table.size() == u64{symbolCount} * stride) readSymbols(table, stride, dynStrings, true, kDynamicTable);
         } else addWarning("sectionless ELF32 dynamic symbols lack a bounded hash table/entry size");
@@ -237,7 +241,9 @@ Status ElfImage::loadElf32(ByteView file) {
     std::set<std::tuple<Address, u32, u32>> seen;
     auto append = [&](Address offset, u32 info, i64 addend, ElfRelocation::Source source, size_t linkedSymbols) {
         const u32 symbol = info >> 8, type = info & 255;
-        if (offset >= kAddressEnd32 || relocations_.size() >= kRelocationsLimit || !seen.emplace(offset, type, symbol).second) return;
+        if (offset >= kAddressEnd32 ||
+            !budget::elfRows(relocations_.size(), 1, limits.relocations, "ELF relocations", warnings_) ||
+            !seen.emplace(offset, type, symbol).second) return;
         ElfRelocation output; output.offset = offset; output.type = type; output.symbolIndex = symbol; output.addend = addend; output.source = source;
         const auto table = symbolTables.find(linkedSymbols);
         if (table != symbolTables.end() && symbol < table->second.size()) output.symbolName = symbols_[table->second[symbol]].name;
@@ -247,8 +253,9 @@ Status ElfImage::loadElf32(ByteView file) {
     auto readRelocations = [&](ByteView table, u64 stride, bool rela, size_t linkedSymbols, Address sectionBase) {
         const size_t minimum = rela ? sizeof(Rela32) : sizeof(Rel32);
         if (stride < minimum || table.size() % stride != 0) { addWarning("invalid ELF32 relocation table stride/length"); return; }
-        const size_t count = std::min<size_t>(table.size() / stride, kRelocationsLimit - relocations_.size());
+        const size_t count = budget::elfRows(relocations_.size(), table.size() / stride, limits.relocations, "ELF relocations", warnings_);
         for (size_t i = 0; i < count; ++i) {
+            cancellation::poll(i);
             if (rela) {
                 Rela32 value{}; table.readPod(i * stride, &value);
                 append(sectionBase + value.offset, value.info, value.addend, ElfRelocation::Source::kRela, linkedSymbols);
@@ -289,8 +296,10 @@ Status ElfImage::loadElf32(ByteView file) {
     auto readRelr = [&](ByteView table) {
         if (table.size() % 4) { addWarning("ELF32 RELR table is not word-aligned"); return; }
         Address where = 0; bool haveAddress = false;
-        const size_t count = std::min<size_t>(table.size() / 4, kRelocationsLimit);
-        for (size_t i = 0; i < count && relocations_.size() < kRelocationsLimit; ++i) {
+        const size_t count = budget::elfRows(0, table.size() / 4, limits.relocations, "ELF relocations", warnings_);
+        for (size_t i = 0; i < count; ++i) {
+            cancellation::poll(i);
+            if (!budget::elfRows(relocations_.size(), 1, limits.relocations, "ELF relocations", warnings_)) return;
             u32 value = 0; table.readPod(i * 4, &value);
             if (!(value & 1)) {
                 if ((value & 3) || u64{value} + 4 > kAddressEnd32) { addWarning("ELF32 RELR address is invalid"); break; }

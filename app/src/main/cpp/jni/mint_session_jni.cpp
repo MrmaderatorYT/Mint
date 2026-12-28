@@ -10,6 +10,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -38,6 +39,31 @@ void throwAnalysisFailure(JNIEnv* env, const mint::Status& status) {
     }
 }
 
+// Java may cancel an import before we have returned a Session handle. The
+// probe borrows local references only during this JNI call. Keep frequent
+// parser checkpoints cheap and avoid a JNI round-trip for every record.
+mint::cancellation::Probe openProbe(JNIEnv* env, jobject token) {
+    if (!token) return {};
+    const jclass type = env->GetObjectClass(token);
+    const jmethodID get = type ? env->GetMethodID(type, "get", "()Z") : nullptr;
+    using Clock = std::chrono::steady_clock;
+    return [env, token, get, next = Clock::time_point{}]() mutable {
+        if (!get) return true;
+        const auto now = Clock::now();
+        if (now < next) return false;
+        next = now + std::chrono::milliseconds(4);
+        return env->CallBooleanMethod(token, get) == JNI_TRUE || env->ExceptionCheck();
+    };
+}
+
+void throwOpenFailure(JNIEnv* env, const mint::Status& status) {
+    if (env->ExceptionCheck()) return;
+    if (status.code() == mint::ErrorCode::kCancelled)
+        mint::jni::throwCancellation(env, status.toString());
+    else
+        mint::jni::throwIoException(env, status.toString());
+}
+
 /// Bit flags packed into the `flags` column of the function list, so the Java
 /// side gets everything it needs to render a row without a second call.
 enum FunctionFlags : jint {
@@ -51,7 +77,7 @@ enum FunctionFlags : jint {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_ccs_mint_core_MintSession_nativeOpenPath(JNIEnv* env, jclass, jstring path) {
+Java_com_ccs_mint_core_MintSession_nativeOpenPath(JNIEnv* env, jclass, jstring path, jobject cancelToken) {
     const std::string nativePath = mint::jni::fromJava(env, path);
     if (nativePath.empty()) {
         mint::jni::throwIllegalArgument(env, "path is empty");
@@ -59,24 +85,24 @@ Java_com_ccs_mint_core_MintSession_nativeOpenPath(JNIEnv* env, jclass, jstring p
     }
 
     auto session = new Session();
-    mint::Status status = session->openPath(nativePath);
+    mint::Status status = session->openPath(nativePath, openProbe(env, cancelToken));
     if (!status.ok()) {
         delete session;
-        mint::jni::throwIoException(env, status.toString());
+        throwOpenFailure(env, status);
         return 0;
     }
     return reinterpret_cast<jlong>(session);
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_ccs_mint_core_MintSession_nativeOpenRaw(JNIEnv* env,jclass,jstring path,jstring architecture,jlong base,jlong entry) {
+Java_com_ccs_mint_core_MintSession_nativeOpenRaw(JNIEnv* env,jclass,jstring path,jstring architecture,jlong base,jlong entry, jobject cancelToken) {
     auto name=mint::jni::fromJava(env,architecture);
     const bool big=name=="aarch64:be";if(big)name="aarch64";
     auto arch=mint::Arch::kUnknown;
     for(const auto& description:mint::architectureDescriptions())
         if(description.id==name || mint::archName(description.architecture)==name || (name=="x86_64" && description.architecture==mint::Arch::kX86_64))arch=description.architecture;
-    auto* session=new Session();auto status=session->openRawPath(mint::jni::fromJava(env,path),arch,static_cast<Address>(base),static_cast<Address>(entry),big?mint::ByteOrder::kBig:mint::ByteOrder::kLittle);
-    if(!status.ok()){delete session;mint::jni::throwIoException(env,status.toString());return 0;}
+    auto* session=new Session();auto status=session->openRawPath(mint::jni::fromJava(env,path),arch,static_cast<Address>(base),static_cast<Address>(entry),big?mint::ByteOrder::kBig:mint::ByteOrder::kLittle, openProbe(env, cancelToken));
+    if(!status.ok()){delete session;throwOpenFailure(env, status);return 0;}
     return reinterpret_cast<jlong>(session);
 }
 JNIEXPORT jobjectArray JNICALL
@@ -104,12 +130,12 @@ Java_com_ccs_mint_core_MintSession_nativeRawArchitectures(JNIEnv* env, jclass) {
     } catch (...) { mint::jni::throwIllegalState(env, "cannot snapshot architecture registry"); return nullptr; }
 }
 JNIEXPORT jlong JNICALL
-Java_com_ccs_mint_core_MintSession_nativeOpenMachO(JNIEnv* env,jclass,jstring path,jstring architecture) {
+Java_com_ccs_mint_core_MintSession_nativeOpenMachO(JNIEnv* env,jclass,jstring path,jstring architecture, jobject cancelToken) {
     const auto name=mint::jni::fromJava(env,architecture);auto arch=mint::Arch::kUnknown;
     for(const auto& description:mint::architectureDescriptions())if(description.id==name)arch=description.architecture;
     if(arch!=mint::Arch::kAArch64 && arch!=mint::Arch::kX86_64 && arch!=mint::Arch::kX86_32 && arch!=mint::Arch::kArm32){mint::jni::throwIoException(env,"unsupported Mach-O slice architecture");return 0;}
-    auto* session=new Session();const auto status=session->openMachOPath(mint::jni::fromJava(env,path),arch);
-    if(!status.ok()){delete session;mint::jni::throwIoException(env,status.toString());return 0;}return reinterpret_cast<jlong>(session);
+    auto* session=new Session();const auto status=session->openMachOPath(mint::jni::fromJava(env,path),arch,openProbe(env, cancelToken));
+    if(!status.ok()){delete session;throwOpenFailure(env, status);return 0;}return reinterpret_cast<jlong>(session);
 }
 JNIEXPORT jlong JNICALL
 Java_com_ccs_mint_core_MintSession_nativeOpenFd(JNIEnv* env, jclass, jint fd) {
@@ -143,6 +169,16 @@ Java_com_ccs_mint_core_MintSession_nativeAnalyze(JNIEnv* env, jclass, jlong hand
         return JNI_FALSE;
     }
     return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_ccs_mint_core_MintSession_nativeFinishEditCancellation(JNIEnv*, jclass, jlong handle) {
+    if (auto* session = asSession(handle)) session->finishEditCancellation();
+}
+
+JNIEXPORT void JNICALL
+Java_com_ccs_mint_core_MintSession_nativeTrimDerivedMemory(JNIEnv*, jclass, jlong handle) {
+    if (auto* session = asSession(handle)) session->trimDerivedMemory();
 }
 
 JNIEXPORT void JNICALL
@@ -578,25 +614,27 @@ Java_com_ccs_mint_core_MintSession_nativeCallGraph(JNIEnv* env, jclass, jlong ha
 }
 
 JNIEXPORT void JNICALL
-Java_com_ccs_mint_core_MintSession_nativeProject(JNIEnv* env,jclass,jlong handle,jstring path) {
+Java_com_ccs_mint_core_MintSession_nativeProject(JNIEnv* env,jclass,jlong handle,jstring path, jobject cancelToken) {
     auto* session=asSession(handle);
     if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
-    const auto status=session->attachProject(mint::jni::fromJava(env,path));
-    if (!status.ok()) mint::jni::throwIoException(env,status.toString());
+    const auto status=session->attachProject(mint::jni::fromJava(env,path), openProbe(env, cancelToken));
+    if (!status.ok()) throwOpenFailure(env, status);
 }
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeEdit(JNIEnv* env,jclass,jlong handle,jlong address,jstring kind,jstring value) {
     auto* session=asSession(handle);
     if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
     auto status=session->editAnnotation(static_cast<Address>(address),mint::jni::fromJava(env,kind),mint::jni::fromJava(env,value));
-    if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
+    if (status.code() == mint::ErrorCode::kCancelled) throwAnalysisFailure(env, status);
+    else if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
 }
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeEditBatch(JNIEnv* env,jclass,jlong handle,jstring spec) {
     auto* session=asSession(handle);
     if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
     auto status=session->editBatchText(mint::jni::fromJava(env,spec));
-    if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
+    if (status.code() == mint::ErrorCode::kCancelled) throwAnalysisFailure(env, status);
+    else if (!status.ok()) mint::jni::throwIllegalArgument(env,status.toString());
 }
 JNIEXPORT jint JNICALL
 Java_com_ccs_mint_core_MintSession_nativeHistoryDepth(JNIEnv* env,jclass,jlong handle,jboolean redo) {
@@ -609,7 +647,7 @@ Java_com_ccs_mint_core_MintSession_nativeUndo(JNIEnv* env,jclass,jlong handle,jb
     auto* session=asSession(handle);
     if (!session) {mint::jni::throwIllegalState(env,"session is closed");return;}
     auto status=session->undoEdit(redo);
-    if (!status.ok()) mint::jni::throwIllegalState(env,status.toString());
+    if (!status.ok()) throwAnalysisFailure(env, status);
 }
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativePatchReviewBytes(JNIEnv* env, jclass, jlong handle,
@@ -628,6 +666,20 @@ Java_com_ccs_mint_core_MintSession_nativePatchReviewBytes(JNIEnv* env, jclass, j
         result += digits[byte & 15];
     }
     return mint::jni::toJava(env, result);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_ccs_mint_core_MintSession_nativeInstructionWidth(JNIEnv*, jclass, jlong handle, jlong address) {
+    const auto* session = asSession(handle);
+    if (!session || !session->analyzer().code().finalized()) return 0;
+    const auto* instruction = session->analyzer().code().find(static_cast<Address>(address));
+    return instruction ? static_cast<jint>(instruction->size) : 0;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_ccs_mint_core_MintSession_nativeArchitectureAt(JNIEnv* env, jclass, jlong handle, jlong address) {
+    const auto* session = asSession(handle);
+    return mint::jni::toJava(env, session ? mint::archName(session->architectureAt(static_cast<Address>(address))) : "unknown");
 }
 
 JNIEXPORT jlong JNICALL
@@ -664,9 +716,9 @@ Java_com_ccs_mint_core_MintSession_nativeAnnotation(JNIEnv* env,jclass,jlong han
     return mint::jni::toJava(env,session ? session->annotation(static_cast<Address>(address),mint::jni::fromJava(env,kind)) : "");
 }
 JNIEXPORT jstring JNICALL
-Java_com_ccs_mint_core_MintSession_nativeSearch(JNIEnv* env,jclass,jlong handle,jstring query) {
+Java_com_ccs_mint_core_MintSession_nativeSearch(JNIEnv* env,jclass,jlong handle,jstring query,jobject cancelToken) {
     auto* session=asSession(handle);
-    return mint::jni::toJava(env,session ? session->searchText(mint::jni::fromJava(env,query)) : "");
+    return mint::jni::toJava(env,session ? session->searchText(mint::jni::fromJava(env,query), 500, openProbe(env, cancelToken)) : "");
 }
 JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeReferences(JNIEnv* env,jclass,jlong handle,jlong address) {
@@ -712,6 +764,7 @@ JNIEXPORT jstring JNICALL
 Java_com_ccs_mint_core_MintSession_nativeAssemble(JNIEnv* env,jclass,jlong handle,jlong address,jstring source,jboolean apply) {
     auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return nullptr;}
     std::string bytes;const auto status=session->assembleAt(static_cast<Address>(address),mint::jni::fromJava(env,source),apply,&bytes);
+    if (status.code() == mint::ErrorCode::kCancelled) { throwAnalysisFailure(env, status); return nullptr; }
     if(!status.ok()){mint::jni::throwIllegalArgument(env,status.toString());return nullptr;}
     return mint::jni::toJava(env,bytes);
 }
@@ -773,7 +826,8 @@ Java_com_ccs_mint_core_MintSession_nativeType(JNIEnv* env,jclass,jlong handle,js
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeReanalyze(JNIEnv* env,jclass,jlong handle) {
     auto* session=asSession(handle);if(!session){mint::jni::throwIllegalState(env,"session is closed");return;}
-    auto status=session->reanalyze();if(!status.ok())throwAnalysisFailure(env,status);
+    const auto status=session->reanalyzeCurrent();
+    if(!status.ok())throwAnalysisFailure(env,status);
 }
 JNIEXPORT void JNICALL
 Java_com_ccs_mint_core_MintSession_nativeDiscardDerivedCache(JNIEnv* env,jclass,jlong handle) {

@@ -124,7 +124,7 @@ public:
 private:
     static std::vector<ProgramAnnotation> annotations(const State& state);
     Status save(const std::string& path, const State& state);
-    Status validate(const State& state, DataTypeManager* types) const;
+    Status validate(const State& state, DataTypeManager* types, const DataTypeManager* imported = nullptr) const;
     Status replay(const Change& change, bool forward);
     std::string path_;
     State state_;

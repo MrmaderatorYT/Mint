@@ -107,6 +107,8 @@ public:
     Status connect(std::unique_ptr<DebuggerTransport>, DebuggerBackend, const DebuggerOptions& = {});
     void disconnect(); // No kill/resume command; disconnect effects follow stub policy.
     const DebuggerSnapshot& snapshot() const;
+    /// Local capabilities only. Does not issue a transport request.
+    std::string actionFlags() const;
     Status attachProcess(u64 pid, const std::string& executable = {}); // DAP only.
     Status readRegisters(std::vector<DebuggerRegister>* out);
     Status readMemory(Address address, size_t length, std::vector<u8>* out);

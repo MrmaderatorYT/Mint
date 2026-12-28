@@ -27,8 +27,10 @@ typedef struct MintArchitectureInstructionV1 {
  * Return0 on a decoded instruction, nonzero for undecodable input. No allocator,
  * C++ exception or host object crosses ABI. A decoder must return exact address,
  * size and control-flow facts, not guesses. Raw instruction bytes are host-owned.
- * Calls for one decoder context are serialized; distinct contexts may run in
- * parallel. Context and callback must live for the remainder of the process.
+ * Calls for one architecture are serialized. Different architecture IDs may
+ * run in parallel, so shared contexts need plugin-side synchronization.
+ * Do not recursively invoke decoding or lifting. One instruction is the
+ * cancellation boundary. Context and callback must live for the process.
  * No lifter, register ABI or decompiler semantics are claimed by this interface.
  */
 typedef int (*MintArchitectureDecodeV1)(void* context, uint64_t address,

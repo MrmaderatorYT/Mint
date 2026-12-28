@@ -56,6 +56,19 @@ add_test(NAME production_corpus_manifest_files
         "${_production_output}/manifest.json" --base "${_production_output}")
 set_tests_properties(production_corpus_manifest_files PROPERTIES TIMEOUT 120)
 
+# No network dependency. The first check audits the checked-in QA-04 run.
+# A provisioned macOS qualifier can additionally rebuild the complete set.
+add_test(NAME production_corpus_size_evidence
+    COMMAND "${Python3_EXECUTABLE}" "${_production_spec}/production_size.py" --check)
+set(MINT_PROGRAMS_ARCHIVE "" CACHE FILEPATH "Pinned TheAlgorithms/C archive for full QA-04 qualification")
+if(MINT_PROGRAMS_ARCHIVE)
+    add_test(NAME production_corpus_size_rebuild
+        COMMAND "${Python3_EXECUTABLE}" "${_production_spec}/production_size.py"
+            --archive "${MINT_PROGRAMS_ARCHIVE}" --ndk "${MINT_CORPUS_NDK}"
+            --mint "$<TARGET_FILE:mint_headless>" --output "${CMAKE_CURRENT_BINARY_DIR}/corpus/qa04")
+    set_tests_properties(production_corpus_size_rebuild PROPERTIES TIMEOUT 2400)
+endif()
+
 add_test(NAME function_origin_probe COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:mint_probe>
     -DINPUT=${_production_output}/workspace-demo-aarch64-stripped.elf

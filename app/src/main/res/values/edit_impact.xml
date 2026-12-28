@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="patch_width_unknown">No verified instruction starts here. Check the byte range.</string>
+    <string name="patch_width">First instruction before the edit · %1$d B</string>
+    <string name="patch_shorter">The remaining bytes stay in place and may decode as new instructions.</string>
+    <string name="patch_longer">This overwrites bytes beyond the first instruction. Later bytes do not move.</string>
+    <string name="edit_owner">0x%1$x · Function 0x%2$x · Current range [0x%3$x, 0x%4$x)</string>
+    <string name="edit_name_scope">Changes the symbol in listings and references. File bytes stay unchanged.</string>
+    <string name="edit_comment_scope">Updates the listing and searchable note at this address.</string>
+    <string name="edit_bookmark_scope">Changes the saved marker at this address.</string>
+    <string name="edit_data_scope">The type sets the byte range. Mint will rebuild code and references around it. Overlapping definitions are rejected.</string>
+    <string name="edit_prototype_scope">Changes parameters and the return type. This can change pseudo-C here and in callers.</string>
+    <string name="edit_function_scope">Enter code to set an entry point. Adding or removing it can change nearby function boundaries and references.</string>
+    <string name="edit_patch_scope">Overwrites mapped bytes in the project. The listing and control flow may change. The original file stays unchanged.</string>
+    <string name="edit_type_scope">Project-wide change. Mint checks existing data ranges and explicit prototypes that use this type before saving.</string>
+    <string name="edit_local_scope">Only the selected variable in function 0x%1$x will change.</string>
+    <string name="edit_stale">The project changed. Reopen the editor and check the current value.</string>
+</resources>

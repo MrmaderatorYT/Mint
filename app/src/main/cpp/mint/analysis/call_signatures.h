@@ -128,6 +128,7 @@ struct CallSignature {
     bool passing = false;   ///< The only sign of `more` is a register this function never wrote.
     bool list = false;      ///< See CalleeSignature. Then a format can say what the others are.
     bool goesOn = false;    ///< Only the stack can hold another argument, and nobody knows how many words the callee gets.
+    bool ambiguousPair = false;  ///< AAPCS32: r2 and r3 can also be separate arguments following r1.
 };
 /// The signatures of the calls without a full declaration, by the address of the call.
 struct CallSignatures {

@@ -1,0 +1,47 @@
+name: External C SDK examples
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sdk-examples.yml'
+      - 'examples/sdk/**'
+      - 'app/hosttest/CMakeLists.txt'
+      - 'app/hosttest/sdk_examples*'
+      - 'app/src/main/cpp/mint/**'
+  pull_request:
+    paths:
+      - '.github/workflows/sdk-examples.yml'
+      - 'examples/sdk/**'
+      - 'app/hosttest/CMakeLists.txt'
+      - 'app/hosttest/sdk_examples*'
+      - 'app/src/main/cpp/mint/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CC: clang
+      CXX: clang++
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - name: Check out Mint
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the Mint host test
+        run: |
+          cmake -S app/hosttest -B build/sdk-host -DMINT_HOST_SANITIZE=OFF -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG=-O0
+          cmake --build build/sdk-host --target mint_sdk_examples_test --parallel 2
+      - name: Build and validate five external Clang modules
+        env:
+          MINT_SDK_CC: clang
+        run: ctest --test-dir build/sdk-host --no-tests=error -V -R '^sdk_external_examples$'
+      - name: Build and validate five external GCC modules
+        env:
+          MINT_SDK_CC: gcc
+        run: ctest --test-dir build/sdk-host --no-tests=error -V -R '^sdk_external_examples$'

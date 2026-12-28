@@ -1,4 +1,4 @@
-"""The code behind a call that does not return (BLK-14).
+"""The code behind a call that does not return (BLK-14) and a breakpoint (BLK-42).
 
 ARM and Thumb put the constants of a function behind its last instruction, and that is often the call of an error handler.
 Everywhere the next function can stand there. The bodies found in an image without symbols have to lie in the code that the
@@ -24,9 +24,8 @@ NEVER = ("stopped", "reported", "refused", "refused_deeply", "refuses", "either"
          "crashed", "crashed_deeply", "trapped", "trapped_deeply", "undefined", "undefined_deeply", "finished", "finished_deeply")
 ENDING = ("stopped", "crashed", "trapped", "undefined")  # The others end with a call.
 RETURNING = ("checked", "checked_deeply", "checked_at_once", "checked_hard", "started", "sum_of", "after_break", "by_pointer", "chosen")
-# What a break point stops is not read, so `broken` ends there. The compiler does not know that `refuses` never returns and
-# lets code follow its call.
-CUT = ("broken", "uses_pretended", "checked_at_once")
+# The compiler does not know that `refuses` never returns and lets code follow its call.
+CUT = ("uses_pretended", "checked_at_once")
 ENDS = "the callee does not return"
 # A return, and fill for the rest of the jump that it replaces.
 RETURN = {"aarch64": "c0035fd6", "pe64_arm": "c0035fd6", "arm": "1eff2fe1", "thumb": "7047", "riscv64": "8280", "riscv32": "8280",
@@ -211,6 +210,13 @@ def texts(tool, image, code, script):
     for name, report in zip(code, reports):
         header = HEADER.search(report)
         returns = re.search(r"(?m)^ *(?:if \(.*\) )?(?:\{ )?return\b", report) is not None
+        if name == "broken":
+            before, marker, after = report.partition("op_breakpoint()")
+            if (not marker or "resume" not in after or "return" not in after or "op_trap()" in report
+                    or "__builtin_unreachable" in report or " = " not in before or " = " not in after):
+                problems.append(f"the debugger can resume after the breakpoint\n{report}")
+        elif "op_breakpoint()" in report:
+            problems.append(f"{name}: a terminal trap or padding became a breakpoint\n{report}")
         if name in NEVER and (returns or header is None or header[1] != "void"):
             problems.append(f"{name} never returns, but its text is\n{report}")
         if name in NEVER and name not in ENDING and ENDS not in report:
@@ -309,6 +315,81 @@ def analyzed(tool, target, image, code, directory):
     return first.stdout, problems
 
 
+def breakpoints(tool, clang, directory):
+    """BLK-42. Raw inputs without symbols, with and without a complete way back."""
+    cases = (
+        ("x86-64", "cc b8 07000000 c3", True),
+        ("x86-64", "cc 90 c3", True),
+        ("x86-32", "cc c3", True),
+        ("arm", "700020e1 0700a0e3 1eff2fe1", True),
+        ("thumb", "00be 0720 7047", True),
+        ("aarch64", "00003ed4 e0008052 c0035fd6", True),
+        ("riscv32", "73001000 13057000 67800000", True),
+        ("riscv64", "0290 13057000 8280", True),
+        ("x86-64", "cc 85ff 7406 b801000000 c3 b802000000 c3", True),
+        ("x86-64", "cc 85ff 7406 b801000000 c3 0f", False),  # truncated taken path
+        ("x86-64", "cc 85ff 7401 c3 ebfe", False),  # closed loop on just one path
+        ("x86-64", "cc cc b801000000 c3", False),
+        ("x86-64", "cc 9090 b801000000 c3", False),
+        ("x86-64", "cc 0000 c3", False),
+        ("x86-64", "cc b801000000", False),
+        ("x86-64", "cc 0f0b c3", False),
+        ("aarch64", "200020d4 c0035fd6", False),  # another BRK immediate
+        ("aarch64", "00003ed4 000040d4 c0035fd6", False),
+        ("arm", "700020e1 f000f0e7 1eff2fe1", False),
+        ("thumb", "00be 00de 7047", False),
+        ("riscv64", "0290 0000 8280", False),
+    )
+    problems = []
+    for n, (arch, raw, resumes) in enumerate(cases):
+        image = directory / f"break-{n}.bin"
+        image.write_bytes(bytes.fromhex(raw))
+        report = run(tool, image, "--raw", arch, "0x1000", "0x1000", "decompile", "0x1000")
+        if resumes:
+            ok = ("op_breakpoint()" in report and "status: partial" in report and "return" in report
+                  and "op_trap()" not in report and "__builtin_unreachable" not in report)
+        else:
+            ok = "op_breakpoint()" not in report and "op_trap()" in report and "__builtin_unreachable" in report
+        if not ok:
+            problems.append(f"{arch} {raw} resume={resumes}\n{report}")
+    # A debugger can observe the first store. Check ordering and that editing
+    # INT3 to NOP and undoing the edit really remove and restore the assumption.
+    image, script = directory / "stores.bin", directory / "stores.txt"
+    image.write_bytes(bytes.fromhex("c70701000000 cc c70702000000 c3"))
+    show = "decompile 0x1000\n"
+    script.write_text(f"{show}edit 0x1006 patch 90\n{show}undo\n{show}redo\n{show}", encoding="utf-8")
+    result = run(tool, image, "--raw", "x86-64", "0x1000", "0x1000", "--project", directory / "stores.mint", "--script", script)
+    reports = result.split("/* Decompilation status: ")[1:]
+    if len(reports) != 4:
+        problems.append("missing breakpoint edit results")
+    for report, marked in zip(reports, (True, False, True, False)):
+        events = re.findall(r"= 0x[12];|op_breakpoint\(\)|\breturn;", report)
+        expected = ["= 0x1;", "op_breakpoint()", "= 0x2;", "return;"] if marked else ["= 0x1;", "= 0x2;", "return;"]
+        if events != expected or not report.startswith("partial" if marked else "complete"):
+            problems.append(f"unexpected stores around a breakpoint\n{report}")
+    # A return after the symbol's end or at the next entry belongs to neither breakpoint.
+    source, image = directory / "bounds.s", directory / "bounds.so"
+    source.write_text("""
+.text
+.globl sized, adjacent, next_function
+.type sized, @function
+sized: int3
+.size sized, .-sized
+ret
+.type adjacent, @function
+adjacent: int3
+.type next_function, @function
+next_function: ret
+""", encoding="utf-8")
+    run(clang, "--target=x86_64-linux-android28", "-shared", "-nostdlib", "-fuse-ld=lld", source, "-o", image)
+    entries = dict(line.split("\t")[1::-1] for line in run(tool, image, "functions").splitlines() if line.startswith("0x"))
+    for name in ("sized", "adjacent"):
+        report = run(tool, image, "decompile", entries[name])
+        if "op_trap()" not in report or "op_breakpoint()" in report:
+            problems.append(f"{name} crossed a boundary\n{report}")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tool", type=Path)
@@ -322,7 +403,8 @@ def main():
         directory = options.keep or Path(temporary)
         with ThreadPoolExecutor(4) as pool:
             results = list(pool.map(lambda job: check(options.tool.resolve(), options.clang, options.fixture, *job, directory), jobs))
-    problems = [problem for found, _ in results for problem in found]
+        problems = breakpoints(options.tool.resolve(), options.clang, directory)
+    problems += [problem for found, _ in results for problem in found]
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"{len(jobs)} images: {sum(count for _, count in results)} functions, {len(problems)} problems")

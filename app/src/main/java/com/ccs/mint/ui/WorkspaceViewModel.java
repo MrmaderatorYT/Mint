@@ -2,11 +2,9 @@ package com.ccs.mint.ui;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.OpenableColumns;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
@@ -132,6 +130,76 @@ public final class WorkspaceViewModel extends ViewModel {
     // The main thread owns the active request and publishes the replacement session.
     private volatile OpenRequest pendingOpen;
     private boolean cleared;
+    private final Object editLock = new Object();
+    private MintSession activeEdit;
+    private boolean stopRequested;
+    private final MutableLiveData<Boolean> editBusy = new MutableLiveData<>(false);
+
+    LiveData<Boolean> editing() { return editBusy; }
+
+    @MainThread boolean cancelEdit() {
+        synchronized (editLock) {
+            if (activeEdit == null) return false;
+            stopRequested = true;
+            activeEdit.cancelAnalysis();
+            return true;
+        }
+    }
+
+    // The serial worker owns the handle for the full edit. A late Stop cannot
+    // reach the next operation, even if the screen has just been recreated.
+    void runStructuralEdit(MintSession active, Runnable edit) {
+        synchronized (editLock) {
+            if (active != session || activeEdit != null) throw new IllegalStateException("Workspace changed");
+            activeEdit = active;
+            stopRequested = false;
+        }
+        editBusy.postValue(true);
+        try {
+            edit.run();
+        } finally {
+            boolean stopped;
+            synchronized (editLock) {
+                activeEdit = null;
+                stopped = stopRequested;
+            }
+            if (stopped) active.finishEditCancellation();
+            editBusy.postValue(false);
+        }
+    }
+
+    private final AtomicBoolean trimQueued = new AtomicBoolean();
+
+    @MainThread void trimMemory(boolean critical, String reason) {
+        if (cleared) return;
+        // Never cancel an edit or close the workspace on a lifecycle callback.
+        // Only a private, unpublished replacement may be dropped.
+        if (critical && pendingOpen != null) {
+            OpenRequest request = pendingOpen;
+            pendingOpen = null;
+            discardOpen(request);
+            state.setValue(new State(Phase.FAILED, name, reason));
+        }
+        if (session != null && trimQueued.compareAndSet(false, true)) {
+            worker.execute(() -> {
+                try {
+                    MintSession active = session;
+                    if (active != null) active.trimDerivedMemory();
+                } finally {
+                    trimQueued.set(false);
+                }
+            });
+        }
+    }
+
+    private static void checkMemory(Context context, File input) throws IOException {
+        android.app.ActivityManager manager = context.getSystemService(android.app.ActivityManager.class);
+        if (manager == null) return;
+        var info = new android.app.ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(info);
+        if (!MemoryAdmission.canOpen(input.length(), info.availMem, info.threshold, info.lowMemory))
+            throw new IOException(context.getString(R.string.ws_low_memory));
+    }
 
     private volatile MintSession session;
     private PreparedProject activeProject;
@@ -266,16 +334,18 @@ public final class WorkspaceViewModel extends ViewModel {
 
     /** Null configuration performs native container detection; non-null is explicit raw. */
     public void open(@NonNull Context context, @NonNull Uri uri, @Nullable RawImportConfig config) {
-        openInternal(context, OpenStage.IMPORTING, (application, cancel) -> new OpenInput(
-                ProjectStore.importBinary(application, uri, cancel, config), config,
-                displayName(application, uri), null));
+        openInternal(context, OpenStage.IMPORTING, (application, cancel) -> {
+            String display = CancellableInput.displayName(application, uri, cancel);
+            return new OpenInput(ProjectStore.importBinary(application, uri, cancel, config), config, display, null);
+        });
     }
 
     void openClone(Context context, Uri uri) {
-        openInternal(context, OpenStage.CLONING, (application, cancel) -> new OpenInput(
-                ProjectStore.importClone(application, uri, cancel, null), null,
-                MintActivity.localized(application).getString(R.string.binary_clone_name,
-                        displayName(application, uri)), null));
+        openInternal(context, OpenStage.CLONING, (application, cancel) -> {
+            String display = MintActivity.localized(application).getString(R.string.binary_clone_name,
+                    CancellableInput.displayName(application, uri, cancel));
+            return new OpenInput(ProjectStore.importClone(application, uri, cancel, null), null, display, null);
+        });
     }
 
     void openLesson(Context context, String id, String asset) {
@@ -292,12 +362,17 @@ public final class WorkspaceViewModel extends ViewModel {
     }
 
     /** The native engine must accept the staged binary and Program before publication. */
-    static final ProjectArchive.Validator NATIVE_VALIDATOR = (directory, metadata) -> {
-        String path = new File(directory, "input.bin").getAbsolutePath();
-        try (MintSession validation = metadata.raw == null ? MintSession.open(path) : metadata.raw.open(path)) {
-            validation.attachProject(new File(directory, "program.mint").getAbsolutePath());
-        }
-    };
+    static final ProjectArchive.Validator NATIVE_VALIDATOR = nativeValidator(null);
+
+    private static ProjectArchive.Validator nativeValidator(@Nullable AtomicBoolean cancel) {
+        return (directory, metadata) -> {
+            String path = new File(directory, "input.bin").getAbsolutePath();
+            try (MintSession validation = metadata.raw == null
+                    ? MintSession.open(path, cancel) : metadata.raw.open(path, cancel)) {
+                validation.attachProject(new File(directory, "program.mint").getAbsolutePath(), cancel);
+            }
+        };
+    }
 
     /** Restores an archive document into a new project with its settings. A
      * failure creates no project and carries a message for the user. */
@@ -305,10 +380,10 @@ public final class WorkspaceViewModel extends ViewModel {
                                                   ProjectArchive.Checkpoint checkpoint) throws Exception {
         InputStream input = null;
         try {
-            input = application.getContentResolver().openInputStream(uri);
+            input = CancellableInput.open(application, uri, cancel);
             if (input == null) throw new IOException("Cannot read project archive");
             return ProjectArchive.restore(input, new File(application.getFilesDir(), "projects"), cancel,
-                    NATIVE_VALIDATOR, ProjectStore.restoreAdoption(application), checkpoint);
+                    nativeValidator(cancel), ProjectStore.restoreAdoption(application), checkpoint);
         } catch (Exception failure) {
             if (cancel.get()) throw failure;
             throw ProjectTransfer.restoreFailure(MintActivity.localized(application), failure);
@@ -326,23 +401,6 @@ public final class WorkspaceViewModel extends ViewModel {
 
     private static SharedPreferences projectPreferences(Context context, String id) {
         return context.getSharedPreferences("project-" + id, Context.MODE_PRIVATE);
-    }
-
-    private static String displayName(Context context, Uri uri) {
-        if ("content".equals(uri.getScheme())) {
-            try (Cursor cursor = context.getContentResolver().query(uri,
-                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    String name = column < 0 ? null : cursor.getString(column);
-                    if (name != null && !name.trim().isEmpty()) return name;
-                }
-            } catch (RuntimeException ignored) {
-                // Some providers supply a readable stream without document metadata.
-            }
-        }
-        String name = uri.getLastPathSegment();
-        return name == null || name.isEmpty() ? "input.bin" : name;
     }
 
     private interface InputSource {
@@ -391,12 +449,14 @@ public final class WorkspaceViewModel extends ViewModel {
             OpenInput input = source.prepare(application, request.cancelled);
             request.checkCancelled();
             request.stage = OpenStage.OPENING_IMAGE;
+            checkMemory(application, input.binary);
             lease = ProjectStore.acquire(application, input.binary);
             String path = input.binary.getAbsolutePath();
-            opened = input.config == null ? MintSession.open(path) : input.config.open(path);
+            opened = input.config == null ? MintSession.open(path, request.cancelled)
+                    : input.config.open(path, request.cancelled);
             request.attach(opened, lease);
             request.stage = OpenStage.READING_PROGRAM;
-            opened.attachProject(new File(input.binary.getParentFile(), "program.mint").getAbsolutePath());
+            opened.attachProject(new File(input.binary.getParentFile(), "program.mint").getAbsolutePath(), request.cancelled);
             request.checkCancelled();
             request.stage = OpenStage.ANALYZING;
             opened.analyze();

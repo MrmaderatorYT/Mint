@@ -42,6 +42,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -54,11 +55,11 @@ DEFAULT_MANIFEST = ROOT / "quality/levels.json"
 DEFAULT_REPORT_ROOT = ROOT / "quality/runs"
 ENGINE_ROOT = ROOT / "app"
 ENGINE_ID_INPUTS = (
-    "src/main/cpp/mint/*.cpp",
-    "src/main/cpp/mint/*.h",
-    "third_party/capstone/*.h",
-    "third_party/capstone/*.c",
-    "third_party/capstone/*.inc",
+    "src/main/cpp/mint/**/*.cpp",
+    "src/main/cpp/mint/**/*.h",
+    "third_party/capstone/**/*.h",
+    "third_party/capstone/**/*.c",
+    "third_party/capstone/**/*.inc",
 )
 ENGINE_ID_CONTEXT = "mint-derived-analysis-contract-1\n"
 ENGINE_ID_HEADER = re.compile(rb'MINT_ANALYSIS_ENGINE_ID\s+"?([0-9a-f]{64})"?')
@@ -260,29 +261,35 @@ def engine_identity():
     if not inputs:
         raise QualityError("no engine inputs found; refusing to report an empty engine identity")
     content = ENGINE_ID_CONTEXT
-    for path in sorted(inputs, key=lambda item: str(item.relative_to(ENGINE_ROOT))):
+    for path in sorted(inputs, key=lambda item: item.relative_to(ENGINE_ROOT).as_posix()):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        content += f"{path.relative_to(ENGINE_ROOT)}:{digest}\n"
+        content += f"{path.relative_to(ENGINE_ROOT).as_posix()}:{digest}\n"
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def built_engine_identity():
-    for header in sorted(ROOT.glob("build/*/generated/mint_analysis_engine_id.h")):
+def built_engine_identity(build=None):
+    headers = ([build / "generated/mint_analysis_engine_id.h"] if build else
+               sorted(ROOT.glob("build/*/generated/mint_analysis_engine_id.h")))
+    for header in headers:
+        if not header.is_file():
+            continue
         match = ENGINE_ID_HEADER.search(header.read_bytes())
         if match:
-            return match.group(1).decode("ascii"), str(header.relative_to(ROOT))
+            return match.group(1).decode("ascii"), display(header)
     return None, None
 
 
-def collect_identity():
+def collect_identity(build=None):
     revision = (git_output("rev-parse", "HEAD") or "").strip()
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
         raise QualityError("cannot resolve HEAD; a report needs a source revision")
     branch = (git_output("rev-parse", "--abbrev-ref", "HEAD") or "").strip() or "unknown"
     status = git_output("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
     dirty = [line for line in (status or "").splitlines() if line]
-    built, built_path = built_engine_identity()
+    built, built_path = built_engine_identity(build)
     identity = engine_identity()
+    if build and built != identity:
+        raise QualityError(f"missing or stale engine header in {display(build)}")
     notes = []
     if built is not None and built != identity:
         notes.append(f"engine identity differs from the built header in {built_path}; "
@@ -295,6 +302,7 @@ def collect_identity():
         "engine_identity": identity,
         "engine_identity_source": "sha256 over app/src/main/cpp/mint and third_party/capstone",
         "built_engine_identity": built,
+        "engine_build": display(build) if build else None,
         "notes": notes,
     }
 
@@ -816,6 +824,8 @@ def render(report):
 
     out += ["## Reproduce", "", "```sh",
             f"python3 tools/mint_quality.py run --profile {report['profile']}"
+            + (f" --engine-build {shlex.quote(report['identity']['engine_build'])}"
+               if report['identity'].get('engine_build') else "")
             + (f" --report-root {report['report_root']}" if report.get("report_root") else ""),
             "```", ""]
     return "\n".join(out)
@@ -846,7 +856,7 @@ def run(args):
     if args.fail_on_gaps:
         for level in manifest["levels"].values():
             level["required"] = True
-    identity = collect_identity()
+    identity = collect_identity(args.engine_build.resolve() if args.engine_build else None)
     report_dir = prepare_report_dir(args.report_root, identity["revision"], args.report_name)
 
     tools = sorted({name for level_id in manifest["profiles"][args.profile]["levels"]
@@ -1014,6 +1024,7 @@ def parse_args(argv):
     runner = sub.add_parser("run", help="run one profile and write a report")
     runner.add_argument("--profile", required=True, help="profile from the manifest")
     runner.add_argument("--manifest", default=str(DEFAULT_MANIFEST), help="level manifest")
+    runner.add_argument("--engine-build", type=Path, help="require this host build's generated engine ID to match")
     runner.add_argument("--report-root", default=str(DEFAULT_REPORT_ROOT), help="report parent directory")
     runner.add_argument("--report-name", help="override the generated report directory name")
     runner.add_argument("--performance", help="current mint_android_performance.py JSON lines")

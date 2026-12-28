@@ -1,0 +1,31 @@
+<resources>
+
+    <style name="MintOcean">
+        <item name="colorPrimary">#9ACEFF</item>
+        <item name="colorOnPrimary">#003354</item>
+        <item name="colorPrimaryContainer">#004B75</item>
+        <item name="colorOnPrimaryContainer">#D1E6FF</item>
+        <item name="android:colorAccent">#9ACEFF</item>
+    </style>
+    <style name="MintIris">
+        <item name="colorPrimary">#CCBEFF</item>
+        <item name="colorOnPrimary">#352362</item>
+        <item name="colorPrimaryContainer">#4C3A7A</item>
+        <item name="colorOnPrimaryContainer">#E8DEFF</item>
+        <item name="android:colorAccent">#CCBEFF</item>
+    </style>
+    <style name="MintHoney">
+        <item name="colorPrimary">#FFBA55</item>
+        <item name="colorOnPrimary">#462B00</item>
+        <item name="colorPrimaryContainer">#674000</item>
+        <item name="colorOnPrimaryContainer">#FFDDB0</item>
+        <item name="android:colorAccent">#FFBA55</item>
+    </style>
+    <style name="MintRose">
+        <item name="colorPrimary">#FFB1C4</item>
+        <item name="colorOnPrimary">#650533</item>
+        <item name="colorPrimaryContainer">#811F48</item>
+        <item name="colorOnPrimaryContainer">#FFD9E1</item>
+        <item name="android:colorAccent">#FFB1C4</item>
+    </style>
+</resources>

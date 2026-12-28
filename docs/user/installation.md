@@ -25,8 +25,8 @@ AArch64, ARM, Thumb, x86-32, x86-64, RISC-V32 and RISC-V64 — see
 
 ## Install a build
 
-There is no published stable channel yet; Mint is a preview (`0.9 Preview`,
-version code 9). Take the artifact you were given and install it explicitly.
+There is no published stable channel yet; Mint is a preview (`0.11 Preview`,
+version code 11). Take the artifact you were given and install it explicitly.
 
 From source, with a device attached and the SDK/NDK/CMake components installed:
 

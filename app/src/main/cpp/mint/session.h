@@ -14,7 +14,9 @@
 #include "mint/analysis/code_analyzer.h"
 #include "mint/analysis/stack_balance.h"
 #include "mint/analysis/invalidation.h"
+#include "mint/analysis/render_cache.h"
 #include "mint/analysis/program.h"
+#include "mint/base/cancellation.h"
 #include "mint/base/mapped_file.h"
 #include "mint/base/status.h"
 #include "mint/disasm/disassembler.h"
@@ -50,17 +52,21 @@ public:
     // Keep these values aligned with MintSession.AnalysisPhase across JNI.
     enum class AnalysisPhase { kIdle, kRestoringCache, kDiscovering, kFinalizing, kSavingCache, kReady };
 
-    Status openPath(const std::string& path);
-    Status openFd(int fd);
-    Status openRawPath(const std::string& path, Arch arch, Address base, Address entry, ByteOrder order = ByteOrder::kLittle);
-    Status openMachOPath(const std::string& path,Arch architecture);
+    Status openPath(const std::string& path, const cancellation::Probe& stop = {});
+    Status openFd(int fd, const cancellation::Probe& stop = {});
+    Status openRawPath(const std::string& path, Arch arch, Address base, Address entry, ByteOrder order = ByteOrder::kLittle, const cancellation::Probe& stop = {});
+    Status openMachOPath(const std::string& path,Arch architecture, const cancellation::Probe& stop = {});
 
     /// Runs loading and code discovery. Separate from open() because it is the
     /// expensive part and the UI wants to show file metadata first.
-    Status analyze();
+    Status analyze(const cancellation::Probe& stop = {});
 
     bool analyzed() const { return analyzed_; }
-    int progress() const { return progress_.load(std::memory_order_relaxed); }
+    int progress() const {
+        const int value = progress_.load(std::memory_order_relaxed);
+        // Discovery may finish before detectors, cache publication and events.
+        return analysisPhase() == AnalysisPhase::kReady ? value : std::min(value, 99);
+    }
     AnalysisPhase analysisPhase() const { return analysisPhase_.load(std::memory_order_relaxed); }
     InputKind kind() const { return kind_; }
     bool isDexLike() const { return kind_ != InputKind::kElf; }
@@ -75,18 +81,25 @@ public:
     }
 
     const ElfImage& image() const { return image_; }
+    /// The mode used by the assembler, including per-function ARM/Thumb overrides.
+    Arch architectureAt(Address address) const;
     const CodeAnalyzer& analyzer() const { return analyzer_; }
     const MappedFile& file() const { return file_; }
     const DexImage& dex() const { return dex_; }
-    Status attachProject(const std::string& path);
+    Status attachProject(const std::string& path, const cancellation::Probe& stop = {});
     const Program& program() const { return program_; }
     Status reanalyze();
+    /// Manual refresh of the same workspace. Keep the ready revision on stop
+    /// or failure. Imports and model replacements use reanalyze() instead.
+    Status reanalyzeCurrent(const cancellation::Probe& stop = {});
     /// Throw the derived cache away and keep everything authoritative. The
     /// overlay, its revision and the current analysis stay as they are; only the
     /// rebuildable snapshot file goes, so the next analysis is a full one by
     /// construction. `ENOENT` is not a failure: the post-condition is "no cache
     /// file is left", which also holds when there never was one.
     Status discardDerivedCache();
+    /// On the session's serial worker only. Retain all user state and the disk snapshot.
+    void trimDerivedMemory();
     /// Last discovery update and cache diagnostics, also shown in the analysis log.
     std::string analysisStatusText() const;
     Status defineType(const std::string& declaration);
@@ -211,7 +224,7 @@ public:
     struct ListingRow { Address address = 0; u32 size = 1; FlowKind flow = FlowKind::kNormal; Address target = kNoAddress; std::string text, comment; };
     /// Up to 4096 rows from `start` on. A row of a DEX method is one instruction, and the rows end with the method.
     std::vector<ListingRow> programListing(Address start, size_t limit);
-    std::string searchText(const std::string& query, size_t limit = 500);
+    std::string searchText(const std::string& query, size_t limit = 500, const cancellation::Probe& stop = {});
     std::string referencesText(Address address);
     std::string debugInfoText() const { return dwarfReportText(debugInfo_); }
     Status importExternalDebug(const std::string& path, bool allowUnverified = false);
@@ -260,7 +273,11 @@ public:
     std::string pluginRecoveryText() const { return plugins_.recoveryText(); }
     /// Why plugin-produced decodes, IR, types and edits were refused.
     std::string pluginDiagnosticsText() const { return plugins_.diagnosticsText(); }
-    Status runPlugin(const std::string& command,const std::string& arguments,bool allowEdits,std::string* output) { return plugins_.run(*this,command,arguments,allowEdits,output); }
+    Status runPlugin(const std::string& command,const std::string& arguments,bool allowEdits,std::string* output) {
+        auto status = plugins_.run(*this, command, arguments, allowEdits, output);
+        if (status.code() == ErrorCode::kCancelled) clearCancel();
+        return status;
+    }
     Status connectDebugger(const std::string& host,u32 port,bool dap,bool allowPlaintextRemote);
     Status debuggerCommand(const std::string& operation,Address address,u64 value,std::string* output);
     /// The transport state, so a caller can assert that opening a file never
@@ -286,16 +303,11 @@ public:
     /// All warnings from every stage, for the analysis log the user can read.
     std::vector<std::string> allWarnings() const;
 
-    /// The MintIR listing for the function containing `address`, lifted on demand.
-    ///
-    /// Nothing is cached: lifting one function costs well under a millisecond, and
-    /// holding IR for every function would cost tens of megabytes for data only one
-    /// screen ever looks at. If a caller starts asking repeatedly for the same
-    /// function, a small LRU belongs here — not a program-wide table.
-    std::string irTextFor(Address address);
-    /// Full on-demand SSA/pseudo-C view for the selected function.
-    std::string decompiledCFor(Address address);
-    DecompileReport decompileReportFor(Address address);
+    /// Lift or decompile a function on demand. Only its rendered output is
+    /// admitted to the navigation cache, with a separate budget for each pane.
+    std::string irTextFor(Address address, RenderUse use = RenderUse::kNavigation);
+    std::string decompiledCFor(Address address, RenderUse use = RenderUse::kNavigation);
+    DecompileReport decompileReportFor(Address address, RenderUse use = RenderUse::kNavigation);
 
     /// The support-matrix cell this image maps to, for one analysis.
     ///
@@ -320,7 +332,7 @@ public:
     Completeness exportCompleteness() const;
     /// A compact, line-oriented CFG representation consumed by the Android
     /// graph view. One line is `id start end successor...`.
-    std::string cfgTextFor(Address address);
+    std::string cfgTextFor(Address address, RenderUse use = RenderUse::kNavigation);
 
     /// Lifter coverage across the program: how much of it became real IR rather
     /// than intrinsics, and which opcodes account for the rest.
@@ -414,6 +426,10 @@ public:
     /// remain alive until the worker has returned, so cancellation cannot race
     /// a JNI call with Session destruction.
     void requestCancel() { cancel_.store(true, std::memory_order_relaxed); }
+    /// Worker only, after detaching the edit's Stop action. A request may have
+    /// arrived after the last checkpoint or while the edit was being rejected.
+    void finishEditCancellation() { clearCancel(); }
+    bool cancellationRequested() const { return cancel_.load(std::memory_order_relaxed); }
 
 private:
     MemoryFunctionResolver decompilerMemoryFunctions();
@@ -514,8 +530,6 @@ private:
     Address importSlotAt(Address function, Address site) const;
     /// See Function::leavesFor(). The jump of a stub leaves for the function of this file behind it.
     Address leavesFor(Address function, Address site) const;
-    /// The mode of the function that owns the instruction. Only other bytes are left to what the file says.
-    Arch architectureAt(Address address) const;
     /// True when nothing comes back from the transfer at `site` of `function` to a function or import.
     bool neverReturns(Address function, Address site, Address target) const;
     /// The library contracts of this image for calls lowered by lowerExits(): the address of a slot
@@ -599,20 +613,9 @@ private:
     }
     /// Rendered artifacts are rebuilt on demand and only their rendering is kept;
     /// the analysis they came from is never cached here.
-    struct RenderedText {
-        u64 epoch = 0;
-        std::string text;
-    };
-    struct RenderedReport {
-        u64 epoch = 0;
-        DecompileReport report;
-    };
-    /// Keyed by address *and* owner: a boundary edit can move an address to
-    /// another function, and the old owner's rendering is not the new text.
-    using RenderKey = std::pair<Address, Address>;
-    std::map<RenderKey, RenderedText> renderedIr_;
-    std::map<RenderKey, RenderedText> renderedCfg_;
-    std::map<RenderKey, RenderedReport> renderedReports_;
+    RenderCache<std::string> renderedIr_;
+    RenderCache<std::string> renderedCfg_;
+    RenderCache<DecompileReport> renderedReports_;
     std::map<std::string, bool> analysisOverrides_;
     std::vector<ListingRow> dexListing(Address start, size_t limit) const;
     std::string nameOfDexMethod(Address address) const;
@@ -633,6 +636,7 @@ private:
                             ElfImage* result, SignatureLibrary* signatures = nullptr) const;
     u64 dataSize(Address address, const std::string& type, const DataTypeManager& types) const;
     Status finishOpen();
+    Status analyzeImpl(const cancellation::Probe& stop, bool refreshCurrent);
     void beginOpen();
 
     MappedFile file_;

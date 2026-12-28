@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rule_add">New rule</string>
+    <string name="rule_edit">Edit rule</string>
+    <string name="rule_save">Save</string>
+    <string name="rule_name">Name (optional)</string>
+    <string name="rule_when">When</string>
+    <string name="rule_level">Battery level</string>
+    <string name="rule_threshold">Level</string>
+    <string name="rule_any_level">Any level</string>
+    <string name="rule_below">Below (&lt;)</string>
+    <string name="rule_at_most">At most (≤)</string>
+    <string name="rule_equal">Exactly (=)</string>
+    <string name="rule_at_least">At least (≥)</string>
+    <string name="rule_above">Above (&gt;)</string>
+    <string name="rule_supply">Power status</string>
+    <string name="rule_any_supply">Any status</string>
+    <string name="rule_plugged">Plugged in</string>
+    <string name="rule_unplugged">Unplugged</string>
+    <string name="rule_charging">Charging</string>
+    <string name="rule_system_saver">Android Battery Saver on</string>
+    <string name="rule_apply">Apply in Mint</string>
+    <string name="rule_profile">Power profile</string>
+    <string name="rule_theme">Theme</string>
+    <string name="rule_unchanged">Leave unchanged</string>
+    <string name="rule_system_profile">System power mode</string>
+    <string name="rule_system_theme">System theme</string>
+    <string name="rule_percent">%1$d%%</string>
+    <string name="rule_number" translatable="false">%1$d</string>
+    <string name="rule_level_summary">Battery %1$s %2$d%%</string>
+    <string name="rule_pair">%1$s · %2$s</string>
+    <string name="rule_summary">%1$s → %2$s</string>
+    <string name="rule_invalid_level">Enter a battery level from 0 to 100.</string>
+    <string name="rule_impossible_level">This level is unreachable. Choose another comparison or level.</string>
+    <string name="rule_missing_condition">Choose a battery level or power status.</string>
+    <string name="rule_missing_action">Choose a power profile or theme to apply.</string>
+</resources>

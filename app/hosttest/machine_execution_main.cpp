@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
             for (const IrInsn& insn : ir.insns)
                 if (insn.op == MintOp::kBranch && insn.a.isConstant() && ir.blockAt(insn.a.offset) == nullptr) outcome.skipped = "call";
             if (!outcome.skipped.empty()) continue;
-            outcome.memory.map(image.memory());  // Kept between vectors: a stack holds old data in reality too.
+            outcome.memory.map(image.memory(), InterpMemory::Outside::Scratch);  // Preserve the synthetic stack between vectors.
         }
         const Arch arch = function.decodeArch;
         Emulator emulator(arch);

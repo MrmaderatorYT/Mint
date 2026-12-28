@@ -11,9 +11,24 @@ repository README as it stood, `update_0_4.md`, the
 [0.6 baseline report](../../quality/releases/0.6-preview/report.md) and the
 [known-issues register](../production/known-issues.md). Dates are tag dates.
 
-## Unreleased
+## 0.11 Preview — in development
 
-Towards 1.0, in progress — nothing here is released:
+`versionCode` 11, not released yet:
+
+- Learn now has 25 offline lessons in five chapters. You can search for an
+  instruction, reopen a step from the workspace and continue to the next
+  unfinished lesson. Graphs now show when a block jumps back to itself.
+- [Settings](settings.md) adds light, dark and OLED themes, accent colors,
+  interface and code fonts, workspace power profiles and a battery rule simulator.
+- Pseudo-C shows the code after a breakpoint when Mint can follow it to a return.
+  The `op_breakpoint()` marker explains when execution can continue.
+- On 32-bit ARM, Pseudo-C marks calls where two registers can hold either one wide argument or two separate words.
+- Comparing versions recognises moved linkage stubs on AArch64 and RISC-V when they keep the same binding.
+- Windows x64 calls through a recognised Control Flow Guard dispatch slot show the callback and its arguments.
+
+## 0.10 Preview — 2026-12-28
+
+Tag `0.10-preview`, `versionCode` 10.
 
 - Recovered C is compared with its source for AArch64 and x86-64 at five
   optimization levels. This fixed wrong output for `tbz` targets, `imul` flags,
@@ -253,10 +268,10 @@ Tag `0.2-preview`.
 
 ## Version and build identity
 
-`versionName` is `0.9 Preview`, `versionCode` 9, application id `com.ccs.mint`,
+`versionName` is `0.11 Preview`, `versionCode` 11, application id `com.ccs.mint`,
 minimum API 26. Artifacts embed the source revision in
-`META-INF/version-control-info.textproto`; the 0.9-preview artifact carries the
-`0.9-preview` tag commit.
+`META-INF/version-control-info.textproto`; the 0.11-preview artifact will carry the
+`0.11-preview` tag commit.
 
 ## Reading a changelog entry against support
 

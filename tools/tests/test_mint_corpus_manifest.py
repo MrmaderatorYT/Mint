@@ -61,6 +61,13 @@ class ManifestTest(unittest.TestCase):
 
     # -- required declaration ---------------------------------------------
 
+    def test_linux_cannot_depend_on_host_libc_headers(self):
+        for name in ("aarch64-linux", "x86_64-linux"):
+            with self.subTest(target=name):
+                self.assertFails(self.check_copy(lambda manifest:
+                    manifest["targets"][name]["extra_flags"].remove("-ffreestanding")),
+                    "Linux corpus needs -ffreestanding")
+
     def test_program_without_reason_fails(self):
         self.assertFails(self.check_copy(lambda manifest:
                                          manifest["programs"][0].pop("reason")),

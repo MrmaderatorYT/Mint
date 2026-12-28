@@ -41,24 +41,41 @@ analysis, a failure injected by a host test — `Session::rollbackEdit`:
   model agree again;
 - restores the annotation state and revision;
 - rebuilds the image and signature library from the restored overlay;
-- recomputes the previous analysis when the failed revision had already
-  invalidated it, and otherwise leaves the untouched analysis in place;
+- restores the previous discovery result when a structural edit replaced it
+  and discards any reference groups that the rejected revision could have
+  changed. The next reference query rebuilds them from the restored image.
 - restores the undo/redo stacks, so a rolled-back edit leaves no history entry
   for a revision the user never had, and a rolled-back undo keeps its redo;
 - returns the original cause with `edit rolled back, previous revision
   preserved`.
 
-If the recomputation also fails, the session reports itself unanalyzed
-(`analysisMode=unavailable`) instead of showing the analyzer state of the
-abandoned revision. Nothing derived is presented as current until analysis
+If rollback itself fails, the session reports itself unanalyzed
+(`mode=unavailable`). Nothing derived is presented as current until analysis
 succeeds again.
 
 `Session::undoEdit` uses the same boundary and the same rollback.
 
-What survives a failure: the previous revision, whole — project bytes, source
-bytes, annotations, revision, image, analysis, references, pseudo-C and history.
-What does not survive: nothing. There is no stage that leaves a half-applied
-edit behind.
+### Cancelling a structural edit
+
+The serial worker owns the Session through validation, publication and any
+rollback. While it keeps the handle alive, another thread may poll
+`analysisPhase()` and `progress()` or call `requestCancel()`. Progress can reach
+100 while the worker is still finalizing or saving a cache. Only the completed
+worker result determines whether the edit committed.
+
+When membership, control flow or dependencies require full discovery,
+`analysisStatusText()` records `mode=full`, the number of functions and the
+reason. A stopped fallback returns `kCancelled` and includes its reason in
+the error. The worker keeps the previous discovery result until the last
+checkpoint. It restores that result, the previous mapped image, overlay and
+history before making the Session ready again. This avoids running a second
+full discovery to process Stop. A cache already renamed before the last
+checkpoint is usable only if its dependency key matches the restored revision.
+
+Detach the Stop action from the handle before calling
+`finishEditCancellation()` on the worker. A late stop cannot undo a successful
+return and must not cancel the next operation. See the
+[host cancellation and timing checks](../../quality/roadmap/evidence/PERF-04/report.md).
 
 ## 2. Program serialization
 
@@ -1071,10 +1088,18 @@ overlap counts, so an evidence file can quote the composition it actually ran.
 - The suite compares eight class blocks per step over three architectures. It runs
   ~15 s at `-O0` and ~2 min under ASan, which is why it carries a CTest timeout
   instead of joining the fast set.
-- The rendered-artifact cache stores one `DecompileReport` (and one IR/CFG
-  string) per accessed address and owner. Function-scoped edits evict affected
-  entries, and full discovery or session replacement clears the cache. Visiting
-  many addresses without edits grows the cache for that session.
+- IR, CFG and pseudo-C each keep at most 64 rendered entries and 4 MiB of
+  charged payload per Session. The key includes the address and owning
+  function. Each pane evicts its least recently used entries first. A result
+  larger than the budget is returned directly. The charge includes nested
+  diagnostics, source ranges, layouts and their notes. Map overhead and
+  temporary rendering memory are outside this figure.
+- Lua and plugin queries can reuse a rendered result without changing its
+  eviction priority. Their misses leave the navigation cache unchanged.
+  Function-scoped edits evict affected entries. Full discovery and session
+  replacement clear all three caches. On the serial worker,
+  `Session::trimDerivedMemory()` also releases the generated type header and
+  callee working sets while keeping the Program, undo history and disk snapshot.
 - `function` extent is honoured for the rendered artifacts, which are keyed by
   address and stamped with their function. The invalidation *flag* is still
   per artifact kind, so a status read says "stale" while a read of an untouched

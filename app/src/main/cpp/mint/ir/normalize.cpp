@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "mint/base/cancellation.h"
 #include "mint/ir/storage.h"
 
 namespace mint {
@@ -149,6 +150,7 @@ NormalizeStats Normalizer::run() {
         const IrBlock& block = in_->blocks[bi];
         blockStart[bi] = static_cast<u32>(out_.size());
         for (u32 j = 0; j < block.insnCount; ++j) {
+            cancellation::poll(block.firstInsn + j);
             IrInsn insn = in_->insns[block.firstInsn + j];
             address_ = insn.address;
 

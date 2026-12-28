@@ -81,7 +81,13 @@ public final class RawImportConfig {
     public static RawImportConfig machOSlice(String architecture){return new RawImportConfig("macho:"+architecture,0,0);}
     public String decoderId(){return machOSlice?architecture.substring(6):bigEndian?architecture.substring(0,architecture.length()-3):architecture;}
     public com.ccs.mint.core.MintSession open(String path)throws java.io.IOException {
-        return machOSlice?com.ccs.mint.core.MintSession.openMachO(path,decoderId()):com.ccs.mint.core.MintSession.openRaw(path,architecture,baseAddress,entryAddress);
+        return open(path, null);
+    }
+
+    com.ccs.mint.core.MintSession open(String path, java.util.concurrent.atomic.AtomicBoolean cancel)
+            throws java.io.IOException {
+        return machOSlice ? com.ccs.mint.core.MintSession.openMachO(path, decoderId(), cancel)
+                : com.ccs.mint.core.MintSession.openRaw(path, architecture, baseAddress, entryAddress, cancel);
     }
 
     /** Addresses are hexadecimal, optionally prefixed by 0x, across all 64 bits. */

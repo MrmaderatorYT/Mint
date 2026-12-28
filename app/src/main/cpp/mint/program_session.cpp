@@ -1,4 +1,6 @@
 #include "mint/analysis/no_return.h"
+#include "mint/types/runtime_observation.h"
+#include <chrono>
 #include "mint/session.h"
 #include "mint/base/log.h"
 #ifdef MINT_HOST_TEST_SESSION_EDIT
@@ -106,26 +108,51 @@ u64 Session::dataSize(Address address,const std::string& type,const DataTypeMana
     if(type=="cstring")return cstringSize(image_.memory(),address);
     DataTypeLayout layout;return types.resolve(type,&layout).ok()?layout.size:0;
 }
-Status Session::openRawPath(const std::string& path,Arch arch,Address base,Address entry,ByteOrder order) {
+Status Session::openRawPath(const std::string& path,Arch arch,Address base,Address entry,ByteOrder order, const cancellation::Probe& stop) try {
     beginOpen();
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
     auto status=file_.open(path);if(!status.ok())return status;
     status=image_.loadRaw(file_.view(),arch,base,entry,order);if(!status.ok())return status;
     status=renderer_.open(arch);if(!status.ok())return status;
     if(lifter_.ready() && lifter_.arch()!=arch)lifter_.open(arch);
     loadDebugInfo();
+    cancellation::checkpoint();
     kind_=InputKind::kElf;loaded_=true;return Status::success();
+} catch (const cancellation::Stopped&) {
+    return Status::error(ErrorCode::kCancelled, "open cancelled");
 }
-Status Session::attachProject(const std::string& path) {
+Status Session::attachProject(const std::string& path, const cancellation::Probe& stop) try {
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
     bool debugStateAccepted = false;
     struct DebugRollback {
-        DwarfReport& current; std::string& digest; DwarfReport old; std::string oldDigest; bool& accepted;
-        ~DebugRollback() { if (!accepted) { current = std::move(old); digest = std::move(oldDigest); } }
-    } debugRollback{debugInfo_, externalDebugDigest_, debugInfo_, externalDebugDigest_, debugStateAccepted};
+        DwarfReport& current;
+        std::string& digest;
+        std::vector<SourceRoot>& roots;
+        DwarfReport old;
+        std::string oldDigest;
+        std::vector<SourceRoot> oldRoots;
+        bool& accepted;
+        ~DebugRollback() {
+            if (accepted) return;
+            current = std::move(old);
+            digest = std::move(oldDigest);
+            roots = std::move(oldRoots);
+        }
+    } debugRollback{debugInfo_, externalDebugDigest_, sourceRoots_, debugInfo_,
+                    externalDebugDigest_, sourceRoots_, debugStateAccepted};
     const auto debugStatus = restoreExternalDebug(path); if (!debugStatus.ok()) return debugStatus;
     // The folders only help to show source text; a damaged list must not keep a project closed.
     if (const auto roots = restoreSourceRoots(path); !roots.ok()) MINT_LOGW("source folders ignored: %s", roots.toString().c_str());
     // A stable fingerprint is an accidental-mismatch guard, not a security hash.
-    u64 fingerprint=14695981039346656037ull;for(size_t i=0;i<file_.size();++i){fingerprint^=file_.view().data()[i];fingerprint*=1099511628211ull;}
+    u64 fingerprint = 14695981039346656037ull;
+    const auto bytes = file_.view();
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        cancellation::poll(i);
+        fingerprint ^= bytes.data()[i];
+        fingerprint *= 1099511628211ull;
+    }
     // Keep legacy builtin fingerprints, but never bind different external
     // decoders through archName(custom) == "unknown". The registry is immutable
     // within a process; its stable ID and interpretation metadata survive reopen.
@@ -148,6 +175,8 @@ Status Session::attachProject(const std::string& path) {
         return prepareUserImage(annotations, types, &trial, &signatures);
     });
     if (!status.ok()) return status;
+    cancellation::checkpoint();
+    scope.finish();
     // Everything below adopts the candidate. The previous binding is kept so a
     // failure in the half a caller can still lose — the image rebuild and the
     // republication of the analysis — returns the session to the project it had.
@@ -183,6 +212,8 @@ Status Session::attachProject(const std::string& path) {
     status=analyze();
 #endif
     return status.ok()?status:rollbackImport(previousPath,status);
+} catch (const cancellation::Stopped&) {
+    return Status::error(ErrorCode::kCancelled, "project load cancelled");
 }
 Status Session::rollbackImport(const std::string& previousPath,Status cause) {
     // The imported file itself stays a complete, valid revision: rename already
@@ -246,14 +277,20 @@ std::string Session::recoveryText() const {
         std::to_string(Program::kHistoryDepth)+" steps are kept)\n";
     return out;
 }
-Status Session::openMachOPath(const std::string& path,Arch architecture) {
-    beginOpen();auto status=file_.open(path);if(!status.ok())return status;
+Status Session::openMachOPath(const std::string& path,Arch architecture, const cancellation::Probe& stop) try {
+    beginOpen();
+    cancellation::Scope scope(cancel_, stop);
+    cancellation::checkpoint();
+    auto status=file_.open(path);if(!status.ok())return status;
     status=image_.load(file_.view());if(!status.ok())return status;
     if(image_.format()!=ImageFormat::kMachO64)return Status::error(ErrorCode::kBadFormat,"explicit slice import requires Mach-O");
     if(image_.arch()!=architecture){status=image_.loadMachOSlice(file_.view(),architecture);if(!status.ok())return status;}
     if(image_.arch()!=architecture)return Status::error(ErrorCode::kUnsupported,"requested Mach-O architecture is absent");
     status=renderer_.open(architecture);if(!status.ok())return status;loadDebugInfo();
+    cancellation::checkpoint();
     kind_=InputKind::kElf;loaded_=true;return Status::success();
+} catch (const cancellation::Stopped&) {
+    return Status::error(ErrorCode::kCancelled, "open cancelled");
 }
 Status Session::applyUserModel() {
     if(isDexLike())return Status::success();
@@ -269,6 +306,7 @@ Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotatio
                                  const DataTypeManager& types, ElfImage* result, SignatureLibrary* signatures) const {
     *result=image_;result->resetPatches();std::vector<std::pair<Address,Address>> patchRanges;
     for(const auto& entry:annotations)if(entry.kind=="patch") {
+        cancellation::checkpoint();
         std::vector<u8> bytes;auto status=patchBytes(entry.value,&bytes);if(!status.ok())return status;
         status=result->applyPatch(entry.address,ByteView(bytes.data(),bytes.size()));if(!status.ok())return status;
         patchRanges.push_back({entry.address,entry.address+bytes.size()});
@@ -276,6 +314,7 @@ Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotatio
     std::sort(patchRanges.begin(),patchRanges.end());for(size_t i=1;i<patchRanges.size();++i)if(patchRanges[i].first<patchRanges[i-1].second)return Status::error(ErrorCode::kBadFormat,"overlapping persisted patches");
     std::vector<std::pair<Address,Address>> dataRanges;
     for(const auto& entry:annotations) {
+        cancellation::tick();
         if(entry.kind!="type-library" && entry.kind!="signature-library" && entry.kind!="source" && !result->memory().isMapped(entry.address))return Status::error(ErrorCode::kBadFormat,"persisted annotation address is not mapped");
         if (entry.kind == "signature-library") {
             SignatureLibrary library;
@@ -304,7 +343,7 @@ Status Session::prepareUserImage(const std::vector<ProgramAnnotation>& annotatio
     return Status::success();
 }
 Status Session::reanalyze() {
-    // Every rebuild enters here. The rendered artifacts of the previous revision
+    // A model replacement enters here. The rendered artifacts of the previous revision
     // must not survive it even though the overlay is unchanged: a reanalyze can
     // follow a rolled-back import or a discarded cache, and serving the earlier
     // rendering next to the new analysis is exactly the stale read this contract
@@ -323,10 +362,12 @@ Status Session::defineType(const std::string& declaration) {
 Status Session::observeType(Address runtimeAddress, const std::string& declaration, u8 confidence) {
     if(isDexLike())return Status::error(ErrorCode::kUnsupported,"observed types require a native Program");
     auto types=program_.types();
-    // The generation identifies the run the sample belongs to; a stale
-    // generation is a different observation, never a silent replacement of it.
-    const std::vector<std::string> dependencies{
-        "run:"+std::to_string(debugger_.snapshot().targetGeneration)+"@"+hex(runtimeAddress)};
+    // Record the local observation time. A disconnected caller can provide a
+    // sample, but a missing process or image identity must stay unknown.
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    const auto dependencies = observationDependencies(debugger_.snapshot(),
+            debugger_.runtimeMappingState(runtimeAddress), runtimeAddress,
+            std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
     auto status=types.observe(declaration,dependencies,confidence);if(!status.ok())return status;
     return editAnnotation(0,"type-library",types.serialize());
 }
@@ -649,7 +690,7 @@ Status Session::exportPatchedCopy(const std::string& path) const {
 #ifdef MINT_HOST_TEST_PROJECT_IO
     const auto afterPublish=testing::projectIoHooks().afterPublish;
 #else
-    const void (*afterPublish)()=nullptr;
+    void (*const afterPublish)()=nullptr;
 #endif
     // Link publication leaves the staging name behind. Android's rename consumes it.
 #if !defined(__ANDROID__) || defined(MINT_HOST_TEST_PROJECT_IO)
@@ -860,40 +901,100 @@ std::string Session::referencesText(Address address) {
     }
     return out.empty() ? "No indexed references at this address. Indirect/computed references may be unresolved.\n" : out;
 }
-std::string Session::searchText(const std::string& query, size_t limit) {
-    if (!analyzed_ || isDexLike() || query.empty()) return {};
-    limit = std::min<size_t>(limit,500); std::string out; size_t count = 0;
-    auto hit = [&](Address address,const std::string& text) { if (count++ < limit) out += hex(address)+"\t"+oneLine(text)+"\n"; };
+std::string Session::searchText(const std::string& query, size_t limit, const cancellation::Probe& stop) {
+    if (!analyzed_ || isDexLike() || query.empty() || limit == 0) return {};
+    if (query.size() > 1024) return "Search query exceeds 1024 bytes\n";
+    auto stopped = [&] { return stop && stop(); };
+    if (stopped()) return {};
+    limit = std::min<size_t>(limit, 500);
+    std::string out;
+    size_t count = 0;
+    auto hit = [&](Address address, const std::string& text) {
+        if (count >= limit) return;
+        // Keep the JNI result bounded and do not split a UTF-8 character.
+        size_t end = std::min<size_t>(text.size(), 1024);
+        while (end < text.size() && end && (text[end] & 0xc0) == 0x80) --end;
+        out += hex(address) + "\t" + oneLine(text.substr(0, end)) + (end < text.size() ? "...\n" : "\n");
+        ++count;
+    };
     const auto needle = lower(query);
-    if (needle.rfind("bytes:",0) == 0) {
-        std::istringstream input(query.substr(6)); std::string token; std::vector<u8> pattern;
+    if (needle.rfind("0x", 0) == 0 && needle.size() > 2 &&
+            needle.find_first_not_of("0123456789abcdef", 2) == std::string::npos) {
+        if (needle.size() > 18) return "Address exceeds 64 bits\n";
+        const Address address = std::strtoull(needle.c_str() + 2, nullptr, 16);
+        if (image_.memory().isMapped(address)) hit(address, "address " + nameAt(address));
+    }
+    if (needle.rfind("bytes:", 0) == 0) {
+        std::istringstream input(query.substr(6));
+        std::string token;
+        std::vector<u8> pattern;
         while (input >> token) {
-            if (token.size()!=2 || !std::isxdigit(static_cast<unsigned char>(token[0])) || !std::isxdigit(static_cast<unsigned char>(token[1]))) return "Byte pattern: bytes: 7f 45 4c 46\n";
-            pattern.push_back(static_cast<u8>(std::stoul(token,nullptr,16)));
-            if (pattern.size()>256) return "Byte pattern exceeds 256 bytes\n";
+            if (token.size() != 2 || token.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+                return "Byte pattern: bytes: 7f 45 4c 46\n";
+            pattern.push_back(static_cast<u8>(std::stoul(token, nullptr, 16)));
+            if (pattern.size() > 256) return "Byte pattern exceeds 256 bytes\n";
         }
-        if (pattern.empty()) return {};
+        if (pattern.empty()) return "Byte pattern: bytes: 7f 45 4c 46\n";
         for (const auto& segment : image_.memory().segments()) {
-            for (size_t i=0;i+pattern.size()<=segment.data.size() && count<limit;++i)
-                if (std::equal(pattern.begin(),pattern.end(),segment.data.data()+i)) hit(segment.start+i,"byte pattern");
+            for (size_t i = 0; i + pattern.size() <= segment.data.size() && count < limit; ++i) {
+                if ((i & 4095) == 0 && stopped()) return {};
+                if (std::equal(pattern.begin(), pattern.end(), segment.data.data() + i))
+                    hit(segment.start + i, "byte pattern");
+            }
+            if (count == limit) break;
         }
         return out;
     }
-    for (const auto& function : analyzer_.functions()) if (lower(displayNameAt(function.entry)).find(needle)!=std::string::npos || lower(nameAt(function.entry)).find(needle)!=std::string::npos) hit(function.entry,"function "+displayNameAt(function.entry));
-    for (const auto& symbol : image_.symbols()) if (!symbol.undefined && (lower(symbol.name).find(needle)!=std::string::npos || lower(demangleSymbol(symbol.name)).find(needle)!=std::string::npos)) hit(symbol.value,"symbol "+demangleSymbol(symbol.name));
-    for (const auto& entry : program_.annotations()) if (lower(entry.value).find(needle)!=std::string::npos) hit(entry.address,entry.kind+": "+entry.value);
+    for (const auto& function : analyzer_.functions()) {
+        if (count == limit) return out;
+        if (stopped()) return {};
+        const auto name = displayNameAt(function.entry);
+        if (lower(name).find(needle) != std::string::npos || lower(nameAt(function.entry)).find(needle) != std::string::npos)
+            hit(function.entry, "function " + name);
+    }
+    for (const auto& symbol : image_.symbols()) {
+        if (count == limit) return out;
+        if (stopped()) return {};
+        if (symbol.undefined) continue;
+        const auto name = demangleSymbol(symbol.name);
+        if (lower(symbol.name).find(needle) != std::string::npos || lower(name).find(needle) != std::string::npos)
+            hit(symbol.value, "symbol " + name);
+    }
+    for (const auto& entry : program_.annotations()) {
+        if (count == limit) return out;
+        if (stopped()) return {};
+        if (lower(entry.value).find(needle) != std::string::npos)
+            hit(entry.address, entry.kind + ": " + entry.value);
+    }
+    // Stream a single printable run without allocating a second copy. Bound work
+    // even on very long strings with many overlapping near-matches.
+    std::vector<size_t> prefix(needle.size());
+    for (size_t i = 1, matched = 0; i < needle.size(); ++i) {
+        while (matched && needle[i] != needle[matched]) matched = prefix[matched - 1];
+        if (needle[i] == needle[matched]) ++matched;
+        prefix[i] = matched;
+    }
     for (const auto& segment : image_.memory().segments()) {
-        size_t i=0;
-        while (i<segment.data.size() && count<limit) {
-            const size_t start=i;
-            while (i<segment.data.size() && segment.data.data()[i]>=32 && segment.data.data()[i]<=126) ++i;
-            if (i-start>=4) {
-                const auto* first=segment.data.data()+start;const auto* last=segment.data.data()+i;
-                const auto match=std::search(first,last,needle.begin(),needle.end(),[](u8 a,char b){return std::tolower(a)==static_cast<unsigned char>(b);});
-                if(match!=last)hit(segment.start+start,"string "+std::string(reinterpret_cast<const char*>(first),std::min<size_t>(i-start,512)));
+        const auto* data = segment.data.data();
+        for (size_t i = 0; i < segment.data.size() && count < limit; ) {
+            if ((i & 4095) == 0 && stopped()) return {};
+            const size_t start = i;
+            size_t matched = 0;
+            while (i < segment.data.size() && data[i] >= 32 && data[i] <= 126) {
+                if ((i & 4095) == 0 && stopped()) return {};
+                if (matched < needle.size()) {
+                    const char c = static_cast<char>(std::tolower(data[i]));
+                    while (matched && c != needle[matched]) matched = prefix[matched - 1];
+                    if (c == needle[matched]) ++matched;
+                }
+                ++i;
             }
-            if (i<segment.data.size()) ++i;
+            if (i - start >= 4 && matched == needle.size())
+                hit(segment.start + start, "string " + std::string(reinterpret_cast<const char*>(data + start),
+                                                                      std::min<size_t>(i - start, 512)));
+            if (i < segment.data.size()) ++i;
         }
+        if (count == limit) break;
     }
     return out;
 }

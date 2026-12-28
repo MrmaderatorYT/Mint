@@ -1,4 +1,5 @@
 #include "mint/db/analysis_cache.h"
+#include "mint/base/cancellation.h"
 
 #include <algorithm>
 #include <array>
@@ -52,13 +53,17 @@ u32 checksum(const u8* bytes, size_t size) {
         return values;
     }();
     u32 crc = 0xffffffffU;
-    for (size_t i = 0; i < size; ++i) crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >> 8);
+    for (size_t i = 0; i < size; ++i) {
+        cancellation::poll(i);
+        crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >> 8);
+    }
     return crc ^ 0xffffffffU;
 }
 
 class Writer {
 public:
     bool integer(u64 value, size_t bytes) {
+        cancellation::tick();
         if (data.size() > limit_ || bytes > limit_ - data.size()) return false;
         for (size_t i = 0; i < bytes; ++i) data.push_back(static_cast<u8>(value >> (i * 8)));
         return true;
@@ -85,6 +90,7 @@ class Reader {
 public:
     Reader(const u8* bytes, size_t size) : bytes_(bytes), size_(size) {}
     bool integer(size_t bytes, u64* out) {
+        cancellation::tick();
         if (bytes > 8 || bytes > remaining()) return false;
         u64 value = 0;
         for (size_t i = 0; i < bytes; ++i) value |= u64(bytes_[pos_++]) << (i * 8);
@@ -329,7 +335,8 @@ Status readFile(const std::string& path, std::vector<u8>* out) {
     out->resize(static_cast<size_t>(info.st_size));
     size_t position = 0;
     while (position < out->size()) {
-        const auto amount = ::read(file.fd, out->data() + position, out->size() - position);
+        cancellation::checkpoint();
+        const auto amount = ::read(file.fd, out->data() + position, std::min<size_t>(65536, out->size() - position));
         if (amount < 0) { if (errno == EINTR) continue; return io("read", errno); }
         if (amount == 0) return bad("file changed/truncated while reading");
         position += static_cast<size_t>(amount);
@@ -345,7 +352,8 @@ Status readFile(const std::string& path, std::vector<u8>* out) {
 Status writeAll(int fd, const u8* data, size_t size) {
     size_t position = 0;
     while (position < size) {
-        const auto amount = ::write(fd, data + position, size - position);
+        cancellation::checkpoint();
+        const auto amount = ::write(fd, data + position, std::min<size_t>(65536, size - position));
         if (amount < 0) { if (errno == EINTR) continue; return io("write", errno); }
         if (amount == 0) return io("short write", EIO);
         position += static_cast<size_t>(amount);
@@ -395,15 +403,21 @@ Status AnalysisCache::save(const std::string& path, const std::string& dependenc
     temporary.push_back('\0');
     Descriptor file(::mkstemp(temporary.data()));
     if (file.fd < 0) return io("create temporary", errno);
+    struct StagingFile {
+        const char* path;
+        ~StagingFile() { if (path) ::unlink(path); }
+    } staging{temporary.data()};
     ::fcntl(file.fd, F_SETFD, FD_CLOEXEC);
     status = writeAll(file.fd, header.data.data(), header.data.size());
     if (status.ok()) status = writeAll(file.fd, payload.data.data(), payload.data.size());
+    cancellation::checkpoint();
     if (status.ok() && ::fsync(file.fd) != 0) status = io("fsync", errno);
     if (::close(file.fd) != 0 && status.ok()) status = io("close", errno);
     file.fd = -1;
+    cancellation::checkpoint();
     if (status.ok() && ::rename(temporary.data(), path.c_str()) != 0) status = io("rename", errno);
-    if (!status.ok()) ::unlink(temporary.data());
-    else {
+    if (status.ok()) {
+        staging.path = nullptr;
         // Persist the directory entry on ordinary filesystems as well. Rename
         // is already the commit point: a post-commit directory-sync failure
         // must not be reported as a failed transaction that preserved the old

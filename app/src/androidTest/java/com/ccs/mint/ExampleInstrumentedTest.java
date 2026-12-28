@@ -22,7 +22,8 @@ public class ExampleInstrumentedTest {
         try (ActivityScenario<com.ccs.mint.ui.WorkspaceActivity> scenario =
                      ActivityScenario.launch(com.ccs.mint.ui.WorkspaceActivity.class)) {
             scenario.onActivity(activity -> {
-                assertEquals("com.ccs.mint", activity.getPackageName());
+                assertEquals(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                        .getTargetContext().getPackageName(), activity.getPackageName());
                 assertEquals(View.VISIBLE, activity.findViewById(R.id.empty).getVisibility());
                 assertEquals(View.GONE, activity.findViewById(R.id.content).getVisibility());
             });

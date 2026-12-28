@@ -100,9 +100,9 @@ class ParseTests(unittest.TestCase):
         self.roadmap = roadmap_tool.load_roadmap()
 
     def test_real_roadmap_parses_every_task_and_gate(self):
-        self.assertEqual(len(self.roadmap.order), 118)
+        self.assertEqual(len(self.roadmap.order), 119)
         self.assertEqual(len(self.roadmap.gates), 10)
-        self.assertEqual(len(set(self.roadmap.order)), 118)
+        self.assertEqual(len(set(self.roadmap.order)), 119)
         self.assertEqual(self.roadmap.tasks["SEC-01"].checked, True)
 
     def test_priorities_and_phases_are_derived(self):
@@ -111,6 +111,8 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(task.phase, "A")
         self.assertEqual(self.roadmap.tasks["STATE-02"].phase, "B")
         self.assertEqual(self.roadmap.tasks["QA-08"].phase, "D")
+        self.assertEqual(self.roadmap.tasks["PERF-07"].phase, "D")
+        self.assertEqual(self.roadmap.tasks["PERF-07"].priority, "P1")
         self.assertEqual(self.roadmap.tasks["REL-01"].phase, "E")
 
     def test_acceptance_is_inherited_from_the_section(self):

@@ -49,7 +49,7 @@ void run(Arch architecture, const std::vector<u8>& bytes, u64 expected, const st
     const u64 resultRegister = arm ? arm32::kRn(0) :
         (architecture == Arch::kX86_32 || architecture == Arch::kX86_64 ? x86::kRax : riscv::kXn(10));
     Emulator emulator(architecture);
-    emulator.state().memory().map(image.memory());
+    emulator.state().memory().map(image.memory(), InterpMemory::Outside::Scratch);
     if (arm) {
         emulator.state().setRegister(arm32::kLr, 0x8001, 4);
         emulator.state().setRegister(arm32::kSp, 0x4000, 4);

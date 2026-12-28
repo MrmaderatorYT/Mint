@@ -1,3 +1,4 @@
+#include "mint/base/cancellation.h"
 #include "mint/detectors/crypto_detector.h"
 
 #include <algorithm>
@@ -7,6 +8,7 @@ namespace mint {
 std::vector<DetectorFinding> detectCrypto(const ElfImage& image) {
     std::vector<DetectorFinding> result;
     for (const ElfSymbol& symbol : image.symbols()) {
+        cancellation::tick();
         if (symbol.name.empty()) continue;
         const std::string& n = symbol.name;
         const bool crypto = n.find("EVP_") == 0 || n.find("AES_") == 0 || n.find("RSA_") == 0 ||
@@ -52,6 +54,7 @@ std::vector<DetectorFinding> detectCrypto(const ElfImage& image) {
         const size_t size = segment.data.size();
         for (const Signature& signature : kSignatures) {
             for (size_t i = 0; i + 8 <= size; ++i) {
+                cancellation::poll(i);
                 if (std::memcmp(data + i, signature.bytes, 8) != 0) continue;
                 result.push_back({FindingKind::kCrypto, segment.start + i, 97,
                                   signature.name, "cryptographic constant table"});
