@@ -1,6 +1,7 @@
 package com.ccs.mint.plugin;
 
 import android.os.IBinder;
+import android.os.Build;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
@@ -85,8 +86,16 @@ final class SandboxProtocol {
     static void checkDescriptor(ParcelFileDescriptor descriptor, long maximum) throws Exception {
         if (descriptor == null) throw new IllegalArgumentException("Missing read-only descriptor");
         StructStat info = Os.fstat(descriptor.getFileDescriptor());
-        int mode = Os.fcntlInt(descriptor.getFileDescriptor(), OsConstants.F_GETFL, 0);
+        int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? Os.fcntlInt(descriptor.getFileDescriptor(), OsConstants.F_GETFL, 0) : reportedFlags(descriptor.getFd());
         if (!OsConstants.S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > maximum || (mode & OsConstants.O_ACCMODE) != OsConstants.O_RDONLY)
             throw new IllegalArgumentException("Worker accepts bounded, regular read-only files only");
+    }
+
+    /** The flags of a descriptor as the kernel lists them in octal. Android 10 has no public fcntl. */
+    static int reportedFlags(int descriptor) throws java.io.IOException {
+        for (String line : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("/proc/self/fdinfo/" + descriptor)))
+            if (line.startsWith("flags:")) return Integer.parseUnsignedInt(line.substring(6).trim(), 8);
+        throw new java.io.IOException("The descriptor has no flags");
     }
 }

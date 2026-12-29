@@ -36,6 +36,11 @@
     <string name="beta_feedback">Send feedback</string>
     <string name="beta_subject">Mint %1$s — feedback</string>
     <string name="beta_no_mail">No email app found. Write to %1$s</string>
+    <string name="support_mint">♥\uFE0E Support Mint</string>
+    <string name="support_no_browser">No browser found. The page is %1$s</string>
+    <string name="support_heading_settings">Support</string>
+    <string name="support_place">Opens Patreon in the browser</string>
+    <string name="support_mint_plain">Support Mint</string>
     <string name="viewing_function">Viewing %1$s</string>
     <string name="clear_function">Show the whole program</string>
     <string name="overview_hint">Pick a function from the Functions pane to lift or decompile

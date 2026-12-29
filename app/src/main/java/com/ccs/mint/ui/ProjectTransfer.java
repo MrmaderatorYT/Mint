@@ -115,7 +115,7 @@ final class ProjectTransfer {
                         Os.fsync(((FileOutputStream) out).getFD());
                     } catch (ErrnoException failure) {
                         if (failure.errno != OsConstants.EINVAL && failure.errno != OsConstants.EROFS)
-                            throw failure.rethrowAsIOException();
+                            throw new IOException(failure.getMessage(), failure);
                     }
                 }
             } finally {

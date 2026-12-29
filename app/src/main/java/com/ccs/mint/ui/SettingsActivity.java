@@ -156,6 +156,8 @@ public final class SettingsActivity extends MintActivity {
                 R.string.settings_sans, R.string.settings_condensed, R.string.settings_serif, R.string.settings_mono);
         range(card, UiSettings.SCALE, R.string.settings_scale, 85, 140, 5);
         toggle(card, UiSettings.MOTION, R.string.settings_motion, getString(R.string.settings_motion_help));
+        heading(R.string.support_heading_settings);
+        action(card(), getString(R.string.support_mint), getString(R.string.support_place), v -> openPatreon());
     }
 
     private void pickers(boolean theme) {

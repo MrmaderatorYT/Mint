@@ -4,3 +4,4 @@ Mint 0.11 Preview
 • Settings: light, dark and OLED themes, accent colors, fonts and power profiles.
 • Stop also ends searches, scripts and long edits.
 • Pseudo-C goes on after breakpoints and explains more calls on 32-bit ARM and Windows.
+• A ♥ link to support Mint.

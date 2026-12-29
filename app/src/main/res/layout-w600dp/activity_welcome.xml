@@ -143,6 +143,17 @@
                     android:text="@string/projects_help"
                     app:icon="@drawable/ic_help_outline"
                     app:iconPadding="12dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/welcome_support"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="@string/support_mint_plain"
+                    app:icon="@drawable/ic_heart"
+                    app:iconPadding="12dp" />
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 

@@ -2051,6 +2051,16 @@ public final class WorkspaceActivity extends MintActivity {
         });
         content.addView(settings, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        MaterialButton support = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        support.setText(R.string.support_mint);
+        support.setAllCaps(false);
+        support.setOnClickListener(view -> {
+            sheet.dismiss();
+            openPatreon();
+        });
+        content.addView(support, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         uiSettings().applyInterface(content);
         scroll.setFillViewport(false);
         scroll.addView(content);

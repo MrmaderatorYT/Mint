@@ -277,7 +277,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
         // An action on an address has to wait until the program has been read and there is one.
         final boolean ready = session != null && !opening && browser.isPlaced();
         return switch (action) {
-            case HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS, FEEDBACK, ABOUT, SETTINGS -> true;
+            case HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS, FEEDBACK, PATREON, ABOUT, SETTINGS -> true;
             case SUPPORT -> activity.supportDetails != null;
             case IMPORT_FILE, RESTORE_PROJECT -> !opening;
             case CLOSE_PROGRAM, LOOK -> !working;
@@ -369,6 +369,7 @@ final class GhidraWorkspace implements WorkspaceScreen, CodeBrowser.Host, Ghidra
             case HELP_SHORTCUTS -> showShortcuts();
             case SUPPORT -> activity.showSupportDetails();
             case FEEDBACK -> activity.composeFeedback(activity.versionName());
+            case PATREON -> activity.openPatreon();
             case ABOUT -> activity.showLicences();
             default -> throw new IllegalStateException("no handler for " + action);
         }

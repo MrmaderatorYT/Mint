@@ -11,15 +11,18 @@ repository README as it stood, `update_0_4.md`, the
 [0.6 baseline report](../../quality/releases/0.6-preview/report.md) and the
 [known-issues register](../production/known-issues.md). Dates are tag dates.
 
-## 0.11 Preview — in development
+## 0.11 Preview — 2026-12-29
 
-`versionCode` 11, not released yet:
+Tag `0.11-preview`, `versionCode` 11. 93 of 119 roadmap tasks are closed. Open findings are
+in [Known issues](known-issues.md).
 
 - Learn now has 25 offline lessons in five chapters. You can search for an
   instruction, reopen a step from the workspace and continue to the next
   unfinished lesson. Graphs now show when a block jumps back to itself.
 - [Settings](settings.md) adds light, dark and OLED themes, accent colors,
   interface and code fonts, workspace power profiles and a battery rule simulator.
+- **♥ Support Mint** opens the Patreon page of the studio in your browser. It stands in the
+  start window, in Settings, in the tools and in the Help menu of the Ghidra-style windows.
 - Pseudo-C shows the code after a breakpoint when Mint can follow it to a return.
   The `op_breakpoint()` marker explains when execution can continue.
 - On 32-bit ARM, Pseudo-C marks calls where two registers can hold either one wide argument or two separate words.
@@ -301,7 +304,7 @@ Tag `0.2-preview`.
 
 `versionName` is `0.11 Preview`, `versionCode` 11, application id `com.ccs.mint`,
 minimum API 26. Artifacts embed the source revision in
-`META-INF/version-control-info.textproto`; the 0.11-preview artifact will carry the
+`META-INF/version-control-info.textproto`; the 0.11-preview artifact carries the
 `0.11-preview` tag commit.
 
 ## Reading a changelog entry against support

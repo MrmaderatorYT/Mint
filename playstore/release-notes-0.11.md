@@ -8,6 +8,7 @@ Mint 0.11 Preview adds a course of 25 lessons, settings for the look of the app,
 ## Settings
 - Light, dark and OLED themes, accent colors, and fonts and sizes for the interface and the code.
 - Power profiles for the workspace, and rules for a low battery.
+- **♥ Support Mint** opens the Patreon page of the studio in your browser.
 
 ## Workspace
 - **Stop** also ends a search, a script, the reading of a slow document and an edit that analyses the program again.

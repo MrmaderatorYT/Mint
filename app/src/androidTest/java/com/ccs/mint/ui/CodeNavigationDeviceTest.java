@@ -227,8 +227,9 @@ public final class CodeNavigationDeviceTest {
             });
             awaitView(withText(containsString("00004328  ")), false);
         } finally {
-            if (hadColors) preferences.edit().putBoolean(UiSettings.COLORS, colors).apply();
-            else preferences.edit().remove(UiSettings.COLORS).apply();
+            // The process can end right after the test, and then a write in the background is lost.
+            if (hadColors) assertTrue(preferences.edit().putBoolean(UiSettings.COLORS, colors).commit());
+            else assertTrue(preferences.edit().remove(UiSettings.COLORS).commit());
         }
     }
 

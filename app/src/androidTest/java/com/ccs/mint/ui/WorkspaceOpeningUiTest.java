@@ -83,6 +83,22 @@ public final class WorkspaceOpeningUiTest {
         }
     }
 
+    @Test public void theToolsOfferThePageForSupport() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var browser = new SupportLinkDeviceTest.Browser();
+        instrumentation.addMonitor(browser);
+        try (Fixture fixture = new Fixture();
+             var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {
+            scenario.onActivity(activity -> fixture.open(activity, fixture.original));
+            awaitPseudoC(scenario, fixture);
+            scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.project_actions).performClick()));
+            onView(withText(R.string.support_mint)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click());
+            browser.check();
+        } finally {
+            instrumentation.removeMonitor(browser);
+        }
+    }
+
     @Test public void criticalMemoryDropsOnlyTheReplacementAndPreservesUndo() throws Exception {
         try (Fixture fixture = new Fixture();
              var scenario = ActivityScenario.launch(WorkspaceActivity.class)) {

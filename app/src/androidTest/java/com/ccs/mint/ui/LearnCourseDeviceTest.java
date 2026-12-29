@@ -55,8 +55,8 @@ public final class LearnCourseDeviceTest {
             if (value instanceof Boolean) restore.putBoolean(key, (Boolean) value);
             if (value instanceof String) restore.putString(key, (String) value);
         });
-        restore.apply();
-        app.edit().putString("beta_notice_seen", notice).apply();
+        restore.commit();
+        app.edit().putString("beta_notice_seen", notice).commit();
     }
 
     @Test public void allChaptersAreReachableAndSearchUsesCodeAsWellAsTitles() {

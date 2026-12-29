@@ -94,6 +94,7 @@ enum GhidraAction {
     HELP_SHORTCUTS(R.string.menu_help_shortcuts),
     SUPPORT(R.string.menu_help_support),
     FEEDBACK(R.string.beta_feedback),
+    PATREON(R.string.support_mint),
     ABOUT(R.string.licences);
 
     /** The menu bar from left to right. A line separates the groups of a menu. */
@@ -112,7 +113,7 @@ enum GhidraAction {
         WINDOW(R.string.menu_window, new GhidraAction[][]{{SHOW_BOOKMARKS, SHOW_CONSOLE, SHOW_TYPES, SHOW_DECOMPILE, SHOW_STRINGS,
                 SHOW_CALL_TREES, SHOW_GRAPH, SHOW_IR, SHOW_LISTING, SHOW_MEMORY_MAP, SHOW_PROGRAM_TREES, SCRIPT_MANAGER, SHOW_SYMBOL_TREE, SHOW_WRITES},
                 {RESET_LAYOUT}}),
-        HELP(R.string.menu_help, new GhidraAction[][]{{HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS}, {SUPPORT, FEEDBACK}, {ABOUT}});
+        HELP(R.string.menu_help, new GhidraAction[][]{{HELP_WINDOW, HELP_CONTENTS, HELP_GHIDRA, HELP_SHORTCUTS}, {SUPPORT, FEEDBACK, PATREON}, {ABOUT}});
 
         @StringRes final int label;
         final GhidraAction[][] groups;

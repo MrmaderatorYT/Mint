@@ -1,16 +1,19 @@
 package com.ccs.mint.ui;
 
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.LocaleList;
 import android.os.PowerManager;
 import android.view.Display;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -26,10 +29,20 @@ abstract class MintActivity extends AppCompatActivity {
     static final String ENGLISH = "en";
     static final String UKRAINIAN = "uk";
     private static final String LANGUAGE = "language";
+    static final String PATREON = "https://www.patreon.com/c/cybercraft_studio";
     private static final int[] ACCENTS = {0, R.style.MintOcean, R.style.MintIris, R.style.MintHoney, R.style.MintRose};
 
     private UiSettings applied, current;
     private boolean refreshPending, refreshPosted, recreating;
+    /** Shows the page for supporting Mint in the browser. Mint itself never goes online for it. */
+    final void openPatreon() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PATREON)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.support_no_browser, PATREON), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private final BroadcastReceiver batteryChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (isInitialStickyBroadcast()) return;

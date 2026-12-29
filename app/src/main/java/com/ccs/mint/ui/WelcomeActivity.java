@@ -107,6 +107,7 @@ public final class WelcomeActivity extends MintActivity {
         final View menu = findViewById(R.id.projects_menu);
         if (menu != null) menu.setOnClickListener(this::openMenu);
         else bindPanel();
+        findViewById(R.id.welcome_support).setOnClickListener(view -> openPatreon());
 
         final WorkspaceLook look = WorkspaceLook.of(this);
         MaterialButton views = findViewById(R.id.learn_workspace_reference);
@@ -222,6 +223,7 @@ public final class WelcomeActivity extends MintActivity {
         addLine(menu, languageLabel(), this::chooseLanguage);
         addLine(menu, getString(R.string.settings_title), this::openSettings);
         addLine(menu, getString(R.string.projects_help), () -> WorkspaceHelp.show(this));
+        addLine(menu, getString(R.string.support_mint), this::openPatreon);
         menu.show();
     }
 

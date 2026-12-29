@@ -183,4 +183,17 @@ public final class SandboxProtocolParcelTest {
             assertTrue(error.getMessage(), error.getMessage().contains("worker protocol"));
         } finally { data.recycle(); }
     }
+
+    /** Android 10 reads the mode of a descriptor from the kernel's list, which has to say the same as fcntl. */
+    @Test public void theKernelListsTheModeOfADescriptor() throws Exception {
+        java.io.File file = java.io.File.createTempFile("mode", null,
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir());
+        try (android.os.ParcelFileDescriptor read = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+             android.os.ParcelFileDescriptor write = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_WRITE)) {
+            org.junit.Assert.assertEquals(android.system.OsConstants.O_RDONLY, SandboxProtocol.reportedFlags(read.getFd()) & android.system.OsConstants.O_ACCMODE);
+            org.junit.Assert.assertEquals(android.system.OsConstants.O_RDWR, SandboxProtocol.reportedFlags(write.getFd()) & android.system.OsConstants.O_ACCMODE);
+        } finally {
+            org.junit.Assert.assertTrue(file.delete());
+        }
+    }
 }
